@@ -73,12 +73,16 @@ UMask=0077
 EnvironmentFile=-/etc/zhen-agentd.env
 
 # The gate's decisions in the Well's audit trail (audit_events, hash-chained;
-# wiki/Zhen-Audit.md). Off here, because on without WELL_OPS_DSN the daemon
-# exits at its start, and no host's env file is known to have that login: it is
-# ops_writer, which may write every table of unheaded_ops. Off, each decision is
-# still a row of zhen_actions, which the daemon's own login can change. Turn it
-# on in /etc/zhen-agentd.env (read after this): ZHEN_AUDIT_WELL=true with
-# WELL_OPS_DSN.
+# wiki/Zhen-Audit.md). Off here, because on without WELL_AUDIT_DSN the daemon
+# exits at its start. Off, each decision is still a row of zhen_actions, which
+# the daemon's own login can change. To turn it on, once migration 078 is
+# applied and audit_writer has its password (AUDIT_WRITER_PASSWORD,
+# scripts/well/set-role-passwords.sh), in /etc/zhen-agentd.env (read after this):
+#   ZHEN_AUDIT_WELL=true
+#   WELL_AUDIT_DSN=...   unheaded_ops as audit_writer, which can add an audit
+#                        row and do nothing else there
+# WELL_OPS_DSN (ops_writer, which may write every table of unheaded_ops) is
+# needed only for llm_requests rows. Leave it out and there are none.
 Environment=ZHEN_AUDIT_WELL=false
 
 # Default flags. Override per-host via /etc/zhen-agentd.env or by
