@@ -17,12 +17,16 @@ from memory.
       FedRAMP's own baseline workbook, github.com/FedRAMP/docs-legacy
       (FedRAMP labels it LEGACY: the program moved to FedRAMP 20x; Rev 5
       baselines remain what a Rev 5 authorization is assessed against)
+  HIPAA Security Rule, 45 CFR Part 164 Subpart C:
+      eCFR (ecfr.gov), pinned to a date. Titles are the rule's own headings,
+      with its (Required) or (Addressable); Appendix A to the subpart goes to
+      references/ and the two must agree
 
 Each output records its source URL, retrieval time and sha256, and the
 upstream version. Withdrawn controls are excluded. Every FedRAMP control is
 checked to exist in the 800-53 catalog; the script fails otherwise.
 
-Stdlib only. Usage: scripts/compliance/import-frameworks.py [--out DIR]
+Stdlib only. Usage: scripts/compliance/import-frameworks.py [--out DIR] [--only hipaa]
 """
 import argparse
 import datetime
@@ -35,6 +39,7 @@ import sys
 import urllib.request
 import xml.etree.ElementTree as ET  # nosec B405 - parses only the fixed-URL downloads below, size-capped; see xlsx_member
 import zipfile
+import zlib
 
 OSCAL = "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov"
 CSF_REFS_XLSX = "https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all"
@@ -42,6 +47,12 @@ FEDRAMP_XLSX = ("https://raw.githubusercontent.com/FedRAMP/docs-legacy/main/over
                 "LEGACY%20FedRAMP_Security_Controls_Baseline.xlsx")
 CIS_UBUNTU2404 = ("https://raw.githubusercontent.com/ComplianceAsCode/content/"
                   "9fba127e4443de563bbcfbff61543ad0f8c054c6/controls/cis_ubuntu2404.yml")
+# eCFR answers any date since 2016-12-30 with the text in force that day; move
+# the date to take in an amendment.
+HIPAA_DATE = "2026-12-22"
+HIPAA_ECFR = f"https://www.ecfr.gov/api/versioner/v1/full/{HIPAA_DATE}/title-45.xml?part=164&subpart=C"
+HIPAA_VERSIONS = (f"https://www.ecfr.gov/api/versioner/v1/versions/title-45.json?part=164&subpart=C"
+                  f"&issue_date%5Blte%5D={HIPAA_DATE}")
 MAX_BYTES = 64 << 20
 
 # ElementTree resolves no external entities; expat >= 2.4.1 also caps entity
@@ -58,6 +69,19 @@ def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": "unheaded-compliance-import (+https://github.com/unheaded/unheaded)"})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = r.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        sys.exit(f"{url}: larger than {MAX_BYTES} bytes")
+    return data
+
+
+def fetch_gzip(url):
+    """eCFR answers 406 to a client that takes no compression. The client name is generic."""
+    req = urllib.request.Request(url, headers={"User-Agent": "compliance-catalog-import/1.0", "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        data = r.read(MAX_BYTES + 1)
+        encoding = r.headers.get("Content-Encoding", "")
+    if encoding == "gzip":
+        data = zlib.decompressobj(wbits=31).decompress(data, MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         sys.exit(f"{url}: larger than {MAX_BYTES} bytes")
     return data
@@ -163,8 +187,13 @@ def xlsx_sheets(data):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="compliance/catalog/frameworks")
-    out = ap.parse_args().out
+    ap.add_argument("--only", choices=["hipaa"], help="regenerate this framework alone")
+    args = ap.parse_args()
+    out = args.out
     now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if args.only == "hipaa":
+        hipaa(out, now)
+        return
 
     def prov(url, data, meta):
         return {"source": url, "retrieved_utc": now, "sha256": hashlib.sha256(data).hexdigest(),
@@ -237,6 +266,7 @@ def main():
 
     cis_ubuntu2404(out, now)
     csf_references(out, now)
+    hipaa(out, now)
 
 
 def cis_ubuntu2404(out, now):
@@ -329,6 +359,141 @@ def csf_references(out, now):
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print(f"{path}: {len(refs)} subcategories")
+
+
+def flat(el):
+    return " ".join("".join(el.itertext()).split())
+
+
+def hipaa_matrix(root):
+    """Appendix A as printed: [safeguards, standard, section, [[specification, mark], ...]].
+    mark is R, A, or "" where the table prints none; a standard whose own row
+    carries the mark has one entry with an empty name."""
+    appendix = [d for d in root.iter("DIV9") if d.get("N", "").startswith("Appendix A to Subpart C")]
+    if len(appendix) != 1:
+        sys.exit("hipaa: Appendix A to Subpart C not found")
+    rows, group = [], ""
+    for tr in appendix[0].iter("TR"):
+        cells = [flat(td) for td in tr.findall("TD")]
+        if not cells:
+            continue
+        if len(cells) == 1:
+            group = cells[0].split(" (see")[0]
+            continue
+        m = re.fullmatch(r"(.*?)\s*(?:\(([RA])\))?", cells[2])
+        if cells[1]:
+            rows.append([group, cells[0], cells[1], []])
+        elif cells[0] or not rows:
+            sys.exit(f"hipaa: Appendix A row {cells}; the layout changed")
+        rows[-1][3].append([m.group(1), m.group(2) or ""])
+    return rows
+
+
+def hipaa_rule(root, matrix):
+    """Standards and implementation specifications of 164.308 to 164.316, in
+    order, as (id, title), from the headings of the rule's own paragraphs."""
+    own_mark = {sec: specs[0][1] for _, _, sec, specs in matrix if not specs[0][0]}
+    listed = {sec for _, _, sec, _ in matrix}
+    words = {"R": "Required", "A": "Addressable"}
+    reqs, marks = [], 0
+    for sec in root.iter("DIV8"):
+        num = re.fullmatch(r"(?:§ )?(164\.\d+)", sec.get("N", "").strip())
+        if not num:
+            sys.exit(f"hipaa: section {sec.get('N')!r}; the layout changed")
+        path = ["", "", "", ""]
+        for p in sec.iter("P"):
+            text = flat(p)
+            lead = re.match(r"(?:\([A-Za-z0-9]+\)\s*)*", text).group(0)
+            for tok in re.findall(r"\(([A-Za-z0-9]+)\)", lead):
+                # The subpart has no paragraph (i), (v) or (x) at the first
+                # level, so those letters are always roman numerals.
+                level = 1 if tok.isdigit() else 3 if tok.isupper() else 2 if re.fullmatch(r"[ivx]+", tok) else 0
+                path[level:] = [tok] + [""] * (3 - level)
+            head = p.find("I")
+            if head is None or num.group(1) in ("164.302", "164.304", "164.306", "164.318"):
+                continue
+            title = flat(head).rstrip(".:")
+            # Appendix A cites 164.308(a)(1) for the paragraph (a)(1)(i).
+            rid = num.group(1) + "".join(f"({t})" for t in path if t)
+            cite = re.sub(r"\(i\)$", "", rid)
+            marks += len(re.findall(r"\((?:Required|Addressable)\)", text))
+            if re.search(r"\((?:Required|Addressable)\)$", title):
+                reqs.append((rid, re.sub(r"^Implementation specifications?: ", "", title)))
+            elif title.startswith("Standard: ") or cite in listed:
+                title = "Standard: " + title.removeprefix("Standard: ")
+                if cite in own_mark:
+                    title += f" ({words[own_mark[cite]]})"
+                reqs.append((cite, title))
+    specs = sum(1 for _, t in reqs if not t.startswith("Standard: "))
+    if specs != marks:
+        sys.exit(f"hipaa: {marks} (Required)/(Addressable) marks in the text, {specs} specifications read")
+    return reqs
+
+
+def hipaa_agree(reqs, matrix):
+    """Where the text and Appendix A differ in more than case or a plural."""
+    def norm(s):
+        return " ".join(w.rstrip("s") for w in re.sub(r"[^a-z -]", "", s.lower()).split())
+
+    text, cur = {}, None
+    for rid, title in reqs:
+        if title.startswith("Standard: "):
+            cur = text[rid] = [re.sub(r"^Standard: | \((?:Required|Addressable)\)$", "", title), []]
+        else:
+            m = re.fullmatch(r"(.*) \((R|A)[a-z]+\)", title)
+            cur[1].append((m.group(1), m.group(2)))
+    out = []
+    for _, name, sec, specs in matrix:
+        if sec not in text:
+            out.append(f"{sec}: not in the text")
+            continue
+        if norm(name) != norm(text[sec][0]):
+            out.append(f"{sec}: {name!r}, text {text[sec][0]!r}")
+        table = [(norm(n), m) for n, m in specs if n]
+        rule = [(norm(n), m) for n, m in text[sec][1]]
+        if [n for n, _ in table] != [n for n, _ in rule]:
+            out.append(f"{sec}: specifications {specs}, text {text[sec][1]}")
+            continue
+        out += [f"{sec}: {n}: printed mark {m!r}, text {rm!r}" for (n, m), (_, rm) in zip(table, rule, strict=True) if m != rm]
+    return out
+
+
+# Appendix A prints no (A) here; 164.308(a)(3)(ii)(B) says (Addressable).
+# The 2025 annual edition (govinfo) prints it the same way.
+HIPAA_KNOWN = ["164.308(a)(3): workforce clearance procedure: printed mark '', text 'A'"]
+
+
+def hipaa(out, now):
+    data = fetch_gzip(HIPAA_ECFR)
+    amended = json.loads(fetch_gzip(HIPAA_VERSIONS))["meta"]["latest_amendment_date"]
+    root = ET.fromstring(data)  # nosec B314 - fixed-URL download, size-capped, expat >= 2.4.1 checked
+    matrix = hipaa_matrix(root)
+    reqs = hipaa_rule(root, matrix)
+    if (differ := hipaa_agree(reqs, matrix)) != HIPAA_KNOWN:
+        sys.exit(f"hipaa: the rule's text and its Appendix A differ: {differ}")
+    prov = {"source": HIPAA_ECFR, "retrieved_utc": now, "sha256": hashlib.sha256(data).hexdigest(),
+            "text_in_force_on": HIPAA_DATE, "upstream_last_modified": amended}
+    write(f"{out}/90-hipaa-security.yaml",
+          {"id": "hipaa-security", "name": "HIPAA Security Rule (45 CFR 164 Subpart C)", "version": f"eCFR {HIPAA_DATE}",
+           "granularity": "standards and implementation specifications, 164.308 to 164.316", "source": HIPAA_ECFR},
+          reqs, prov | {
+              "titles": "the rule's headings. (Required)/(Addressable) is its own mark on a specification (164.306(d));",
+              "marks": "on a standard it is Appendix A's (R). A standard with no mark carries none in either place;"
+                       " 164.306(c) makes every standard binding",
+              "omitted": "164.302, 164.304, 164.306 and 164.318 (scope, definitions, general rules, dates) state no standard"})
+    path = f"{out}/../references/hipaa-appendix-a.yaml"
+    lines = ["# GENERATED by scripts/compliance/import-frameworks.py - do not edit by hand."]
+    lines += [f"# {k}: {v}" for k, v in prov.items()]
+    lines += ["# Appendix A to Subpart C of Part 164, Security Standards: Matrix, as printed.",
+              "# mark: R = Required, A = Addressable, empty = the table prints none. It has",
+              "# no rows for 164.314 and 164.316.",
+              "standards:"]
+    for group, name, sec, specs in matrix:
+        lines.append(f"  - {{safeguards: {q(group)}, section: {q(sec)}, standard: {q(name)}, specifications: ["
+                     + ", ".join(f"{{name: {q(n)}, mark: {q(m)}}}" for n, m in specs) + "]}")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"{path}: {len(matrix)} standards")
 
 
 if __name__ == "__main__":
