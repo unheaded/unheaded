@@ -587,6 +587,27 @@ func TestSpool_TrimLeavesNoHole(t *testing.T) {
 	}
 }
 
+// The program is killed between a write and its sync, and the sync before that
+// had failed: what the next one finds is made sure of before it is sent.
+func TestSpool_KilledBeforeItsSync(t *testing.T) {
+	fs := memdisk.New()
+	opt := small()
+	opt.File = 1 << 20
+	s := open(t, fs, opt)
+	appendN(t, s, 1, 3)
+	b, _, err := s.w.lines([]auditstream.Record{rec(4)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.w.cur.Write(b)
+	fs.FailSync(1)
+	_ = s.w.cur.Sync()
+	head := open(t, fs, opt).State().Head
+	if after := open(t, fs.After(memdisk.Loss{Names: true, Data: memdisk.KeptAll}), opt).State().Head; after != head {
+		t.Errorf("it stood at %d, and after a power loss at %d", head.N, after.N)
+	}
+}
+
 func TestSpool_Clean(t *testing.T) {
 	fs := memdisk.New()
 	s := open(t, fs, small())

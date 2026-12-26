@@ -332,6 +332,185 @@ func TestStore_NothingIsSaidThatIsNotThere(t *testing.T) {
 	}
 }
 
+// What a failed write or sync was for is out of the file, at once or, where the
+// disk refuses that too, before it is read again.
+func TestStore_AFailedBatchIsGone(t *testing.T) {
+	for _, stuck := range []bool{false, true} {
+		data := memdisk.New()
+		bad := false
+		s, _ := testStore(t, stuckSync{badSync{data, &bad}, stuck}, memdisk.New())
+		s.maxFile = 1 << 20
+		ls, _ := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 6)
+		if _, _, err := s.append(ls[:3]); err != nil {
+			t.Fatal(err)
+		}
+		name := "west/full/" + s.kept.File
+		size := len(data.Read(name))
+		bad = true
+		if _, _, err := s.append(ls[3:]); err == nil {
+			t.Fatal("no error")
+		}
+		if got := len(data.Read(name)); !stuck && got != size {
+			t.Errorf("%d bytes are left of the batch", got-size)
+		}
+		if err := s.load(); stuck && err == nil {
+			t.Error("the files are read while the rest cannot be cut off")
+		}
+		bad = false
+		if err := s.load(); err != nil || s.kept.Head.N != 3 || len(data.Read(name)) != size {
+			t.Errorf("then it stands at %d, %v", s.kept.Head.N, err)
+		}
+	}
+}
+
+// stuckSync fails to truncate too, while it is bad.
+type stuckSync struct {
+	badSync
+	stuck bool
+}
+
+type stuckFile struct {
+	disk.File
+	s stuckSync
+}
+
+func (s stuckSync) Append(n string) (disk.File, error) {
+	f, err := s.badSync.Append(n)
+	return stuckFile{f, s}, err
+}
+
+func (f stuckFile) Truncate(size int64) error {
+	if f.s.stuck && *f.s.bad {
+		return errors.New("EIO")
+	}
+	return f.File.Truncate(size)
+}
+
+// After a sync that failed the kernel calls the bytes written. A new process
+// must not believe it.
+func TestStore_AFailedSyncAndANewProcess(t *testing.T) {
+	data, state := memdisk.New(), memdisk.New()
+	s, _ := testStore(t, data, state)
+	s.maxFile = 1 << 20
+	ls, _ := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 6)
+	if _, _, err := s.append(ls[:3]); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range ls[3:] {
+		_, _ = s.cur.Write(append(append([]byte{}, l...), '\n'))
+	}
+	data.FailSync(1)
+	if s.cur.Sync() == nil {
+		t.Fatal("no error")
+	}
+	next, _ := testStore(t, data, state)
+	if err := next.load(); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := testStore(t, data.After(memdisk.Loss{Names: true, Data: memdisk.KeptAll}), state)
+	if err := after.load(); err != nil || after.kept.Head != next.kept.Head {
+		t.Errorf("it said %d, there are %d (%v)", next.kept.Head.N, after.kept.Head.N, err)
+	}
+}
+
+func TestStore_LivesAreForgottenInTheirOrder(t *testing.T) {
+	s, _ := testStore(t, memdisk.New(), memdisk.New())
+	steady := time.Now()
+	s.steady = func() time.Time { return steady }
+	s.maxFile = 1 << 30
+	var lives []string
+	for i := range maxLives + 50 {
+		if i%livesADay == 0 {
+			steady = steady.Add(25 * time.Hour)
+		}
+		ls, h := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 1)
+		lives = append(lives, h.Life)
+		if _, no, err := s.append(ls); no != "" || err != nil {
+			t.Fatal(i, no, err)
+		}
+	}
+	_, oldest := s.kept.Lives[lives[49]]
+	_, next := s.kept.Lives[lives[50]]
+	if len(s.kept.Lives) != maxLives || oldest || !next {
+		t.Errorf("%d lives are known, the 50th %v, the 51st %v", len(s.kept.Lives), oldest, next)
+	}
+}
+
+// More than a batch at the end of a file that is no line was written by no
+// power loss: it is an alarm, and verify names it.
+func TestStore_ALargeEndThatIsNoLine(t *testing.T) {
+	for _, n := range []int{100, tail + 1} {
+		data, state := memdisk.New(), memdisk.New()
+		s, _ := testStore(t, data, state)
+		ls, _ := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 1)
+		if _, _, err := s.append(ls); err != nil {
+			t.Fatal(err)
+		}
+		name := "west/full/" + s.kept.File
+		data.Write(name, append(data.Read(name), make([]byte, n)...))
+		s, said := testStore(t, data, state)
+		if err := s.load(); err != nil || (len(*said) == 1) != (n > tail) {
+			t.Errorf("%d bytes: %v %v", n, err, *said)
+		}
+		r, err := Verify(data, "west/full", nil)
+		if err != nil || len(r.Torn) != 1 || (len(r.Breaks) == 1) != (n > tail) {
+			t.Errorf("%d bytes: %+v %v", n, r, err)
+		}
+	}
+}
+
+func TestTold_Damaged(t *testing.T) {
+	data := memdisk.New()
+	_ = data.MkdirAll("west/zhen")
+	_, _ = data.Append("west/zhen/2026-12-26.0001.jsonl")
+	h := auditstream.Head{Life: auditstream.NewLife(), N: 4, Hash: strings.Repeat("a", 96)}
+	b, _, err := auditstream.Head{Life: auditstream.NewLife()}.Next("west/zhen", time.Now(), auditstream.Record{Source: "x", Place: h.Of(), Data: []byte(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.Write("west/zhen/2026-12-26.0001.jsonl", []byte(string(b)+"\nno line\n"))
+	n := 0
+	if damaged, err := Told(data, "west/zhen", func(auditstream.Named) error { n++; return nil }); err != nil || damaged != 1 || n != 1 {
+		t.Errorf("%d damaged, %d told, %v", damaged, n, err)
+	}
+}
+
+// Many of a kind in a minute are one line and a number.
+func TestAlarms_ManyInAMinute(t *testing.T) {
+	a, _ := newTestAlarms(nil)
+	for range 5 {
+		a.Raise(Alarm{Kind: KindGap, Stream: "west/full", Text: "x"})
+	}
+	files := func() string {
+		data := a.data.(*memdisk.Disk)
+		return string(data.Read(data.Files()[0]))
+	}
+	if n := strings.Count(files(), "\n"); n != 1 {
+		t.Fatalf("%d are written down", n)
+	}
+	a.recent["gap west/full"].at = time.Now().Add(-2 * quietFor)
+	_ = a.deliver()
+	if got := files(); strings.Count(got, "\n") != 2 || !strings.Contains(got, `"more":3`) {
+		t.Errorf("then %s", got)
+	}
+}
+
+func TestServer_OneSilenceIsOne(t *testing.T) {
+	keyPEM, certPEM, _ := auditstream.NewKey("k")
+	k, _ := auditstream.ParseKey(keyPEM, certPEM)
+	s, err := New(Options{Name: "box", Data: memdisk.New(), State: memdisk.New(), Key: k, Limits: DefaultLimits(), Senders: []Sender{{"west", k.Cert(), []string{"west/full"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.streams["west/full"].last = time.Now().Add(-time.Hour)
+	for range 5 {
+		s.look()
+	}
+	if n := s.alarms.q.Lasting["silent west/full"].Kinds[KindSilent].Count; n != 1 {
+		t.Errorf("one silence is %d", n)
+	}
+}
+
 // What is refused for want of room does not use up the room for its alarms.
 func TestReview_AlarmsLeaveRoom(t *testing.T) {
 	keyPEM, certPEM, _ := auditstream.NewKey("k")

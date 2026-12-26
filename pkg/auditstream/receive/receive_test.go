@@ -224,6 +224,15 @@ func TestAlarms_WhatLasts(t *testing.T) {
 	want("the same again", step(time.Hour, KindGap, KindFork, KindSilent))
 	want("another break", step(time.Hour, KindRewritten), "west/full: rewritten")
 	want("the next day", func() []string { g := step(25 * time.Hour); slices.Sort(g); return g }(), "west/full: broken", "west/full: gap", "west/full: still silent")
+	if err := Looked(a.state, c.t.Add(-23*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	_ = step(0)
+	if !a.Lasts(classSilent, "west/full") {
+		t.Error("a look ends a silence")
+	}
+	a.Raise(Alarm{Kind: KindGap, Stream: "west/full", Text: "x"})
+	_ = a.deliver()
 	// It survives a restart.
 	a = newAlarms(&alarms{data: a.data, state: a.state, name: a.name, again: a.again, remind: a.remind, aDay: a.aDay, send: a.send, now: a.now, log: a.log})
 	if !a.Lasts(classGap, "west/full") || !a.End("west/full") || a.End("west/full") {

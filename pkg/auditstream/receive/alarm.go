@@ -266,7 +266,6 @@ func (a *alarms) End(stream string) bool {
 		return false
 	}
 	delete(a.q.Lasting, classSilent+" "+stream)
-	delete(a.recent, KindSilent+" "+stream)
 	return true
 }
 

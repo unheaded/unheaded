@@ -280,7 +280,7 @@ func TestBlank_Misses(t *testing.T) {
 		}{"the review's": {reviewed(secret), 0}, "our own": {tried(secret), 5}, "held out": {heldOut(secret), 1}, "held out again": {heldOutAgain(secret), 5}} {
 			m := misses(c.cases, blank)
 			t.Logf("%s, %s: %d of %d get through", road, list, len(m), len(c.cases))
-			if len(m) > c.known && road != "sudo in auditd" {
+			if len(m) > c.known {
 				for _, a := range m {
 					t.Errorf("%s: %q becomes %q", road, a, blank(slices.Clone(a)))
 				}
@@ -342,6 +342,14 @@ func TestBlank_NotUnderstood(t *testing.T) {
 	}
 	if got := Message("bob : (command continued) y:" + secret + " -x"); strings.Contains(got, secret) {
 		t.Errorf("the rest of a long line: %q", got)
+	}
+	for _, m := range []string{"(root) CMD (mysql -p" + secret + " db)", "root: Executing command [USER=root] [TTY=unknown] [CWD=/] [COMMAND=/usr/bin/mysql -p" + secret + "]", "the old one is glpat-abcd" + secret} {
+		if got := Message(m); strings.Contains(got, secret) || len(got) < 20 {
+			t.Errorf("%q is written as %q", m, got)
+		}
+	}
+	if got := Text(strings.Repeat("a ", maxRead)); !strings.HasPrefix(got, "[text of ") {
+		t.Errorf("a long text: %.40q", got)
 	}
 	deep := strings.Repeat("$(", 100) + strings.Repeat(")", 100)
 	if got := Script(deep); !strings.HasPrefix(got, "[script of ") {

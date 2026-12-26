@@ -428,6 +428,7 @@ func TestRowRecord_Withheld(t *testing.T) {
 	for what, details := range map[string]map[string]any{
 		"a key that names one": {"pin_secret": 12},
 		"a text":               {"reason": "--token hunter" + "2"},
+		"not read":             {"a": "b"},
 		"too long":             {"a": strings.Repeat("\"", 4000), "b": strings.Repeat("\"", 4000), "z": strings.Repeat("\"", 4000)},
 	} {
 		r := chain.RowOf(&audit.AuditEvent{ID: "e", Timestamp: time.Now(), Type: audit.EventTypeAuthorization, Severity: audit.SeverityInfo, Action: "x", Outcome: audit.OutcomeSuccess, Details: details}, 1<<20)
@@ -436,6 +437,9 @@ func TestRowRecord_Withheld(t *testing.T) {
 		}
 		if what == "too long" {
 			r.Details = `{"a":"` + strings.Repeat("x", auditstream.MaxLine) + `"}`
+		}
+		if what == "not read" {
+			r.Unreadable = "it is too long"
 		}
 		rec, err := rowRecord(r)
 		if err != nil || !strings.HasPrefix(string(rec.Data), `{"withheld":`) {
