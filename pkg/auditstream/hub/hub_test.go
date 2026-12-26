@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -847,6 +848,122 @@ func TestStream_DamagedSpool(t *testing.T) {
 	if r := w.box.verify(full, nil); r.Lines == 0 || r.Head.N == 0 {
 		t.Errorf("%+v", r)
 	}
+}
+
+// A new life of full brings nothing to the second stream twice.
+func TestStream_ANewLifeOfFull(t *testing.T) {
+	w := newWest(t)
+	w.orion.up()
+	w.up()
+	w.asked.more(10)
+	w.arrived(0, 10) // the box has none of them
+	if err := w.hub.Renew("test", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.asked.more(5)
+	w.arrived(0, 15)
+	// And the same where the program ends right after it.
+	w.down()
+	w.up()
+	w.asked.more(1)
+	w.arrived(0, 16)
+	w.box.up()
+	eventually(t, "the box", func() bool { return len(only(w.box.lines(full), "audit")) == 16 })
+	w.down()
+	if got := numbers(w.orion.lines(zhen)); !slices.Equal(got, upTo(16)) {
+		t.Errorf("orion has %v", got)
+	}
+	if got := numbers(only(w.box.lines(full), "audit")); !slices.Equal(got, upTo(16)) {
+		t.Errorf("the box has %v", got)
+	}
+}
+
+func TestReceiver_TwoSenders(t *testing.T) {
+	west, east := key(t), key(t)
+	b := newBox(t, west.Cert(), full)
+	opt := receive.Options{Name: "box", Data: b.data, State: b.state, Key: b.key, Limits: b.limits,
+		Senders: []receive.Sender{{Name: "west", Cert: west.Cert(), Streams: []string{full}}, {Name: "east", Cert: east.Cert(), Streams: []string{"east/full"}}}}
+	s, err := receive.New(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", b.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = s.Serve(ctx, l); close(done) }()
+	defer func() { cancel(); <-done }()
+	for _, c := range []struct {
+		k      *auditstream.Key
+		stream string
+		no     auditstream.Refusal
+	}{{west, full, ""}, {east, "east/full", ""}, {east, full, auditstream.NoBad}, {west, "east/full", auditstream.NoBad}} {
+		cl, err := dial(t, b, c.k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, err := cl.hello(c.stream, auditstream.NewLife()); err != nil || a.No != c.no {
+			t.Errorf("%s: %+v %v, want %q", c.stream, a, err, c.no)
+		}
+	}
+	opt.Senders[1].Cert = west.Cert()
+	if _, err := receive.New(opt); err == nil {
+		t.Error("two senders with one certificate")
+	}
+	opt.Senders[1] = receive.Sender{Name: "east", Cert: east.Cert(), Streams: []string{full}}
+	if _, err := receive.New(opt); err == nil {
+		t.Error("two senders of one stream")
+	}
+}
+
+// Whoever says nothing, before or after it has shown who it is, loses its place.
+func TestReceiver_SaysNothing(t *testing.T) {
+	k := key(t)
+	b := newBox(t, k.Cert(), full)
+	b.limits.Handshake = receive.Duration(300 * time.Millisecond)
+	b.limits.Idle = receive.Duration(300 * time.Millisecond)
+	b.up()
+	raw, err := net.Dial("tcp", b.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	_ = raw.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := raw.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a connection without a handshake stays: %v", err)
+	}
+	c, err := dial(t, b, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := c.hello(full, auditstream.NewLife()); err != nil || a.No != "" {
+		t.Fatal(a, err)
+	}
+	_ = c.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.c.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a stream that says nothing stays: %v", err)
+	}
+}
+
+func TestReceiver_DiskNearlyFull(t *testing.T) {
+	w := newWest(t)
+	w.exec.pad = strings.Repeat("x", 500)
+	w.box.data.SetSize(200000)
+	w.both()
+	w.exec.more(20)
+	w.arrived(20, 0)
+	time.Sleep(50 * time.Millisecond)
+	if k := w.box.kinds(); len(k) != 0 {
+		t.Fatalf("mails: %v", k)
+	}
+	used := uint64(0)
+	for _, f := range w.box.data.Files() {
+		used += uint64(len(w.box.data.Read(f)))
+	}
+	w.box.data.SetSize(used * 10 / 9)
+	eventually(t, "the mail", func() bool { return w.box.mailed("disk") })
 }
 
 // client speaks to a receiver by hand.

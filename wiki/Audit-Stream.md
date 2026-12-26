@@ -66,7 +66,7 @@ Blanked before a line is numbered: the patterns of `pkg/zhencapture`, the word a
 | `beat`, `farewell` | 1m, 10s | |
 | `textfile` | none | metrics for node_exporter |
 
-`/etc/audit-receiver/receiver.json` (`deploy/audit-receiver/receiver.json.example`), under `limits`: `silent` 5m, `restart` 10m, `max_away` 24h, `idle` 150s, `skew` 5m, `again_after` 6h, `mails_a_day` 20, `max_connections` 32, `max_file_bytes` 1 GiB, `max_day_bytes` 8 GiB a stream, `min_free_bytes` 1 GiB, `warn_used_percent` 80.
+`/etc/audit-receiver/receiver.json` (`deploy/audit-receiver/receiver.json.example`), under `limits`: `silent` 5m, `restart` 10m, `max_away` 24h, `idle` 150s, `handshake` 10s, `skew` 5m, `again_after` 6h, `mails_a_day` 20, `max_connections` 32, `max_file_bytes` 1 GiB, `max_day_bytes` 8 GiB a stream, `min_free_bytes` 1 GiB, `warn_used_percent` 80.
 
 Size, measured on west's own log on 2026-12-26: about 750 bytes a line, 0.58 of auditd's own size. A day beside some builds is about half a gigabyte; while several agents build, 50 to 85 commands a second, 3 to 5 GB a day at that rate, and more than 300 a second for minutes.
 

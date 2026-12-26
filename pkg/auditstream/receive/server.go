@@ -47,6 +47,7 @@ type Limits struct {
 	Restart   Duration `json:"restart"`     // the same after a goodbye of the program alone
 	MaxAway   Duration `json:"max_away"`    // and after one of the host
 	Idle      Duration `json:"idle"`        // a connection that says nothing for this long is over
+	Handshake Duration `json:"handshake"`   // until a connection has shown who it is and what it brings
 	Skew      Duration `json:"skew"`        // how far the sender's clock may be from ours
 	Again     Duration `json:"again_after"` // one mail of a kind and stream in this time
 	MailsADay int      `json:"mails_a_day"`
@@ -61,13 +62,13 @@ type Limits struct {
 func DefaultLimits() Limits {
 	return Limits{
 		Silent: Duration(5 * time.Minute), Restart: Duration(10 * time.Minute), MaxAway: Duration(24 * time.Hour),
-		Idle: Duration(150 * time.Second), Skew: Duration(5 * time.Minute), Again: Duration(6 * time.Hour),
+		Idle: Duration(150 * time.Second), Handshake: Duration(10 * time.Second), Skew: Duration(5 * time.Minute), Again: Duration(6 * time.Hour),
 		MailsADay: 20, MaxConns: 32, MaxFile: 1 << 30, MaxDay: 8 << 30, MinFree: 1 << 30, WarnUsed: 80,
 	}
 }
 
 func (l Limits) check() error {
-	if l.Silent <= 0 || l.Restart <= 0 || l.MaxAway <= 0 || l.Idle <= 0 || l.Skew <= 0 || l.Again <= 0 ||
+	if l.Silent <= 0 || l.Restart <= 0 || l.MaxAway <= 0 || l.Idle <= 0 || l.Handshake <= 0 || l.Skew <= 0 || l.Again <= 0 ||
 		l.MailsADay < 1 || l.MaxConns < 1 || l.MaxFile < 1 || l.MaxDay < 1 || l.WarnUsed < 1 || l.WarnUsed > 100 {
 		return errors.New("limits: every one of them has to be more than nothing")
 	}
@@ -78,12 +79,11 @@ func (l Limits) check() error {
 }
 
 const (
-	handshakeTime = 10 * time.Second
-	writeTime     = 30 * time.Second
-	batchBytes    = 1 << 20
-	perAddress    = 4
-	tickEvery     = 5 * time.Second
-	markEvery     = time.Minute
+	writeTime  = 30 * time.Second
+	batchBytes = 1 << 20
+	perAddress = 4
+	tickEvery  = 5 * time.Second
+	markEvery  = time.Minute
 	// SecondAfter: a connection that still brings lines this long after another
 	// one was turned away is not the dead one of the same sender.
 	SecondAfter = 5 * time.Second
@@ -233,7 +233,7 @@ func (s *Server) enter(a net.Addr) (release func(), ok bool) {
 func (s *Server) serve(ctx context.Context, c *tls.Conn, from string, release func()) {
 	defer func() { _ = c.Close() }()
 	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
-	_ = c.SetDeadline(time.Now().Add(handshakeTime))
+	_ = c.SetDeadline(time.Now().Add(time.Duration(s.opt.Limits.Handshake)))
 	if err := c.HandshakeContext(ctx); err != nil {
 		s.opt.Log(fmt.Sprintf("%s: no handshake: %v", from, err))
 		return

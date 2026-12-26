@@ -514,6 +514,79 @@ func TestStore_LivesADay(t *testing.T) {
 	}
 }
 
+// A goodbye somebody else signed changes nothing of what is expected.
+func TestStore_AFalseGoodbye(t *testing.T) {
+	s, said := testStore(t, memdisk.New(), memdisk.New())
+	k, c, err := auditstream.NewKey("thief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thief, err := auditstream.ParseKey(k, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, own := range []bool{false, true} {
+		if own {
+			s.cert = thief.Cert()
+		}
+		from := s.kept.Head
+		if from.Life == "" {
+			from.Life = auditstream.NewLife()
+		}
+		ls, h := lines(t, from, 1)
+		rec, err := thief.Goodbye("west/full", h, auditstream.WhyHost, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := h.Next("west/full", time.Now(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, no, err := s.append(append(ls, b)); err != nil || no != "" {
+			t.Fatal(no, err)
+		}
+		if own != (s.kept.Mode == away) || len(*said) != 1 || (*said)[0].Kind != KindBadLine {
+			t.Errorf("signed by its own %v: %q, %v", own, s.kept.Mode, *said)
+		}
+	}
+}
+
+// Rows of audit_events that a new life numbers again are no break of the Well's
+// chain; the same rows later in the life are.
+func TestStore_RowsNumberedAgain(t *testing.T) {
+	s, said := testStore(t, memdisk.New(), memdisk.New())
+	w := &well{}
+	a, b, c := rowLine(t, w.row(t, nil)).Record, rowLine(t, w.row(t, nil)).Record, rowLine(t, w.row(t, nil)).Record
+	put := func(recs ...auditstream.Record) {
+		t.Helper()
+		h := s.kept.Head
+		if recs[0].Source == auditstream.SourceStream {
+			h = auditstream.Head{Life: auditstream.NewLife()}
+		}
+		var raw [][]byte
+		for _, r := range recs {
+			l, next, err := h.Next("west/full", time.Now(), r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, h = append(raw, l), next
+		}
+		if _, no, err := s.append(raw); err != nil || no != "" {
+			t.Fatal(no, err)
+		}
+	}
+	first := auditstream.Own{Kind: auditstream.KindStart}.Record(time.Now())
+	put(first, a, b)
+	put(auditstream.Own{Kind: auditstream.KindStart, Before: &s.kept.Head, Again: 2}.Record(time.Now()), a, b, c)
+	if len(*said) != 1 || (*said)[0].Kind != KindBegins {
+		t.Errorf("%v", *said)
+	}
+	put(a)
+	if len(*said) != 2 || (*said)[1].Kind != KindRows {
+		t.Errorf("%v", *said)
+	}
+}
+
 func TestReadTold(t *testing.T) {
 	good := auditstream.Named{Stream: "west/full", Head: auditstream.Head{Life: auditstream.NewLife(), N: 3, Hash: strings.Repeat("a", 96)}}
 	b, _ := json.Marshal(good)

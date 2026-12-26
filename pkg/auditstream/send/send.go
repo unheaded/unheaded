@@ -30,7 +30,9 @@ type Sender struct {
 
 	// Wait is the pause after a connection that failed, doubled up to MaxWait.
 	Wait, MaxWait time.Duration
-	Dial          func(ctx context.Context, network, addr string) (net.Conn, error) // of a test
+	// Answer is how long the receiver may owe an answer; DefaultAnswer when 0.
+	Answer time.Duration
+	Dial   func(ctx context.Context, network, addr string) (net.Conn, error) // of a test
 
 	// Renew begins a new life of the stream; the spool's own when nil.
 	Renew func(why string, had *auditstream.Head) error
@@ -64,10 +66,12 @@ func (s *Sender) State() State {
 func (s *Sender) set(f func(*State)) { s.mu.Lock(); f(&s.state); s.mu.Unlock() }
 
 const (
-	dialTime   = 15 * time.Second
-	answerTime = 60 * time.Second // the receiver syncs a disk before it answers
-	window     = 4 << 20          // bytes sent and not acknowledged
-	chunk      = 256 << 10
+	dialTime = 15 * time.Second
+	// DefaultAnswer leaves the receiver time to sync its disk.
+	DefaultAnswer = 60 * time.Second
+	// Window is how many bytes may be sent and not acknowledged, and a chunk.
+	Window = 4 << 20
+	chunk  = 256 << 10
 )
 
 // Run sends until ctx ends.
@@ -77,6 +81,9 @@ func (s *Sender) Run(ctx context.Context) {
 	}
 	if s.MaxWait == 0 {
 		s.MaxWait = 30 * time.Second
+	}
+	if s.Answer == 0 {
+		s.Answer = DefaultAnswer
 	}
 	wait := s.Wait
 	for ctx.Err() == nil {
@@ -275,7 +282,7 @@ func (f *flight) waits() time.Duration {
 	return time.Since(f.since)
 }
 
-func (f *flight) full() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.bytes >= window }
+func (f *flight) full() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.bytes >= Window }
 
 // answers reads what the receiver says until it says no more.
 func (s *Sender) answers(r *bufio.Reader, f *flight) error {
@@ -292,7 +299,10 @@ func (s *Sender) answers(r *bufio.Reader, f *flight) error {
 			}
 			return auditstream.Refused{Why: a.No}
 		}
-		if err := errors.Join(f.ack(a), s.Spool.Ack(a.N)); err != nil {
+		if err := f.ack(a); err != nil {
+			return err // the spool must not hear of it: it forgets what it acknowledges
+		}
+		if err := s.Spool.Ack(a.N); err != nil {
 			return err
 		}
 		s.set(func(st *State) { st.LastAck = time.Now() })
@@ -319,7 +329,7 @@ func (s *Sender) write(ctx context.Context, c net.Conn, cur *spool.Cursor, f *fl
 			for _, r := range got {
 				b = append(b, r.Raw...)
 			}
-			_ = c.SetWriteDeadline(time.Now().Add(answerTime))
+			_ = c.SetWriteDeadline(time.Now().Add(s.Answer))
 			if _, err := c.Write(b); err != nil {
 				return err
 			}
@@ -333,7 +343,7 @@ func (s *Sender) write(ctx context.Context, c net.Conn, cur *spool.Cursor, f *fl
 		case <-grown:
 		case <-f.room:
 		case <-tick.C:
-			if w := f.waits(); w > answerTime {
+			if w := f.waits(); w > s.Answer {
 				return fmt.Errorf("no answer for %s", w.Round(time.Second))
 			}
 		}
