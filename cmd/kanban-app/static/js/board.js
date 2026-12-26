@@ -18,6 +18,7 @@ const Board = (function() {
         tasks: new Map(),           // taskId -> task object
         columns: ['backlog', 'in_progress', 'review', 'done'],
         isLoading: false,
+        loadAgain: false,           // something changed while loading
         lastUpdate: null,
         sortBy: 'priority',         // priority, progress, type, owner, updated, created, title
         filters: {
@@ -130,13 +131,18 @@ const Board = (function() {
 
     /**
      * Load tasks from the API
+     * @param {Object} options - quiet: no overlay and no notice (a refresh)
      * @returns {Promise}
      */
-    async function loadTasks() {
-        if (state.isLoading) return;
+    async function loadTasks({ quiet = false } = {}) {
+        if (state.isLoading) {
+            state.loadAgain = true;
+            return;
+        }
 
         state.isLoading = true;
-        showLoading(true);
+        state.loadAgain = false;
+        if (!quiet) showLoading(true);
 
         try {
             // The board is the union of the hand-made tasks (/api/v1/tasks,
@@ -182,17 +188,23 @@ const Board = (function() {
 
             state.lastUpdate = new Date();
 
-            if (source === 'tasks+timeline') {
+            if (source === 'tasks+timeline' && !quiet) {
                 showToast('info', 'Timeline Loaded', 'Kanban is tracking its own timeline');
             }
 
         } catch (error) {
+            // The cards on the page stay: they are the last ones known.
             console.error('[Board] Failed to load tasks:', error);
-            showToast('error', 'Failed to load tasks', error.message);
+            if (error.status === 503) {
+                window.dispatchEvent(new CustomEvent('board:state', { detail: { read_only: true, reason: 'read-only: ' + error.message } }));
+            }
+            if (!quiet) showToast('error', 'Failed to load tasks', error.message);
         } finally {
             state.isLoading = false;
             showLoading(false);
         }
+        // A change told while the answer was on its way may not be in it.
+        if (state.loadAgain) await loadTasks({ quiet: true });
     }
 
     /**
@@ -396,6 +408,33 @@ const Board = (function() {
     }
 
     /**
+     * Show the answer to this page's own save, unless the stream has brought
+     * a later change of the card meanwhile.
+     * @param {Object} task - Task as saved
+     */
+    function applySaved(task) {
+        const held = state.tasks.get(task.id);
+        if (held && new Date(held.updated_at) > new Date(task.updated_at)) return;
+        updateTask(task);
+    }
+
+    /**
+     * Show the card a refused save found (APIError 409).
+     * @param {Object} error - the APIError
+     * @returns {boolean} - whether it was one
+     */
+    function showFound(error) {
+        const now = error.status === 409 ? error.data?.task : null;
+        if (!now) return false;
+        if (error.data.reason === 'changed') {
+            updateTask(now);
+        } else {
+            removeTask(now.id);
+        }
+        return true;
+    }
+
+    /**
      * Remove a task from the board
      * @param {string} taskId - Task ID
      */
@@ -403,16 +442,13 @@ const Board = (function() {
         const task = state.tasks.get(taskId);
         if (!task) return;
 
+        state.tasks.delete(taskId);
+
         // Animate removal
         const card = document.querySelector(`[data-task-id="${taskId}"]`);
         if (card) {
             card.classList.add('deleting');
-            setTimeout(() => {
-                state.tasks.delete(taskId);
-                renderColumn(normalizeColumnStatus(task.status));
-            }, 300);
-        } else {
-            state.tasks.delete(taskId);
+            setTimeout(() => renderColumn(normalizeColumnStatus(task.status)), 300);
         }
     }
 
@@ -420,11 +456,11 @@ const Board = (function() {
      * Move a task to a different column
      * @param {string} taskId - Task ID
      * @param {string} newStatus - New status (frontend format)
-     * @returns {Promise}
+     * @returns {Promise<boolean>} - whether it was saved
      */
     async function moveTask(taskId, newStatus) {
         const task = state.tasks.get(taskId);
-        if (!task) return;
+        if (!task) return false;
 
         // Get old status in normalized format
         const oldNormalizedStatus = Cards.STATUS_MAP[task.status] || task.status;
@@ -440,8 +476,8 @@ const Board = (function() {
 
         try {
             // Update via API
-            const updatedTask = await API.tasks.move(taskId, apiStatus);
-            state.tasks.set(taskId, updatedTask);
+            const updatedTask = await API.tasks.move(taskId, apiStatus, task.updated_at);
+            applySaved(updatedTask);
 
             // Check if completed
             const completedStatuses = ['done'];
@@ -457,6 +493,7 @@ const Board = (function() {
             }
 
             showToast('success', 'Task moved', `Moved to ${Cards.STATUS_NAMES[newStatus] || newStatus}`);
+            return true;
 
         } catch (error) {
             console.error('[Board] Failed to move task:', error);
@@ -466,7 +503,13 @@ const Board = (function() {
             renderColumn(oldNormalizedStatus);
             renderColumn(newStatus);
 
-            showToast('error', 'Failed to move task', error.message);
+            if (showFound(error)) {
+                renderAllColumns();
+                showToast('warning', 'Not moved', error.message + '. The board shows it as it is now.');
+            } else {
+                showToast('error', 'Failed to move task', error.message);
+            }
+            return false;
         }
     }
 
@@ -583,9 +626,12 @@ const Board = (function() {
      */
     function handleTaskCreated(data) {
         const task = data.task || data;
+        if (state.isLoading) state.loadAgain = true;
         if (!state.tasks.has(task.id)) {
             addTask(task);
             showToast('info', 'New task', task.title);
+        } else {
+            handleTaskUpdated(data);
         }
     }
 
@@ -596,8 +642,11 @@ const Board = (function() {
     function handleTaskUpdated(data) {
         const task = data.task || data;
         const existingTask = state.tasks.get(task.id);
+        if (state.isLoading) state.loadAgain = true;
 
-        if (existingTask) {
+        if (!existingTask) {
+            addTask(task);
+        } else {
             // Check if this is a meaningful update
             const hasChanges = JSON.stringify(existingTask) !== JSON.stringify(task);
             if (hasChanges) {
@@ -623,6 +672,7 @@ const Board = (function() {
      */
     function handleTaskDeleted(data) {
         const taskId = data.task_id || data.id;
+        if (state.isLoading) state.loadAgain = true;
         if (taskId && state.tasks.has(taskId)) {
             removeTask(taskId);
         }
@@ -661,6 +711,8 @@ const Board = (function() {
         loadTasks,
         addTask,
         updateTask,
+        applySaved,
+        showFound,
         removeTask,
         moveTask,
         getTask,

@@ -61,6 +61,7 @@ const App = (function() {
     // Current state
     let currentTask = null;
     let isEditMode = false;
+    let formStart = null; // the edit form as it was filled from currentTask
 
     /**
      * Initialize the application
@@ -176,6 +177,15 @@ const App = (function() {
         window.addEventListener('task:move', (e) => handleTaskMove(e.detail));
         window.addEventListener('task:update', (e) => handleInlineUpdate(e.detail));
         window.addEventListener('task:review', (e) => handleReviewAction(e.detail));
+
+        // Read-only or not, as the server says it (GET /tasks, the stream)
+        window.addEventListener('board:state', (e) => showBoardState(e.detail));
+
+        // The open card changed: show it as it is now
+        document.getElementById('detailReload')?.addEventListener('click', () => {
+            const now = currentTask && Board.getTask(currentTask.id);
+            if (now) openDetailModal(now);
+        });
     }
 
     /**
@@ -194,6 +204,24 @@ const App = (function() {
         WebSocketClient.on('task.created', Board.handleTaskCreated);
         WebSocketClient.on('task.updated', Board.handleTaskUpdated);
         WebSocketClient.on('task.deleted', Board.handleTaskDeleted);
+        ['task.created', 'task.updated', 'task.deleted', 'board.reload'].forEach(type => {
+            WebSocketClient.on(type, (data) => {
+                noteOpenCard(type, data);
+                window.dispatchEvent(new CustomEvent('board:changed'));
+            });
+        });
+
+        // Many changes at once, or one this page missed: read the board again
+        WebSocketClient.on('board.reload', () => Board.loadTasks({ quiet: true }));
+        WebSocketClient.on('board.state', showBoardState);
+
+        // The stream starts with the cards. After a break they may hold what
+        // the page missed; the first time, init loads the board itself.
+        let opened = false;
+        WebSocketClient.on('tasks.loaded', () => {
+            if (opened) Board.loadTasks({ quiet: true });
+            opened = true;
+        });
 
         // Timeline event handlers - THE META MOMENT
         WebSocketClient.on('timeline.updates', handleTimelineUpdates);
@@ -291,6 +319,35 @@ const App = (function() {
         }
     }
 
+    /**
+     * Say that the board is read-only, or that it no longer is
+     * @param {Object} board - read_only, reason, as_of
+     */
+    function showBoardState(board) {
+        const banner = document.getElementById('boardState');
+        if (!banner || !board) return;
+        banner.hidden = !board.read_only;
+        banner.textContent = board.read_only ? (board.reason || 'read-only') +
+            (board.as_of ? '. Cards as of ' + new Date(board.as_of).toLocaleTimeString() + '.' : '.') : '';
+    }
+
+    /**
+     * Say in an open detail view that its card has changed. The view itself
+     * stays as it was read: what is handed to Zhen there is that text.
+     * @param {string} type - stream event
+     * @param {Object} data - the card
+     */
+    function noteOpenCard(type, data) {
+        const card = data?.task || data;
+        if (!currentTask || !card || card.id !== currentTask.id || card.updated_at === currentTask.updated_at ||
+            !elements.taskDetailModal?.classList.contains('active')) return;
+        const gone = type === 'task.deleted';
+        document.getElementById('detailNoticeText').textContent = gone ?
+            'This card is no longer on the board.' : 'This card changed after you opened it.';
+        document.getElementById('detailReload').hidden = gone;
+        document.getElementById('detailNotice').hidden = false;
+    }
+
     // Track previous connection state for notifications
     let previousConnectionState = null;
 
@@ -376,6 +433,8 @@ const App = (function() {
     function openNewTaskModal() {
         isEditMode = false;
         currentTask = null;
+        formStart = null;
+        showFormNotice([]);
 
         // Reset form
         elements.taskForm.reset();
@@ -409,7 +468,39 @@ const App = (function() {
 
         // Close detail modal if open
         closeDetailModal();
+        showFormNotice([]);
+        fillForm(task);
 
+        // Update modal title and button
+        elements.modalTitle.textContent = 'Edit Task';
+        elements.modalSubmit.textContent = 'Save Changes';
+
+        // Show modal
+        elements.taskModal.classList.add('active');
+        elements.taskTitle.focus();
+    }
+
+    // The form's fields: the update's key, the element, the name in a notice
+    function formFields() {
+        return [
+            ['title', elements.taskTitle, 'Title'],
+            ['description', elements.taskDescription, 'Description'],
+            ['type', elements.taskType, 'Type'],
+            ['status', elements.taskStatus, 'Status'],
+            ['assignee', elements.taskAssignee, 'Owner'],
+            ['progress', elements.taskProgress, 'Progress']
+        ];
+    }
+
+    function readForm() {
+        return Object.fromEntries(formFields().map(([key, el]) => [key, el.value]));
+    }
+
+    /**
+     * Fill the edit form from a card, and remember what it held
+     * @param {Object} task - Task to edit
+     */
+    function fillForm(task) {
         // Normalize status for form
         const normalizedStatus = Cards.STATUS_MAP[task.status] || task.status;
 
@@ -429,14 +520,62 @@ const App = (function() {
             guidInput.value = task.guid;
             guidGroup.hidden = false;
         }
+        formStart = readForm();
+    }
 
-        // Update modal title and button
-        elements.modalTitle.textContent = 'Edit Task';
-        elements.modalSubmit.textContent = 'Save Changes';
+    /**
+     * Show lines above the form's buttons; none hides them
+     * @param {Array<string>} lines
+     */
+    function showFormNotice(lines) {
+        const notice = document.getElementById('taskNotice');
+        if (!notice) return;
+        notice.textContent = lines.join('\n');
+        notice.hidden = lines.length === 0;
+    }
 
-        // Show modal
-        elements.taskModal.classList.add('active');
-        elements.taskTitle.focus();
+    /**
+     * Somebody else changed the card under the form. What the person typed
+     * stays in the form, every other field becomes what the card holds now,
+     * and the next save is made on that card.
+     * @param {Object} now - the card as it is
+     */
+    function keepTypedOn(now) {
+        const typed = readForm();
+        const before = formStart;
+        fillForm(now);
+        currentTask = now;
+        const lines = ['Someone else changed this card while you edited it. Nothing was saved, and what you typed is still here; the other fields show the card as it is now.'];
+        formFields().forEach(([key, el, name]) => {
+            if (typed[key] === before[key]) return;
+            if (formStart[key] !== before[key]) lines.push(`${name} is now: ${formStart[key] || '(empty)'}`);
+            el.value = typed[key];
+        });
+        lines.push('Save again to put your changes on it.');
+        showFormNotice(lines);
+    }
+
+    /**
+     * Whether a refused save says the card is no longer on the board. The
+     * timeline's cards (tl-*) never were in the Well: a 404 is all they get.
+     */
+    function isGone(error, id) {
+        return error.status === 409 || (error.status === 404 && !String(id).startsWith('tl-'));
+    }
+
+    /**
+     * The card under the form is gone. The form stays, to be saved as a new
+     * card or cancelled.
+     * @param {string} how - deleted or archived
+     */
+    function keepTypedAsNew(how) {
+        isEditMode = false;
+        currentTask = null;
+        formStart = null;
+        const guidGroup = document.getElementById('guidGroup');
+        if (guidGroup) guidGroup.hidden = true;
+        elements.modalTitle.textContent = 'New Task';
+        showFormNotice([`Someone else ${how} this card while you edited it. Nothing was saved, and what you typed is still here: save it as a new card, or cancel.`]);
     }
 
     /**
@@ -447,6 +586,8 @@ const App = (function() {
         elements.taskForm.reset();
         currentTask = null;
         isEditMode = false;
+        formStart = null;
+        showFormNotice([]);
     }
 
     /**
@@ -475,7 +616,7 @@ const App = (function() {
         // Disable form during submission and show loading state
         elements.modalSubmit.disabled = true;
         elements.modalCancel.disabled = true;
-        const originalText = elements.modalSubmit.textContent;
+        let label = elements.modalSubmit.textContent;
         elements.modalSubmit.textContent = isEditMode ? 'Saving...' : 'Creating...';
         elements.modalSubmit.classList.add('loading');
 
@@ -483,10 +624,14 @@ const App = (function() {
             let task;
 
             if (isEditMode && currentTask) {
-                // Update existing task
-                task = await API.tasks.update(currentTask.id, taskData);
-                Board.updateTask(task);
-                Board.showToast('success', 'Task updated', task.title);
+                // Only what the person changed, on the card they saw
+                const typed = readForm();
+                const changes = Object.fromEntries(Object.entries(taskData).filter(([key]) => typed[key] !== formStart[key]));
+                if (Object.keys(changes).length > 0) {
+                    task = await API.tasks.update(currentTask.id, changes, currentTask.updated_at);
+                    Board.applySaved(task);
+                    Board.showToast('success', 'Task updated', task.title);
+                }
             } else {
                 // Create new task
                 task = await API.tasks.create(taskData);
@@ -498,13 +643,20 @@ const App = (function() {
 
         } catch (error) {
             console.error('[App] Task submission failed:', error);
-            const errorMsg = error.message || 'An unexpected error occurred';
-            Board.showToast('error', 'Operation failed', errorMsg);
             // Keep modal open on error so user can retry
+            if (isEditMode && Board.showFound(error) && error.data.reason === 'changed') {
+                keepTypedOn(error.data.task);
+            } else if (isEditMode && isGone(error, currentTask.id)) {
+                if (error.status === 404) Board.removeTask(currentTask.id);
+                keepTypedAsNew(error.data?.reason || 'deleted');
+                label = 'Save as New Card';
+            } else {
+                Board.showToast('error', 'Not saved', error.message || 'An unexpected error occurred');
+            }
         } finally {
             elements.modalSubmit.disabled = false;
             elements.modalCancel.disabled = false;
-            elements.modalSubmit.textContent = originalText;
+            elements.modalSubmit.textContent = label;
             elements.modalSubmit.classList.remove('loading');
         }
     }
@@ -519,6 +671,8 @@ const App = (function() {
      */
     function openDetailModal(task) {
         currentTask = task;
+        const notice = document.getElementById('detailNotice');
+        if (notice) notice.hidden = true;
 
         // Normalize the task
         const normalized = Cards.normalizeTask(task);
@@ -660,7 +814,15 @@ const App = (function() {
     function openDeleteModal(task) {
         currentTask = task;
         elements.deleteTaskTitle.textContent = task.title;
+        showDeleteNotice('');
         elements.deleteModal.classList.add('active');
+    }
+
+    function showDeleteNotice(text) {
+        const notice = document.getElementById('deleteNotice');
+        if (!notice) return;
+        notice.textContent = text;
+        notice.hidden = !text;
     }
 
     /**
@@ -685,16 +847,26 @@ const App = (function() {
         elements.deleteConfirm.classList.add('loading');
 
         try {
-            await API.tasks.delete(taskId);
+            await API.tasks.delete(taskId, currentTask.updated_at);
             Board.removeTask(taskId);
             Board.showToast('success', 'Task deleted', taskTitle);
             closeDeleteModal();
 
         } catch (error) {
             console.error('[App] Delete failed:', error);
-            const errorMsg = error.message || 'Could not delete task';
-            Board.showToast('error', 'Delete failed', errorMsg);
             // Keep modal open on error
+            if (Board.showFound(error) && error.data.reason === 'changed') {
+                currentTask = error.data.task;
+                elements.deleteTaskTitle.textContent = currentTask.title;
+                showDeleteNotice('Someone else changed this card since you opened it, and nothing was deleted. It is now in ' +
+                    `${Cards.STATUS_NAMES[currentTask.status] || currentTask.status}, owner ${currentTask.owner || 'nobody'}. Delete it as it is now?`);
+            } else if (isGone(error, taskId)) {
+                Board.removeTask(taskId);
+                Board.showToast('info', 'Already gone', `${taskTitle}: ${error.data?.reason || 'deleted'} by someone else`);
+                closeDeleteModal();
+            } else {
+                Board.showToast('error', 'Delete failed', error.message || 'Could not delete task');
+            }
         } finally {
             elements.deleteConfirm.disabled = false;
             elements.deleteCancel.disabled = false;
@@ -745,11 +917,12 @@ const App = (function() {
                     const updatedTask = await API.tasks.update(task.id, {
                         status: 'in_progress',
                         description: (task.description || '') + '\n\n[Changes requested ' + new Date().toISOString().slice(0, 10) + ']'
-                    });
-                    Board.updateTask(updatedTask);
+                    }, task.updated_at);
+                    Board.applySaved(updatedTask);
                     Board.showToast('info', 'Changes requested', 'Moved back to In Progress. No one is notified yet.');
                 } catch (error) {
                     console.error('[App] Failed to request changes:', error);
+                    Board.showFound(error);
                     Board.showToast('error', 'Failed to request changes', error.message);
                 }
                 return;
@@ -758,8 +931,9 @@ const App = (function() {
         }
 
         // Move task to new status
-        await Board.moveTask(task.id, newStatus);
-        Board.showToast('success', 'Review action completed', successMessage);
+        if (await Board.moveTask(task.id, newStatus)) {
+            Board.showToast('success', 'Review action completed', successMessage);
+        }
     }
     async function handleTaskMove(detail) {
         const { taskId, newStatus } = detail;
@@ -772,18 +946,19 @@ const App = (function() {
 
     /**
      * Handle inline task update
-     * @param {Object} detail - Update details (taskId, updates, cardElement)
+     * @param {Object} detail - Update details (taskId, updates, seen, cardElement)
      */
     async function handleInlineUpdate(detail) {
-        const { taskId, updates } = detail;
+        const { taskId, updates, seen } = detail;
 
         try {
-            const updatedTask = await API.tasks.update(taskId, updates);
-            Board.updateTask(updatedTask);
+            const updatedTask = await API.tasks.update(taskId, updates, seen);
+            Board.applySaved(updatedTask);
             Board.showToast('success', 'Task updated');
         } catch (error) {
             console.error('[App] Inline update failed:', error);
-            Board.showToast('error', 'Update failed', error.message);
+            Board.showFound(error);
+            Board.showToast('error', 'Update failed', `${error.message}. You typed: ${Object.values(updates).join(', ')}`);
             // Refresh the column to restore original state
             const task = Board.getTask(taskId);
             if (task) {

@@ -140,18 +140,75 @@ func (g *wellGate) GetTask(id string) (*Task, error) {
 	return nil, errWellUnavailable
 }
 
-func (g *wellGate) SaveTask(task *Task) error {
+func (g *wellGate) CreateTask(task *Task) (*Task, error) {
 	if st := g.store(); st != nil {
-		return st.SaveTask(task)
+		return st.CreateTask(task)
+	}
+	return nil, errWellUnavailable
+}
+
+func (g *wellGate) ChangeTask(id string, seen time.Time, c database.CardChange) (*Task, error) {
+	if st := g.store(); st != nil {
+		return st.ChangeTask(id, seen, c)
+	}
+	return nil, errWellUnavailable
+}
+
+func (g *wellGate) DeleteTask(id string, seen time.Time) error {
+	if st := g.store(); st != nil {
+		return st.DeleteTask(id, seen)
 	}
 	return errWellUnavailable
 }
 
-func (g *wellGate) DeleteTask(id string) error {
-	if st := g.store(); st != nil {
-		return st.DeleteTask(id)
+// Digest implements digester.
+func (g *wellGate) Digest(ctx context.Context) (string, error) {
+	st := g.store()
+	if st == nil {
+		return "", errWellUnavailable
 	}
-	return errWellUnavailable
+	if d, ok := st.(digester); ok {
+		return d.Digest(ctx)
+	}
+	return "", errNoDigest
+}
+
+func (g *wellGate) archive() (archiveStore, error) {
+	st := g.store()
+	if st == nil {
+		return nil, errWellUnavailable
+	}
+	if a, ok := st.(archiveStore); ok {
+		return a, nil
+	}
+	return nil, errNoArchive
+}
+
+// GetDeletedTasks implements archiveStore.
+func (g *wellGate) GetDeletedTasks() ([]Task, error) {
+	a, err := g.archive()
+	if err != nil {
+		return nil, err
+	}
+	return a.GetDeletedTasks()
+}
+
+// GetArchivedTasks implements archiveStore.
+func (g *wellGate) GetArchivedTasks() ([]Task, error) {
+	a, err := g.archive()
+	if err != nil {
+		return nil, err
+	}
+	return a.GetArchivedTasks()
+}
+
+// RestoreTask implements archiveStore.
+func (g *wellGate) RestoreTask(id string, seen time.Time) (*Task, error) {
+	a, err := g.archive()
+	if err != nil {
+		return nil, err
+	}
+	return a.RestoreTask(id, seen)
 }
 
 func (g *wellGate) TaskCount() (int, error) {

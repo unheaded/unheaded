@@ -10,6 +10,7 @@
     'use strict';
 
     var currentArchiveTab = 'deleted';
+    var refreshTimer = null;
 
     document.addEventListener('DOMContentLoaded', function() {
         // Archive toggle button
@@ -23,8 +24,12 @@
             });
         }
 
-        // Auto-refresh archive list every 3s while visible
-        setInterval(refreshArchiveIfVisible, 3000);
+        // The list is read again when the board's stream says a card changed
+        // (app.js), not on a timer: each read asks the Well.
+        window.addEventListener('board:changed', function() {
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(refreshArchiveIfVisible, 500);
+        });
 
         // Tab buttons
         const tabs = {
@@ -75,6 +80,7 @@
             else url = 'api/v1/tasks/completed';
 
             var resp = await fetch(url);
+            if (!resp.ok) throw new Error('the list could not be read (' + resp.status + ')');
             var data = await resp.json();
             var tasks = data.tasks || [];
 
@@ -133,7 +139,7 @@
                     var restoreBtn = document.createElement('button');
                     restoreBtn.className = 'archive-restore-btn';
                     restoreBtn.textContent = 'Restore';
-                    restoreBtn.addEventListener('click', function() { restoreTask(t.id); });
+                    restoreBtn.addEventListener('click', function() { restoreTask(t.id, t.updated_at); });
                     actions.appendChild(restoreBtn);
                 }
 
@@ -150,11 +156,15 @@
         }
     }
 
-    async function restoreTask(id) {
+    async function restoreTask(id, seen) {
         try {
-            await fetch('api/v1/tasks/' + id + '/restore', { method: 'POST' });
+            var resp = await fetch('api/v1/tasks/' + encodeURIComponent(id) + '/restore?updated_at=' + encodeURIComponent(seen), { method: 'POST' });
+            if (!resp.ok) {
+                var body = await resp.json().catch(function() { return {}; });
+                throw new Error(body.error || 'refused (' + resp.status + ')');
+            }
             if (window.Board) Board.showToast('success', 'Task restored', id);
-            loadArchive('deleted');
+            loadArchive(currentArchiveTab);
         } catch (e) {
             if (window.Board) Board.showToast('error', 'Restore failed', e.message);
         }

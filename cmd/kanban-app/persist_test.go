@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"unheaded/pkg/database"
 	"unheaded/pkg/wotan-client/mock"
 )
 
@@ -22,8 +23,14 @@ type failingStore struct{ stubStore }
 
 var errDiskFull = errors.New("disk full")
 
-func (*failingStore) SaveTask(*Task) error    { return errDiskFull }
-func (*failingStore) DeleteTask(string) error { return errDiskFull }
+func (*failingStore) CreateTask(*Task) (*Task, error) { return nil, errDiskFull }
+func (*failingStore) ChangeTask(string, time.Time, database.CardChange) (*Task, error) {
+	return nil, errDiskFull
+}
+func (*failingStore) DeleteTask(string, time.Time) error { return errDiskFull }
+
+// seenThen is a query naming the card as storeBackedServer's board has it.
+const seenThen = "updated_at=2026-12-01T10:00:00.123456Z"
 
 func storeBackedServer(t *testing.T, store TaskStore) *Server {
 	t.Helper()
@@ -31,7 +38,12 @@ func storeBackedServer(t *testing.T, store TaskStore) *Server {
 	if err != nil {
 		t.Fatalf("create task manager: %v", err)
 	}
-	tm.addTask(createTestTask("existing"))
+	existing := createTestTask("existing")
+	existing.UpdatedAt = time.Date(2026, 12, 1, 10, 0, 0, 123456000, time.UTC)
+	tm.addTask(existing)
+	if st, ok := store.(*stubStore); ok {
+		st.tasks = append(st.tasks, *existing)
+	}
 	return &Server{taskManager: tm, store: store, sseClients: make(map[chan []byte]bool)}
 }
 
@@ -53,11 +65,11 @@ func TestTaskManagerWrites_StoreFailureIsNotSuccess(t *testing.T) {
 			func(tm *TaskManager) bool { return !tm.taskExists("new-card") }},
 		{"update", http.MethodPut, "/api/v1/tasks", update,
 			func(tm *TaskManager) bool { return tm.getTask("existing").Title != "changed" }},
-		{"delete", http.MethodDelete, "/api/v1/tasks?id=existing", nil,
+		{"delete", http.MethodDelete, "/api/v1/tasks?id=existing&" + seenThen, nil,
 			func(tm *TaskManager) bool { return tm.taskExists("existing") }},
-		{"patch by id", http.MethodPut, "/api/v1/tasks/existing", []byte(`{"title":"changed"}`),
+		{"patch by id", http.MethodPut, "/api/v1/tasks/existing", []byte(`{"title":"changed","updated_at":"2026-12-01T10:00:00.123456Z"}`),
 			func(tm *TaskManager) bool { return tm.getTask("existing").Title != "changed" }},
-		{"delete by id", http.MethodDelete, "/api/v1/tasks/existing", nil,
+		{"delete by id", http.MethodDelete, "/api/v1/tasks/existing?" + seenThen, nil,
 			func(tm *TaskManager) bool { return tm.taskExists("existing") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -123,7 +135,7 @@ func TestTaskManagerInitialize_BrokenStoreIsReadOnly(t *testing.T) {
 			defer tm.Close()
 			// As main builds it: the server holds the same store.
 			s := NewServerWithTaskManager(Config{}, tm, tc.store)
-			body, _ := json.Marshal(Task{ID: "ms-phase0", Title: "edited", Status: "done"})
+			body, _ := json.Marshal(Task{ID: "ms-phase0", Title: "edited", Status: "done", UpdatedAt: time.Now()})
 			w := httptest.NewRecorder()
 			s.handleTasks(w, httptest.NewRequest(http.MethodPut, "/api/v1/tasks", bytes.NewReader(body)))
 			if w.Code != tc.want {
@@ -138,8 +150,8 @@ func TestTaskManagerUpdate_KeepsCreatedAt(t *testing.T) {
 	s := storeBackedServer(t, &stubStore{})
 	created := s.taskManager.getTask("existing").CreatedAt
 	for _, body := range []string{
-		`{"id":"existing","title":"t","status":"todo"}`,
-		`{"id":"existing","title":"t","status":"todo","created_at":"2001-01-01T00:00:00Z"}`,
+		`{"id":"existing","title":"t","status":"todo","updated_at":"2026-12-01T10:00:00.123456Z"}`,
+		`{"id":"existing","title":"t","status":"todo","updated_at":"2026-12-01T10:00:00.123456Z","created_at":"2001-01-01T00:00:00Z"}`,
 	} {
 		w := httptest.NewRecorder()
 		s.handleTasks(w, httptest.NewRequest(http.MethodPut, "/api/v1/tasks", bytes.NewReader([]byte(body))))

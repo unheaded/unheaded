@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+//
+// The page when somebody else has changed the card under it, run by
+// board_writers_ui_test.go: node board_writers.cjs <static/js directory>.
+// api.js, cards.js, board.js and app.js run as they are, on a stand-in for
+// the document and a server written here.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+class Element {
+    constructor() {
+        this.value = ''; this.textContent = ''; this.innerHTML = ''; this.hidden = false; this.disabled = false;
+        this.dataset = {}; this.style = {}; this.on = {}; this.classes = new Set();
+        this.classList = {
+            add: c => this.classes.add(c), remove: (...cs) => cs.forEach(c => this.classes.delete(c)),
+            contains: c => this.classes.has(c), toggle: c => !this.classes.delete(c) && !!this.classes.add(c)
+        };
+    }
+    addEventListener(type, f) { (this.on[type] ||= []).push(f); }
+    async fire(type) { for (const f of this.on[type] || []) await f({ preventDefault() {}, target: this }); }
+    querySelector() { return new Element(); }
+    querySelectorAll() { return []; }
+    appendChild() {} replaceWith() {} remove() {} focus() {} reset() {}
+}
+
+async function page() {
+    const els = {};
+    const el = id => (els[id] ||= new Element());
+    const win = new Element();
+    win.dispatchEvent = e => (win.on[e.type] || []).forEach(f => f(e));
+    const doc = new Element();
+    Object.assign(doc, { getElementById: el, createElement: () => new Element(), baseURI: 'http://board.test/', querySelector: () => null });
+    const stream = {};
+    const server = { cards: new Map(), asked: [], answer: null, board: { read_only: false } };
+    const json = (status, body) => ({
+        ok: status < 400, status, headers: { get: () => 'application/json' }, json: async () => structuredClone(body)
+    });
+    server.json = json;
+    const fetch = async (url, o = {}) => {
+        const u = new URL(url, doc.baseURI);
+        const method = o.method || 'GET';
+        const body = o.body ? JSON.parse(o.body) : null;
+        if (method === 'GET' && u.pathname === '/api/v1/tasks') {
+            if (server.answer) return server.answer(method, u, body);
+            return json(200, { tasks: [...server.cards.values()], count: server.cards.size, board: server.board });
+        }
+        if (method === 'GET') return json(200, { tasks: [] });
+        server.asked.push({ method, path: u.pathname, seen: body ? body.updated_at : u.searchParams.get('updated_at'), body });
+        if (server.answer) return server.answer(method, u, body);
+        // The server's rule: the card as it was seen, or 409.
+        if (method === 'POST') {
+            const made = { ...body, updated_at: 'v1' };
+            server.cards.set(body.id, made);
+            return json(201, { task: made });
+        }
+        const id = decodeURIComponent(u.pathname.split('/').pop());
+        const now = server.cards.get(id);
+        if (!now) return json(404, {});
+        if (now.deleted_at || now.updated_at !== server.asked.at(-1).seen) {
+            return json(409, { error: 'nothing was saved', reason: now.deleted_at ? 'deleted' : 'changed', task: now });
+        }
+        if (method === 'DELETE') { server.cards.delete(id); return json(200, {}); }
+        const { id: _i, updated_at: _u, ...changes } = body;
+        const saved = { ...now, ...changes, updated_at: now.updated_at + '+' };
+        server.cards.set(id, saved);
+        return json(200, { task: saved });
+    };
+    const ctx = vm.createContext({
+        window: win, document: doc, fetch, URL, AbortController, structuredClone,
+        console: { log() {}, warn() {}, error() {} },
+        CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o?.detail; } },
+        setTimeout: f => { setImmediate(f); return 0; }, clearTimeout() {}, requestAnimationFrame() {}, setInterval() {}, clearInterval() {},
+        WebSocketClient: {
+            ConnectionState: {}, connect: async () => {}, onStatusChange() {},
+            on: (type, f) => (stream[type] ||= []).push(f)
+        }
+    });
+    const dir = process.argv[2];
+    // One script scope, as the page's <script> tags share one.
+    vm.runInContext(['api.js', 'cards.js', 'board.js', 'app.js'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), ctx);
+    const p = {
+        el, server, win, Board: win.Board,
+        send: async (type, data) => { for (const f of stream[type] || []) await f(data); },
+        edit: card => win.dispatchEvent({ type: 'task:edit', detail: { task: { ...card } } }),
+        save: () => el('taskForm').fire('submit'),
+        toasts: []
+    };
+    p.start = async () => { await win.App.init(); };
+    const container = el('toastContainer');
+    container.appendChild = t => p.toasts.push(t.innerHTML);
+    return p;
+}
+
+const card = (id, more) => ({ id, title: 'title', description: 'text', status: 'todo', type: 'runbook', owner: 'stevie', progress: 5, updated_at: 'v1', ...more });
+const tests = {};
+
+tests['a save sends what the person changed, and the card they saw'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.edit(p.server.cards.get('a'));
+    p.el('taskDescription').value = 'mine';
+    await p.save();
+    assert.deepEqual(p.server.asked, [{ method: 'PUT', path: '/api/v1/tasks/a', seen: 'v1', body: { id: 'a', updated_at: 'v1', description: 'mine' } }]);
+    assert.equal(p.Board.getTask('a').description, 'mine');
+    assert.ok(!p.el('taskModal').classList.contains('active'));
+    // Nothing changed: nothing sent.
+    p.edit(p.server.cards.get('a'));
+    await p.save();
+    assert.equal(p.server.asked.length, 1);
+};
+
+tests['a card changed under the form: nothing typed is lost, and a second save goes on top'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.edit(p.server.cards.get('a'));
+    p.el('taskDescription').value = 'a long text I typed ';
+    p.server.cards.set('a', card('a', { status: 'in-progress', description: 'theirs', owner: 'zhen', updated_at: 'v2' }));
+    await p.save();
+    assert.ok(p.el('taskModal').classList.contains('active'), 'the form stays open');
+    assert.equal(p.el('taskDescription').value, 'a long text I typed ');
+    assert.equal(p.el('taskAssignee').value, 'zhen', 'an untouched field shows the card as it is');
+    assert.equal(p.el('taskStatus').value, 'in_progress');
+    assert.ok(!p.el('taskNotice').hidden);
+    assert.match(p.el('taskNotice').textContent, /Description is now: theirs/);
+    assert.equal(p.Board.getTask('a').status, 'in-progress', 'the board shows it too');
+    await p.save();
+    const now = p.server.cards.get('a');
+    assert.deepEqual([now.description, now.status, now.owner], ['a long text I typed', 'in-progress', 'zhen']);
+    assert.deepEqual(p.server.asked.at(-1).body, { id: 'a', updated_at: 'v2', description: 'a long text I typed' });
+};
+
+tests['a card deleted under the form: the text can be saved as a new card'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.edit(p.server.cards.get('a'));
+    p.el('taskTitle').value = 'my title';
+    p.server.cards.set('a', card('a', { deleted_at: 'x', updated_at: 'v2' }));
+    await p.save();
+    assert.ok(p.el('taskModal').classList.contains('active'));
+    assert.equal(p.el('taskTitle').value, 'my title');
+    assert.match(p.el('taskNotice').textContent, /deleted/);
+    assert.equal(p.el('modalSubmit').textContent, 'Save as New Card');
+    assert.equal(p.Board.getTask('a'), undefined);
+    await p.save();
+    assert.equal(p.server.asked.at(-1).method, 'POST');
+    assert.notEqual(p.server.asked.at(-1).body.id, 'a');
+    assert.equal(p.server.asked.at(-1).body.title, 'my title');
+};
+
+tests['a save whose answer was lost is not a conflict'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.edit(p.server.cards.get('a'));
+    p.el('taskProgress').value = '0';
+    p.server.answer = () => {
+        p.server.answer = null;
+        p.server.cards.set('a', card('a', { progress: undefined, updated_at: 'v2' }));
+        throw new Error('connection reset');
+    };
+    await p.save();
+    assert.equal(p.server.asked.length, 2);
+    assert.ok(!p.el('taskModal').classList.contains('active'), 'saved, and closed');
+};
+
+tests['read-only: the form stays, the banner says so'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    assert.ok(p.el('boardState').hidden);
+    await p.send('board.state', { read_only: true, reason: 'read-only: the Well does not answer', as_of: '2026-12-26T01:00:00Z' });
+    assert.ok(!p.el('boardState').hidden);
+    assert.match(p.el('boardState').textContent, /read-only.*Cards as of/);
+    p.edit(p.server.cards.get('a'));
+    p.el('taskTitle').value = 'kept';
+    p.server.answer = () => p.server.json(503, { error: 'read-only: the Well does not answer', read_only: true });
+    await p.save();
+    assert.ok(p.el('taskModal').classList.contains('active'));
+    assert.equal(p.el('taskTitle').value, 'kept');
+    // A reload that fails keeps the cards on the page.
+    await p.Board.loadTasks({ quiet: true });
+    assert.ok(p.Board.getTask('a'));
+    p.server.answer = null;
+    await p.Board.loadTasks({ quiet: true });
+    assert.ok(p.el('boardState').hidden, 'and the banner goes when the answer says so');
+};
+
+tests['a move of a changed card is not made, and the board shows the card'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.server.cards.set('a', card('a', { status: 'review', updated_at: 'v2' }));
+    assert.equal(await p.Board.moveTask('a', 'done'), false);
+    assert.equal(p.server.cards.get('a').status, 'review');
+    assert.equal(p.Board.getTask('a').status, 'review');
+    assert.equal(await p.Board.moveTask('a', 'done'), true);
+    assert.equal(p.server.cards.get('a').status, 'done');
+};
+
+tests['a delete of a changed card asks again'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.win.dispatchEvent({ type: 'task:delete', detail: { task: card('a') } });
+    p.server.cards.set('a', card('a', { owner: 'zhen', updated_at: 'v2' }));
+    await p.el('deleteConfirm').fire('click');
+    assert.ok(p.server.cards.has('a') && p.Board.getTask('a'));
+    assert.ok(p.el('deleteModal').classList.contains('active'));
+    assert.match(p.el('deleteNotice').textContent, /nothing was deleted.*owner zhen/);
+    await p.el('deleteConfirm').fire('click');
+    assert.ok(!p.server.cards.has('a'));
+    assert.equal(p.Board.getTask('a'), undefined);
+};
+
+tests["others' changes show on the open page"] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    await p.send('tasks.loaded', {}); // the stream's first cards
+    p.win.dispatchEvent({ type: 'task:view', detail: { task: card('a') } });
+    p.el('detailNotice').hidden = true;
+    await p.send('task.updated', card('a', { status: 'done', updated_at: 'v2' }));
+    assert.equal(p.Board.getTask('a').status, 'done');
+    assert.ok(!p.el('detailNotice').hidden, 'the open view says its card changed');
+    await p.send('task.updated', card('b'));
+    assert.ok(p.Board.getTask('b'), 'an update of a card the page lacks shows it');
+    await p.send('task.deleted', { id: 'b' });
+    assert.equal(p.Board.getTask('b'), undefined);
+    // Many at once, and a stream that broke: the page reads the board again.
+    for (const type of ['board.reload', 'tasks.loaded']) {
+        p.server.cards.set(type, card(type));
+        await p.send(type, {});
+        for (let i = 0; i < 20 && !p.Board.getTask(type); i++) await new Promise(setImmediate);
+        assert.ok(p.Board.getTask(type), type);
+    }
+};
+
+tests['a change told while the board loads is not lost'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    const old = structuredClone([...p.server.cards.values()]);
+    p.server.answer = async () => {
+        p.server.answer = null;
+        const now = card('a', { status: 'done', updated_at: 'v2' });
+        p.server.cards.set('a', now);
+        await p.send('task.updated', now);
+        return p.server.json(200, { tasks: old });
+    };
+    await p.Board.loadTasks({ quiet: true });
+    assert.equal(p.Board.getTask('a').status, 'done');
+};
+
+(async () => {
+    let failed = 0;
+    for (const [name, f] of Object.entries(tests)) {
+        try { await f(); console.log('ok   ' + name); } catch (e) { failed++; console.log('FAIL ' + name + '\n' + e.stack); }
+    }
+    process.exit(failed ? 1 : 0);
+})();

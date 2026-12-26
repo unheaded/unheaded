@@ -279,7 +279,7 @@ func TestDeleteTask_HappyPath(t *testing.T) {
 	task := createSampleTask("delete-me")
 	store.SaveTask(task)
 
-	if err := store.DeleteTask("delete-me"); err != nil {
+	if err := store.DeleteTask("delete-me", asStored(t, store, "delete-me")); err != nil {
 		t.Fatalf("DeleteTask failed: %v", err)
 	}
 
@@ -292,7 +292,7 @@ func TestDeleteTask_HappyPath(t *testing.T) {
 
 func TestDeleteTask_NotFound_ReturnsError(t *testing.T) {
 	store := createTestStore(t)
-	err := store.DeleteTask("ghost")
+	err := store.DeleteTask("ghost", time.Time{})
 	if err != ErrStoreNotFound {
 		t.Errorf("expected ErrStoreNotFound, got: %v", err)
 	}
@@ -300,7 +300,7 @@ func TestDeleteTask_NotFound_ReturnsError(t *testing.T) {
 
 func TestDeleteTask_EmptyID_ReturnsError(t *testing.T) {
 	store := createTestStore(t)
-	err := store.DeleteTask("")
+	err := store.DeleteTask("", time.Time{})
 	if err != ErrStoreEmptyTaskID {
 		t.Errorf("expected ErrStoreEmptyTaskID, got: %v", err)
 	}
