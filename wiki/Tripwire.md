@@ -110,7 +110,8 @@ The decoys' journal on the host has each touch; a canary's use is in the service
 ```bash
 # on east; the fields that name a flow, never the MAC field
 sudo journalctl -k -g 'unheaded-watch: (unexpected_in|probe_in)' --since -7d -o cat \
-  | grep -oE '(IN|SRC|DST|PROTO|SPT|DPT)=[^ ]*' | paste -d' ' - - - - - - | sort | uniq -c | sort -rn | head -20
+  | awk '{o=""; for (i=1; i<=NF; i++) if ($i ~ /^(IN|SRC|DST|PROTO|TYPE|DPT)=/) o=o " " $i; print o}' \
+  | sort | uniq -c | sort -rn | head -20
 ```
 
 Then either stop it at its source, or name it in `watch.yaml` as a peer of its own (`address` and the exact `in` ports). Until then every start of west pages once for it, which is how a page stops being read.
