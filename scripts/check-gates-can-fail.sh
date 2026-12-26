@@ -1546,6 +1546,17 @@ provoke_compose_secrets() {
     grep -q '^      GF_SECURITY_ADMIN_PASSWORD: meta-gate-probe$' "${REPO_ROOT}/docker-compose.yml" || { echo "provocation anchor missing in docker-compose.yml" >&2; return 1; }
 }
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_root_in_container_dirs() {
+    # Contract (review of 2026-12-26): a root unit's script reads nothing by
+    # name in a directory a container writes. Give the drill its old line back:
+    # LATEST read in ClickHouse's own directory, which printed what a link
+    # there pointed to.
+    local f="scripts/backup/clickhouse-drill.sh"
+    backup "${f}"
+    sed -i 's|cat "$ROOT/LATEST" 2>/dev/null|cat "$DROP/LATEST" 2>/dev/null|' "${REPO_ROOT}/${f}"
+    grep -q 'cat "$DROP/LATEST"' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_test_compose_secrets() {
     # Contract (M-201.6): a literal default is a literal. Count ${X:-anything}
     # as a variable again, so its case sees the gate pass.
@@ -1593,6 +1604,7 @@ check-unit-flags|provoke_unit_flags|fast|--config, which wotan does not declare,
 check-compose-bind-nesting|provoke_compose_bind_nesting|fast|ADR-091's original initdb bind nesting, recreated
 check-compose-publish-bind|provoke_compose_publish_bind|fast|victoria's 8428 published with no address
 test-check-compose-publish-bind|provoke_test_compose_publish_bind|fast|the publish gate accepting \${X-127.0.0.1}, whose empty value binds every interface
+check-root-in-container-dirs|provoke_root_in_container_dirs|fast|clickhouse-drill.sh reading LATEST in the directory ClickHouse's container writes
 check-compose-secrets|provoke_compose_secrets|fast|grafana's admin password written as a literal in docker-compose.yml
 test-check-compose-secrets|provoke_test_compose_secrets|fast|the secrets gate accepting \${X:-admin}, a literal default
 check-scrape-publish|provoke_scrape_publish|fast|wotan's publish on docker0's gateway dropped, so Victoria's scrape is refused
