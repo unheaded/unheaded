@@ -134,6 +134,9 @@ type Actor struct {
 	// absence as none.
 	Roles []string `json:"roles,omitempty"`
 	Amr   []string `json:"amr,omitempty"`
+	// AuthTime is when the user logged in, Unix seconds, as the issuer's
+	// token said. Optional like the others.
+	AuthTime int64 `json:"auth_time,omitempty"`
 }
 
 // Validate checks that the claims are valid at the given time with clock skew tolerance.

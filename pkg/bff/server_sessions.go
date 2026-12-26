@@ -466,7 +466,7 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 		return
 	}
 	b.sess.known.add(s.KeyHash, now)
-	b.factors.set(s.KeyHash, splitAMR(id.Extra["amr"]))
+	b.factors.set(s.KeyHash, sessionFactors{amr: splitAMR(id.Extra["amr"]), authTime: id.Extra["auth_time"]})
 	// No Max-Age and no Expires: the server ends the session, and the
 	// browser is not asked to keep the id past its own session.
 	b.setSessionCookie(w, sid, 0)
@@ -573,8 +573,12 @@ func (b *BFF) authenticateServerSide(r *http.Request) (*auth.Identity, sessions.
 		return nil, sessions.Session{}, err
 	}
 	extra := map[string]string{"auth_method": "session"}
-	if amr := b.sessionAMR(s); len(amr) > 0 {
-		extra["amr"] = strings.Join(amr, ",")
+	f := b.factors.get(s.KeyHash)
+	if len(f.amr) > 0 {
+		extra["amr"] = strings.Join(f.amr, ",")
+	}
+	if f.authTime != "" {
+		extra["auth_time"] = f.authTime
 	}
 	return &auth.Identity{
 		Subject: s.Subject,

@@ -5,7 +5,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 
 # ADR-109: The owned kernel gets a process row per BPF slot
 
-**Status**: Accepted except D6 (2026-10-28). Revised after the four-lens review the same day; rung 0 gate `d4b75b73`, rung 1 `9c9face1`. D6 is implemented behind `UPC_D6_MISS_FAULT` (off) and waits on a decision (OUTSTANDING M-247). **2026-11-15: D6 is on** (Stevie's answer A-60 of 2026-11-12; S-STAGE-2C Phase 2), see the section of that date; the acceptance of D6 as a decision stays Stevie's.
+**Status:** Accepted 2026-12-26, D6 too, on in the code since 2026-11-15. (Accepted 2026-12-26: Stevie, asked whether records that are built and in use may be marked so after a check, said yes; the check is `triage-2026-12-26.md` of the operator's state directory.) Before: Accepted except D6 (2026-10-28). Revised after the four-lens review the same day; rung 0 gate `d4b75b73`, rung 1 `9c9face1`. D6 is implemented behind `UPC_D6_MISS_FAULT` (off) and waits on a decision (OUTSTANDING M-247). **2026-11-15: D6 is on** (Stevie's answer A-60 of 2026-11-12; S-STAGE-2C Phase 2), see the section of that date; the acceptance of D6 as a decision stays Stevie's.
 **Context sprint**: EVOLUTION-1 Stage 2, rung 0 (`docs/battle-plans/EVOLUTION-1-STAGE-2-battle-plan.md`)
 **Relates to**: ADR-067 (MBC ISA v2, UPC ABI v1), ADR-074 (per-pid page directories), ADR-075 (process model),
 ADR-080 (programmatic API), EVOLUTION-1 (`docs/battle-plans/EVOLUTION-1-TRAP-FLIP.md`)

@@ -219,6 +219,13 @@ jobs:
       - name: The compose secrets gate refuses each form it names
         run: ./scripts/test-check-compose-secrets.sh
 
+      # Root followed links a container planted in its own directory: the
+      # drill printed what LATEST pointed to (review of 2026-12-26). A script
+      # a unit runs as root goes there through store-set.py alone. Provoked
+      # red by giving clickhouse-drill.sh that line back.
+      - name: No root unit's script touches a container's directory by name
+        run: ./scripts/check-root-in-container-dirs.sh
+
       # A scrape at host.docker.internal needs a publish on docker0's gateway:
       # loopback is refused there, and nothing but missing series shows it.
       # Provoked red by dropping wotan's gateway publish.

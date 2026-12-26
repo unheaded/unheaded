@@ -17,8 +17,9 @@
 # the compose service name, except cuirass (unheaded-daemon) and auth
 # (unheaded-auth). An existing key is never overwritten (rotate with
 # unheaded-keygen -rotate). The dev user's password is random, printed once
-# ("dev password: ...") and written nowhere else; --reset-users makes a new
-# one (the old users file is replaced). Prints the kid table.
+# ("dev password: ...") and written nowhere else; --reset-users gives dev
+# a new one and changes nothing else in the users file, where every user's
+# security keys are. Prints the kid table.
 #
 # A service of the monitoring stack (alert-mailer) reads its keys from a
 # secrets directory of its own, one mount, not from a compose secret: its
@@ -54,7 +55,7 @@ while [[ $# -gt 0 ]]; do
 	--trust-dir) TRUST_DIR="$2"; shift 2 ;;
 	--users-file) USERS_FILE="$2"; shift 2 ;;
 	--reset-users) RESET_USERS=1; shift ;;
-	-h|--help) sed -n '2,42p' "$0"; exit 0 ;;
+	-h|--help) sed -n '2,43p' "$0"; exit 0 ;;
 	*) echo "gen-dev-keys: unknown argument $1" >&2; exit 2 ;;
 	esac
 done
@@ -130,7 +131,7 @@ while read -r ident uid where; do
 		else
 			owner="$uid:$uid"
 		fi
-		chown "$owner" "$dir/$ident.key"
+		chown -h "$owner" "$dir/$ident.key"
 	fi
 	printf '%-20s %-16s %s\n' "$ident" "$kid" "$owner"
 done <"$WORK/ids"
@@ -145,23 +146,43 @@ if [[ ! -f "$sentinel" ]]; then
 fi
 
 # The dev issuer user: one operator, random password, shown once.
-if [[ $RESET_USERS -eq 1 ]]; then
-	rm -f "$USERS_FILE"
-fi
+dev_act=""
 if [[ ! -e "$USERS_FILE" ]]; then
+	dev_act=add
+elif [[ $RESET_USERS -eq 1 ]]; then
+	# A file the tool refuses stops the script here: it holds every user's
+	# security keys, so it is repaired or moved away by a person, not here.
+	dev_act=add
+	names="$("$AUTHBIN" user list -users-file "$USERS_FILE" | cut -f1)"
+	while IFS= read -r n; do
+		[[ "$n" != dev ]] || dev_act=passwd
+	done <<<"$names"
+fi
+if [[ -n "$dev_act" ]]; then
 	mkdir -p "$(dirname "$USERS_FILE")"
 	chmod 0700 "$(dirname "$USERS_FILE")"
+	# First the directory: run as root, unheaded-auth gives what it writes to
+	# its owner, and refuses a directory that is root's.
+	[[ $IS_ROOT -eq 0 ]] || chown -h "$AUTH_UID:$AUTH_UID" "$(dirname "$USERS_FILE")"
 	pw="$(head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
 	[[ ${#pw} -eq 20 ]] || { echo "gen-dev-keys: could not draw a password" >&2; exit 1; }
-	printf '%s\n' "$pw" | "$AUTHBIN" user add dev --roles operator --password-stdin -users-file "$USERS_FILE" >/dev/null
+	if [[ $dev_act == passwd ]]; then
+		printf '%s\n' "$pw" | "$AUTHBIN" user passwd dev --password-stdin -users-file "$USERS_FILE"
+	else
+		printf '%s\n' "$pw" | "$AUTHBIN" user add dev --roles operator --password-stdin -users-file "$USERS_FILE" >/dev/null
+	fi
 	echo "dev password: $pw"
 	echo "  (shown once, stored nowhere; scripts/gen-dev-keys.sh --reset-users makes a new one)"
 fi
 if [[ $IS_ROOT -eq 1 ]]; then
 	# The directory too: enrolling a security key in the browser rewrites
 	# the users file beside itself and renames it in (ADR-157).
-	chown "$AUTH_UID:$AUTH_UID" "$USERS_FILE" "$(dirname "$USERS_FILE")"
+	# What is in it is the issuer's: its container writes there, and any name
+	# may be a link it made. unheaded-auth gives the users file and its lock
+	# to the directory's owner through descriptors; nothing here touches them.
+	chown -h "$AUTH_UID:$AUTH_UID" "$(dirname "$USERS_FILE")"
 	chmod 0700 "$(dirname "$USERS_FILE")"
+	"$AUTHBIN" user fix-owner -users-file "$USERS_FILE" >/dev/null
 fi
 echo "users: $USERS_FILE ($("$AUTHBIN" user list -users-file "$USERS_FILE" 2>/dev/null | wc -l) user(s); restart or HUP the auth service after a reset)"
 

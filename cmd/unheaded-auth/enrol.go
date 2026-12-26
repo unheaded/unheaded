@@ -14,6 +14,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -65,6 +66,7 @@ var (
 // enrolOpen is one begun enrolment.
 type enrolOpen struct {
 	user      string
+	mark      string // the user's factorMark when it was begun
 	challenge []byte
 	expires   time.Time
 }
@@ -76,7 +78,7 @@ type enrolments struct {
 
 func newEnrolments() *enrolments { return &enrolments{m: map[string]enrolOpen{}} }
 
-func (e *enrolments) open(user string, now time.Time) (string, []byte, error) {
+func (e *enrolments) open(user, mark string, now time.Time) (string, []byte, error) {
 	t, chal, err := randomPair()
 	if err != nil {
 		return "", nil, err
@@ -91,7 +93,7 @@ func (e *enrolments) open(user string, now time.Time) (string, []byte, error) {
 	if len(e.m) >= maxEnrolOpen {
 		return "", nil, errors.New("too many enrolments open")
 	}
-	e.m[ticketKey(t)] = enrolOpen{user: user, challenge: chal, expires: now.Add(enrolTTL)}
+	e.m[ticketKey(t)] = enrolOpen{user: user, mark: mark, challenge: chal, expires: now.Add(enrolTTL)}
 	return t, chal, nil
 }
 
@@ -135,31 +137,32 @@ type enrolBeginRequest struct {
 	Code     string `json:"code,omitempty"`
 }
 
-// checkEnrolCode spends the user's one-time code if it matches.
-func (s *issuer) checkEnrolCode(user, code string, now time.Time) bool {
+// checkEnrolCode spends u's one-time code if it matches and u's factors are
+// those it was made under.
+func (s *issuer) checkEnrolCode(u user, code string, now time.Time) bool {
 	path := filepath.Join(s.cfg.StateDir, enrolCodesFile)
 	unlock, err := lockUsersFile(path)
 	if err != nil {
+		log.Error().Err(err).Str("file", path).Msg("host codes cannot be read: no key that needs one can be enrolled")
 		return false
 	}
 	defer unlock()
-	raw, err := readPrivateFile(path, 1<<20)
+	codes, err := readEnrolCodes(path)
 	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Error().Err(err).Str("file", path).Msg("host codes cannot be read: no key that needs one can be enrolled")
+		}
 		return false
 	}
-	codes := map[string]enrolCode{}
-	if err := json.Unmarshal(raw, &codes); err != nil {
-		return false
-	}
-	c, ok := codes[user]
+	c, ok := codes[u.name]
 	if !ok {
 		return false
 	}
 	sum := sha256.Sum256([]byte(normaliseCode(code)))
 	want, err := hex.DecodeString(c.SHA256)
-	good := err == nil && subtle.ConstantTimeCompare(sum[:], want) == 1 && !now.After(c.Expires)
+	good := err == nil && subtle.ConstantTimeCompare(sum[:], want) == 1 && !now.After(c.Expires) && c.Mark == u.factorMark()
 	if good {
-		delete(codes, user) // one use
+		delete(codes, u.name) // one use
 		out, err := json.Marshal(codes)
 		if err != nil || writeFileAtomic(path, ".enrol-codes-*.json", out) != nil {
 			return false
@@ -217,6 +220,10 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !fed && s.loginIsOld(u.name, claims.AuthTime) {
+		refuse("signed in before the last change of password or keys")
+		return
+	}
 	now := s.now()
 	switch {
 	case len(u.keys) >= maxKeysPerUser:
@@ -226,7 +233,7 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 		// Below the floor no key step can be passed, so no token holds
 		// hwk: each key up to AUTH_MFA_MIN_KEYS needs a host code, as the
 		// first does (S-KEY-GATE Step 128 [DECIDE]).
-		if req.Code == "" || !s.checkEnrolCode(u.name, req.Code, now) {
+		if req.Code == "" || !s.checkEnrolCode(u, req.Code, now) {
 			refuse("a key below the floor without a good host code")
 			return
 		}
@@ -238,7 +245,7 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.lock.success(claims.Sub, src)
-	t, chal, err := s.enrols.open(u.name, now)
+	t, chal, err := s.enrols.open(u.name, u.factorMark(), now)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 		return
@@ -313,7 +320,7 @@ func (s *issuer) enrolFinish(w http.ResponseWriter, r *http.Request) {
 		COSEKey: base64.RawURLEncoding.EncodeToString(cred.COSEKey),
 		Alg:     cred.Alg, UVRequired: cred.UVRequired, Name: req.Name, Added: now.UTC().Format(time.RFC3339),
 	}
-	if err := s.addKey(claims.Sub, rec); err != nil {
+	if err := s.addKey(claims.Sub, open.mark, rec); err != nil {
 		refuse(err.Error())
 		return
 	}
@@ -322,12 +329,15 @@ func (s *issuer) enrolFinish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"enrolled": req.Name})
 }
 
+var errFactorsChanged = errors.New("the password or a key was changed after the enrolment was begun")
+
 // addKey appends a key to the user in the users file, under the file's
-// lock, and reloads. parseUsers refuses a ninth key, a name used twice and
+// lock, and reloads. mark is the user's factorMark when the
+// enrolment was begun: a password or a key changed since ends it. parseUsers refuses a ninth key, a name used twice and
 // a credential id another user holds.
-func (s *issuer) addKey(user string, rec keyRecord) error {
+func (s *issuer) addKey(user, mark string, rec keyRecord) error {
 	if isFederatedName(user) {
-		return s.addFedKey(user, rec)
+		return s.addFedKey(user, mark, rec)
 	}
 	unlock, err := lockUsersFile(s.cfg.UsersFile)
 	if err != nil {
@@ -341,6 +351,13 @@ func (s *issuer) addKey(user string, rec keyRecord) error {
 	r := findUser(&uf, user)
 	if r == nil {
 		return fmt.Errorf("no user %q", user)
+	}
+	users, err := usersOf(uf)
+	if err != nil {
+		return err
+	}
+	if users[user].factorMark() != mark {
+		return errFactorsChanged
 	}
 	r.WebAuthn = append(r.WebAuthn, rec)
 	if err := writeUsersFile(s.cfg.UsersFile, uf); err != nil {

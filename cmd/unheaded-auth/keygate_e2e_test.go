@@ -85,6 +85,7 @@ func newKeyGate(t *testing.T, minKeys int) *keyGate {
 	a := wt.New(wt.ES256, kgRPID, kgOrigin)
 	a.UV = true
 	b := wt.New(wt.EdDSA, kgRPID, kgOrigin)
+	setChangedBack(t, iss)
 	return &keyGate{t: t, ts: ts, iss: iss, front: mux, f: f, state: state, a: a, b: b}
 }
 
@@ -199,6 +200,7 @@ func (kg *keyGate) reload() {
 	if err := kg.iss.ReloadUsers(); err != nil {
 		kg.t.Fatal(err)
 	}
+	setChangedBack(kg.t, kg.iss) // a minute passes: this rig runs on the real clock
 }
 
 // enrolBoth enrols A with a host code, then B: with a touch of A when one

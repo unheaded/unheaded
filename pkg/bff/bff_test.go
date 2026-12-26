@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -501,6 +502,10 @@ func TestAuthorizeOutgoing(t *testing.T) {
 	// The user's roles and factors travel in act (S-KEY-GATE Step 119).
 	if id.Extra["act_roles"] != "operator" || id.Extra["act_amr"] != "pwd" {
 		t.Fatalf("act roles %q amr %q", id.Extra["act_roles"], id.Extra["act_amr"])
+	}
+	// And when they logged in: a service that asks for a fresh proof needs it.
+	if at, err := strconv.ParseInt(id.Extra["act_auth_time"], 10, 64); err != nil || time.Since(time.Unix(at, 0)).Abs() > time.Minute {
+		t.Fatalf("act_auth_time %q", id.Extra["act_auth_time"])
 	}
 	// No user: a plain service token, no on-behalf-of header.
 	plain := httptest.NewRequest(http.MethodPost, "http://sword:19011/api/v1/deploy", nil)

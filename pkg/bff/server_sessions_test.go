@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1535,6 +1536,29 @@ func TestLogin_PassesOnTheShortPasswordNotice(t *testing.T) {
 			if me.Code != http.StatusOK || strings.Contains(me.Body.String(), "password_below_floor") {
 				t.Errorf("store %q: /auth/me %d %s", mode, me.Code, me.Body)
 			}
+		}
+	}
+}
+
+// A session in the server-side store says when its user logged in, as the
+// token-bound one does: the issuer's word, not the time the session was
+// stored.
+func TestServerSession_KeepsTheLoginTime(t *testing.T) {
+	for _, mode := range []string{"", bff.SessionStoreDevMemory} {
+		a := newApp(t, func(c *bff.Config) {
+			if mode != "" {
+				c.SessionStore, c.DevPlaintext = mode, true
+			}
+		})
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
+		req.AddCookie(a.login("dev", "operator"))
+		id, err := a.b.Authenticator().Authenticate(req.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := strconv.ParseInt(id.Extra["auth_time"], 10, 64)
+		if err != nil || time.Since(time.Unix(at, 0)).Abs() > time.Minute {
+			t.Errorf("store %q: auth_time %q", mode, id.Extra["auth_time"])
 		}
 	}
 }

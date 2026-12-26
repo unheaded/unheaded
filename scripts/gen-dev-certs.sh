@@ -100,7 +100,7 @@ PY
 		else
 			owner="$owner_sudo"
 		fi
-		chown -R "$owner" "$dir"
+		chown -hR "$owner" "$dir"
 		chmod 0750 "$dir"
 		printf '  %-18s %s\n' "$svc" "$owner"
 	done
