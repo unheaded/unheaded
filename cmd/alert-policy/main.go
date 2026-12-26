@@ -98,6 +98,11 @@ type Policy struct {
 		// immediate list may go past a spent cap in one day, counted apart
 		// from all other mail. Absent: 4. The mailer alone reads it.
 		ImmediatePastCap *whole `yaml:"immediate_past_cap,omitempty"`
+		// DailyLine (ADR-116 R8, cmd/alert-mailer/line.go): when-open puts the
+		// line about the expected signals into a digest that goes anyway,
+		// always sends the digest every day. Absent: when-open. The mailer alone
+		// reads it.
+		DailyLine string `yaml:"daily_line,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -137,6 +142,8 @@ type Policy struct {
 	PlannedStop struct {
 		ProbeMax string `yaml:"probe_max,omitempty"`
 	} `yaml:"planned_stop,omitempty"`
+	// Canary is the delivery canary (canary.go): its rule is generated.
+	Canary  Canary      `yaml:"canary,omitempty"`
 	Promote []Promotion `yaml:"promote"`
 	Window  string      `yaml:"window"`
 	SLOs    []SLO       `yaml:"slos"`
@@ -375,6 +382,12 @@ func (p *Policy) validate() []error {
 	if v := p.Mailer.ImmediatePastCap; v != nil && (*v < 0 || *v > 10) {
 		bad("mailer.immediate_past_cap %d: want 0 to 10 (it is a way past the cap for an intrusion mail, and stays small)", *v)
 	}
+	switch p.Mailer.DailyLine {
+	case "", "when-open", "always":
+	default:
+		bad("mailer.daily_line %q: want when-open or always", p.Mailer.DailyLine)
+	}
+	p.validateCanary(time.Now(), bad)
 	if v := p.PlannedStop.ProbeMax; v != "" {
 		if d, err := time.ParseDuration(v); !probeMaxRE.MatchString(v) || err != nil || d < time.Minute || d > 24*time.Hour {
 			bad("planned_stop.probe_max %q: want <n>m or <n>h, 1m to 24h (past a day a stack stopped for days reads as planned)", v)
@@ -678,14 +691,14 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 
 // --- hand-written rules ------------------------------------------------------
 
-// checkHandRules: every alert outside slo.yml carries urgency "none", and
-// every promotion names one of them.
+// checkHandRules: every alert outside the files this program makes carries
+// urgency "none", and every promotion names one of them.
 func checkHandRules(root string, p *Policy) []error {
 	var errs []error
 	files := handRuleFiles(root)
 	alerts := map[string]bool{}
 	for _, f := range files {
-		if filepath.Base(f) == filepath.Base(sloRules) {
+		if b := filepath.Base(f); b == filepath.Base(sloRules) || b == filepath.Base(canaryRules) && filepath.Dir(f) == filepath.Join(root, rulesDir) {
 			continue
 		}
 		data, err := os.ReadFile(f) // #nosec G304 -- repo file
@@ -755,8 +768,23 @@ func run(root string, check bool) []error {
 	if err != nil {
 		return []error{err}
 	}
-	for path, want := range map[string][]byte{sloRules: rules, amConfig: am} {
+	canary, canaryCases, err := renderCanary(p)
+	if err != nil {
+		return []error{err}
+	}
+	for path, want := range map[string][]byte{sloRules: rules, amConfig: am, canaryRules: canary, canaryTest: canaryCases} {
 		full := filepath.Join(root, path)
+		if want == nil { // no canary: no rule of one either
+			_, err := os.Stat(full)
+			switch {
+			case err != nil:
+			case check:
+				errs = append(errs, fmt.Errorf("%s is there and %s has no canary: run go run ./cmd/alert-policy", path, policyPath))
+			default:
+				errs = append(errs, os.Remove(full))
+			}
+			continue
+		}
 		if check {
 			got, err := os.ReadFile(full) // #nosec G304 -- repo file
 			if err != nil || !bytes.Equal(got, want) {
@@ -764,11 +792,15 @@ func run(root string, check bool) []error {
 			}
 			continue
 		}
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { // #nosec G301 -- a directory of the checkout
+			errs = append(errs, err)
+			continue
+		}
 		if err := os.WriteFile(full, want, 0o644); err != nil { // #nosec G306 -- config read by containers
 			errs = append(errs, err)
 		}
 	}
-	return errs
+	return slices.DeleteFunc(errs, func(err error) bool { return err == nil })
 }
 
 func main() {

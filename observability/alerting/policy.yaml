@@ -11,6 +11,7 @@
 # After editing: go run ./cmd/alert-policy   (regenerates the files below)
 #   monitoring/prometheus/rules/slo.yml        SLIs, burn-rate alerts
 #   monitoring/alertmanager/alertmanager.yml   routing by urgency
+#   monitoring/prometheus/rules/delivery-canary.yml   the delivery canary
 # CI fails if they are out of date (go run ./cmd/alert-policy --check).
 #
 # Urgency (the label every alert carries):
@@ -99,6 +100,15 @@ mailer:
   # since the last: a touch behind a flood is told inside the hour. 0 to 10;
   # absent: 4. The mailer alone reads it; no regeneration.
   immediate_past_cap: 4
+  # The daily line (ADR-116 R8; wiki/Alerting.md "The daily line"): what the
+  # wardens looked at and what is missing.
+  #   always     the digest goes out every day, also with nothing open: one
+  #              short mail. The day it does not come is itself the sign.
+  #   when-open  the line goes into a digest that goes anyway; a quiet day
+  #              sends nothing. The default.
+  # 2026-12-26: always, on the plan's recommendation (S-MONITOR-MONITORS Q2),
+  # and Stevie's to flip. The mailer alone reads it; no regeneration.
+  daily_line: always
 
 # Alertmanager timing for urgency=page. Alertmanager passes every change in
 # the set of firing pages to the mailer within group_interval; the mailer
@@ -151,6 +161,16 @@ beat:
   silent_after: 10m
   planned_max: 24h
   immediate: true
+
+# The delivery canary (ADR-116 R4; wiki/Alerting.md "The delivery canary and
+# its receipt"): one alert that fires every day in this window (UTC, because a
+# rule knows no other clock) and travels the ticket route to the mailer, which
+# lists it nowhere. The window must end before mailer.digest_at in summer and in
+# winter, and begin at most 6h before it: noon in Chicago is 17:00Z and 18:00Z.
+# After editing: go run ./cmd/alert-policy (it makes delivery-canary.yml).
+canary:
+  alert: DeliveryCanary
+  window_utc: "16:00-17:00"
 
 # A boot of the host in the digest (decision pack 2026-11-18 row 22, ADR-150
 # choice 15). The stack does not start at boot, so nothing can alert then:
