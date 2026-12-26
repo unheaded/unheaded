@@ -27,9 +27,10 @@ Documentation=https://github.com/unheaded/unheaded/blob/develop/runbooks/securit
 Wants=unheaded-wait-container@unheaded-victoria.service
 After=unheaded-wait-container@unheaded-victoria.service
 # After more than two days off the audit is blind until the journal has been
-# shipped over a full hour (IOC_WINDOW=2d in hourly samples): it is tried again
-# every 20 minutes, four times in all. A run that finds an indicator fails as
-# often and says the same each time.
+# shipped over a full hour (IOC_WINDOW=2d in hourly samples; run-runbook.py
+# exits 3): that alone is tried again, every 20 minutes, four times in all. An
+# indicator (1) or a run that could not start (2) fails the unit at once: while
+# a unit waits for its next try it is not failed, and UnitFailed pages nobody.
 StartLimitIntervalSec=2h
 StartLimitBurst=4
 
@@ -38,6 +39,7 @@ Type=oneshot
 ExecStart=/usr/local/lib/unheaded/monitoring/platform-schedule.sh ioc-audit /usr/local/lib/unheaded/schedules/runbooks/security/ioc-audit.yaml /var/lib/unheaded/textfile
 TimeoutStartSec=10min
 Restart=on-failure
+RestartPreventExitStatus=1 2
 RestartSec=20min
 User=unheaded-ioc-audit
 Group=unheaded-ioc-audit
