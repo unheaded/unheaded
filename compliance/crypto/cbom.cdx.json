@@ -13,7 +13,7 @@
   "components": [
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/alert-mailer/smtp.go:103:tls-config",
+      "bom-ref": "cmd/alert-mailer/smtp.go:118:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -53,7 +53,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/alert-mailer/smtp.go:103"
+          "value": "cmd/alert-mailer/smtp.go:118"
         },
         {
           "name": "unheaded:watch",

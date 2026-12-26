@@ -2011,3 +2011,29 @@ sources:
     owner: architect
     status: "excluded:unit file only; not installed on any host"
     note: "Whether west sends a daily report is Stevie's to decide (2026-12-25: not now). If it does (S-MONITOR-MONITORS Step 247): gap when it is installed, max_silence 26h, shipped once its lines are seen in the log store"
+  # The alert mailer as a host unit (ADR-116 answer 2, S-MONITOR-MONITORS Phase 5). Its
+  # lines are the record of every mail sent, held or refused, of each host judged silent,
+  # and of each beat it would not take. While the mailer runs in the stack its lines are
+  # west/monitoring-alert-mailer's.
+  - id: west/unheaded-alert-mailer
+    host: west
+    kind: journal-unit
+    match: unheaded-alert-mailer.service
+    retention: audit
+    max_silence: 14d
+    canary: "none: a line at each start and for each mail decided; the window is the expectation"
+    owner: architect
+    status: gap
+    since: "2026-12-25"
+    note: "Not installed yet: S-MONITOR-MONITORS Step 203 moves the mailer out of the stack on west; shipped once its lines are seen in the log store. Every outbound mail is logged (DP-710)"
+  - id: east/unheaded-alert-mailer
+    host: east
+    kind: journal-unit
+    match: unheaded-alert-mailer.service
+    retention: audit
+    max_silence: 14d
+    canary: "none: a line at each start and for each mail decided; the window is the expectation"
+    owner: architect
+    status: gap
+    since: "2026-12-25"
+    note: "Not installed yet: the sitting of S-MONITOR-MONITORS Phase 12 installs the standby on east, which has no shipper"

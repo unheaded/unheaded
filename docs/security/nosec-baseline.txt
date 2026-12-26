@@ -10,8 +10,6 @@ arch/mbc/userspace/uptime/build.go 6
 cmd/akira/discover.go 1
 cmd/akira/main.go 2
 cmd/alert-mailer/heartbeat.go 1
-cmd/alert-mailer/mailer.go 1
-cmd/alert-mailer/main.go 1
 cmd/alert-policy/main.go 4
 cmd/alert-policy/main_test.go 1
 cmd/alert-policy/runbooks.go 1
@@ -103,7 +101,6 @@ cmd/unheaded-keygen/main.go 2
 cmd/unheaded-remediate/main.go 2
 cmd/unheaded-watch/config.go 2
 cmd/unheaded-watch/sample.go 1
-cmd/warden/eval_unit.go 1
 cmd/upc-cartridgectl/main_linux.go 2
 cmd/upc-cartridgectl/metrics.go 1
 cmd/upc-cartridgectl/prepare.go 2
@@ -111,6 +108,7 @@ cmd/upc-cartridgectl/registry.go 2
 cmd/upc-cartridgectl/trace_linux.go 2
 cmd/upc-tty-bridge/unix.go 1
 cmd/vulnmatch/main.go 1
+cmd/warden/eval_unit.go 1
 cmd/well-retention/main.go 2
 cmd/well-retention/metrics.go 4
 cmd/wiki-server/main.go 1

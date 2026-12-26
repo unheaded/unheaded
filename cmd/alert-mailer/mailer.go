@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/expectations"
 )
 
 // Alert is one alert in an Alertmanager webhook (payload version 4).
@@ -33,6 +35,9 @@ type Webhook struct {
 	Version string  `json:"version"`
 	Status  string  `json:"status"`
 	Alerts  []Alert `json:"alerts"`
+	// Truncated: how many more Alertmanager cut from this hand-over
+	// (max_alerts); it counts them as told.
+	Truncated int `json:"truncatedAlerts"`
 }
 
 // Message is one mail.
@@ -93,6 +98,33 @@ type Settings struct {
 	BootEventsFile  string
 	HostStateFile   string
 	BootStateMaxAge time.Duration
+	// AlertStackProject (ALERT_STACK_PROJECT): the compose project Prometheus
+	// and Alertmanager run in, to tell a stack that was started after a boot
+	// and is broken from one nobody has started.
+	AlertStackProject string
+	// Unread is what the policy says under a block of the mailer's that no
+	// key of it is: a word misspelt on a host, or a key of a newer version.
+	Unread []string
+	// Beats (beat.go, standby.go). BeatSilentAfter (beat.silent_after): a
+	// host whose warden has sent no beat for this long is silent; absent is
+	// 10m. BeatImmediate (beat.immediate): the standby mails at once, once an
+	// outage, when the primary's host is silent or says its alert path is
+	// down; absent is false, and then the next digest says it. StandbyDelay
+	// (mailer.standby_delay): the standby's digest waits this long after
+	// digest_at, and the primary gives the day up after half of it; absent is
+	// 30m. None is read unless the environment names hosts (BEAT_HOSTS).
+	//
+	// BeatPlannedMax (beat.planned_max): a host whose warden said goodbye at a
+	// shutdown is away and not silent for this long; absent is 24h.
+	BeatSilentAfter time.Duration
+	BeatPlannedMax  time.Duration
+	BeatImmediate   bool
+	StandbyDelay    time.Duration
+	// ImmediatePastCap (mailer.immediate_past_cap): how many mails of the
+	// immediate list may go past a spent cap in one day. An intrusion page
+	// does not wait behind a cap that other mail spent; this is its own
+	// bound, counted apart. Absent in the policy is 4; 0 is none.
+	ImmediatePastCap int
 }
 
 // digestOnly reports whether the digest is the only mail.
@@ -102,12 +134,17 @@ func (s Settings) digestOnly() bool { return s.Delivery == "digest" }
 type OutboxEntry struct {
 	Time    time.Time `json:"time"`
 	Urgency string    `json:"urgency"`
-	Outcome string    `json:"outcome"` // sent, dry-run, capped, capped-hour, failed, unchanged (not mailed: nothing new), digest (a page kept for the day's digest)
+	Outcome string    `json:"outcome"` // sent, dry-run, capped, capped-hour, failed, unconfirmed (the relay was given the whole mail and did not answer), unknown (tries at a digest that left no outcome), unchanged (not mailed: nothing new), digest (a page kept for the day's digest), yielded (the primary gave the day's digest up to the standby), standby-held (the standby cannot tell whether the primary sent)
 	Subject string    `json:"subject"`
 	Body    string    `json:"body"`
+	Times   int       `json:"times,omitempty"` // a mail tried again and again is one entry: how often, the last time in Time
 }
 
 const outboxKeep = 50
+
+// stateFileMax bounds state.json: fifty mails in the outbox and the open
+// tickets are far under it.
+const stateFileMax = 16 << 20
 
 // pipelineOverCapPerDay bounds the alert-pipeline mails (silent, back) that
 // may go past a spent cap in one day: two outages, each mailed and answered.
@@ -127,14 +164,59 @@ type state struct {
 	Urgent          map[string]bool      `json:"urgent,omitempty"`  // open entries that came as pages (delivery: digest): they lead the digest
 	Resolved        []string             `json:"resolved"`          // tickets resolved since the last digest
 	Outbox          []OutboxEntry        `json:"outbox"`
-	PageFiring      []string             `json:"page_firing"`               // SLOs the last page mail reported burning
-	PageMailedAt    time.Time            `json:"page_mailed_at"`            // when
-	PageKeyMailed   map[string]time.Time `json:"page_key_mailed,omitempty"` // keyed immediate pages: when each was last mailed as news
-	PipelineLast    time.Time            `json:"pipeline_last"`             // last pipeline receipt from Alertmanager
-	PipelineAlerted bool                 `json:"pipeline_alerted"`          // the silent mail went out; the back mail is owed
-	PipelineOverCap int                  `json:"pipeline_over_cap"`         // pipeline mails sent past a spent cap today
-	BootsReported   []string             `json:"boots_reported,omitempty"`  // boot ids a delivered digest carried (boot.go)
+	PageMailedAt    time.Time            `json:"page_mailed_at"`           // when the last page mail went: the reminder counts from it
+	Told            map[string]toldAlert `json:"told,omitempty"`           // what a page mail has told of, by ticket key (owed.go)
+	PipelineLast    time.Time            `json:"pipeline_last"`            // last pipeline receipt from Alertmanager
+	PipelineAlerted bool                 `json:"pipeline_alerted"`         // the silent mail went out; the back mail is owed
+	PipelineOverCap int                  `json:"pipeline_over_cap"`        // pipeline mails sent past a spent cap today
+	BootsReported   []string             `json:"boots_reported,omitempty"` // boot ids a delivered digest carried (boot.go)
+	// Two mailers (standby.go). DigestYielded: the day whose digest this
+	// primary gave up to the standby. DigestHeld: the day the standby wrote
+	// down, once, that it cannot tell whether the primary sent.
+	DigestYielded string                 `json:"digest_yielded,omitempty"`
+	DigestHeld    string                 `json:"digest_held,omitempty"`
+	BeatOpen      map[string]beatFinding `json:"beat_open,omitempty"`   // hosts held as silent or with their alert path down
+	BeatMailed    map[string]time.Time   `json:"beat_mailed,omitempty"` // when the mail at once for a host last went out
+	// What is owed (review of 2026-12-25). RefusedSince: since when the relay
+	// has refused mail that is still owed; zero once a mail is taken, or once
+	// nothing is left to say. Unanswered: mails in a row that the relay was
+	// given whole and did not answer. OwedPages (owed.go): pages that go at
+	// once and have not gone, by ticket key. ImmediateOverCap: mails of the immediate list
+	// sent past a spent cap today; ImmediateHourly: when the last one past
+	// that allowance went. DigestTry: tries at the day's digest that left no
+	// outcome (the process ended inside the send). DigestUnanswered: the last
+	// day whose digest the relay did not answer.
+	RefusedSince     time.Time           `json:"refused_since"`
+	Unanswered       int                 `json:"unanswered,omitempty"`
+	OwedPages        map[string]owedPage `json:"owed_pages,omitempty"`
+	ImmediateOverCap int                 `json:"immediate_over_cap,omitempty"`
+	ImmediateHourly  time.Time           `json:"immediate_hourly"`
+	DigestTry        digestTry           `json:"digest_try"`
+	DigestUnanswered string              `json:"digest_unanswered,omitempty"`
+	StillDown        []string            `json:"still_down,omitempty"` // what was still wrong when its host was shut down, for the next digest
+	// The mail at once for a silent pipeline. PipelineOwed: it has not gone
+	// and is tried again (PipelineWhy, PipelineTries). PipelineExcused: the
+	// silence is only the digest's, because nobody has started the stack since
+	// a planned boot; looked at again every tick. StackSeen: when the stack was
+	// first seen started since that boot.
+	PipelineOwed    bool      `json:"pipeline_owed,omitempty"`
+	PipelineWhy     string    `json:"pipeline_why,omitempty"`
+	PipelineTries   tries     `json:"pipeline_tries,omitzero"`
+	PipelineExcused bool      `json:"pipeline_excused,omitempty"`
+	StackSeen       time.Time `json:"stack_seen"`
 }
+
+// digestTry counts the tries at one day's digest that began and left no
+// outcome.
+type digestTry struct {
+	Day string `json:"day,omitempty"`
+	N   int    `json:"n,omitempty"`
+}
+
+// digestTriesMax is how many tries at a day's digest may end with no outcome
+// written down before the day is left alone: the first may have been taken
+// by the relay, so every further one is a copy.
+const digestTriesMax = 2
 
 // Mailer turns Alertmanager webhooks into at most Settings.MaxPerDay mails a
 // day: pages at once, tickets in one digest at Settings.DigestH:DigestM.
@@ -144,12 +226,23 @@ type Mailer struct {
 	send      Sender
 	now       func() time.Time
 	statePath string
-	unsaved   bool           // the last write of the state failed: the next tick writes again
 	absent    map[string]int // open tickets Alertmanager did not have at the last looks, by how many in a row
 	st        state
 	count     func(urgency, outcome string)
 	started   time.Time // the pipeline's grace runs from here after a start
 	gauges    atomic.Pointer[Gauges]
+	// Set once before the first Tick, by main: the beats this mailer takes
+	// (nil: none), who it is among the hosts, and where it says whether it
+	// can do its work (nil: nowhere).
+	beats        *Beats
+	role         roleConfig
+	ready        *readyChecks
+	ticked       bool         // a tick has ended with the state written
+	lastTick     atomic.Int64 // when the last tick ended, Unix nanoseconds: a main loop that stops is seen
+	stopping     atomic.Bool  // the process was told to stop: no further mail is started
+	saveFailed   bool         // the last write of the state did not hold: the next tick tries again
+	noSync       bool         // tests: the state is written without waiting for the disk
+	conflictSaid bool         // the role conflict is in the log
 }
 
 // Gauges is what /metrics shows of the mailer's state.
@@ -158,6 +251,11 @@ type Gauges struct {
 	MaxPerDay    int
 	OpenTickets  int
 	PipelineLast time.Time
+	LastDigest   string    // the last day whose digest was dealt with
+	RefusedSince time.Time // since when the relay refuses mail that is owed, or does not answer
+	Unanswered   int       // mails in a row it took whole and did not answer
+	OwedAtOnce   int       // mails that go at once and have not gone
+	OwedPages    int       // the pages among them
 }
 
 // publish copies the gauges out of the state. Called with m.mu held, last in
@@ -165,7 +263,24 @@ type Gauges struct {
 func (m *Mailer) publish() {
 	m.rollDay()
 	maxDay, _ := m.caps()
-	m.gauges.Store(&Gauges{SentToday: m.st.Sent, MaxPerDay: maxDay, OpenTickets: len(m.st.Tickets), PipelineLast: m.st.PipelineLast})
+	m.gauges.Store(&Gauges{SentToday: m.st.Sent, MaxPerDay: maxDay, OpenTickets: len(m.st.Tickets), PipelineLast: m.st.PipelineLast, LastDigest: m.st.LastDigest,
+		RefusedSince: m.st.RefusedSince, Unanswered: m.st.Unanswered, OwedAtOnce: m.owedAtOnce(), OwedPages: len(m.st.OwedPages)})
+}
+
+// owedAtOnce is how many mails that go at once have not gone: pages, the
+// mail that says the alert pipeline is silent, and the mails for a host's
+// beats. The day's digest is not among them: it goes by the day's rule.
+func (m *Mailer) owedAtOnce() int {
+	n := len(m.st.OwedPages)
+	if m.st.PipelineOwed {
+		n++
+	}
+	for _, f := range m.st.BeatOpen {
+		if f.Owed {
+			n++
+		}
+	}
+	return n
 }
 
 // Gauges never waits for a mail in flight. Page and Tick hold m.mu across the
@@ -187,8 +302,9 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 	if cfg.Mode == "send" && send == nil {
 		return nil, errors.New("mode send needs an SMTP sender")
 	}
-	m := &Mailer{cfg: cfg, send: send, now: now, statePath: filepath.Join(dir, "state.json"), count: func(string, string) {}, started: now()}
-	data, err := os.ReadFile(m.statePath) // #nosec G304 -- our own state file
+	m := &Mailer{cfg: cfg, send: send, now: now, statePath: filepath.Join(dir, "state.json"), count: func(string, string) {}, started: now(),
+		role: roleConfig{role: expectations.RolePrimary}}
+	data, err := readBounded(m.statePath, stateFileMax)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
@@ -197,6 +313,7 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 		if err := json.Unmarshal(data, &m.st); err != nil {
 			return nil, fmt.Errorf("%s: %w", m.statePath, err)
 		}
+		m.migrateTold(data)
 	}
 	if m.st.Tickets == nil {
 		m.st.Tickets = map[string]Alert{}
@@ -205,12 +322,31 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 	return m, nil
 }
 
+// migrateTold takes over what the version before 2026-12-26 wrote of the pages
+// a person was told of: names, without the alerts under them.
+func (m *Mailer) migrateTold(data []byte) {
+	var old struct {
+		Firing []string             `json:"page_firing"`
+		Mailed map[string]time.Time `json:"page_key_mailed"`
+	}
+	if m.st.Told != nil || json.Unmarshal(data, &old) != nil {
+		return
+	}
+	m.st.Told = map[string]toldAlert{}
+	for n, at := range old.Mailed {
+		m.st.Told[toldByName+n] = toldAlert{Key: n, At: at}
+	}
+	for _, n := range old.Firing {
+		m.st.Told[toldByName+n] = toldAlert{Key: n, At: m.st.PageMailedAt, Fires: true}
+	}
+}
+
 func (m *Mailer) today() string { return m.now().In(m.cfg.Loc).Format("2006-01-02") }
 
 // rollDay resets the cap at local midnight.
 func (m *Mailer) rollDay() {
 	if d := m.today(); d != m.st.Day {
-		m.st.Day, m.st.Sent, m.st.Held, m.st.PipelineOverCap = d, 0, 0, 0
+		m.st.Day, m.st.Sent, m.st.Held, m.st.PipelineOverCap, m.st.ImmediateOverCap = d, 0, 0, 0, 0
 	}
 }
 
@@ -234,9 +370,12 @@ func (m *Mailer) caps() (day, hour int) {
 // held reports whether a cap kept the mail back.
 func held(o string) bool { return o == "capped" || o == "capped-hour" }
 
+// save writes the state, and tells /ready whether it could: a mailer that
+// cannot remember a mail counts it twice, or not at all, after a restart.
 func (m *Mailer) save() error {
 	err := m.write()
-	m.unsaved = err != nil
+	m.saveFailed = err != nil
+	m.ready.set(readyState, err == nil)
 	return err
 }
 
@@ -245,82 +384,208 @@ func (m *Mailer) write() error {
 	if err != nil {
 		return err
 	}
-	tmp := m.statePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, m.statePath)
+	return replaceFile(m.statePath, data, 0o600, !m.noSync)
 }
 
 func (m *Mailer) record(msg Message, outcome string) {
 	log.Info().Str("urgency", msg.Urgency).Str("outcome", outcome).Str("subject", msg.Subject).Msg("alert-mail")
+	m.count(msg.Urgency, outcome)
+	// The same mail failing the same way every minute is one entry: fifty of
+	// them would push out what the digest sends a reader here for.
+	if outcome == "failed" || outcome == "unconfirmed" {
+		for i := len(m.st.Outbox) - 1; i >= 0 && !m.st.RefusedSince.IsZero(); i-- {
+			e := &m.st.Outbox[i]
+			if e.Time.Before(m.st.RefusedSince) {
+				break
+			}
+			if e.Outcome == outcome && e.Urgency == msg.Urgency && e.Subject == msg.Subject {
+				e.Times, e.Time = max(1, e.Times)+1, m.now().UTC()
+				return
+			}
+		}
+	}
 	m.st.Outbox = append(m.st.Outbox, OutboxEntry{Time: m.now().UTC(), Urgency: msg.Urgency, Outcome: outcome, Subject: msg.Subject, Body: msg.Body})
 	if n := len(m.st.Outbox); n > outboxKeep {
 		m.st.Outbox = m.st.Outbox[n-outboxKeep:]
 	}
-	m.count(msg.Urgency, outcome)
 }
 
-// deliver applies the cap, then sends (or, in dry-run, only records), and
-// returns the outcome. A send error is returned, uncounted, so Alertmanager
-// retries the webhook. Called with m.mu held.
-func (m *Mailer) deliver(msg Message) (string, error) {
-	return m.deliverCapped(msg, false)
+// deliver sends one mail the caps may hold and whose failure is the caller's
+// to handle. Called with m.mu held.
+func (m *Mailer) deliver(msg Message) (string, error) { return m.hand(parcel{msg: msg}) }
+
+// allowance lets a kind of mail go past a spent cap, a bounded number of
+// times a day, counted apart from every other kind; and past that, when last
+// is set, once every every.
+type allowance struct {
+	used  *int
+	max   int
+	why   string // the last words of the mail's own note
+	last  *time.Time
+	every time.Duration
 }
 
-// deliverPipeline is deliver for the alert-pipeline mails. Nothing retries
-// them (Alertmanager is the thing that is down), and a cap spent by the
+// pipelineAllowance is for the alert-pipeline mails. Nothing retries them
+// (Alertmanager is the thing that is down), and a cap spent by the
 // incident's own pages would lose the one mail that says no alert can reach
-// you (review 2026-11-15, REV-1). They go past a spent cap, still counted,
-// at most pipelineOverCapPerDay a day. Called with m.mu held.
-func (m *Mailer) deliverPipeline(msg Message) (string, error) {
-	m.rollDay()
-	return m.deliverCapped(msg, m.st.PipelineOverCap < pipelineOverCapPerDay)
+// you (review 2026-11-15, REV-1): pipelineOverCapPerDay a day.
+func (m *Mailer) pipelineAllowance() *allowance {
+	return &allowance{used: &m.st.PipelineOverCap, max: pipelineOverCapPerDay, why: "the alert path itself is the news"}
 }
 
-// deliverCapped is deliver; pastCap sends even when a cap is spent.
-func (m *Mailer) deliverCapped(msg Message, pastCap bool) (string, error) {
+// intrusionAllowance is for the mails of the immediate list: an intrusion
+// page does not wait behind a cap that other mail spent (owed.go).
+func (m *Mailer) intrusionAllowance() *allowance {
+	return &allowance{used: &m.st.ImmediateOverCap, max: m.cfg.ImmediatePastCap, why: "an alert that mails at once is not held behind other mail",
+		last: &m.st.ImmediateHourly, every: m.window()}
+}
+
+// The ways a mail may take.
+const (
+	wayHeld      = iota
+	wayCap       // inside the caps
+	wayAllowance // past a spent cap, by its kind's allowance
+	wayHourly    // past the allowance too: one every allowance.every
+)
+
+// way is how a mail may go now, and when it may not, the outcome that says
+// which cap holds it. It sends and counts nothing.
+func (m *Mailer) way(a *allowance) (way int, outcome string) {
 	m.rollDay()
 	m.rollHour()
 	maxDay, maxHour := m.caps()
 	overHour := maxHour > 0 && m.st.HourSent >= maxHour
-	overDay := m.st.Sent >= maxDay
-	if overHour && !pastCap {
+	switch {
+	case !overHour && m.st.Sent < maxDay:
+		return wayCap, ""
+	case a != nil && *a.used < a.max:
+		return wayAllowance, ""
+	case a != nil && a.last != nil && (a.last.After(m.now()) || m.now().Sub(*a.last) >= a.every):
+		return wayHourly, ""
+	case overHour:
+		return wayHeld, "capped-hour"
+	}
+	return wayHeld, "capped"
+}
+
+// wouldHold reports whether a cap would hold a mail back now.
+func (m *Mailer) wouldHold(a *allowance) bool {
+	way, _ := m.way(a)
+	return way == wayHeld
+}
+
+// parcel is one mail and what its sending does to the state. begin runs
+// before the state is written and the relay is spoken to, refused when the
+// relay refused, sent when it accepted (or the mode is dry-run), each before
+// the state is written again.
+type parcel struct {
+	msg                  Message
+	allow                *allowance // nil: the caps alone
+	begin, refused, sent func()
+}
+
+// errStopping is a mail not started because the process is told to stop.
+var errStopping = errors.New("the mailer is stopping: no mail is started, what is owed goes at the next start")
+
+// hand applies the caps, then sends (or, in dry-run, only records), and
+// returns the outcome: held by a cap is an outcome and no error. A refusal is
+// returned and counts against nothing. errUnconfirmed is a mail the relay
+// was given whole and did not answer: it stays counted, and is not
+// delivered as far as anyone knows. Called with m.mu held.
+//
+// The mail is counted, and what the caller owes is written, before it is
+// sent: a process that ends inside the send finds both at its next start, so
+// nothing is lost and whatever sends again is bounded.
+func (m *Mailer) hand(p parcel) (string, error) {
+	run := func(f func()) {
+		if f != nil {
+			f()
+		}
+	}
+	if m.stopping.Load() {
+		return "stopping", errStopping
+	}
+	msg := p.msg
+	way, outcome := m.way(p.allow)
+	if way == wayHeld {
 		m.st.Held++
 		m.st.HeldSinceDigest++
-		m.record(msg, "capped-hour")
-		return "capped-hour", m.save()
+		m.record(msg, outcome)
+		// Held is an outcome, not a failure: a state that cannot be written
+		// must not make the caller hold the same mail again every minute.
+		if err := m.save(); err != nil {
+			log.Error().Err(err).Str("subject", msg.Subject).Msg("mail held by a cap, state not written")
+		}
+		return outcome, nil
 	}
-	if overDay && !pastCap {
-		m.st.Held++
-		m.st.HeldSinceDigest++
-		m.record(msg, "capped")
-		return "capped", m.save()
-	}
-	over := overHour || overDay
-	n := m.st.Sent + 1
-	if over {
-		msg.Body += fmt.Sprintf("\n--\nMail %d today, past the cap of %d (%s): the alert path itself is the news.", n, maxDay, m.cfg.Mode)
-	} else {
+	maxDay, _ := m.caps()
+	m.st.Sent++
+	m.st.HourSent++
+	n := m.st.Sent
+	takeBack := func() { m.st.Sent--; m.st.HourSent-- }
+	switch way {
+	case wayCap:
 		msg.Body += fmt.Sprintf("\n--\nMail %d of at most %d today (%s).", n, maxDay, m.cfg.Mode)
 		if n == maxDay {
 			msg.Body += " This is the last one: anything else today is held back and counted in the next digest."
 		}
+	case wayAllowance:
+		*p.allow.used++
+		takeBack = func() { m.st.Sent--; m.st.HourSent--; *p.allow.used-- }
+		msg.Body += fmt.Sprintf("\n--\nMail %d today, past the cap of %d (%s): %s.", n, maxDay, m.cfg.Mode, p.allow.why)
+		if *p.allow.used == p.allow.max && p.msg.Urgency == "page" {
+			msg.Body += " This is the last one past the cap today"
+			if p.allow.last != nil {
+				msg.Body += fmt.Sprintf(": from here on one mail every %s names everything since the last", p.allow.every)
+			}
+			msg.Body += "."
+		}
+	case wayHourly:
+		before := *p.allow.last
+		*p.allow.last = m.now()
+		takeBack = func() { m.st.Sent--; m.st.HourSent--; *p.allow.last = before }
+		msg.Body += fmt.Sprintf("\n--\nMail %d today, past the cap of %d and the %d a day past it (%s): one mail every %s names everything since the last.", n, maxDay, p.allow.max, m.cfg.Mode, p.allow.every)
 	}
-	outcome := "dry-run"
+	run(p.begin)
+	outcome = "dry-run"
 	if m.cfg.Mode == "send" {
-		if err := m.send.Send(msg); err != nil {
+		if err := m.save(); err != nil {
+			log.Error().Err(err).Msg("the mail about to be sent is not counted on the disk")
+		}
+		err := m.send.Send(msg)
+		m.ready.set(readySend, err == nil)
+		if err != nil {
+			// Not taken: said to the warden as what it is, with since when
+			// (beatAnswer), until a mail is taken or nothing is owed.
+			if m.st.RefusedSince.IsZero() {
+				m.st.RefusedSince = m.now()
+			}
+			if errors.Is(err, errUnconfirmed) {
+				// It may be delivered and it may be lost: counted, and held
+				// for neither. Two in a row are a relay that is broken.
+				if m.st.Unanswered++; m.st.Unanswered == unansweredMax {
+					log.Error().Str("subject", msg.Subject).Msg("the relay takes mail and does not answer: what it was given may not have arrived")
+				}
+				m.ready.set(readyAnswer, m.st.Unanswered < unansweredMax)
+				m.record(msg, "unconfirmed")
+				_ = m.save()
+				return "unconfirmed", err
+			}
+			takeBack()
+			run(p.refused)
+			m.st.Unanswered = 0
+			m.ready.set(readyAnswer, true)
 			m.record(msg, "failed")
 			_ = m.save()
 			return "failed", err
 		}
+		m.ready.set(readyRelay, true) // a mail it took is better word than a greeting
+		m.ready.set(readyAnswer, true)
 		outcome = "sent"
 	}
-	m.st.Sent = n
-	m.st.HourSent++
-	if over {
-		m.st.PipelineOverCap++
-	}
+	m.st.RefusedSince, m.st.Unanswered = time.Time{}, 0
+	m.relayAnswers()
+	run(p.sent)
 	m.record(msg, outcome)
 	// The mail is out. A state that cannot be written is no failed mail: told
 	// it is, the caller sends the same mail again until the cap is spent, and
@@ -331,92 +596,31 @@ func (m *Mailer) deliverCapped(msg Message, pastCap bool) (string, error) {
 	return outcome, nil
 }
 
-// Page mails an Alertmanager page notification only when it says something
-// new: an SLO starts burning, or everything has stopped. Tier changes and
-// partial recoveries are recorded as "unchanged", not mailed; a page still
-// burning after Settings.Reminder is mailed again. One incident: two mails.
-func (m *Mailer) Page(w Webhook) error {
+// relayAnswers ends every wait for a relay that did not answer.
+func (m *Mailer) relayAnswers() {
+	m.st.PipelineTries = tries{}
+	for k, o := range m.st.OwedPages {
+		o.Tries = tries{}
+		m.st.OwedPages[k] = o
+	}
+	for h, f := range m.st.BeatOpen {
+		f.Tries = tries{}
+		m.st.BeatOpen[h] = f
+	}
+}
+
+// stop makes the mailer start no further mail.
+func (m *Mailer) stop() { m.stopping.Store(true) }
+
+// settle waits for the mail in flight and writes the state: the last thing a
+// stopping mailer does. longestSend bounds the wait, and the unit's
+// TimeoutStopSec is longer than that.
+func (m *Mailer) settle() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	defer m.publish()
-	if m.cfg.digestOnly() {
-		// Only the alerts on the immediate list are mailed now; the rest
-		// are kept, as tickets are, and lead the digest.
-		var now, later []Alert
-		for _, a := range w.Alerts {
-			if m.cfg.Immediate[a.Labels["alertname"]] {
-				now = append(now, a)
-			} else {
-				later = append(later, a)
-			}
-		}
-		for _, a := range later {
-			if _, open := m.st.Tickets[ticketKey(a)]; !open && a.Status != "resolved" {
-				m.record(Message{Urgency: "page", Subject: "[page] " + name(a) + ": firing"}, "digest")
-			}
-		}
-		m.keep(later, true)
-		if len(now) == 0 {
-			return m.save()
-		}
-		w.Alerts = now
+	if err := m.save(); err != nil {
+		log.Error().Err(err).Msg("state not written at the stop")
 	}
-	firing, resolved := split(w.Alerts)
-	if len(firing)+len(resolved) == 0 {
-		return nil
-	}
-	now := m.now()
-	names := m.pageNames(firing)
-	// An SLO page says its budget is burning; a promoted cause alert (no slo
-	// label, e.g. HeartbeatMissing) only that it fires.
-	what := ": firing"
-	for _, a := range firing {
-		if a.Labels["slo"] != "" {
-			what = ": error budget burning"
-		}
-	}
-	subject := "[page] " + strings.Join(names, ", ") + what
-	newSLO := false
-	for _, n := range names {
-		newSLO = newSLO || (!contains(m.st.PageFiring, n) && !m.keyMailedRecently(n, now))
-	}
-	switch {
-	case len(firing) == 0 && len(m.st.PageFiring) == 0:
-		return nil // a resolution nobody was told about
-	case len(firing) == 0:
-		subject = "[resolved] " + strings.Join(m.st.PageFiring, ", ")
-	case newSLO:
-	case now.Sub(m.st.PageMailedAt) >= m.cfg.Reminder:
-		subject = "[still burning] " + strings.Join(names, ", ")
-	default:
-		m.st.PageFiring = names
-		m.record(Message{Urgency: "page", Subject: subject}, "unchanged")
-		return m.save()
-	}
-	var b strings.Builder
-	if len(firing) > 0 {
-		b.WriteString("Burning now:\n\n")
-		for _, a := range firing {
-			writeAlert(&b, a)
-		}
-	}
-	if len(resolved) > 0 {
-		b.WriteString("Resolved:\n\n")
-		for _, a := range resolved {
-			fmt.Fprintf(&b, "- %s%s, since %s\n", name(a), tierNote(a), a.StartsAt.In(m.cfg.Loc).Format("Jan 2 15:04"))
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString(footer)
-	outcome, err := m.deliver(Message{Urgency: "page", Subject: subject, Body: b.String()})
-	if err == nil && !held(outcome) {
-		m.st.PageFiring, m.st.PageMailedAt = names, now
-		if newSLO {
-			m.markKeysMailed(names, now)
-		}
-		err = m.save()
-	}
-	return err
 }
 
 // Ticket keeps the open-ticket list current; nothing is mailed until the digest.
@@ -497,8 +701,43 @@ func (m *Mailer) Reconcile(held map[string]bool) error {
 		delete(m.st.Urgent, key)
 		ended = append(ended, a)
 	}
+	// An owed page goes whether or not its alert still stands; it says so.
+	now, changed := m.now(), false
+	for key, o := range m.st.OwedPages {
+		if !o.Ended.IsZero() || o.Alert.Fingerprint == "" || held[o.Alert.Fingerprint] {
+			continue
+		}
+		if absent["owed/"+key] = m.absent["owed/"+key] + 1; absent["owed/"+key] >= endedAfterLooks {
+			delete(absent, "owed/"+key)
+			o.Ended = now
+			m.st.OwedPages[key] = o
+			changed = true
+		}
+	}
+	// And an alert a person was told of that Alertmanager has no more fires no
+	// longer. A record by name alone says nothing of its alerts.
+	var gone []string
+	for key, t := range m.st.Told {
+		if !t.Fires || strings.HasPrefix(key, toldByName) || held[key] {
+			continue
+		}
+		if absent["told/"+key] = m.absent["told/"+key] + 1; absent["told/"+key] >= endedAfterLooks {
+			delete(absent, "told/"+key)
+			t.Fires = false
+			m.st.Told[key] = t
+			gone = append(gone, t.Key)
+		}
+	}
+	if len(gone) > 0 {
+		sort.Strings(gone)
+		m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s: ended unseen while the alert path was off", strings.Join(gone, ", ")))
+		changed = true
+	}
 	m.absent = absent
 	if len(ended) == 0 {
+		if changed {
+			return m.save()
+		}
 		return nil
 	}
 	sort.Slice(ended, func(i, j int) bool { return ended[i].StartsAt.Before(ended[j].StartsAt) })
@@ -516,7 +755,7 @@ func (m *Mailer) Reconcile(held map[string]bool) error {
 
 // PipelineSeen records a pipeline receipt: Alertmanager handed over its
 // AlertPipelineHeartbeat, so Prometheus evaluates, Alertmanager routes and
-// the route reaches here. After a silent mail it mails, once, that receipts
+// the route reaches here. After a silent mail it says, once, that receipts
 // are back.
 func (m *Mailer) PipelineSeen() error {
 	m.mu.Lock()
@@ -524,21 +763,29 @@ func (m *Mailer) PipelineSeen() error {
 	defer m.publish()
 	now := m.now()
 	m.st.PipelineLast = now
-	if m.st.PipelineAlerted && m.cfg.digestOnly() {
-		m.st.PipelineAlerted = false
-		m.st.Resolved = append(m.st.Resolved, "alert pipeline silent, receipts back at "+now.In(m.cfg.Loc).Format("Jan 2 15:04"))
+	was, owed, why := m.st.PipelineAlerted, m.st.PipelineOwed, m.st.PipelineWhy
+	m.st.PipelineAlerted, m.st.PipelineOwed, m.st.PipelineWhy, m.st.PipelineTries = false, false, "", tries{}
+	m.st.PipelineExcused, m.st.StackSeen = false, time.Time{}
+	if !was && !owed {
+		return m.save()
+	}
+	line := "alert pipeline silent, receipts back at " + now.In(m.cfg.Loc).Format("Jan 2 15:04")
+	if owed {
+		// Back before the mail that said it was gone could leave.
+		line += "; the mail at once for it was never sent (" + m.whyOwed(why) + ")"
+	}
+	if owed || m.cfg.digestOnly() {
+		m.st.Resolved = append(m.st.Resolved, line)
 		m.record(Message{Urgency: "page", Subject: "[page] alert pipeline back"}, "digest")
 		return m.save()
 	}
-	if m.st.PipelineAlerted {
-		m.st.PipelineAlerted = false
-		if _, err := m.deliverPipeline(Message{Urgency: "page", Subject: "[page] alert pipeline back",
-			Body: fmt.Sprintf("alert pipeline back: receipts from Alertmanager resumed at %s.\n\n%s",
-				now.In(m.cfg.Loc).Format("Jan 2 15:04 MST"), footer)}); err != nil {
-			m.st.PipelineAlerted = true // owed again: the next receipt retries
-			_ = m.save()
-			return err
-		}
+	_, err := m.hand(parcel{allow: m.pipelineAllowance(), msg: Message{Urgency: "page", Subject: "[page] alert pipeline back",
+		Body: fmt.Sprintf("alert pipeline back: receipts from Alertmanager resumed at %s.\n\n%s",
+			now.In(m.cfg.Loc).Format("Jan 2 15:04 MST"), footer)}})
+	if err != nil && !errors.Is(err, errUnconfirmed) {
+		m.st.PipelineAlerted = true // owed again: the next receipt retries
+		_ = m.save()
+		return err
 	}
 	return m.save()
 }
@@ -555,33 +802,60 @@ func (m *Mailer) PipelineLast() time.Time {
 // whichever is later. A rule cannot report that its own evaluator is down;
 // the mailer can. Called with m.mu held.
 func (m *Mailer) pipelineCheck() error {
-	if m.cfg.PipelineSilentAfter <= 0 || m.st.PipelineAlerted {
+	if m.cfg.PipelineSilentAfter <= 0 || (m.st.PipelineAlerted && !m.st.PipelineExcused && !m.st.PipelineOwed) {
 		return nil
 	}
 	since := m.st.PipelineLast
 	if m.started.After(since) {
 		since = m.started
 	}
-	if m.now().Sub(since) <= m.cfg.PipelineSilentAfter {
+	now := m.now()
+	if now.Sub(since) <= m.cfg.PipelineSilentAfter && !m.st.PipelineOwed && !m.st.PipelineExcused {
 		return nil
 	}
-	m.st.PipelineAlerted = true
-	if m.cfg.digestOnly() {
+	if m.cfg.digestOnly() && !m.st.PipelineOwed && (!m.cfg.BeatImmediate || m.notStartedSinceBoot(now)) {
 		// Not a mail of its own: the digest says it (Tick), and goes out
-		// for it even with nothing else open.
+		// for it even with nothing else open. A stack nobody has started since
+		// a planned boot is looked at again every tick.
+		if m.st.PipelineAlerted {
+			return nil
+		}
+		m.st.PipelineAlerted, m.st.PipelineExcused = true, m.cfg.BeatImmediate
 		m.record(Message{Urgency: "page", Subject: "[page] alert pipeline silent"}, "digest")
 		return m.save()
 	}
-	last := m.pipelineLastText()
-	_, err := m.deliverPipeline(Message{Urgency: "page", Subject: "[page] alert pipeline silent",
-		Body: fmt.Sprintf("alert pipeline silent: no heartbeat from Alertmanager since %s; Prometheus, Alertmanager or the route is down.\n"+
-			"Until it is back, no alert can reach you.\n  Runbook: runbooks/observe/alert-pipeline-silent.yaml\n\n%s", last, footer)})
-	if err != nil {
-		m.st.PipelineAlerted = false // the relay refused: the next tick retries
-		_ = m.save()
-		return err
+	// Mailed at once, once an outage: under delivery: immediate as ever, and
+	// under delivery: digest when the policy says that the alert path gone
+	// is mailed at once (beat.immediate, the plan's Q1): this mailer is the
+	// one that still stands, and while this lasts no intrusion mail can
+	// leave. The all-clear is a line in the digest (PipelineSeen). A stack that
+	// nobody has started since a planned boot is not lost (boot.go).
+	allow := m.pipelineAllowance()
+	if !m.st.PipelineTries.may(now) || (m.st.PipelineWhy == "capped" && m.wouldHold(allow)) {
+		return nil // said once; it is still owed
 	}
-	return m.save()
+	m.st.PipelineOwed, m.st.PipelineExcused = true, false
+	var before tries
+	outcome, err := m.hand(parcel{
+		msg: Message{Urgency: "page", Subject: "[page] alert pipeline silent",
+			Body: fmt.Sprintf("alert pipeline silent: no heartbeat from Alertmanager since %s; Prometheus, Alertmanager or the route is down.\n"+
+				"Until it is back, no alert can reach you.\n  Runbook: runbooks/observe/alert-pipeline-silent.yaml\n\n%s", m.pipelineLastText(), footer)},
+		allow:   allow,
+		begin:   func() { before = m.st.PipelineTries; m.st.PipelineTries.begin(now, m.window()) },
+		refused: func() { m.st.PipelineTries = before },
+		sent: func() {
+			m.st.PipelineAlerted, m.st.PipelineOwed, m.st.PipelineWhy, m.st.PipelineTries = true, false, "", tries{}
+		},
+	})
+	switch {
+	case held(outcome):
+		m.st.PipelineWhy = "capped"
+	case errors.Is(err, errUnconfirmed):
+		m.st.PipelineWhy = "unanswered"
+	case err != nil && !errors.Is(err, errStopping):
+		m.st.PipelineWhy = "refused"
+	}
+	return errors.Join(err, m.save())
 }
 
 // pipelineLastText is when the last pipeline receipt came, for a person.
@@ -601,23 +875,132 @@ func (m *Mailer) Tick() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.publish()
-	if m.unsaved {
-		if err := m.save(); err != nil {
-			log.Error().Err(err).Msg("state not written")
+	err := m.tick()
+	m.lastTick.Store(m.now().UnixNano())
+	// /ready is 503 until one tick has ended with the state written: a
+	// mailer whose state directory is not writable is found at its start.
+	if !m.ticked || m.saveFailed {
+		serr := m.save()
+		m.ticked = m.ticked || serr == nil
+		if err == nil {
+			err = serr
 		}
 	}
-	if err := m.pipelineCheck(); err != nil {
-		return err
+	if m.ticked {
+		m.ready.set(readyTick, true) // and again after a stall the prober saw
 	}
+	return err
+}
+
+// LastTick is when the last tick ended (zero: none yet). It takes no lock.
+func (m *Mailer) LastTick() time.Time {
+	if n := m.lastTick.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
+
+// tick is Tick's work. Called with m.mu held.
+func (m *Mailer) tick() error {
+	// A standby takes no alert, so it has no pipeline whose silence it
+	// could report.
+	// Each leg is tried whatever the one before it did: a mail at once that
+	// the relay refuses must not keep the digest's own rules from running.
+	var errs []error
+	if !m.refusesAlerts() {
+		errs = append(errs, m.pipelineCheck())
+	}
+	errs = append(errs, m.beatCheck(), m.owedCheck())
+	errs = append(errs, m.digest())
+	err := errors.Join(errs...)
+	// "The relay refuses" stands until a mail is taken, or until a tick in
+	// which nothing failed finds nothing left to say. After a mail nobody
+	// answered for it stands until one is taken.
+	if err == nil && !m.st.RefusedSince.IsZero() && m.st.Unanswered == 0 && m.nothingToSay() {
+		m.st.RefusedSince = time.Time{}
+		err = m.save()
+	}
+	return err
+}
+
+// nothingToSay reports whether no mail is owed and none is in the making.
+func (m *Mailer) nothingToSay() bool {
+	for _, f := range m.st.BeatOpen {
+		if f.Owed {
+			return false
+		}
+	}
+	return len(m.st.OwedPages) == 0 && !m.st.PipelineOwed && len(m.st.Tickets) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0
+}
+
+// digest sends the day's digest once it is due and it is this mailer's
+// turn. Called with m.mu held.
+func (m *Mailer) digest() error {
 	now := m.now().In(m.cfg.Loc)
 	due := time.Date(now.Year(), now.Month(), now.Day(), m.cfg.DigestH, m.cfg.DigestM, 0, 0, m.cfg.Loc)
+	if m.st.LastDigest > m.today() {
+		// Dealt with under a clock that ran ahead and was set back: that one
+		// was today's, or a day would have two.
+		m.st.LastDigest = m.today()
+	}
 	if now.Before(due) || m.st.LastDigest == m.today() {
 		return nil
 	}
-	silent := m.cfg.digestOnly() && m.st.PipelineAlerted
+	// With another mailer named, whose turn the day's digest is (standby.go).
+	turn := m.digestTurn(now, due)
+	acting, conflict := m.actingRole(m.peerView(now))
+	fromStandby := m.role.peer != "" && acting == expectations.RoleStandby
+	silent := m.cfg.digestOnly() && (m.st.PipelineAlerted || m.st.PipelineOwed) && !m.refusesAlerts()
 	boots := m.pendingBoots()
-	if len(m.st.Tickets) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 {
+	beatBits, beatLines := m.beatDigest(now)
+	quiet := len(m.st.Tickets) == 0 && len(m.st.OwedPages) == 0 && len(m.st.StillDown) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 && len(beatLines) == 0
+	// Two mailers set to the same role: the one whose host name sorts first
+	// says so every day, the other whenever it writes anyway.
+	if conflict && m.role.host < m.role.peer {
+		quiet = false
+	}
+	// A try at today's digest that left no outcome (the process ended inside
+	// the send) may have been taken: the day is not the standby's to send.
+	if turn == turnYield && m.st.DigestTry.Day == m.today() && m.st.DigestTry.N > 0 {
+		return m.digestUnknown("[digest] tried in this mailer's time, no outcome written")
+	}
+	// A relay that takes mail and answers none is a broken relay, and a digest
+	// given to it may be lost. With a standby the day after such a digest is
+	// the standby's, whole: this mailer sends nothing, so none can be doubled.
+	// The day after that it tries again, or it would never learn that the
+	// relay is mended.
+	if turn == turnSend && acting == expectations.RolePrimary && m.role.peer != "" &&
+		(m.st.DigestYielded == m.today() || (m.st.Unanswered >= unansweredMax && m.st.DigestUnanswered != "" && m.st.DigestYielded <= m.st.DigestUnanswered)) {
+		turn = turnYield
+	}
+	switch {
+	case turn == turnWait:
+		return nil
+	case turn == turnDone:
+		// The other mailer dealt with today. What is open here stays open
+		// and leads the next digest this mailer sends.
 		m.st.LastDigest = m.today()
+		return m.save()
+	case quiet && !fromStandby:
+		// Nothing to say is dealt with whenever it is found, inside the
+		// primary's time or after it: no mail is owed, so none can be
+		// doubled, and the standby must not read a quiet day as a primary
+		// that failed.
+		m.st.LastDigest = m.today()
+		return m.save()
+	case turn == turnYield:
+		if m.st.DigestYielded == m.today() {
+			return nil
+		}
+		m.st.DigestYielded = m.today()
+		m.record(Message{Urgency: "ticket", Subject: "[digest] not sent by this mailer: the day is the standby's on " + m.role.peer}, "yielded")
+		return m.save()
+	case turn == turnHeldBack:
+		if m.st.DigestHeld == m.today() {
+			return nil
+		}
+		m.st.DigestHeld = m.today()
+		m.record(Message{Urgency: "ticket", Subject: "[digest] held by the standby: no word from " + m.role.peer + " on whether it sent today's"}, "standby-held")
 		return m.save()
 	}
 	// Kept pages (delivery: digest) lead; tickets follow.
@@ -635,21 +1018,43 @@ func (m *Mailer) Tick() error {
 		})
 	}
 	var b strings.Builder
-	subject := fmt.Sprintf("[digest] %d open", len(urgent)+len(open))
-	if len(urgent) > 0 {
-		subject += fmt.Sprintf(" (%d urgent)", len(urgent))
+	owed := m.owedKeys()
+	subject := fmt.Sprintf("[digest] %d open", len(urgent)+len(open)+len(owed))
+	if n := len(urgent) + len(owed); n > 0 {
+		subject += fmt.Sprintf(" (%d urgent)", n)
 	}
 	if silent {
 		subject += ", alert pipeline silent"
 		fmt.Fprintf(&b, "Alert pipeline silent: no heartbeat from Alertmanager since %s; Prometheus, Alertmanager or the route is down.\n"+
 			"Until it is back, no alert can reach you.\n  Runbook: runbooks/observe/alert-pipeline-silent.yaml\n\n", m.pipelineLastText())
 	}
+	if conflict {
+		subject += ", both mailers set " + m.role.role
+		b.WriteString(m.conflictNote())
+	}
+	b.WriteString(m.unpairedNote(now))
+	if fromStandby {
+		subject += ", from the standby on " + m.role.host
+		b.WriteString(m.standbyNote(now))
+	}
+	if len(beatLines) > 0 {
+		subject += beatBits
+		b.WriteString("Urgent, by the hosts' beats (wiki/Alerting.md#beats):\n\n" + joinLines(beatLines) + "\n")
+	}
+	b.WriteString(m.awayNote(now))
 	if len(boots.ids) > 0 {
 		subject += boots.subject()
 		for _, l := range boots.lines {
 			b.WriteString(l + "\n")
 		}
 		b.WriteString("\n")
+	}
+	if n := len(owed); n > 0 {
+		subject += fmt.Sprintf(", %d owed", n)
+		b.WriteString("Urgent, and no mail at once has told of them yet:\n\n")
+		for _, k := range owed {
+			m.writeOwed(&b, m.st.OwedPages[k])
+		}
 	}
 	if len(urgent) > 0 {
 		b.WriteString("Urgent (a page: mailed at once under delivery: immediate):\n\n")
@@ -662,6 +1067,9 @@ func (m *Mailer) Tick() error {
 		for _, a := range open {
 			writeAlert(&b, a)
 		}
+	}
+	if len(m.st.StillDown) > 0 {
+		b.WriteString("Still wrong when last heard of:\n\n" + joinLines(m.st.StillDown) + "\n")
 	}
 	if len(m.st.Resolved) > 0 {
 		subject += fmt.Sprintf(", %d resolved", len(m.st.Resolved))
@@ -676,17 +1084,51 @@ func (m *Mailer) Tick() error {
 		fmt.Fprintf(&b, "%d mail(s) were held back by a cap since the last digest; see /v1/outbox.\n\n", h)
 	}
 	b.WriteString(footer)
-	outcome, err := m.deliver(Message{Urgency: "ticket", Subject: subject, Body: b.String()})
-	if err != nil {
-		return err
+	// A process that ends between the relay's yes and the write sends the
+	// digest again at its next start. Once is the price of not knowing; the
+	// try is written down before the send, and after digestTriesMax tries
+	// that left no outcome the day is left alone.
+	if m.st.DigestTry.Day != m.today() {
+		m.st.DigestTry = digestTry{Day: m.today()}
 	}
-	// A capped digest keeps its news for the next one, boots included.
-	if !held(outcome) {
-		m.st.Resolved = nil
-		m.st.HeldSinceDigest = 0
-		m.bootsReported(boots)
+	if m.st.DigestTry.N >= digestTriesMax {
+		return m.digestUnknown(subject)
 	}
-	m.st.LastDigest = m.today()
+	m.st.DigestTry.N++
+	if err := m.save(); err != nil {
+		log.Error().Err(err).Msg("the try at the digest was not written down")
+	}
+	// The day's one digest has a place of its own: mail that anybody can cause
+	// must not be able to switch it off (review 2026-12-26). LastDigest bounds
+	// it to one a day.
+	own := 0
+	outcome, err := m.hand(parcel{msg: Message{Urgency: "ticket", Subject: subject, Body: b.String()},
+		allow: &allowance{used: &own, max: 1, why: "the day's one digest is not held behind other mail"},
+		sent: func() {
+			m.st.Resolved, m.st.StillDown = nil, nil
+			m.st.HeldSinceDigest = 0
+			m.st.DigestUnanswered = ""
+			m.bootsReported(boots)
+			m.st.LastDigest = m.today()
+			if len(owed) > 0 {
+				m.toldOwed(m.now()) // named in full: told
+			}
+		}})
+	m.st.DigestTry.N = 0 // an outcome: sent or refused
+	if outcome == "unconfirmed" {
+		// The relay may have taken it. A digest is never sent twice, by this
+		// mailer or by the standby: the day is dealt with, and what was in it
+		// is kept for the next one.
+		m.st.LastDigest, m.st.DigestUnanswered = m.today(), m.today()
+	}
+	return errors.Join(err, m.save())
+}
+
+// digestUnknown leaves today's digest alone after tries that left no outcome.
+func (m *Mailer) digestUnknown(subject string) error {
+	m.record(Message{Urgency: "ticket", Subject: subject}, "unknown")
+	log.Error().Int("tries", m.st.DigestTry.N).Msg("the day's digest was tried and each try ended with no outcome written: it is not sent again today; what is open leads tomorrow's")
+	m.st.LastDigest, m.st.DigestTry.N = m.today(), 0
 	return m.save()
 }
 
@@ -701,6 +1143,10 @@ type Status struct {
 	OpenTickets int           `json:"open_tickets"`
 	LastDigest  string        `json:"last_digest"`
 	Outbox      []OutboxEntry `json:"outbox,omitempty"`
+	// With beats (beat.go, standby.go): the role this mailer acts in for
+	// the day's digest, and the state it holds each expected host in.
+	Role  string            `json:"role,omitempty"`
+	Hosts map[string]string `json:"hosts,omitempty"`
 }
 
 func (m *Mailer) Status(withOutbox bool) Status {
@@ -716,6 +1162,14 @@ func (m *Mailer) Status(withOutbox bool) Status {
 		OpenTickets: len(m.st.Tickets), LastDigest: m.st.LastDigest}
 	if withOutbox {
 		s.Outbox = append([]OutboxEntry(nil), m.st.Outbox...)
+	}
+	if m.beats != nil {
+		now := m.now()
+		s.Role, _ = m.actingRole(m.peerView(now))
+		s.Hosts = map[string]string{}
+		for _, v := range m.beats.views(now) {
+			s.Hosts[v.Host] = v.State
+		}
 	}
 	return s
 }
@@ -773,30 +1227,13 @@ func (m *Mailer) keyMailedRecently(n string, now time.Time) bool {
 	if m.cfg.ImmediateKeyWindow <= 0 || !keyed(n) {
 		return false
 	}
-	t, ok := m.st.PageKeyMailed[n]
-	return ok && now.Sub(t) < m.cfg.ImmediateKeyWindow
-}
-
-// markKeysMailed records when each keyed page was mailed as news, and
-// forgets the ones whose window has passed so the map stays small.
-func (m *Mailer) markKeysMailed(names []string, now time.Time) {
-	if m.cfg.ImmediateKeyWindow <= 0 {
-		return
-	}
-	for k, t := range m.st.PageKeyMailed {
-		if now.Sub(t) >= m.cfg.ImmediateKeyWindow {
-			delete(m.st.PageKeyMailed, k)
+	for _, t := range m.st.Told {
+		// A time ahead of now is a clock that was set back, not a mail just sent.
+		if t.Key == n && !t.At.After(now) && now.Sub(t.At) < m.cfg.ImmediateKeyWindow {
+			return true
 		}
 	}
-	for _, n := range names {
-		if !keyed(n) || m.keyMailedRecently(n, now) {
-			continue
-		}
-		if m.st.PageKeyMailed == nil {
-			m.st.PageKeyMailed = map[string]time.Time{}
-		}
-		m.st.PageKeyMailed[n] = now
-	}
+	return false
 }
 
 // pageNames lists the distinct page keys (pageKey), sorted.
@@ -810,6 +1247,19 @@ func (m *Mailer) pageNames(as []Alert) []string {
 		}
 	}
 	sort.Strings(out)
+	return out
+}
+
+// pageBegan is when the oldest alert of each page key began. The oldest: a
+// second tier that joins a burn already told of is no news.
+func (m *Mailer) pageBegan(as []Alert) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, a := range as {
+		n := m.pageKey(a)
+		if t, ok := out[n]; !ok || a.StartsAt.Before(t) {
+			out[n] = a.StartsAt
+		}
+	}
 	return out
 }
 
@@ -831,6 +1281,11 @@ func tierNote(a Alert) string {
 }
 
 func writeAlert(b *strings.Builder, a Alert) {
+	alertLines(b, a)
+	b.WriteString("\n")
+}
+
+func alertLines(b *strings.Builder, a Alert) {
 	fmt.Fprintf(b, "- %s%s\n", a.Annotations["summary"], tierNote(a))
 	if d := a.Annotations["description"]; d != "" {
 		fmt.Fprintf(b, "  %s\n", d)
@@ -838,5 +1293,4 @@ func writeAlert(b *strings.Builder, a Alert) {
 	if r := a.Annotations["runbook_url"]; r != "" {
 		fmt.Fprintf(b, "  Runbook: %s\n", r)
 	}
-	b.WriteString("\n")
 }

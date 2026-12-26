@@ -416,6 +416,93 @@ func TestValidateBoot(t *testing.T) {
 	}
 }
 
+// beat.silent_after and mailer.standby_delay (S-MONITOR-MONITORS Step 123):
+// absent is the mailer's default; a window of nothing, or one outside its
+// bounds, is refused. The mailer alone reads them; the repository's policy
+// carries them, with beat.immediate.
+func TestValidateBeat(t *testing.T) {
+	load := func() *Policy {
+		p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := load(); p.Beat.SilentAfter == "" || p.Beat.PlannedMax == "" || p.Mailer.StandbyDelay == "" || p.Mailer.ImmediatePastCap == nil {
+		t.Fatal("the repository's policy has no beat.silent_after, beat.planned_max, mailer.standby_delay or mailer.immediate_past_cap")
+	}
+	for n, ok := range map[whole]bool{0: true, 4: true, 10: true, -1: false, 11: false} {
+		p := load()
+		p.Mailer.ImmediatePastCap = &n
+		var hit bool
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "mailer.immediate_past_cap")
+		}
+		if hit == ok {
+			t.Errorf("mailer.immediate_past_cap %d: refused=%v, want %v", n, hit, !ok)
+		}
+	}
+	for key, cases := range map[string]map[string]bool{
+		"beat.silent_after":    {"": true, "10m": true, "2m": true, "1d": true, "0s": false, "0": false, "90s": false, "2d": false, "soon": false},
+		"beat.planned_max":     {"": true, "24h": true, "1h": true, "7d": true, "0s": false, "59m": false, "8d": false, "soon": false},
+		"mailer.standby_delay": {"": true, "30m": true, "10m": true, "6h": true, "0s": false, "5m": false, "7h": false, "soon": false},
+	} {
+		for v, ok := range cases {
+			p := load()
+			switch key {
+			case "beat.silent_after":
+				p.Beat.SilentAfter = v
+			case "beat.planned_max":
+				p.Beat.PlannedMax = v
+			default:
+				p.Mailer.StandbyDelay = v
+			}
+			var hit bool
+			for _, e := range p.validate() {
+				hit = hit || strings.Contains(e.Error(), key)
+			}
+			if hit == ok {
+				t.Errorf("%s %q: refused=%v, want %v", key, v, hit, !ok)
+			}
+		}
+	}
+	// A host that said goodbye must not read as in order for longer than it is
+	// held away: planned_max is not under silent_after, defaults counted in.
+	for _, tc := range []struct {
+		silent, planned string
+		ok              bool
+	}{{"12h", "1h", false}, {"1d", "", true}, {"12h", "12h", true}, {"", "1h", true}} {
+		p := load()
+		p.Beat.SilentAfter, p.Beat.PlannedMax = tc.silent, tc.planned
+		var hit bool
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "is under beat.silent_after")
+		}
+		if hit == tc.ok {
+			t.Errorf("silent_after %q, planned_max %q: refused=%v, want %v", tc.silent, tc.planned, hit, !tc.ok)
+		}
+	}
+	// A key under beat: that is none is refused when the file is read.
+	raw, err := os.ReadFile(filepath.Join("..", "..", policyPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(bad, []byte(strings.Replace(string(raw), "\nbeat:\n", "\nbeat:\n  silent_afterr: 10m\n", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPolicy(bad); err == nil {
+		t.Error("a key under beat: that nobody reads was taken")
+	}
+	half := strings.Replace(string(raw), "immediate_past_cap: 4", "immediate_past_cap: 2.5", 1)
+	if err := os.WriteFile(bad, []byte(half), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPolicy(bad); half == string(raw) || err == nil {
+		t.Error("immediate_past_cap: 2.5 was taken")
+	}
+}
+
 // planned_stop.probe_max (alert-route under a planned-stop mark, Stevie
 // 2026-11-22): absent means no mark counts; <n>m or <n>h, 1m to 24h. Only
 // compliance-evidence reads it; the repository's policy carries it.

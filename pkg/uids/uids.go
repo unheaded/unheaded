@@ -63,7 +63,9 @@ const (
 	Alertmanager = 16709
 	// AlertMailer is monitoring/docker-compose.yml's alert-mailer (ADR-100):
 	// the only thing that sends alert mail, so the only holder of the SMTP
-	// login.
+	// login. The same number is the host unit's account,
+	// unheaded-alert-mailer (deploy/systemd/unheaded-alert-mailer.service,
+	// ADR-116): one or the other runs on a host, never both.
 	AlertMailer = 16710
 	// Heartbeat is east's dead-man's-switch sender (ADR-100), a host timer
 	// only: deploy/systemd/unheaded-heartbeat.service, account

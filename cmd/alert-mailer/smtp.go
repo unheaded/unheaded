@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"os"
 	"regexp"
 	"strings"
@@ -42,7 +43,9 @@ type smtpSender struct {
 }
 
 // smtpFromEnv reads the relay settings. They name the relay and the people;
-// none is a secret (SMTP_PASSWORD_FILE is a path).
+// none is a secret (SMTP_PASSWORD_FILE is a path). SMTP_TIMEOUT (30s, from
+// 1s to 2m) bounds the connection and then the whole conversation: a relay
+// that does not answer holds the mailer for at most twice that.
 func smtpFromEnv(getenv func(string) string) (*smtpSender, error) {
 	s := &smtpSender{
 		addr:     getenv("SMTP_SMARTHOST"),
@@ -50,9 +53,12 @@ func smtpFromEnv(getenv func(string) string) (*smtpSender, error) {
 		passFile: getenv("SMTP_PASSWORD_FILE"),
 		from:     getenv("ALERT_MAIL_FROM"),
 		startTLS: getenv("SMTP_STARTTLS") != "false",
-		timeout:  30 * time.Second,
 	}
 	var errs []error
+	var err error
+	if s.timeout, err = durationFromEnv(getenv, "SMTP_TIMEOUT", 30*time.Second, time.Second, 2*time.Minute); err != nil {
+		errs = append(errs, err)
+	}
 	if !hostPortRE.MatchString(s.addr) {
 		errs = append(errs, fmt.Errorf("SMTP_SMARTHOST %q: want host:port", s.addr))
 	} else {
@@ -83,6 +89,15 @@ func smtpFromEnv(getenv func(string) string) (*smtpSender, error) {
 	}
 	return s, nil
 }
+
+// longestSend is how long one send may take: the connection has the timeout,
+// and the conversation has it again.
+func longestSend(timeout time.Duration) time.Duration { return 2 * timeout }
+
+// errUnconfirmed is a mail the relay was given whole and never answered: it
+// may be delivered. Sent again as a refused one is, a relay that takes longer
+// than SMTP_TIMEOUT to answer would deliver one mail a minute.
+var errUnconfirmed = errors.New("the relay was given the whole mail and did not answer: it may have taken it")
 
 func (s *smtpSender) Send(msg Message) error {
 	conn, err := net.DialTimeout("tcp", s.addr, s.timeout)
@@ -129,7 +144,13 @@ func (s *smtpSender) Send(msg Message) error {
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return err
+		// The whole mail is with the relay. An answer in the protocol is a
+		// refusal; no answer (the deadline, a line that dropped) is not one.
+		var refused *textproto.Error
+		if errors.As(err, &refused) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", errUnconfirmed, err)
 	}
 	// The relay has answered 250 to the message: it is sent. What QUIT says is
 	// not about the mail, and an error here would send it again.

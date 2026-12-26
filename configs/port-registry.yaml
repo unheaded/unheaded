@@ -19,6 +19,7 @@ services:
   timeguru:              { port: 19000, proto: http,      lore_name: hourglass }
   cuirass:               { port: 19006, proto: http,      lore_name: cuirass }
   warden:                { port: 19132, proto: http,      lore_name: warden }
+  alert-mailer-beat:     { port: 19133, proto: https,     lore_name: alert-mailer }
 applications:
   dashboard-backend:     { port: 20000, proto: http,      lore_name: visor }
   kanban-app:            { port: 20001, proto: http,      lore_name: herald }

@@ -1,4 +1,4 @@
-.TH ALERT\-MAILER 1 "2026-10-29" "unheaded 158367ea" "Unheaded Kingdom"
+.TH ALERT\-MAILER 1 "2026-12-25" "unheaded 2f95925f9" "Unheaded Kingdom"
 .SH NAME
 alert\-mailer \- Send alert mail for Alertmanager page and ticket routes; the only mailer in the Kingdom (ADR\-100).
 .SH SYNOPSIS
@@ -8,17 +8,26 @@ alert\-mailer \- Send alert mail for Alertmanager page and ticket routes; the on
 Send alert mail for Alertmanager page and ticket routes; the only mailer in the Kingdom (ADR\-100).
 .SH OPTIONS
 .TP
-.B \-\-addr \fISTRING\fR
-listen address (default :19130)
+.B \-\-addr \fIVALUE\fR
+listen address of the webhooks, host:port; may be given more than once (default 127.0.0.1:19130; :19130 with \-\-in\-container)
+.TP
+.B \-\-beat\-addr \fIVALUE\fR
+listen address of POST /v1/beat/{host} over TLS, used only when BEAT_HOSTS is set; may be given more than once (default 127.0.0.1:19133)
+.TP
+.B \-\-check\-config
+load the policy, the settings and every credential file, print what would run, bind and send nothing; exit 0 or 2
 .TP
 .B \-\-heartbeat\-addr \fISTRING\fR
-heartbeat listen address (used only when HEARTBEAT_HOSTS is set) (default :19131)
+listen address of POST /heartbeat/{host}, used only when HEARTBEAT_HOSTS is set (default 127.0.0.1:19131; :19131 with \-\-in\-container)
+.TP
+.B \-\-in\-container
+the network namespace is a container's own: the unspecified address may be bound
 .TP
 .B \-\-policy \fISTRING\fR
 observability/alerting/policy.yaml (default /etc/alert\-mailer/policy.yaml)
 .TP
 .B \-\-state\-dir \fISTRING\fR
-where state.json lives (cap, tickets, outbox) (default /var/lib/alert\-mailer)
+where state.json and beats.json live (default /var/lib/alert\-mailer)
 .TP
 .B \-h, \-\-help
 display this help and exit
@@ -26,10 +35,11 @@ display this help and exit
 .B \-V, \-\-version
 output version information and exit
 .SH NOTES
-Relay settings come from the environment: SMTP_SMARTHOST, SMTP_USERNAME, SMTP_PASSWORD.
+Every flag has a variable (ALERT_MAILER_ADDR, ALERT_MAILER_HEARTBEAT_ADDR, ALERT_MAILER_BEAT_ADDR, ALERT_MAILER_POLICY, ALERT_MAILER_STATE_DIR); a flag wins. The relay comes from the environment: SMTP_SMARTHOST, SMTP_USERNAME, SMTP_PASSWORD_FILE, ALERT_MAIL_FROM, ALERT_MAIL_TO. Every setting: wiki/Alerting.md. Exit 2: a setting, the policy or a credential file does not hold.
 .SH EXAMPLES
 .EX
 alert\-mailer \-\-policy observability/alerting/policy.yaml
+alert\-mailer \-\-addr 127.0.0.1:19130 \-\-addr 172.17.0.1:19130 \-\-check\-config
 .EE
 .SH SEE ALSO
 .BR unheaded (1)

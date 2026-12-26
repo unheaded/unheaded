@@ -27,7 +27,7 @@ DEB_SERVICES=(
 	unheaded-auth heimdall-daemon sword chaos-controller anomaly kev-poller
 	trace-collector-go unheaded-baseline huginn zhen-agentd well-retention
 	syslog-relay zhen-ui-front zhen-app wiki-server unheaded-aide tyrin osv-poller
-	unheaded-crypto-facts crypto-inventory warden
+	unheaded-crypto-facts crypto-inventory warden alert-mailer
 )
 
 # Packages with no unit of their own (deb_control writes their stanzas).
@@ -133,12 +133,15 @@ deb_objects() {
 # wiki-server verifies tokens and sessions and mints none; unheaded-aide
 # runs aide and talks to no service; osv-poller reaches OSV's public bucket
 # and no Kingdom service; unheaded-crypto-facts writes a file;
-# crypto-inventory asks VictoriaMetrics on loopback, which takes no token).
+# crypto-inventory asks VictoriaMetrics on loopback, which takes no token;
+# alert-mailer's two keys for Wotan are the host's own, handed to the unit as
+# credentials from /etc/unheaded/alert-mailer on the one host that publishes
+# alerts.critical, and a host without Wotan holds none).
 deb_identity_for() {
 	case "$1" in
 	heimdall-daemon) echo heimdall ;;
 	trace-collector-go) echo trace-collector ;;
-	huginn | well-retention | syslog-relay | zhen-ui-front | zhen-app | wiki-server | unheaded-aide | osv-poller | unheaded-crypto-facts | crypto-inventory) ;;
+	huginn | well-retention | syslog-relay | zhen-ui-front | zhen-app | wiki-server | unheaded-aide | osv-poller | unheaded-crypto-facts | crypto-inventory | alert-mailer) ;;
 	*) echo "$1" ;;
 	esac
 }

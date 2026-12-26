@@ -359,7 +359,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### heartbeat
 
-`match` is the series that says when the other host was last heard. East to west is judged today by `HeartbeatMissing` ([[Alerting]], "Dead-man's switch"); west to east waits for a mailer on east.
+`match` is the series that says when the other host was last heard. East to west is judged today by `HeartbeatMissing` ([[Alerting]], "Dead-man's switch"); west to east waits for a mailer on east. A mailer that takes the wardens' beats judges a silent host by itself, with no rule (`unheaded_beat_state`; [[Alerting]], "Beats").
 
 1. Is the host up: `ping`, then `ssh`.
 2. Up: `systemctl status unheaded-heartbeat.timer` there.

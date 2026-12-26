@@ -89,6 +89,15 @@ type Policy struct {
 		// KA-05). The mailer reads its copy from WEBHOOK_TOKEN_FILE. Empty:
 		// the webhooks carry no token.
 		WebhookTokenFile string `yaml:"webhook_token_file,omitempty"`
+		// StandbyDelay (S-MONITOR-MONITORS D15, cmd/alert-mailer/standby.go):
+		// with two mailers, how long after digest_at the standby's digest
+		// waits; the primary gives the day up after half of it. The mailer
+		// alone reads it.
+		StandbyDelay string `yaml:"standby_delay,omitempty"`
+		// ImmediatePastCap (review 2026-12-25, M1): how many mails of the
+		// immediate list may go past a spent cap in one day, counted apart
+		// from all other mail. Absent: 4. The mailer alone reads it.
+		ImmediatePastCap *whole `yaml:"immediate_past_cap,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -108,6 +117,19 @@ type Policy struct {
 	Boot struct {
 		StateMaxAge string `yaml:"state_max_age,omitempty"`
 	} `yaml:"boot,omitempty"`
+	// Beat is how a mailer judges a host by its warden's beats (ADR-116 R3,
+	// cmd/alert-mailer/beat.go): SilentAfter is how long with no beat makes a
+	// host silent, PlannedMax how long a host that said goodbye at a shutdown
+	// is away and not silent, Immediate whether the loss of the alert path is
+	// mailed at once: by a standby when the primary's host is silent or its
+	// mailer does not answer, by the mailer that takes the alerts when its
+	// Alertmanager is silent. The mailer alone reads it; the generated files
+	// do not change with it.
+	Beat struct {
+		SilentAfter string `yaml:"silent_after,omitempty"`
+		PlannedMax  string `yaml:"planned_max,omitempty"`
+		Immediate   bool   `yaml:"immediate,omitempty"`
+	} `yaml:"beat,omitempty"`
 	// PlannedStop.ProbeMax: the alert-route compliance probe passes a link
 	// that is down under a planned-stop mark ending within this long
 	// (Stevie, 2026-11-22). compliance-evidence alone reads it
@@ -322,6 +344,37 @@ func (p *Policy) validate() []error {
 			bad("boot.state_max_age %q: want a duration of at least 1m (host_state.prom is written every 30 s)", v)
 		}
 	}
+	// The same rules as loadSettings in cmd/alert-mailer. A window of
+	// nothing is refused: a host silent after 0s is silent between any two
+	// beats, and a standby that waits 0s writes while the primary does.
+	if v := p.Beat.SilentAfter; v != "" {
+		if d, err := parsePromDuration(v); err != nil || d < 2*time.Minute || d > 24*time.Hour {
+			bad("beat.silent_after %q: want a duration from 2m to 24h (two beats of two minutes can be missed)", v)
+		}
+	}
+	if v := p.Beat.PlannedMax; v != "" {
+		if d, err := parsePromDuration(v); err != nil || d < time.Hour || d > 7*24*time.Hour {
+			bad("beat.planned_max %q: want a duration from 1h to 7d (past it a host that was shut down in order and did not come back is mailed as silent)", v)
+		}
+	}
+	silent, planned := 10*time.Minute, 24*time.Hour // the mailer's defaults
+	if d, err := parsePromDuration(p.Beat.SilentAfter); err == nil {
+		silent = d
+	}
+	if d, err := parsePromDuration(p.Beat.PlannedMax); err == nil {
+		planned = d
+	}
+	if planned < silent {
+		bad("beat.planned_max %s is under beat.silent_after %s: a host that was shut down would read as in order between the two", planned, silent)
+	}
+	if v := p.Mailer.StandbyDelay; v != "" {
+		if d, err := parsePromDuration(v); err != nil || d < 10*time.Minute || d > 6*time.Hour {
+			bad("mailer.standby_delay %q: want a duration from 10m to 6h (half of it is the primary's time, and must cover a beat and the hosts' clock difference)", v)
+		}
+	}
+	if v := p.Mailer.ImmediatePastCap; v != nil && (*v < 0 || *v > 10) {
+		bad("mailer.immediate_past_cap %d: want 0 to 10 (it is a way past the cap for an intrusion mail, and stays small)", *v)
+	}
 	if v := p.PlannedStop.ProbeMax; v != "" {
 		if d, err := time.ParseDuration(v); !probeMaxRE.MatchString(v) || err != nil || d < time.Minute || d > 24*time.Hour {
 			bad("planned_stop.probe_max %q: want <n>m or <n>h, 1m to 24h (past a day a stack stopped for days reads as planned)", v)
@@ -362,6 +415,16 @@ func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // --- Prometheus rules --------------------------------------------------------
+
+// whole is a whole number: yaml.v3 puts 2.5 into an int as 2.
+type whole int
+
+func (w *whole) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag != "!!int" {
+		return fmt.Errorf("line %d: %q is not a whole number", n.Line, n.Value)
+	}
+	return n.Decode((*int)(w))
+}
 
 type ruleFile struct {
 	Groups []ruleGroup `yaml:"groups"`
@@ -564,7 +627,9 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 	routes = append(routes, page, ticket)
 	receivers := []amReceiver{
 		{Name: "none"},
-		{Name: "page", WebhookConfigs: []amWebhook{{URL: base + "page", SendResolved: true, MaxAlerts: 50}}},
+		// No cut (max_alerts: 0): what Alertmanager cuts from a hand-over it
+		// counts as told, and an intrusion among it would be in no mail.
+		{Name: "page", WebhookConfigs: []amWebhook{{URL: base + "page", SendResolved: true, MaxAlerts: 0}}},
 		{Name: "ticket", WebhookConfigs: []amWebhook{{URL: base + "ticket", SendResolved: true, MaxAlerts: 50}}},
 	}
 	if p.Pipeline.SilentAfter != "" {
