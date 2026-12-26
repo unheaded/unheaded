@@ -51,6 +51,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `huginn_reader` | all three | `pg_monitor`, 3 connections | Huginn's Postgres metrics |
 | `well_backup` | all | `pg_read_all_data`, 3 connections | db-backup.sh, restore drill |
 | `retention_runner` | unheaded_app, unheaded_ops | DELETE on zhen_conversations, kanban_tasks, retention_archive; `zhen_captures_purge()`; `zhen_confirm_blank()` (057); age columns of append-only tables; INSERT retention_runs; 4 connections (042/043) | well-retention (weekly timer) |
+| `audit_writer` | unheaded_ops | EXECUTE on the two functions that add to audit_events; 4 connections (078) | zhen-agentd with `ZHEN_AUDIT_WELL=true` |
 | `audit_verifier` | unheaded_ops | SELECT on audit_events only; 2 connections (078) | `unheaded-cli audit verify` (daily timer) |
 | `well_{app,ops,config}_owner` | its database | owns it; NOLOGIN | migrations `SET ROLE` to it |
 | `unheaded` | all | superuser; TLS from the host only | well-migrate, operators |
@@ -174,6 +175,9 @@ renew with `--renew`).
 
 A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
+
+zhen-agentd with `ZHEN_AUDIT_WELL=true` (on nowhere yet) opens 2 more as audit_writer
+(role limit 4), and 2 as ops_writer if it also has `WELL_OPS_DSN`.
 
 **Not in the total, and with them the sum is over.** A login front
 that runs with `AUTH_SESSION_STORE=well` (ADR-114 N5; nothing shipped sets
