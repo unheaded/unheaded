@@ -29,7 +29,7 @@ func (s *Server) zhenRuns(ctx context.Context) *sql.DB {
 	if !modules.Enabled("zhen") {
 		return nil
 	}
-	if _, onWell := s.store.(*PgStore); !onWell {
+	if _, onWell := storeAs[*PgStore](s.store); !onWell {
 		return nil
 	}
 	s.runsMu.Lock()

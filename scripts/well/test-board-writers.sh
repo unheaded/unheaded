@@ -88,7 +88,8 @@ status=0
 	./cmd/kanban-app/ ./pkg/zhenagent/ ./cmd/zhen-agentd/) >"$TMP/go.out" 2>&1 || status=$?
 for name in TestBoardWriters_TwoBoardsAndSQLRace TestBoardWriters_ADeleteWins TestBoardWriters_TheWorkerAndThePage \
 	TestBoardWriters_TheDigestSeesEveryChange TestBoardWriters_TenPagesOneQuestion TestWellMoveCard_LeavesOthersChanges \
-	TestBoardWriters_TheChampion TestBoardProduction_HandToZhen; do
+	TestBoardWriters_TheChampion TestBoardProduction_HandToZhen \
+	TestBoardProduction_AgentRun; do
 	if grep -q "^--- PASS: $name " "$TMP/go.out"; then pass "$name"; else fail "$name"; fi
 done
 if ((status == 0)) && ! grep -q '^--- SKIP' "$TMP/go.out"; then

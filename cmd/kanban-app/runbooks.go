@@ -485,7 +485,7 @@ func (s *Server) agentRunFor(ctx context.Context, cardID string) *AgentRun {
 	if !modules.Enabled("zhen") {
 		return nil // the module is off: no query, no warning (ADR-149)
 	}
-	src, ok := s.store.(agentRunSource)
+	src, ok := storeAs[agentRunSource](s.store)
 	if !ok {
 		db := s.zhenRuns(ctx)
 		if db == nil {
