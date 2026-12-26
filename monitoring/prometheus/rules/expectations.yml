@@ -993,6 +993,38 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesStale
         expr: |
+          time() - max(max_over_time(unheaded_schedule_last_success_timestamp_seconds{schedule="audit-chain"}[3d])) > 259200
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/audit-chain"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/audit-chain is older than 3d: no whole verdict on the audit trail for three days: it is broken, or the check could not look"
+          description: "west/series/audit-chain: the newest value of unheaded_schedule_last_success_timestamp_seconds{schedule=\"audit-chain\"} is {{ $value | humanizeDuration }} old; it may be 3d"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(unheaded_schedule_last_success_timestamp_seconds{schedule="audit-chain"}[3d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/audit-chain"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/audit-chain has not been there for 3d: no whole verdict on the audit trail for three days: it is broken, or the check could not look"
+          description: "west/series/audit-chain: no sample of unheaded_schedule_last_success_timestamp_seconds{schedule=\"audit-chain\"} for 3d: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
           time() - max(max_over_time(unheaded_baseline_last_run_timestamp_seconds{host="west"}[15m])) > 900
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
@@ -3700,6 +3732,148 @@ groups:
           (
             (
               (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
+              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[28d])) > 0)
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m] offset 28d)) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[28d])) > 0
+                or max_over_time((
+                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m] offset 10m))
+                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                )[28d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-alert-mailer"
+          kind: "log-source"
+          host: "west"
+          finding: "silent"
+        annotations:
+          summary: "no line from unheaded-alert-mailer on west for 14d of hours up, or for 28d: no line from unheaded-alert-mailer on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-alert-mailer: unheaded_log_lines_total{host=\"west\",unit=\"unheaded-alert-mailer.service\"} neither moved nor got a new series while west was up for 14d, or in 28d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[28d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-alert-mailer"
+          kind: "log-source"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "no line from unheaded-alert-mailer on west in 28d at all: no line from unheaded-alert-mailer on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-alert-mailer: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-alert-mailer.service\"} for 28d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[3d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[3d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[3d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[6d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[12d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12d:10m]) > 0
+                  )
+                )
+              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[14d])) > 0)
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 14d)) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[14d])) > 0
+                or max_over_time((
+                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                )[14d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-audit-chain"
+          kind: "log-source"
+          host: "west"
+          finding: "silent"
+        annotations:
+          summary: "no line from unheaded-audit-chain on west for 3d of hours up, or for 14d: no line from unheaded-audit-chain on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-audit-chain: unheaded_log_lines_total{host=\"west\",unit=\"unheaded-audit-chain.service\"} neither moved nor got a new series while west was up for 3d, or in 14d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[14d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-audit-chain"
+          kind: "log-source"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "no line from unheaded-audit-chain on west in 14d at all: no line from unheaded-audit-chain on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-audit-chain: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-audit-chain.service\"} for 14d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              (
                 (
                   max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
                   unless on () (
@@ -4618,6 +4792,65 @@ groups:
         annotations:
           summary: "no line from unheaded-victoria-backup on west in 14d at all: no line from unheaded-victoria-backup on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
           description: "west/log-source/unheaded-victoria-backup: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-victoria-backup.service\"} for 14d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
+              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[28d])) > 0)
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m] offset 28d)) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[28d])) > 0
+                or max_over_time((
+                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m] offset 10m))
+                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                )[28d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-warden"
+          kind: "log-source"
+          host: "west"
+          finding: "silent"
+        annotations:
+          summary: "no line from unheaded-warden on west for 14d of hours up, or for 28d: no line from unheaded-warden on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-warden: unheaded_log_lines_total{host=\"west\",unit=\"unheaded-warden.service\"} neither moved nor got a new series while west was up for 14d, or in 28d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[28d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-warden"
+          kind: "log-source"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "no line from unheaded-warden on west in 28d at all: no line from unheaded-warden on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-warden: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-warden.service\"} for 28d: zero lines is not quiet"
           runbook_url: "wiki/Expectations.md#log-source"
       - alert: ExpectedLogSourceSilent
         expr: |

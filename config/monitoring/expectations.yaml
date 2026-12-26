@@ -3439,8 +3439,7 @@ expectations:
     since: "2026-12-26"
     decided: ADR-116 R4
 
-  # The daily check of the Well's audit chain (fix/audit-chain). Installed
-  # nowhere yet, so both are planned; take the status out when the timer is on.
+  # The daily check of the Well's audit chain, on west since 2026-12-26.
   - signal: west/timer/unheaded-audit-chain
     host: west
     kind: timer
@@ -3449,8 +3448,6 @@ expectations:
     absence: nobody checks that the audit trail is the one that was written
     owner: stevie
     runbook: wiki/Expectations.md#timer
-    status: "planned: installed with migration 078 (deploy/systemd/unheaded-audit-chain.service)"
-    since: "2026-12-26"
   - signal: west/series/audit-chain
     host: west
     kind: series
@@ -3462,8 +3459,6 @@ expectations:
     absence: "no whole verdict on the audit trail for three days: it is broken, or the check could not look"
     owner: stevie
     runbook: wiki/Expectations.md#series
-    status: "planned: installed with migration 078 (deploy/systemd/unheaded-audit-chain.service)"
-    since: "2026-12-26"
     note: AuditChainNotChecked
 
   # The audit stream (ADR-167): the sender on west, a receiver on the lab PC

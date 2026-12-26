@@ -1761,10 +1761,11 @@ sources:
     kind: journal-unit
     match: unheaded-audit-chain.service
     retention: audit
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 3d
+    canary: "none: a run a day; the window is the expectation"
     owner: moatghost
-    status: "excluded:unit file only; not installed on any host (AuditChainNotChecked watches its output once it is)"
+    status: shipped
+    note: "Installed on west and seen in the log store 2026-12-26; AuditChainNotChecked watches its output"
   - id: unit/unheaded-audit-sender
     host: west
     kind: journal-unit
@@ -2070,10 +2071,8 @@ sources:
     max_silence: 14d
     canary: "none: a line at each start and for each finding; the window is the expectation"
     owner: architect
-    status: gap
-    since: "2026-12-25"
-    cause: units that are not installed on west yet
-    note: "Not installed yet: S-MONITOR-MONITORS Step 198 installs it on west; shipped once its lines are seen in the log store. 14d of host-up hours: west is not up that long without a boot, and each start logs a line"
+    status: shipped
+    note: "Installed on west and seen in the log store 2026-12-26. 14d of host-up hours: west is not up that long without a boot, and each start logs a line"
   - id: east/unheaded-warden
     host: east
     kind: journal-unit
@@ -2109,10 +2108,8 @@ sources:
     max_silence: 14d
     canary: "none: a line at each start and for each mail decided; the window is the expectation"
     owner: architect
-    status: gap
-    since: "2026-12-25"
-    cause: units that are not installed on west yet
-    note: "Not installed yet: S-MONITOR-MONITORS Step 203 moves the mailer out of the stack on west; shipped once its lines are seen in the log store. Every outbound mail is logged (DP-710)"
+    status: shipped
+    note: "Installed on west and seen in the log store 2026-12-26. Every outbound mail is logged (DP-710)"
   - id: east/unheaded-alert-mailer
     host: east
     kind: journal-unit
@@ -2134,5 +2131,5 @@ sources:
     max_silence: n/a
     canary: "none: excluded"
     owner: architect
-    status: "excluded:unit file only; not installed on any host"
-    note: "Once installed it says two lines when a store is not up yet and nothing when it is, so it has no window: the job behind it has its own row"
+    status: "excluded:it speaks only while a store is not up; the job behind it has its own row"
+    note: "It says two lines when a store is not up yet and nothing when it is, so it has no window: the job behind it has its own row"
