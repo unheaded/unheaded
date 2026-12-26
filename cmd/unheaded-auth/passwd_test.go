@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -280,7 +281,7 @@ func TestPasswdEndsAnOpenEnrolment(t *testing.T) {
 }
 
 // What the running issuer writes for each act, by event.
-func events(t *testing.T, logs *bytes.Buffer, event string) []map[string]any {
+func events(t *testing.T, logs fmt.Stringer, event string) []map[string]any {
 	t.Helper()
 	var out []map[string]any
 	for _, line := range strings.Split(logs.String(), "\n") {

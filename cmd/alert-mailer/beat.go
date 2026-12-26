@@ -123,7 +123,6 @@ type beatConfig struct {
 	keyPEM              []byte
 	certFrom, certUntil time.Time // the certificate's dates: /ready says when it has ended
 	canary              string
-	auditLog            string
 
 	skew        time.Duration // BEAT_CLOCK_SKEW
 	minInterval time.Duration // BEAT_MIN_INTERVAL
@@ -226,7 +225,7 @@ func beatFromEnv(getenv func(string) string) (roleConfig, *beatConfig, error) {
 		}
 		return role, nil, nil
 	}
-	c := &beatConfig{hosts: map[string]string{}, self: role.host, canary: get("AUTH_CANARY_FILE"), auditLog: get("AUTH_AUDIT_LOG")}
+	c := &beatConfig{hosts: map[string]string{}, self: role.host, canary: get("AUTH_CANARY_FILE")}
 	speaksFor := map[string]string{}
 	for _, part := range strings.Split(raw, ",") {
 		if part = strings.TrimSpace(part); part == "" {
@@ -889,10 +888,9 @@ func (b *Beats) handler(answer func() expectations.BeatAnswer) (http.Handler, er
 		allow = append(allow, b.cfg.hosts[h])
 	}
 	// Service tokens and nothing else: no API key, no user token.
-	chain, err := auth.NewServiceChain(auth.ServiceAuthConfig{
-		Enabled: true, ServiceName: b.cfg.audience, TrustDir: b.cfg.trustDir, AllowCallers: allow,
-		CanaryFile: b.cfg.canary, AuditLog: b.cfg.auditLog,
-	}, auth.ServiceRoutes{})
+	cfg := auth.LoadServiceAuthConfig(b.cfg.audience).ServiceTokensOnly(b.cfg.trustDir, allow)
+	cfg.CanaryFile = b.cfg.canary
+	chain, err := auth.NewServiceChain(cfg, auth.ServiceRoutes{})
 	if err != nil {
 		return nil, err
 	}

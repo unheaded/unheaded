@@ -682,7 +682,7 @@ func FuzzChain_EveryEventIsOneRow(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Cleanup(func() { _ = read.Close() })
-	// Three processes run this, and audit_verifier may have two connections:
+	// Three processes run this, and audit_verifier may have three connections:
 	// the one that hands out the work opens none.
 	read.SetMaxOpenConns(1)
 	db.SetMaxOpenConns(1)

@@ -17,9 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
-
 	"unheaded/pkg/identity"
 	"unheaded/pkg/metrics"
 )
@@ -660,10 +657,7 @@ func TestSCIMGroupEventSubject(t *testing.T) {
 
 // Step 130: the token is never logged, and every call leaves one event.
 func TestSCIMNeverLogsTokenAndAuditsEveryCall(t *testing.T) {
-	var buf bytes.Buffer
-	prev := log.Logger
-	log.Logger = zerolog.New(&buf)
-	t.Cleanup(func() { log.Logger = prev })
+	buf := captureLog(t)
 	r := newSCIMRig(t, scimTestPolicy)
 	before := len(r.mem.Events())
 	c := r.do(t, "POST", "/Users", r.token, userBody("a1", "a1@acme.example"))
