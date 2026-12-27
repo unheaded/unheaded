@@ -110,6 +110,8 @@ func (s *wotanServer) writeMock(req *pb.WriteRequest) (*pb.WriteResponse, error)
 	// Check if this is an update
 	if existing, found := s.mockStorage[req.FlowLabel]; found {
 		slot.CreatedAt = existing.CreatedAt
+	} else if len(s.mockStorage) >= maxMockRows {
+		return nil, errMockFull("memory slots")
 	}
 
 	s.mockStorage[req.FlowLabel] = slot

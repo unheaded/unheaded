@@ -300,6 +300,9 @@ func (s *anamnesisServer) PublishEvent(event *pb.Event) {
 
 	s.mu.Lock()
 	s.mockEventLog = append(s.mockEventLog, event)
+	if over := len(s.mockEventLog) - maxMockRows; over > 0 {
+		s.mockEventLog = s.mockEventLog[over:]
+	}
 	s.mu.Unlock()
 
 	// Broadcast to subscribers
@@ -322,14 +325,6 @@ func (s *anamnesisServer) GetEventCount() int {
 	defer s.mu.RUnlock()
 
 	return len(s.mockEventLog)
-}
-
-// ClearEventLog removes all events (development/testing only)
-func (s *anamnesisServer) ClearEventLog() {
-	s.mu.Lock()
-	defer s.mu.Lock()
-
-	s.mockEventLog = make([]*pb.Event, 0)
 }
 
 // GetEventsByFlowLabel returns all events for a specific flow
