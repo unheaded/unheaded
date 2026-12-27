@@ -351,23 +351,23 @@ cmd/doom-loader/main.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/doom-loader/main_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/doom/main.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/doom/main_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-cmd/ebpf-collector/collector/build.rs	PENDING			
+cmd/ebpf-collector/collector/build.rs	SWEPT	CLEAN		
 cmd/ebpf-collector/collector/proto/topic.proto	PENDING			
-cmd/ebpf-collector/collector/src/auth.rs	PENDING			
-cmd/ebpf-collector/collector/src/main.rs	PENDING			
-cmd/ebpf-collector/collector/tests/object_trust.rs	PENDING			
-cmd/ebpf-collector/common/src/lib.rs	PENDING			
-cmd/ebpf-collector/ebpf-programs/src/packet_counter.rs	PENDING			
-cmd/ebpf-collector/ebpf-programs/src/tcp_latency.rs	PENDING			
+cmd/ebpf-collector/collector/src/auth.rs	SWEPT	CLEAN		
+cmd/ebpf-collector/collector/src/main.rs	SWEPT	TRIMMED	f57726761	mended: a buffered latency sample was sent again as a packet. Open: started by nothing; a task that is not waiting misses the shutdown; blocking HTTP in async code
+cmd/ebpf-collector/collector/tests/object_trust.rs	SWEPT	CLEAN		
+cmd/ebpf-collector/common/src/lib.rs	SWEPT	CLEAN		
+cmd/ebpf-collector/ebpf-programs/src/packet_counter.rs	SWEPT	CLEAN		
+cmd/ebpf-collector/ebpf-programs/src/tcp_latency.rs	SWEPT	CLEAN		
 cmd/ebpf-exporter/main.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/ebpf-exporter/main_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
-cmd/ebpf-load-check/src/main.rs	PENDING			
-cmd/ebpf-load-check/tests/object_trust.rs	PENDING			
-cmd/ebpf-loader/src/main.rs	PENDING			
-cmd/ebpf-loader/tests/notify.rs	PENDING			
-cmd/ebpf-loader/tests/object_trust.rs	PENDING			
-cmd/ebpf-loader/tests/sigterm.rs	PENDING			
-cmd/ebpf-loader/tests/stale_pin.rs	PENDING			
+cmd/ebpf-load-check/src/main.rs	SWEPT	CLEAN		
+cmd/ebpf-load-check/tests/object_trust.rs	SWEPT	CLEAN		
+cmd/ebpf-loader/src/main.rs	SWEPT	TRIMMED	9d3571f20	mended: packet-marker ignored --xdp-skb-mode; --dry-run called any file a valid ELF. Open: an unknown program name is skipped and the unit reports ready; the default set puts two XDP programs on one interface; the signal handler comes after the attach
+cmd/ebpf-loader/tests/notify.rs	SWEPT	CLEAN		
+cmd/ebpf-loader/tests/object_trust.rs	SWEPT	CLEAN		
+cmd/ebpf-loader/tests/sigterm.rs	SWEPT	CLEAN		
+cmd/ebpf-loader/tests/stale_pin.rs	SWEPT	CLEAN		
 cmd/gjallarhorn-listener/main.go	SWEPT	TRIMMED	b4ce0e02c	mended: --listen or --mcast-addr that is no address listened on every one. Low: a read error loops without a pause
 cmd/gjallarhorn-listener/main_test.go	PENDING			
 cmd/gjallarhorn-sender/main.go	SWEPT	CLEAN		
@@ -1288,9 +1288,9 @@ crates/doom-runner/src/main.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/doom-runner/src/memory.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/doom-runner/src/ring.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/doom-runner/src/tail_calls.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-crates/heimdall-bpf/src/execve.rs	PENDING			
-crates/heimdall-bpf/src/gjallarhorn_xdp.rs	PENDING			
-crates/heimdall-bpf/src/vfs_write.rs	PENDING			
+crates/heimdall-bpf/src/execve.rs	SWEPT	CLEAN		
+crates/heimdall-bpf/src/gjallarhorn_xdp.rs	SWEPT	CLEAN		
+crates/heimdall-bpf/src/vfs_write.rs	SWEPT	CLEAN		
 crates/lich-fuzz/generate_seeds.py	PENDING			
 crates/lich-fuzz/lich_007_mbc.rs	PENDING			
 crates/lich-fuzz/lich_008_wotan_cache.rs	PENDING			
@@ -1320,27 +1320,27 @@ crates/monad-mbc/tests/integration_tests.rs	PENDING
 crates/monad-mbc/tests/os_primitives_test.rs	PENDING			
 crates/monad-mbc/tests/permissive_set.rs	PENDING			
 crates/monad-mbc/tests/seeded_execute.rs	PENDING			
-crates/objtrust/src/lib.rs	PENDING			
-crates/objtrust/tests/relative_path.rs	PENDING			
-crates/svc-token/examples/mint.rs	PENDING			
-crates/svc-token/src/lib.rs	PENDING			
-crates/upc-api/examples/object_facts.rs	PENDING			
-crates/upc-api/fuzz/fuzz_targets/fuzz_object_facts.rs	PENDING			
-crates/upc-api/fuzz/fuzz_targets/fuzz_slice_geometry.rs	PENDING			
-crates/upc-api/src/boot.rs	PENDING			
-crates/upc-api/src/image.rs	PENDING			
-crates/upc-api/src/lib.rs	PENDING			
-crates/upc-api/src/load.rs	PENDING			
-crates/upc-api/src/memory.rs	PENDING			
-crates/upc-api/src/object.rs	PENDING			
-crates/upc-api/src/registry.rs	PENDING			
-crates/upc-api/src/rv2mbc_sha.rs	PENDING			
-crates/upc-api/src/surface_hash.rs	PENDING			
-crates/upc-api/src/syscall.rs	PENDING			
-crates/upc-api/src/workload.rs	PENDING			
-crates/upc-api/tests/freeze.rs	PENDING			
-crates/upc-api/tests/io_gates.rs	PENDING			
-crates/upc-api/tests/rv2mbc_sha.rs	PENDING			
+crates/objtrust/src/lib.rs	SWEPT	CLEAN		
+crates/objtrust/tests/relative_path.rs	SWEPT	CLEAN		
+crates/svc-token/examples/mint.rs	SWEPT	CLEAN		
+crates/svc-token/src/lib.rs	SWEPT	CLEAN		
+crates/upc-api/examples/object_facts.rs	SWEPT	CLEAN		
+crates/upc-api/fuzz/fuzz_targets/fuzz_object_facts.rs	SWEPT	CLEAN		
+crates/upc-api/fuzz/fuzz_targets/fuzz_slice_geometry.rs	SWEPT	CLEAN		
+crates/upc-api/src/boot.rs	SWEPT	CLEAN		
+crates/upc-api/src/image.rs	SWEPT	CLEAN		
+crates/upc-api/src/lib.rs	SWEPT	CLEAN		
+crates/upc-api/src/load.rs	SWEPT	CLEAN		
+crates/upc-api/src/memory.rs	SWEPT	CLEAN		
+crates/upc-api/src/object.rs	SWEPT	CLEAN		
+crates/upc-api/src/registry.rs	SWEPT	CLEAN		
+crates/upc-api/src/rv2mbc_sha.rs	SWEPT	CLEAN		
+crates/upc-api/src/surface_hash.rs	SWEPT	CLEAN		
+crates/upc-api/src/syscall.rs	SWEPT	CLEAN		
+crates/upc-api/src/workload.rs	SWEPT	CLEAN		
+crates/upc-api/tests/freeze.rs	SWEPT	CLEAN		
+crates/upc-api/tests/io_gates.rs	SWEPT	CLEAN		
+crates/upc-api/tests/rv2mbc_sha.rs	SWEPT	CLEAN		
 crates/upc-bootstub/src/lib.rs	PENDING			
 crates/upc-cartridge/src/bin/cart.rs	PENDING			
 crates/upc-cartridge/src/bin/trainquant.rs	PENDING			
@@ -1576,43 +1576,43 @@ ebpf/af-xdp/src/ring.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/src/syscall.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/src/umem.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/src/xsk.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
-ebpf/anomaly-ebpf/src/main.rs	PENDING			
-ebpf/canary-ebpf/src/main.rs	PENDING			
-ebpf/cartridge-ebpf/build.rs	PENDING			
-ebpf/cartridge-ebpf/src/main.rs	PENDING			
-ebpf/common/src/lib.rs	PENDING			
-ebpf/compliance-ebpf/src/main.rs	PENDING			
-ebpf/failover-ebpf/src/main.rs	PENDING			
-ebpf/firewall-ebpf/src/main.rs	PENDING			
-ebpf/flow-tracker/src/common.rs	PENDING			
-ebpf/flow-tracker/src/main.rs	PENDING			
-ebpf/hop-ebpf/src/main.rs	PENDING			
-ebpf/latency-probe/src/common.rs	PENDING			
-ebpf/latency-probe/src/main.rs	PENDING			
-ebpf/maglev-ebpf/src/main.rs	PENDING			
-ebpf/monad-common/src/cart.rs	PENDING			
-ebpf/monad-common/src/fdtable.rs	PENDING			
-ebpf/monad-common/src/fs_walk.rs	PENDING			
-ebpf/monad-common/src/hop.rs	PENDING			
-ebpf/monad-common/src/lib.rs	PENDING			
-ebpf/monad-common/src/token_bucket.rs	PENDING			
+ebpf/anomaly-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed; the SAMPLED flag was set and the old CRC left. low: loaded by nothing; the tree depth setting is read and not used; a payload over 32767 reads as negative
+ebpf/canary-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed; a packet without an endpoint was sent back out instead of passed. Open: loaded by nothing; a corrupt Monad gets a fresh CRC
+ebpf/cartridge-ebpf/build.rs	SWEPT	CLEAN		
+ebpf/cartridge-ebpf/src/main.rs	SWEPT	FLAGGED		Open: FIELD 11 and 12 return latency_hint and mesh_flags, not qos_class and flags, as ADR-108 writes them; a full flow table is uncounted; per-flow state is not atomic
+ebpf/common/src/lib.rs	SWEPT	TRIMMED	f1dbc0b2b	mended: a SYN on a closed flow left it closed; the state machine now lives here, with tests
+ebpf/compliance-ebpf/src/main.rs	SWEPT	TRIMMED	f496f65bc	mended: padding read by IPv4's rules, so a Monad behind it was missed; zone 64 had zone 0's permission; a lost audit record uncounted. Open: an unknown destination zone lets PII pass; the CRC is not checked
+ebpf/failover-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed. Open: loaded by nothing; a full flow table is uncounted
+ebpf/firewall-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed; the conntrack timeout never fired. Open: loaded by nothing; the reverse direction has its own entry; a full table is uncounted
+ebpf/flow-tracker/src/common.rs	SWEPT	CLEAN		low: documentation in a file no module names
+ebpf/flow-tracker/src/main.rs	SWEPT	TRIMMED	f1dbc0b2b	mended: counts lost between CPUs, a flow reset by a second CPU's insert, a full flow table uncounted, later fragments read as ports, a reused tuple stayed closed. Open: three maps nobody writes; a reused tuple keeps its old counts
+ebpf/hop-ebpf/src/main.rs	SWEPT	TRIMMED	f496f65bc	mended: padding read by IPv4's rules, so a Monad behind it was missed; an option past the header's end was written to; counts lost between CPUs. Open: the DROP flow action never drops; sequence and DoS keys differ from the Go side's; VLAN frames pass unchecked
+ebpf/latency-probe/src/common.rs	SWEPT	TRIMMED	f1dbc0b2b	mended: a comment that was not true
+ebpf/latency-probe/src/main.rs	SWEPT	TRIMMED	f1dbc0b2b	mended: counts lost between CPUs. low: only tcp_v4_connect; the receive time includes the wait
+ebpf/maglev-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed; the client's source MAC stayed on a frame sent back out. Open: loaded by nothing; a flow is a 32-bit hash; a full table is uncounted
+ebpf/monad-common/src/cart.rs	SWEPT	CLEAN		
+ebpf/monad-common/src/fdtable.rs	SWEPT	CLEAN		
+ebpf/monad-common/src/fs_walk.rs	SWEPT	CLEAN		
+ebpf/monad-common/src/hop.rs	SWEPT	CLEAN		
+ebpf/monad-common/src/lib.rs	SWEPT	TRIMMED	f496f65bc	added: reseal, which leaves a CUSTOM Monad's checksum bytes alone
+ebpf/monad-common/src/token_bucket.rs	SWEPT	CLEAN		low: a bucket smaller than a packet never lets one through; its callers choose the size
 ebpf/monad-cpu-ebpf/build.rs	PENDING			
 ebpf/monad-cpu-ebpf/src/fdtable.rs	PENDING			
 ebpf/monad-cpu-ebpf/src/main.rs	PENDING			
 ebpf/monad-cpu-ebpf/src/phase12.rs	PENDING			
 ebpf/monad-cpu-ebpf/src/upc_facts.rs	PENDING			
 ebpf/monad-cpu-ebpf/surface.rs	PENDING			
-ebpf/nfv-ebpf/build.rs	PENDING			
-ebpf/nfv-ebpf/src/main.rs	PENDING			
-ebpf/packet-marker/src/common.rs	PENDING			
-ebpf/packet-marker/src/main.rs	PENDING			
-ebpf/pqc-common/src/lib.rs	PENDING			
-ebpf/qos-ebpf/src/main.rs	PENDING			
-ebpf/shield-ebpf/src/main.rs	PENDING			
-ebpf/syscall-tracer/src/main.rs	PENDING			
-ebpf/version-ebpf/src/main.rs	PENDING			
+ebpf/nfv-ebpf/build.rs	SWEPT	CLEAN		
+ebpf/nfv-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed. Open: loaded by nothing; the address rewrite leaves the TCP/UDP checksum wrong; drops and redirects counted twice; the rate limiter loses fractions of a token
+ebpf/packet-marker/src/common.rs	SWEPT	DELETED	f1dbc0b2b	no module named it
+ebpf/packet-marker/src/main.rs	SWEPT	TRIMMED	f1dbc0b2b	mended: counts lost between CPUs; later fragments read as ports. Open: the collector does not export key 7 (events the full ring refused)
+ebpf/pqc-common/src/lib.rs	SWEPT	CLEAN		
+ebpf/qos-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed. Open: loaded by nothing; with no burst set and a rate up to 12 Mbit/s a full-size packet never fits the bucket
+ebpf/shield-ebpf/src/main.rs	SWEPT	TRIMMED	f4423947e	mended: 24 bytes cut off a longer Hop-by-Hop header; dead Destination Options parser. Open: ingress garbles a packet that already has an extension header; an outsider's Monad passes unstamped; the block list keys on 64 address bits; ERROR_COUNTERS counts nothing
+ebpf/syscall-tracer/src/main.rs	SWEPT	TRIMMED	e93aadcb5	mended: the exit event had the return value as the call number and kernel memory as the result. Open: arguments are zero until read from pt_regs; INFLIGHT leaks at exit_group; nothing reads the events
+ebpf/version-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed. low: loaded by nothing; the program named tc_egress is XDP
 ebpf/xdp-redirect/src/main.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
-ebpf/yaldabaoth-ebpf/src/main.rs	PENDING			
+ebpf/yaldabaoth-ebpf/src/main.rs	SWEPT	TRIMMED	f496f65bc	mended: a CRC written over a CUSTOM Monad's exponent keys. low: the duplicate mode would meet its own clone; no configuration turns it on
 eval/champion-runbooks/build.py	PENDING			
 eval/champion-runbooks/fixtures/author-cert-expiry-report/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-cert-expiry-report/validate_runbook.py	PENDING			
