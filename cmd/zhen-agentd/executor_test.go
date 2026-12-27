@@ -709,6 +709,9 @@ func TestExecutorLapses(t *testing.T) {
 			if _, err := os.Stat(f); err == nil {
 				t.Fatal("a lapsed call ran")
 			}
+			if a := r.audit.actions(); a != "exec_lapsed" {
+				t.Fatalf("audit %q, want exec_lapsed alone", a)
+			}
 		})
 	}
 }

@@ -299,3 +299,121 @@ func TestRevertTellsTheIssuerWhenThePersonLoggedIn(t *testing.T) {
 		t.Errorf("the issuer got %v", got)
 	}
 }
+
+// A nonce is spent by the front that asked for it, not by another named one.
+func TestRevertAPIAnotherFrontsNonce(t *testing.T) {
+	rr := newRevertRig(t)
+	rr.api.fronts = append(rr.api.fronts, "zhen-ui-front")
+	_, out := rr.challenge(admin(), rr.act)
+	other := admin()
+	other.Subject = "zhen-ui-front"
+	if code, _ := rr.revert(other, rr.act, out["nonce"].(string), `"good"`); code != 401 {
+		t.Fatalf("another front's nonce: %d, want 401", code)
+	}
+	if rr.keys.verifies != 0 {
+		t.Fatal("the issuer was asked about it")
+	}
+}
+
+// A body that is not exactly {nonce, assertion} spends nothing.
+func TestRevertAPIBodyShape(t *testing.T) {
+	rr := newRevertRig(t)
+	_, out := rr.challenge(admin(), rr.act)
+	nonce := out["nonce"].(string)
+	path := revertCallPrefix + itoa(rr.act) + "/revert"
+	good := `{"nonce":"` + nonce + `","assertion":"good"`
+	for name, body := range map[string]string{
+		"unknown field": good + `,"path":"/etc/passwd"}`,
+		"trailing data": good + `}{}`,
+		"no assertion":  `{"nonce":"` + nonce + `"}`,
+		"no nonce":      `{"assertion":"good"}`,
+		"too large":     good + strings.Repeat(" ", maxRevertBody) + `}`,
+		"not json":      `nonce`,
+	} {
+		if code, _ := rr.do(admin(), http.MethodPost, path, body); code != 400 {
+			t.Errorf("%s: %d, want 400", name, code)
+		}
+	}
+	if code, out := rr.revert(admin(), rr.act, nonce, `"good"`); code != 200 {
+		t.Fatalf("the nonce was spent by a refused body: %d %v", code, out)
+	}
+}
+
+// What the snapshot rows say is checked before a person is asked for a touch.
+func TestRevertAPISnapshotRows(t *testing.T) {
+	rr := newRevertRig(t)
+	rr.api.root = filepath.Join(rr.root, "sub")
+	if code, _ := rr.challenge(admin(), rr.act); code != 409 {
+		t.Errorf("a change outside the root: %d, want 409", code)
+	}
+	rr.api.root = rr.root
+	rr.snaps.mu.Lock()
+	for _, rec := range rr.snaps.recs {
+		if rec.ActionID == rr.act {
+			rr.snaps.next++
+			rec.ID = rr.snaps.next
+			rr.snaps.recs[rec.ID] = rec
+			break
+		}
+	}
+	rr.snaps.mu.Unlock()
+	if code, _ := rr.challenge(admin(), rr.act); code != 404 {
+		t.Errorf("two rows of one action: %d, want 404", code)
+	}
+	if len(rr.keys.begun) != 0 {
+		t.Error("the issuer was asked for a touch")
+	}
+}
+
+// failingKeys is an issuer that cannot begin a check.
+type failingKeys struct{ fakeKeys }
+
+func (*failingKeys) Begin(context.Context, string, int64, []byte) (json.RawMessage, error) {
+	return nil, errors.New("issuer down")
+}
+
+// Open reverts are bounded, an expired one makes room, and one the issuer
+// would not begin is not kept.
+func TestRevertAPIOpenRevertsAreBounded(t *testing.T) {
+	rr := newRevertRig(t)
+	rr.api.keys = &failingKeys{}
+	if code, _ := rr.challenge(admin(), rr.act); code != 502 || len(rr.api.nonces) != 0 {
+		t.Fatalf("issuer down: %d with %d open, want 502 with none", code, len(rr.api.nonces))
+	}
+	rr.api.keys = rr.keys
+	for i := range maxRevertNonces {
+		rr.api.nonces[itoa(int64(i))] = revertNonce{expires: time.Now().Add(time.Hour)}
+	}
+	if code, _ := rr.challenge(admin(), rr.act); code != 503 {
+		t.Fatalf("at the bound: %d, want 503", code)
+	}
+	rr.api.nonces["0"] = revertNonce{expires: time.Now().Add(-time.Second)}
+	if code, _ := rr.challenge(admin(), rr.act); code != 200 {
+		t.Fatalf("with an expired one: %d, want 200", code)
+	}
+}
+
+// The touch counts only when the issuer says 200 and names the key it was.
+func TestRevertIssuerVerify(t *testing.T) {
+	for name, tc := range map[string]struct {
+		code int
+		body string
+		want string
+	}{
+		"verified":      {200, `{"credential":"yubikey-5"}`, "yubikey-5"},
+		"refused":       {401, `{"credential":"yubikey-5"}`, ""},
+		"no credential": {200, `{}`, ""},
+		"not json":      {200, `ok`, ""},
+	} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.code)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		k := issuerKeys{url: ts.URL, client: ts.Client(), minter: authtest.New(t, "zhen-agentd").Minter("zhen-agentd")}
+		cred, err := k.Verify(context.Background(), "stevie", make([]byte, 32), json.RawMessage(`"good"`))
+		ts.Close()
+		if ok := tc.want != ""; (err == nil) != ok || (ok && cred != tc.want) {
+			t.Errorf("%s: %q, %v", name, cred, err)
+		}
+	}
+}
