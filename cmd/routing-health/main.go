@@ -34,10 +34,14 @@ type Checker struct {
 	CheckFRR  func() string // returns "ok" or "degraded"
 	CheckBIRD func() string // returns "ok" or "degraded"
 	CheckWG0  func() bool   // returns true if up
-	CheckBGP  func() int    // returns count of established BGP sessions
-	CheckOSPF func() int    // returns count of OSPF neighbors
+	CheckBGP  func() int    // count of established BGP sessions, or unknown
+	CheckOSPF func() int    // count of OSPF neighbors, or unknown
 	Hostname  string        // hostname for metrics labels
 }
+
+// unknown is the count when vtysh could not be asked or its answer not read:
+// the series is then left out, since 0 is a statement about the router.
+const unknown = -1
 
 // DefaultChecker returns a Checker with real health check implementations
 func DefaultChecker() *Checker {
@@ -90,62 +94,64 @@ func checkWG0Real() bool {
 }
 
 func checkBGPReal() int {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "vtysh", "-c", "show bgp summary json")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0 // vtysh not available
-	}
-
-	var result map[string]interface{}
-	if err := json.Unmarshal(output, &result); err != nil {
-		return 0
-	}
-
-	// Navigate to .ipv4Unicast.peers
-	ipv4Unicast, ok := result["ipv4Unicast"].(map[string]interface{})
-	if !ok {
-		return 0
-	}
-
-	peers, ok := ipv4Unicast["peers"].(map[string]interface{})
-	if !ok {
-		return 0
-	}
-
-	// Count peers with peerState == "Established"
-	count := 0
-	for _, peerData := range peers {
-		peerMap, ok := peerData.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		state, ok := peerMap["peerState"].(string)
-		if ok && state == "Established" {
-			count++
-		}
-	}
-	return count
+	return askVtysh("show bgp summary json", establishedBGP)
 }
 
 func checkOSPFReal() int {
+	return askVtysh("show ip ospf neighbor json", ospfNeighbors)
+}
+
+func askVtysh(command string, count func([]byte) int) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "vtysh", "-c", "show ip ospf neighbor json")
-	output, err := cmd.Output()
+	output, err := exec.CommandContext(ctx, "vtysh", "-c", command).Output() // #nosec G204 -- one of the two constant commands above
 	if err != nil {
-		return 0 // vtysh not available
+		return unknown
 	}
+	return count(output)
+}
 
-	var neighbors []map[string]interface{}
-	if err := json.Unmarshal(output, &neighbors); err != nil {
-		return 0
+// establishedBGP counts the peers of `show bgp summary json` whose session is
+// up in any address family. The session's state is in "state"; "peerState" is
+// the policy's ("OK", "Policy") and was read here before.
+func establishedBGP(output []byte) int {
+	var families map[string]json.RawMessage
+	if err := json.Unmarshal(output, &families); err != nil {
+		return unknown
 	}
+	up := map[string]bool{}
+	for _, raw := range families {
+		var family struct {
+			Peers map[string]struct {
+				State string `json:"state"`
+			} `json:"peers"`
+		}
+		if json.Unmarshal(raw, &family) != nil {
+			continue // a warning's text, not a family
+		}
+		for name, peer := range family.Peers {
+			if peer.State == "Established" {
+				up[name] = true
+			}
+		}
+	}
+	return len(up)
+}
 
-	return len(neighbors)
+// ospfNeighbors counts the entries of `show ip ospf neighbor json`:
+// {"neighbors":{"<router id>":[{...}, ...]}}.
+func ospfNeighbors(output []byte) int {
+	var answer struct {
+		Neighbors map[string][]json.RawMessage `json:"neighbors"`
+	}
+	if err := json.Unmarshal(output, &answer); err != nil {
+		return unknown
+	}
+	n := 0
+	for _, list := range answer.Neighbors {
+		n += len(list)
+	}
+	return n
 }
 
 // HTTP Handlers
@@ -224,11 +230,15 @@ func (c *Checker) metricsHandler(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Fprintf(w, "# HELP routing_health_bgp_sessions Established BGP sessions\n")
 	fmt.Fprintf(w, "# TYPE routing_health_bgp_sessions gauge\n")
-	fmt.Fprintf(w, "routing_health_bgp_sessions{host=\"%s\"} %d\n", hostname, bgpCount)
+	if bgpCount != unknown {
+		fmt.Fprintf(w, "routing_health_bgp_sessions{host=\"%s\"} %d\n", hostname, bgpCount)
+	}
 
 	fmt.Fprintf(w, "# HELP routing_health_ospf_neighbors OSPF neighbors\n")
 	fmt.Fprintf(w, "# TYPE routing_health_ospf_neighbors gauge\n")
-	fmt.Fprintf(w, "routing_health_ospf_neighbors{host=\"%s\"} %d\n", hostname, ospfCount)
+	if ospfCount != unknown {
+		fmt.Fprintf(w, "routing_health_ospf_neighbors{host=\"%s\"} %d\n", hostname, ospfCount)
+	}
 }
 
 func main() {
@@ -253,7 +263,7 @@ func main() {
 		Addr:              addr,
 		Handler:           mux,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
+		WriteTimeout:      20 * time.Second, // /metrics runs five commands, of up to 16 s together
 	}
 
 	// Channel for graceful shutdown

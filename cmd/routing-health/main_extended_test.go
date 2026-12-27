@@ -83,15 +83,15 @@ func TestCheckWG0Real_WithTempFile(t *testing.T) {
 
 func TestCheckBGPReal(t *testing.T) {
 	count := checkBGPReal()
-	if count < 0 {
-		t.Errorf("checkBGPReal returned negative count: %d", count)
+	if count < unknown {
+		t.Errorf("checkBGPReal returned %d", count)
 	}
 }
 
 func TestCheckOSPFReal(t *testing.T) {
 	count := checkOSPFReal()
-	if count < 0 {
-		t.Errorf("checkOSPFReal returned negative count: %d", count)
+	if count < unknown {
+		t.Errorf("checkOSPFReal returned %d", count)
 	}
 }
 
@@ -654,148 +654,53 @@ func TestCheckWG0_OperStateValues(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// checkBGPReal — BGP JSON parsing logic (tested via the same algorithm)
-// ---------------------------------------------------------------------------
-
-func TestBGP_JSONParsing(t *testing.T) {
-	tests := []struct {
-		name string
+// The shapes FRR answers with (bgpd's bgp_show_summary, ospfd's
+// show_ip_ospf_neighbour_common).
+func TestEstablishedBGP(t *testing.T) {
+	for name, tt := range map[string]struct {
 		json string
 		want int
 	}{
-		{
-			"two_established",
-			`{"ipv4Unicast":{"peers":{"10.0.0.1":{"peerState":"Established"},"10.0.0.2":{"peerState":"Established"}}}}`,
-			2,
-		},
-		{
-			"one_established_one_idle",
-			`{"ipv4Unicast":{"peers":{"10.0.0.1":{"peerState":"Established"},"10.0.0.2":{"peerState":"Idle"}}}}`,
-			1,
-		},
-		{
-			"none_established",
-			`{"ipv4Unicast":{"peers":{"10.0.0.1":{"peerState":"Active"}}}}`,
-			0,
-		},
-		{
-			"no_peers",
-			`{"ipv4Unicast":{"peers":{}}}`,
-			0,
-		},
-		{
-			"no_ipv4unicast",
-			`{"ipv6Unicast":{}}`,
-			0,
-		},
-		{
-			"invalid_peer_data",
-			`{"ipv4Unicast":{"peers":{"10.0.0.1":"not-a-map"}}}`,
-			0,
-		},
-		{
-			"empty_json",
-			`{}`,
-			0,
-		},
-		{
-			"invalid_json",
-			`not json`,
-			0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Replicate the same parsing logic from checkBGPReal
-			var result map[string]interface{}
-			if err := json.Unmarshal([]byte(tt.json), &result); err != nil {
-				if tt.want != 0 {
-					t.Errorf("unexpected parse error for %q", tt.name)
-				}
-				return
-			}
-
-			ipv4Unicast, ok := result["ipv4Unicast"].(map[string]interface{})
-			if !ok {
-				if tt.want != 0 {
-					t.Errorf("expected count %d but no ipv4Unicast", tt.want)
-				}
-				return
-			}
-
-			peers, ok := ipv4Unicast["peers"].(map[string]interface{})
-			if !ok {
-				if tt.want != 0 {
-					t.Errorf("expected count %d but no peers", tt.want)
-				}
-				return
-			}
-
-			count := 0
-			for _, peerData := range peers {
-				peerMap, ok := peerData.(map[string]interface{})
-				if !ok {
-					continue
-				}
-				state, ok := peerMap["peerState"].(string)
-				if ok && state == "Established" {
-					count++
-				}
-			}
-
-			if count != tt.want {
-				t.Errorf("count = %d; want %d", count, tt.want)
-			}
-		})
+		"up and idle": {`{"ipv4Unicast":{"as":65001,"peers":{
+			"10.0.0.1":{"state":"Established","peerState":"OK"},
+			"10.0.0.2":{"state":"Idle","peerState":"Admin"},
+			"10.0.0.3":{"state":"Established","peerState":"Policy"}}}}`, 2},
+		"one session, two families": {`{"ipv4Unicast":{"peers":{"fd00::1":{"state":"Established"}}},"l2VpnEvpn":{"peers":{"fd00::1":{"state":"Established"}}}}`, 1},
+		"no BGP instance":           {`{"warning":"Default BGP instance not found"}`, 0},
+		"empty":                     {`{}`, 0},
+		"not JSON":                  {`% Unknown command`, unknown},
+	} {
+		if got := establishedBGP([]byte(tt.json)); got != tt.want {
+			t.Errorf("%s: %d, want %d", name, got, tt.want)
+		}
 	}
 }
 
-// ---------------------------------------------------------------------------
-// checkOSPFReal — OSPF JSON parsing logic
-// ---------------------------------------------------------------------------
-
-func TestOSPF_JSONParsing(t *testing.T) {
-	tests := []struct {
-		name string
+func TestOSPFNeighbors(t *testing.T) {
+	for name, tt := range map[string]struct {
 		json string
 		want int
 	}{
-		{
-			"three_neighbors",
-			`[{"neighborId":"1.1.1.1"},{"neighborId":"2.2.2.2"},{"neighborId":"3.3.3.3"}]`,
-			3,
-		},
-		{
-			"empty_array",
-			`[]`,
-			0,
-		},
-		{
-			"invalid_json",
-			`{bad`,
-			0,
-		},
-		{
-			"object_not_array",
-			`{"neighbors": []}`,
-			0,
-		},
+		"three on two routers": {`{"neighbors":{"1.1.1.1":[{"nbrState":"Full/DR"},{"nbrState":"Full/-"}],"2.2.2.2":[{"nbrState":"Init/-"}]}}`, 3},
+		"none":                 {`{"neighbors":{}}`, 0},
+		"not JSON":             {`{bad`, unknown},
+	} {
+		if got := ospfNeighbors([]byte(tt.json)); got != tt.want {
+			t.Errorf("%s: %d, want %d", name, got, tt.want)
+		}
 	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var neighbors []map[string]interface{}
-			if err := json.Unmarshal([]byte(tt.json), &neighbors); err != nil {
-				if tt.want != 0 {
-					t.Errorf("unexpected parse error: %v", err)
-				}
-				return
-			}
-			if len(neighbors) != tt.want {
-				t.Errorf("count = %d; want %d", len(neighbors), tt.want)
-			}
-		})
+func TestMetrics_AnUnknownCountHasNoSeries(t *testing.T) {
+	c := &Checker{
+		CheckFRR: func() string { return "ok" }, CheckBIRD: func() string { return "ok" }, CheckWG0: func() bool { return true },
+		CheckBGP: func() int { return unknown }, CheckOSPF: func() int { return unknown }, Hostname: "h",
+	}
+	rec := httptest.NewRecorder()
+	c.metricsHandler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, series := range []string{"routing_health_bgp_sessions{", "routing_health_ospf_neighbors{"} {
+		if strings.Contains(rec.Body.String(), series) {
+			t.Errorf("%s has a value though nobody could be asked:\n%s", series, rec.Body)
+		}
 	}
 }
