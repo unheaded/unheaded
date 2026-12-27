@@ -15,7 +15,7 @@ import (
 // entropy; the name beside it is what gives it away, however it is written.
 func TestRedact_ASecretNamedInJSONYAMLOrAnEnvironment(t *testing.T) {
 	scanner := filepath.Join(t.TempDir(), "finds-nothing")
-	if err := os.WriteFile(scanner, []byte("#!/bin/sh\ncat >/dev/null\necho '[]'\n"), 0o700); err != nil { // #nosec G306 -- a test's own program
+	if err := os.WriteFile(scanner, []byte("#!/bin/sh\ncat >/dev/null\necho '[]'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r, err := NewRedactor(RedactorConfig{Scanner: scanner})
