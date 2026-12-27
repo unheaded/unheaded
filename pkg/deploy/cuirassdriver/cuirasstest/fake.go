@@ -70,6 +70,7 @@ type Fake struct {
 	Actual       map[string]*State
 	HealthyAfter int             // ticks before a new instance is healthy
 	NeverHealthy map[string]bool // images that never turn healthy
+	WrongPath    string          // an instance probed at this health path never turns healthy
 	Reachable    bool            // false: every request answers 503
 
 	age  map[string]int
@@ -120,7 +121,8 @@ func (f *Fake) tick() {
 			f.age[id] = 0
 		}
 		f.age[id]++
-		if !f.NeverHealthy[spec.Image] && f.age[id] > f.HealthyAfter && a.Status == "running" {
+		wrongPath := spec.Health != nil && f.WrongPath != "" && spec.Health.Path == f.WrongPath
+		if !f.NeverHealthy[spec.Image] && !wrongPath && f.age[id] > f.HealthyAfter && a.Status == "running" {
 			a.Health = "healthy"
 		}
 		a.Proxy = spec.Proxy
