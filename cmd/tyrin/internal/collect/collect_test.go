@@ -249,6 +249,8 @@ func TestParsers(t *testing.T) {
 	}{
 		{"go single", "go.mod", "require a.io/b v1.0.0\n", []string{"Go_a.io-b@v1.0.0:1"}},
 		{"go indirect block", "go.mod", "require (\n a.io/b v1 // indirect\n c.io/d v2\n)\n", []string{"Go_c.io-d@v2:3"}},
+		{"go block without a space", "go.mod", "require(\n a.io/b v1\n)\nreplace(\n c.io/d => e.io/f v2\n)\n", []string{"Go_a.io-b@v1:2", "Go_e.io-f@v2:5"}},
+		{"go tabs", "go.mod", "require\t(\n\ta.io/b\tv1\n)\nrequire\tc.io/d\tv2\n", []string{"Go_a.io-b@v1:2", "Go_c.io-d@v2:4"}},
 		{"go malformed", "go.mod", "require a.io/b\n", []string{}},
 		{"go unsafe name", "go.mod", "require a.io/$(x) v1\n", []string{}},
 		{"go other blocks", "go.mod", "exclude (\n a.io/b v1\n)\nretract v1.0.0\ntool a.io/c\n", []string{}},

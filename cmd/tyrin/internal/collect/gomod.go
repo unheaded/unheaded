@@ -33,8 +33,11 @@ func (s *scanner) parseGoMod(p string, lines []line) {
 			s.goDirective(p, dir, l.n, block, text, comment)
 			continue
 		}
-		verb, rest, _ := strings.Cut(text, " ")
-		rest = strings.TrimSpace(rest)
+		// "require(" and a tab are as good to the go command as "require (".
+		verb, rest := text, ""
+		if i := strings.IndexAny(text, " \t("); i >= 0 {
+			verb, rest = text[:i], strings.TrimSpace(text[i:])
+		}
 		if rest == "(" {
 			block = verb
 			continue
