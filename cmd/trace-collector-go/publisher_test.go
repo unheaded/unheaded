@@ -119,6 +119,9 @@ func TestTracePublisher_PublishAnamnesisEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PublishAnamnesisEvent: %v", err)
 	}
+	if got := len(pub.batches[TopicBirth]); got != 1 || len(pub.batches) != 1 {
+		t.Errorf("%d queued on %s, %d topics in all; want 1 and 1", got, TopicBirth, len(pub.batches))
+	}
 }
 
 // ── PublishFlowEvent tests ───────────────────────────────────────────────
@@ -338,43 +341,49 @@ func TestAnamnesisTopicForEvent(t *testing.T) {
 
 // ── TracePublisher.Run tests ─────────────────────────────────────────────
 
-func TestTracePublisher_RunAndShutdown(t *testing.T) {
+// ctxWotan takes a batch only while its context lives, as a real client does.
+type ctxWotan struct{ sent chan string }
+
+func (w *ctxWotan) PublishPreferGRPC(ctx context.Context, topic, _ string, _ []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	w.sent <- topic
+	return nil
+}
+
+func TestTracePublisher_RunFlushesOnItsTimer(t *testing.T) {
 	config := DefaultTracePublisherConfig()
 	config.FlushInterval = 10 * time.Millisecond
 	config.BatchSize = 1000
-	pub := NewTracePublisher(config)
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	done := make(chan struct{})
-	go func() {
-		pub.Run(ctx)
-		close(done)
-	}()
-
-	// Enqueue some events
-	te := makeTraceEntry(
-		net.ParseIP("10.0.0.1"),
-		net.ParseIP("10.0.0.2"),
-		8080, 443, 6, 1000,
-	)
-	pub.PublishPacketEvent(te)
-
-	// Wait for at least one flush cycle
-	time.Sleep(50 * time.Millisecond)
-
-	// Shutdown
-	cancel()
+	pub, wc := NewTracePublisher(config), &ctxWotan{sent: make(chan string, 4)}
+	pub.wc = wc
+	go pub.Run(t.Context())
+	pub.PublishFlowEvent(json.RawMessage(`{}`))
 	select {
-	case <-done:
-		// Good
-	case <-time.After(2 * time.Second):
-		t.Fatal("publisher.Run did not return after cancel")
+	case topic := <-wc.sent:
+		if topic != TopicTracesFlow {
+			t.Errorf("sent on %s", topic)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("a queued event was never flushed")
 	}
+}
 
-	stats := pub.Stats()
-	if stats.FlushCycles == 0 {
-		t.Error("expected at least 1 flush cycle")
+// What is still queued at a shutdown goes out, though the run's own context
+// is done by then.
+func TestTracePublisher_RunFlushesAtShutdown(t *testing.T) {
+	config := DefaultTracePublisherConfig()
+	config.FlushInterval = time.Hour
+	config.BatchSize = 1000
+	pub, wc := NewTracePublisher(config), &ctxWotan{sent: make(chan string, 4)}
+	pub.wc = wc
+	pub.PublishFlowEvent(json.RawMessage(`{}`))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	pub.Run(ctx)
+	if s := pub.Stats(); s.EventsSent != 1 || s.Errors != 0 {
+		t.Errorf("after the shutdown: %+v, want the queued event sent", s)
 	}
 }
 
@@ -496,148 +505,42 @@ func newTestWotanHTTPServer(t *testing.T) *httptest.Server {
 	}))
 }
 
-func TestTracePublisher_ConnectWithHTTPFallback(t *testing.T) {
-	srv := newTestWotanHTTPServer(t)
+// gRPC refused: the process's client publishes over HTTP, and the batch
+// arrives there whole.
+func TestTracePublisher_FlushViaHTTPFallback(t *testing.T) {
+	f := &fakeWotan{subscriberID: "6f1c2d3e-0000-4000-8000-000000000003", payloads: map[string][]string{}}
+	srv := httptest.NewServer(f)
 	defer srv.Close()
-
-	config := DefaultTracePublisherConfig()
-	config.WotanAddr = "localhost:19999"                          // Non-existent gRPC
-	config.WotanHTTPAddr = strings.TrimPrefix(srv.URL, "http://") // HTTP fallback
-	config.BatchSize = 1000
-
-	pub := NewTracePublisher(config)
-	// gRPC refused: the process's client publishes over HTTP.
-	wc, err := wotanClient.NewClientWithGRPC(config.WotanHTTPAddr, config.WotanAddr)
+	wc, err := wotanClient.NewClientWithGRPC(strings.TrimPrefix(srv.URL, "http://"), "127.0.0.1:1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer wc.Close()
+
+	config := DefaultTracePublisherConfig()
+	config.BatchSize = 1000
+	pub := NewTracePublisher(config)
 	if err := pub.Connect(wc); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	if pub.wc == nil {
-		t.Fatal("the client should be set after Connect")
-	}
 	if !pub.IsConnected() {
-		t.Error("should be connected after successful Connect()")
+		t.Error("not connected after Connect()")
 	}
-}
-
-func TestTracePublisher_HTTPFallbackPublish(t *testing.T) {
-	srv := newTestWotanHTTPServer(t)
-	defer srv.Close()
-
-	httpAddr := strings.TrimPrefix(srv.URL, "http://")
-
-	// Create HTTP fallback client directly and subscribe
-	httpClient, err := wotanClient.NewClient(httpAddr)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+	for i := range 5 {
+		te := makeTraceEntry(net.ParseIP("10.0.0.1"), net.ParseIP("10.0.0.2"), uint16(8080+i), 443, 6, uint64(i*1000))
+		if err := pub.PublishPacketEvent(te); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	// Subscribe via HTTP
-	ctx := context.Background()
-	_, err = httpClient.Subscribe(ctx, TopicTracesPacket, "trace-collector-test")
-	if err != nil {
-		t.Fatalf("Subscribe: %v", err)
-	}
-
-	// Publish via HTTP
-	payload, _ := json.Marshal(map[string]string{"test": "hello"})
-	err = httpClient.Publish(ctx, TopicTracesPacket, payload)
-	if err != nil {
-		t.Fatalf("Publish via HTTP fallback: %v", err)
-	}
-}
-
-func TestTracePublisher_FlushViaHTTPFallback(t *testing.T) {
-	srv := newTestWotanHTTPServer(t)
-	defer srv.Close()
-
-	httpAddr := strings.TrimPrefix(srv.URL, "http://")
-
-	config := DefaultTracePublisherConfig()
-	config.WotanAddr = "localhost:19999" // Non-existent gRPC
-	config.WotanHTTPAddr = httpAddr      // HTTP fallback
-	config.BatchSize = 1000
-
-	pub := NewTracePublisher(config)
-	if err := pub.Connect(testWotan(t, httpAddr)); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-
-	// Enqueue events
-	for i := 0; i < 5; i++ {
-		te := makeTraceEntry(
-			net.ParseIP("10.0.0.1"),
-			net.ParseIP("10.0.0.2"),
-			uint16(8080+i), 443, 6, uint64(i*1000),
-		)
-		pub.PublishPacketEvent(te)
-	}
-
-	// Flush — gRPC will fail, should fall through to HTTP fallback or error gracefully
-	// 5 packet events → one batch on traces.packet.
 	pub.Flush(context.Background())
 
-	stats := pub.Stats()
-	if stats.FlushCycles != 1 {
-		t.Errorf("FlushCycles = %d, want 1", stats.FlushCycles)
+	if s := pub.Stats(); s.BatchesSent != 1 || s.EventsSent != 5 || s.Errors != 0 {
+		t.Errorf("stats %+v, want one batch of 5 sent and no error", s)
 	}
-	// Each topic batch either succeeds via HTTP fallback or errors — both are valid
-	total := stats.BatchesSent + stats.Errors
-	if total != 1 {
-		t.Errorf("BatchesSent(%d) + Errors(%d) = %d, want 1 (traces.packet only)", stats.BatchesSent, stats.Errors, total)
-	}
-}
-
-func TestTracePublisher_RunWithHTTPFallback(t *testing.T) {
-	srv := newTestWotanHTTPServer(t)
-	defer srv.Close()
-
-	httpAddr := strings.TrimPrefix(srv.URL, "http://")
-
-	config := DefaultTracePublisherConfig()
-	config.FlushInterval = 10 * time.Millisecond
-	config.BatchSize = 1000
-	config.WotanAddr = "localhost:19999"
-	config.WotanHTTPAddr = httpAddr
-
-	pub := NewTracePublisher(config)
-	if err := pub.Connect(testWotan(t, httpAddr)); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	done := make(chan struct{})
-	go func() {
-		pub.Run(ctx)
-		close(done)
-	}()
-
-	// Enqueue events
-	te := makeTraceEntry(
-		net.ParseIP("10.0.0.1"),
-		net.ParseIP("10.0.0.2"),
-		8080, 443, 6, 1000,
-	)
-	pub.PublishPacketEvent(te)
-
-	// Wait for flush cycle
-	time.Sleep(50 * time.Millisecond)
-
-	cancel()
-	select {
-	case <-done:
-		// Good
-	case <-time.After(2 * time.Second):
-		t.Fatal("publisher.Run did not return after cancel")
-	}
-
-	stats := pub.Stats()
-	if stats.FlushCycles == 0 {
-		t.Error("expected at least 1 flush cycle")
+	got := f.payloads[TopicTracesPacket]
+	var batch []json.RawMessage
+	if len(got) != 1 || json.Unmarshal([]byte(got[0]), &batch) != nil || len(batch) != 5 {
+		t.Errorf("%s got %q, want one batch of 5", TopicTracesPacket, got)
 	}
 }
 

@@ -154,3 +154,16 @@ func TestPublishAnamnesis_HealthRecovers(t *testing.T) {
 		t.Error("still degraded after a publish that worked")
 	}
 }
+
+// The batches still held at a shutdown go out, though the run's context is done.
+func TestFlushAnamnesisAtShutdown(t *testing.T) {
+	wc := &ctxWotan{sent: make(chan string, 4)}
+	wp, hs := NewWotanPublisher(wc, 1, time.Second), transport.NewHealthServer("t")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	batches := map[string][]*ebpf.AnamnesisEvent{"a": {{}}, "b": {{}}}
+	flushAnamnesis(ctx, wp, hs, batches)
+	if len(wc.sent) != 2 || len(batches) != 0 {
+		t.Errorf("%d batches sent, %d left; want 2 and none", len(wc.sent), len(batches))
+	}
+}

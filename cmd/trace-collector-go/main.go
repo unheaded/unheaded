@@ -1065,10 +1065,7 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 	defer batchTimer.Stop()
 
 	flushBatches := func() {
-		for topic, evs := range batches {
-			publishAnamnesis(ctx, publisher, healthSrv, topic, evs)
-			delete(batches, topic)
-		}
+		flushAnamnesis(ctx, publisher, healthSrv, batches)
 	}
 
 	// Main event loop
@@ -1153,6 +1150,23 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 		case <-batchTimer.C:
 			flushBatches()
 		}
+	}
+}
+
+// lastFlush bounds the flush of a shutdown.
+const lastFlush = 5 * time.Second
+
+// flushAnamnesis sends every batch and empties the map. At a shutdown ctx is
+// done and nothing sent under it arrives: that flush has a time of its own.
+func flushAnamnesis(ctx context.Context, wp *WotanPublisher, healthSrv *transport.HealthServer, batches map[string][]*ebpf.AnamnesisEvent) {
+	if ctx.Err() != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), lastFlush)
+		defer cancel()
+	}
+	for topic, evs := range batches {
+		publishAnamnesis(ctx, wp, healthSrv, topic, evs)
+		delete(batches, topic)
 	}
 }
 
