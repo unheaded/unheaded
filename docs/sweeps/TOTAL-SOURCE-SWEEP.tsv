@@ -420,6 +420,7 @@ cmd/honeypot/sanitize.go	SWEPT	CLEAN
 cmd/honeypot/server.go	SWEPT	CLEAN		low: a refused connection is counted but has no journal line
 cmd/honeypot/ssh.go	SWEPT	CLEAN		
 cmd/honeypot/state_root_test.go	PENDING			
+cmd/honeypot/sweep_test.go	PENDING			
 cmd/huginn/cgroups.go	SWEPT	CLEAN		
 cmd/huginn/cgroups_test.go	PENDING			
 cmd/huginn/config.go	SWEPT	CLEAN		low: an unknown key is passed over
@@ -579,6 +580,7 @@ cmd/routing-health/main_test.go	PENDING
 cmd/shield/listen_test.go	PENDING			
 cmd/shield/main.go	SWEPT	TRIMMED	e7bc4f76	mended: plain HTTP whatever UNHEADED_TLS_ENABLED said; a bad SHIELD_PORT was passed over. Open: the Wotan client carries nothing
 cmd/shield/main_test.go	PENDING			
+cmd/shield/serve_test.go	PENDING			
 cmd/sophia/main.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/sophia/main_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/sophia/metrics_exposition_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -693,6 +695,7 @@ cmd/tyrin/internal/collect/gate.go	SWEPT	CLEAN
 cmd/tyrin/internal/collect/gate_test.go	PENDING			
 cmd/tyrin/internal/collect/gomod.go	SWEPT	TRIMMED	bc1233fe	mended: the module a replace brings in had no verdict asked. Open: any go.mod in the tree that declares a module name hides that module
 cmd/tyrin/internal/collect/python.go	SWEPT	CLEAN		low: names are not normalised, so "Requests" escapes a verdict on "requests"
+cmd/tyrin/internal/collect/replace_test.go	PENDING			
 cmd/tyrin/internal/collect/workflow.go	SWEPT	CLEAN		low: composite actions and quoted or inline uses: keys are not read
 cmd/tyrin/internal/signed/signed.go	SWEPT	CLEAN		low: an old signed export verifies for ever; its age is only printed
 cmd/tyrin/internal/signed/signed_test.go	PENDING			
@@ -720,6 +723,7 @@ cmd/tyrin/main_test.go	PENDING
 cmd/tyrin/source.go	SWEPT	CLEAN		
 cmd/tyrin/source_test.go	PENDING			
 cmd/tyrin/start_wait_test.go	PENDING			
+cmd/tyrin/sweep_test.go	PENDING			
 cmd/tyrin/testmain_test.go	PENDING			
 cmd/unheaded-aide/main.go	SWEPT	TRIMMED	fb008d98	mended: a report with no entry was a clean tree; init could leave an older database to promote; review printed control characters of a file name. Open: accept and check at once overwrite each other's state
 cmd/unheaded-aide/main_test.go	PENDING			
@@ -3153,6 +3157,7 @@ pkg/storage/object/object_test.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E
 pkg/storage/object/s3.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
 pkg/storage/storage.go	SWEPT	TRIMMED	70dc6925	interfaces, Config and errors removed: their backends went in f22cc267 and nothing used them
 pkg/storage/storage_test.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
+pkg/storage/wal/durability_test.go	PENDING			
 pkg/storage/wal/mode_test.go	PENDING			
 pkg/storage/wal/segment.go	SWEPT	TRIMMED	4f7e4078	mended: an entry written after a Read or Scan went over older ones; a torn last entry cost the whole segment
 pkg/storage/wal/segment_bounds_test.go	PENDING			
@@ -4067,6 +4072,7 @@ services/shield/shield.go	SWEPT	TRIMMED	7d369b33	mended: a source_ip rule never 
 services/shield/shield_test.go	PENDING			
 services/shield/sovereign_verify.go	SWEPT	TRIMMED	7d369b33	mended: the slot named the signature family itself. Open: no two slots can pass, they share one hash prefix, key and sequence; only tests call it
 services/shield/sovereign_verify_test.go	PENDING			
+services/shield/sweep_test.go	PENDING			
 services/shield/tier_verify.go	SWEPT	TRIMMED	7d369b33	mended: an unknown tier passed with nothing verified; counts were lost. Open: only tests build it
 services/shield/tier_verify_test.go	PENDING			
 services/sophia/hkdf_derive.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -4301,6 +4307,7 @@ services/yaldabaoth/resolver_test.go	PENDING
 services/yaldabaoth/review_test.go	PENDING			
 services/yaldabaoth/steadystate.go	SWEPT	CLEAN		
 services/yaldabaoth/steadystate_test.go	PENDING			
+services/yaldabaoth/sweep8_test.go	PENDING			
 services/yaldabaoth/sweep_test.go	PENDING			
 services/yaldabaoth/unimplemented_test.go	PENDING			
 services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	70af7729	mended: hook for the above
