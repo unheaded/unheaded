@@ -25,55 +25,56 @@ cmd/akira/reports.go	SWEPT	TRIMMED	9c6c189b	mended: the report stream was not jo
 cmd/akira/reports_test.go	PENDING			
 cmd/akira/restart.go	SWEPT	CLEAN		
 cmd/akira/restart_test.go	PENDING			
-cmd/alert-mailer/again_test.go	PENDING			
-cmd/alert-mailer/alertmanager_log_test.go	PENDING			
+cmd/alert-mailer/again_test.go	SWEPT	TRIMMED	376a70160	mended: a name that promised more than the test checks
+cmd/alert-mailer/alertmanager_log_test.go	SWEPT	TRIMMED	d0756ad56	mended: did not check that the deaths it stages happen
 cmd/alert-mailer/beat.go	SWEPT	CLEAN		
-cmd/alert-mailer/beat_fuzz_test.go	PENDING			
-cmd/alert-mailer/beat_review_test.go	PENDING			
-cmd/alert-mailer/beat_test.go	PENDING			
+cmd/alert-mailer/beat_fuzz_test.go	SWEPT	TRIMMED	376a70160	mended: held a beat to a host it need not be of; the other host's signal is a seed
+cmd/alert-mailer/beat_review_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/beat_test.go	SWEPT	TRIMMED	376a70160	mended: limits a slow machine would miss
 cmd/alert-mailer/boot.go	SWEPT	CLEAN		
-cmd/alert-mailer/boot_test.go	PENDING			
+cmd/alert-mailer/boot_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/canary.go	SWEPT	CLEAN		
-cmd/alert-mailer/canary_test.go	PENDING			
+cmd/alert-mailer/canary_test.go	SWEPT	TRIMMED	376a70160	mended: a comment on a check that was not there
 cmd/alert-mailer/config.go	SWEPT	CLEAN		
 cmd/alert-mailer/critical.go	SWEPT	CLEAN		low: a cut text can end inside a character; the lock is held over a subscribe (5 s)
-cmd/alert-mailer/critical_test.go	PENDING			
-cmd/alert-mailer/critical_wire_test.go	PENDING			
-cmd/alert-mailer/delivery_test.go	PENDING			
-cmd/alert-mailer/ended_test.go	PENDING			
+cmd/alert-mailer/critical_test.go	SWEPT	TRIMMED	376a70160	mended: the resolved payload was compared with itself; a failed publish never went through the webhook
+cmd/alert-mailer/critical_wire_test.go	SWEPT	TRIMMED	376a70160	mended: a skip hid a listener that did not bind
+cmd/alert-mailer/delivery_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/ended_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/files.go	SWEPT	CLEAN		
-cmd/alert-mailer/gauges_test.go	PENDING			
-cmd/alert-mailer/hang_test.go	PENDING			
+cmd/alert-mailer/gauges_test.go	SWEPT	TRIMMED	d0756ad56	mended: limits a slow machine would miss; a wait without an end
+cmd/alert-mailer/hang_test.go	SWEPT	TRIMMED	376a70160	mended: limits a slow machine would miss
 cmd/alert-mailer/heartbeat.go	SWEPT	CLEAN		
-cmd/alert-mailer/heartbeat_fuzz_test.go	PENDING			
-cmd/alert-mailer/heartbeat_test.go	PENDING			
-cmd/alert-mailer/hostunit_test.go	PENDING			
+cmd/alert-mailer/heartbeat_fuzz_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/heartbeat_test.go	SWEPT	TRIMMED	376a70160	mended: registering the gauge was not looked at
+cmd/alert-mailer/hostunit_test.go	SWEPT	TRIMMED	d0756ad56	mended: limits a slow machine would miss; an unread state directory passed. low: one test skips as root
 cmd/alert-mailer/line.go	SWEPT	CLEAN		
-cmd/alert-mailer/line_test.go	PENDING			
+cmd/alert-mailer/line_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/listen.go	SWEPT	CLEAN		
-cmd/alert-mailer/mailer.go	SWEPT	TRIMMED	4d0b2075	mended: times written under a clock that ran ahead held a silent pipeline's mail and owed mails; tickets cut by max_alerts were in no digest
-cmd/alert-mailer/mailer_test.go	PENDING			
-cmd/alert-mailer/main.go	SWEPT	CLEAN		
-cmd/alert-mailer/main_test.go	PENDING			
-cmd/alert-mailer/once_test.go	PENDING			
-cmd/alert-mailer/owed.go	SWEPT	CLEAN		
-cmd/alert-mailer/pipeline_test.go	PENDING			
-cmd/alert-mailer/race_off_test.go	PENDING			
-cmd/alert-mailer/race_on_test.go	PENDING			
-cmd/alert-mailer/rcpt_test.go	PENDING			
+cmd/alert-mailer/loop_test.go	SWEPT	TRIMMED	d0756ad56	mended: new: the main loop, the stop, the built program
+cmd/alert-mailer/mailer.go	SWEPT	TRIMMED	ba439b4c0	mended: times written under a clock that ran ahead held a silent pipeline's mail and owed mails; tickets cut by max_alerts were in no digest; a cut hand-over added a line each time
+cmd/alert-mailer/mailer_test.go	SWEPT	TRIMMED	d0756ad56	mended: fixtures used a real domain
+cmd/alert-mailer/main.go	SWEPT	TRIMMED	5dcc42a50	mended: the main loop is a method, so a test can give it its ticks
+cmd/alert-mailer/main_test.go	SWEPT	TRIMMED	5dcc42a50	mended: the range of max_per_day and max_per_hour had no test
+cmd/alert-mailer/once_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/owed.go	SWEPT	TRIMMED	ba439b4c0	mended: a cut hand-over of pages was told nowhere
+cmd/alert-mailer/pipeline_test.go	SWEPT	TRIMMED	5dcc42a50	mended: a refused "pipeline back" and "[resolved]" had no test
+cmd/alert-mailer/race_off_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/race_on_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/rcpt_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/ready.go	SWEPT	CLEAN		low: a stall of the ticks is not seen for the step after the clock was set back
-cmd/alert-mailer/review_gaps_test.go	PENDING			
-cmd/alert-mailer/review_test.go	PENDING			
-cmd/alert-mailer/samples_test.go	PENDING			
-cmd/alert-mailer/second_review_test.go	PENDING			
-cmd/alert-mailer/sim_test.go	PENDING			
+cmd/alert-mailer/review_gaps_test.go	SWEPT	TRIMMED	376a70160	mended: limits a slow machine would miss
+cmd/alert-mailer/review_test.go	SWEPT	TRIMMED	d0756ad56	mended: an untrue comment
+cmd/alert-mailer/samples_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/second_review_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/sim_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/smtp.go	SWEPT	CLEAN		
-cmd/alert-mailer/smtp_tls_test.go	PENDING			
+cmd/alert-mailer/smtp_tls_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/standby.go	SWEPT	CLEAN		
-cmd/alert-mailer/standby_test.go	PENDING			
-cmd/alert-mailer/sweep_test.go	PENDING			
-cmd/alert-mailer/third_review_test.go	PENDING			
-cmd/alert-mailer/webhook_auth_test.go	PENDING			
+cmd/alert-mailer/standby_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/sweep_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/third_review_test.go	SWEPT	TRIMMED	ba439b4c0	mended: pages cut by max_alerts have a test
+cmd/alert-mailer/webhook_auth_test.go	SWEPT	CLEAN		
 cmd/alert-policy/canary.go	SWEPT	CLEAN		
 cmd/alert-policy/canary_test.go	PENDING			
 cmd/alert-policy/main.go	SWEPT	CLEAN		low: writes in place, because single files are mounted; pipeline.silent_after has no upper bound; max_alerts 50 for tickets is fixed in code
@@ -614,58 +615,58 @@ cmd/syslog-relay/main.go	SWEPT	CLEAN
 cmd/syslog-relay/main_test.go	PENDING			
 cmd/syslog-relay/units_test.go	PENDING			
 cmd/test_batch/main.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-cmd/trace-collector-go/benchmark_test.go	PENDING			
-cmd/trace-collector-go/built_objects_test.go	PENDING			
+cmd/trace-collector-go/benchmark_test.go	SWEPT	TRIMMED	ceff03949	headings with nothing under them
+cmd/trace-collector-go/built_objects_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/correlator.go	SWEPT	TRIMMED	d258cc80	mended: the flow table had no bound
-cmd/trace-collector-go/correlator_test.go	PENDING			
-cmd/trace-collector-go/decode_fuzz_test.go	PENDING			
+cmd/trace-collector-go/correlator_test.go	SWEPT	CLEAN		
+cmd/trace-collector-go/decode_fuzz_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/enrichment.go	SWEPT	DELETED	d258cc80	nothing reached it
-cmd/trace-collector-go/faults_test.go	PENDING			
+cmd/trace-collector-go/faults_test.go	SWEPT	TRIMMED	0dee37ffc	mended: the last flush of Anamnesis mode had no test
 cmd/trace-collector-go/flow_reader.go	SWEPT	TRIMMED	d258cc80	mended: dropped flow events were not counted. Open: a dropped new flow is not announced again; its own publisher is always nil
-cmd/trace-collector-go/flow_reader_test.go	PENDING			
-cmd/trace-collector-go/flow_state_test.go	PENDING			
+cmd/trace-collector-go/flow_reader_test.go	SWEPT	TRIMMED	ceff03949	mended: String not compared, two empty tests gone, port 9090 no longer dialled, a sleep
+cmd/trace-collector-go/flow_state_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/flow_stats.go	SWEPT	CLEAN		
-cmd/trace-collector-go/flow_stats_test.go	PENDING			
+cmd/trace-collector-go/flow_stats_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/health.go	SWEPT	CLEAN		
-cmd/trace-collector-go/health_test.go	PENDING			
+cmd/trace-collector-go/health_test.go	SWEPT	TRIMMED	ceff03949	mended: the wrap of the ring looked at the length only
 cmd/trace-collector-go/ktime.go	SWEPT	CLEAN		
-cmd/trace-collector-go/ktime_test.go	PENDING			
+cmd/trace-collector-go/ktime_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/latency_event_test.go	SWEPT	DELETED	86a1b093	removed outside the sweep
 cmd/trace-collector-go/latency_events.go	SWEPT	CLEAN		
-cmd/trace-collector-go/latency_events_test.go	PENDING			
+cmd/trace-collector-go/latency_events_test.go	SWEPT	TRIMMED	ceff03949	mended: limits a slow machine would miss
 cmd/trace-collector-go/latency_kprobe.go	SWEPT	CLEAN		
-cmd/trace-collector-go/latency_kprobe_test.go	PENDING			
-cmd/trace-collector-go/latency_probe_root_test.go	PENDING			
+cmd/trace-collector-go/latency_kprobe_test.go	SWEPT	CLEAN		
+cmd/trace-collector-go/latency_probe_root_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/latency_reader.go	SWEPT	CLEAN		low: the decoders are used by tests only
-cmd/trace-collector-go/latency_reader_test.go	PENDING			
+cmd/trace-collector-go/latency_reader_test.go	SWEPT	TRIMMED	ceff03949	a test of its own fixture
 cmd/trace-collector-go/latency_stats.go	SWEPT	CLEAN		
-cmd/trace-collector-go/latency_stats_test.go	PENDING			
+cmd/trace-collector-go/latency_stats_test.go	SWEPT	TRIMMED	ceff03949	mended: the names were compared with a copy; now with the probe's source
 cmd/trace-collector-go/latency_sweep.go	SWEPT	CLEAN		
-cmd/trace-collector-go/latency_sweep_test.go	PENDING			
-cmd/trace-collector-go/listen_test.go	PENDING			
+cmd/trace-collector-go/latency_sweep_test.go	SWEPT	TRIMMED	ceff03949	mended: a partial sweep and its gauge had no test
+cmd/trace-collector-go/listen_test.go	SWEPT	TRIMMED	ceff03949	mended: limits a slow machine would miss
 cmd/trace-collector-go/loader.go	SWEPT	FLAGGED		MockBPFLoader is now reached by tests only. Proposal: move it to a test file
 cmd/trace-collector-go/loader_native.go	SWEPT	CLEAN		
 cmd/trace-collector-go/loader_native_stub.go	SWEPT	CLEAN		
-cmd/trace-collector-go/loader_native_test.go	PENDING			
-cmd/trace-collector-go/loader_test.go	PENDING			
-cmd/trace-collector-go/main.go	SWEPT	TRIMMED	d258cc80	mended: a mock loader reported programs loaded; a stream that ended was exit 0; the rate limiter never refilled under load
-cmd/trace-collector-go/main_test.go	PENDING			
+cmd/trace-collector-go/loader_native_test.go	SWEPT	CLEAN		
+cmd/trace-collector-go/loader_test.go	SWEPT	FLAGGED		tests MockBPFLoader only; goes with it to a test file (loader.go)
+cmd/trace-collector-go/main.go	SWEPT	TRIMMED	0dee37ffc	mended: a mock loader reported programs loaded; a stream that ended was exit 0; the rate limiter never refilled under load; the last batches went out under an ended context
+cmd/trace-collector-go/main_test.go	SWEPT	TRIMMED	ceff03949	mended: GC of a fresh flow and exact limiter figures; port 9090 no longer dialled
 cmd/trace-collector-go/map_walk.go	SWEPT	CLEAN		
-cmd/trace-collector-go/map_walk_test.go	PENDING			
-cmd/trace-collector-go/mirror_topics_test.go	PENDING			
+cmd/trace-collector-go/map_walk_test.go	SWEPT	TRIMMED	ceff03949	comments with no test under them
+cmd/trace-collector-go/mirror_topics_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/packet_event.go	SWEPT	CLEAN		
-cmd/trace-collector-go/packet_event_test.go	PENDING			
+cmd/trace-collector-go/packet_event_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/publisher.go	SWEPT	TRIMMED	d258cc80	mended: a batch dropped without a client counted as sent. Open: PublishAnamnesisEvent is called by tests only
-cmd/trace-collector-go/publisher_test.go	PENDING			
+cmd/trace-collector-go/publisher_test.go	SWEPT	TRIMMED	0dee37ffc	mended: flush by timer and at a stop, and the HTTP fallback, had no real test
 cmd/trace-collector-go/reader.go	SWEPT	TRIMMED	d258cc80	mended: a closed ring only logged; dropped events were not counted
-cmd/trace-collector-go/reader_test.go	PENDING			
-cmd/trace-collector-go/ready_gauge_test.go	PENDING			
+cmd/trace-collector-go/reader_test.go	SWEPT	TRIMMED	ceff03949	mended: String not compared; limits a slow machine would miss
+cmd/trace-collector-go/ready_gauge_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/rtt_tracker_test.go	SWEPT	DELETED	86a1b093	removed outside the sweep
 cmd/trace-collector-go/self_filter.go	SWEPT	CLEAN		
-cmd/trace-collector-go/self_filter_test.go	PENDING			
-cmd/trace-collector-go/serve_failure_test.go	PENDING			
+cmd/trace-collector-go/self_filter_test.go	SWEPT	CLEAN		
+cmd/trace-collector-go/serve_failure_test.go	SWEPT	CLEAN		
 cmd/trace-collector-go/types.go	SWEPT	CLEAN		
-cmd/trace-collector-go/wotan_helper_test.go	PENDING			
+cmd/trace-collector-go/wotan_helper_test.go	SWEPT	CLEAN		
 cmd/trace-collector/src/bpf/maps.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/trace-collector/src/bpf/mod.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/trace-collector/src/bpf/multi_source.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -697,48 +698,49 @@ cmd/trace-collector/src/websocket/mod.rs	SWEPT	DELETED	485f1b9a	removed outside 
 cmd/trace-collector/src/websocket/protocol.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/trace-collector/src/websocket/server.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/trace-collector/tests/integration_test.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
-cmd/tyrin/check_well_test.go	PENDING			
+cmd/tyrin/check_well_test.go	SWEPT	CLEAN		
 cmd/tyrin/internal/advisory/advisory.go	SWEPT	TRIMMED	bc1233fe	mended: an empty tree gave a clean report. Open: unpinned requirements are not named in it
-cmd/tyrin/internal/advisory/advisory_test.go	PENDING			
+cmd/tyrin/internal/advisory/advisory_test.go	SWEPT	CLEAN		
 cmd/tyrin/internal/collect/cargo.go	SWEPT	CLEAN		
 cmd/tyrin/internal/collect/collect.go	SWEPT	CLEAN		
-cmd/tyrin/internal/collect/collect_test.go	PENDING			
+cmd/tyrin/internal/collect/collect_test.go	SWEPT	TRIMMED	fda0b9f4f	mended: go.mod blocks written otherwise had no test
 cmd/tyrin/internal/collect/docker.go	SWEPT	CLEAN		
 cmd/tyrin/internal/collect/gate.go	SWEPT	CLEAN		
-cmd/tyrin/internal/collect/gate_test.go	PENDING			
-cmd/tyrin/internal/collect/gomod.go	SWEPT	TRIMMED	bc1233fe	mended: the module a replace brings in had no verdict asked. Open: any go.mod in the tree that declares a module name hides that module
+cmd/tyrin/internal/collect/gate_test.go	SWEPT	CLEAN		
+cmd/tyrin/internal/collect/gomod.go	SWEPT	TRIMMED	fda0b9f4f	mended: the module a replace brings in had no verdict asked; a block with no space before its bracket was read as empty. Open: any go.mod in the tree that declares a module name hides that module
 cmd/tyrin/internal/collect/python.go	SWEPT	CLEAN		low: names are not normalised, so "Requests" escapes a verdict on "requests"
-cmd/tyrin/internal/collect/replace_test.go	PENDING			
+cmd/tyrin/internal/collect/replace_test.go	SWEPT	CLEAN		
 cmd/tyrin/internal/collect/workflow.go	SWEPT	CLEAN		low: composite actions and quoted or inline uses: keys are not read
 cmd/tyrin/internal/signed/signed.go	SWEPT	CLEAN		low: an old signed export verifies for ever; its age is only printed
-cmd/tyrin/internal/signed/signed_test.go	PENDING			
-cmd/tyrin/internal/verdict/audit_export_test.go	PENDING			
+cmd/tyrin/internal/signed/signed_test.go	SWEPT	CLEAN		
+cmd/tyrin/internal/verdict/audit_export_test.go	SWEPT	TRIMMED	91aff7f3d	mended: a verdict not saved had no test
 cmd/tyrin/internal/verdict/export.go	SWEPT	CLEAN		
 cmd/tyrin/internal/verdict/model.go	SWEPT	CLEAN		
 cmd/tyrin/internal/verdict/server.go	SWEPT	TRIMMED	62657a08	Server.Ready removed: nothing called it
 cmd/tyrin/internal/verdict/store.go	SWEPT	CLEAN		low: a failed write leaves a torn line, and the store then refuses to start
-cmd/tyrin/internal/verdict/verdict_test.go	PENDING			
+cmd/tyrin/internal/verdict/verdict_test.go	SWEPT	TRIMMED	91aff7f3d	mended: fifty writers at once, and nothing looked at what was kept
 cmd/tyrin/internal/verdict/web/app.css	SWEPT	CLEAN		
 cmd/tyrin/internal/verdict/web/app.js	SWEPT	TRIMMED	8aa0b0c6	mended: a redraw took the note being typed; another person's verdict stayed hidden and was written over; Lost the connection stood after it was back
 cmd/tyrin/internal/verdict/web/index.html	SWEPT	FLAGGED		low: dated prose about open items in the page. Proposal: remove the prose
 cmd/tyrin/internal/verdict/webtest/item.cjs	SWEPT	CLEAN		
 cmd/tyrin/internal/verdict/webtest/typing.cjs	SWEPT	TRIMMED	bddf0433e	mended: a run that stalled half way ended with 0
-cmd/tyrin/internal/verdict/webtest/web_test.go	PENDING			
+cmd/tyrin/internal/verdict/webtest/web_test.go	SWEPT	CLEAN		
 cmd/tyrin/internal/vex/vex.go	SWEPT	CLEAN		
-cmd/tyrin/internal/vex/vex_test.go	PENDING			
+cmd/tyrin/internal/vex/vex_test.go	SWEPT	CLEAN		
 cmd/tyrin/internal/wellstore/open.go	SWEPT	CLEAN		
 cmd/tyrin/internal/wellstore/wellstore.go	SWEPT	CLEAN		low: on a Well error Snapshot gives the last good set with no sign of it, and it can be signed as of now
-cmd/tyrin/internal/wellstore/wellstore_test.go	PENDING			
-cmd/tyrin/internal/wellstore/wellstore_well_test.go	PENDING			
-cmd/tyrin/login_test.go	PENDING			
-cmd/tyrin/login_well_test.go	PENDING			
+cmd/tyrin/internal/wellstore/wellstore_test.go	SWEPT	CLEAN		
+cmd/tyrin/internal/wellstore/wellstore_well_test.go	SWEPT	CLEAN		
+cmd/tyrin/login_test.go	SWEPT	CLEAN		
+cmd/tyrin/login_well_test.go	SWEPT	CLEAN		
 cmd/tyrin/main.go	SWEPT	TRIMMED	bc1233fe	mended: check passed on what it did not read; the report handlers wrote under their lock
-cmd/tyrin/main_test.go	PENDING			
+cmd/tyrin/main_test.go	SWEPT	CLEAN		
+cmd/tyrin/serve_test.go	SWEPT	TRIMMED	91aff7f3d	mended: new: the server as built asks for a login
 cmd/tyrin/source.go	SWEPT	CLEAN		
-cmd/tyrin/source_test.go	PENDING			
-cmd/tyrin/start_wait_test.go	PENDING			
-cmd/tyrin/sweep_test.go	PENDING			
-cmd/tyrin/testmain_test.go	PENDING			
+cmd/tyrin/source_test.go	SWEPT	CLEAN		
+cmd/tyrin/start_wait_test.go	SWEPT	CLEAN		
+cmd/tyrin/sweep_test.go	SWEPT	CLEAN		
+cmd/tyrin/testmain_test.go	SWEPT	CLEAN		
 cmd/unheaded-aide/main.go	SWEPT	TRIMMED	fb008d98	mended: a report with no entry was a clean tree; init could leave an older database to promote; review printed control characters of a file name. Open: accept and check at once overwrite each other's state
 cmd/unheaded-aide/main_test.go	PENDING			
 cmd/unheaded-auth/authorize.go	SWEPT	CLEAN		low: the counter's help leaves out too_many
@@ -970,38 +972,38 @@ cmd/waf/src/rules/parser.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/waf/src/server.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/waf/src/tls.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/warden/artifacts.go	SWEPT	CLEAN		
-cmd/warden/artifacts_test.go	PENDING			
+cmd/warden/artifacts_test.go	SWEPT	CLEAN		
 cmd/warden/beat.go	SWEPT	TRIMMED	acc1bb12	mended: a receipts file that hangs held a goroutine for each read; a receipt of a day to come hid the true ones
-cmd/warden/beat_test.go	PENDING			
+cmd/warden/beat_test.go	SWEPT	CLEAN		
 cmd/warden/check.go	SWEPT	CLEAN		
 cmd/warden/eval.go	SWEPT	TRIMMED	acc1bb12	mended: looks counted before a module was switched off were counted on when it was on again
 cmd/warden/eval_file.go	SWEPT	CLEAN		
-cmd/warden/eval_file_test.go	PENDING			
+cmd/warden/eval_file_test.go	SWEPT	CLEAN		
 cmd/warden/eval_http.go	SWEPT	TRIMMED	acc1bb12	mended: a job's last success ahead of the clock counted as fresh
-cmd/warden/eval_http_test.go	PENDING			
+cmd/warden/eval_http_test.go	SWEPT	TRIMMED	e7f73db82	mended: the bound on an answer was not measured; limits a slow machine would miss
 cmd/warden/eval_unit.go	SWEPT	CLEAN		
-cmd/warden/eval_unit_test.go	PENDING			
-cmd/warden/harness_test.go	PENDING			
+cmd/warden/eval_unit_test.go	SWEPT	CLEAN		
+cmd/warden/harness_test.go	SWEPT	CLEAN		
 cmd/warden/main.go	SWEPT	CLEAN		
-cmd/warden/main_test.go	PENDING			
+cmd/warden/main_test.go	SWEPT	CLEAN		
 cmd/warden/output.go	SWEPT	CLEAN		
-cmd/warden/output_test.go	PENDING			
+cmd/warden/output_test.go	SWEPT	TRIMMED	e7f73db82	mended: a stale comment
 cmd/warden/plan.go	SWEPT	CLEAN		
 cmd/warden/promtext.go	SWEPT	CLEAN		
-cmd/warden/promtext_test.go	PENDING			
-cmd/warden/provoke_test.go	PENDING			
+cmd/warden/promtext_test.go	SWEPT	CLEAN		
+cmd/warden/provoke_test.go	SWEPT	TRIMMED	e7f73db82	mended: limits a slow machine would miss
 cmd/warden/report.go	SWEPT	CLEAN		
-cmd/warden/report_test.go	PENDING			
-cmd/warden/review_test.go	PENDING			
+cmd/warden/report_test.go	SWEPT	CLEAN		
+cmd/warden/review_test.go	SWEPT	TRIMMED	e7f73db82	mended: limits a slow machine would miss
 cmd/warden/rules.go	SWEPT	CLEAN		low: writes the generated rule file in place, because a single file is mounted
-cmd/warden/rules_test.go	PENDING			
+cmd/warden/rules_test.go	SWEPT	TRIMMED	e7f73db82	mended: a comment on the wrong test
 cmd/warden/ruletest.go	SWEPT	CLEAN		
 cmd/warden/run.go	SWEPT	CLEAN		low: the last journal line is wrong when only state.json fails
-cmd/warden/run_test.go	PENDING			
+cmd/warden/run_test.go	SWEPT	TRIMMED	6885cad27	mended: /health when no cycle ever begins. low: TestRunLoop takes a freed port again
 cmd/warden/state.go	SWEPT	CLEAN		
-cmd/warden/state_test.go	PENDING			
-cmd/warden/status_module_test.go	PENDING			
-cmd/warden/sweep_test.go	PENDING			
+cmd/warden/state_test.go	SWEPT	TRIMMED	40436c400	mended: a state larger than is read had no test
+cmd/warden/status_module_test.go	SWEPT	CLEAN		
+cmd/warden/sweep_test.go	SWEPT	TRIMMED	6885cad27	mended: good looks in a row, a switch, a clock set back, a look by hand
 cmd/well-migrate/main.go	SWEPT	CLEAN		
 cmd/well-migrate/main_test.go	PENDING			
 cmd/well-retention/classes.go	SWEPT	CLEAN		
@@ -2648,18 +2650,18 @@ pkg/events/integration_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G
 pkg/events/router.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/events/router_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/expectations/beat.go	SWEPT	CLEAN		
-pkg/expectations/beat_test.go	PENDING			
+pkg/expectations/beat_test.go	SWEPT	TRIMMED	2bf9c82a8	mended: bounds of counts and times had no test
 pkg/expectations/coverage.go	SWEPT	TRIMMED	acc1bb12	one check stood there twice
-pkg/expectations/coverage_test.go	PENDING			
+pkg/expectations/coverage_test.go	SWEPT	TRIMMED	2bf9c82a8	mended: three stale rows had no test; a duplicate gone
 pkg/expectations/evaluators.go	SWEPT	CLEAN		
 pkg/expectations/expectations.go	SWEPT	CLEAN		
-pkg/expectations/expectations_test.go	PENDING			
-pkg/expectations/generators_test.go	PENDING			
+pkg/expectations/expectations_test.go	SWEPT	TRIMMED	2bf9c82a8	mended: fourteen refusals, WardenHash, Evaluators and LongestPlannedStop had no test
+pkg/expectations/generators_test.go	SWEPT	CLEAN		
 pkg/expectations/receipt.go	SWEPT	CLEAN		
-pkg/expectations/receipt_test.go	PENDING			
+pkg/expectations/receipt_test.go	SWEPT	TRIMMED	2bf9c82a8	mended: bounds of times and a line without an end had no test
 pkg/expectations/seen.go	SWEPT	CLEAN		
-pkg/expectations/seen_test.go	PENDING			
-pkg/expectations/tree_test.go	PENDING			
+pkg/expectations/seen_test.go	SWEPT	CLEAN		
+pkg/expectations/tree_test.go	SWEPT	CLEAN		
 pkg/gjallarhorn/types.go	SWEPT	CLEAN		
 pkg/gjallarhorn/types_test.go	PENDING			
 pkg/gpulease/gpulease.go	SWEPT	CLEAN		
@@ -2695,17 +2697,17 @@ pkg/health/exec_proc_unix.go	SWEPT	CLEAN
 pkg/health/exec_reap_linux_test.go	PENDING			
 pkg/health/response.go	SWEPT	FLAGGED		only tests call it. Proposal: delete
 pkg/health/response_test.go	PENDING			
-pkg/healthreport/admit_fuzz_test.go	PENDING			
-pkg/healthreport/callers_test.go	PENDING			
+pkg/healthreport/admit_fuzz_test.go	SWEPT	CLEAN		
+pkg/healthreport/callers_test.go	SWEPT	CLEAN		
 pkg/healthreport/refusals.go	SWEPT	CLEAN		
-pkg/healthreport/refusals_test.go	PENDING			
+pkg/healthreport/refusals_test.go	SWEPT	CLEAN		
 pkg/healthreport/reporter.go	SWEPT	CLEAN		
-pkg/healthreport/reporter_test.go	PENDING			
-pkg/healthreport/tls_test.go	PENDING			
+pkg/healthreport/reporter_test.go	SWEPT	TRIMMED	f35c96a12	mended: limits a slow machine would miss
+pkg/healthreport/tls_test.go	SWEPT	CLEAN		
 pkg/healthreport/verified.go	SWEPT	CLEAN		
-pkg/healthreport/verified_test.go	PENDING			
+pkg/healthreport/verified_test.go	SWEPT	CLEAN		
 pkg/healthreport/wotan.go	SWEPT	CLEAN		
-pkg/healthreport/wotan_test.go	PENDING			
+pkg/healthreport/wotan_test.go	SWEPT	TRIMMED	f35c96a12	mended: StartService had no test end to end
 pkg/hoprules/boottime_linux.go	SWEPT	CLEAN		
 pkg/hoprules/boottime_linux_test.go	PENDING			
 pkg/hoprules/boottime_stub.go	SWEPT	CLEAN		
@@ -3200,8 +3202,8 @@ pkg/secrets/store/vault_tls_test.go	PENDING
 pkg/secrets/store/watch_race_test.go	PENDING			
 pkg/service/service.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/service/service_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/sloguard/sloguard.go	SWEPT	CLEAN		low: a policy over 1 MiB is cut, not refused
-pkg/sloguard/sloguard_test.go	PENDING			
+pkg/sloguard/sloguard.go	SWEPT	TRIMMED	a825900d2	mended: a policy over 1 MiB was cut, and its later SLOs not guarded
+pkg/sloguard/sloguard_test.go	SWEPT	TRIMMED	a825900d2	mended: an over-size policy, Inf, a negative ratio and a refusing VictoriaMetrics had no test
 pkg/sophia/pqc_control.go	SWEPT	FLAGGED		only tests call it; CreatePQCMaps and PinMaps report success and do nothing in the kernel
 pkg/sophia/pqc_control_test.go	PENDING			
 pkg/sophia/pqc_maps.go	SWEPT	FLAGGED		only tests call it; key references pass MaxKeys and after 65536 loads overwrite a live key
@@ -3398,9 +3400,9 @@ pkg/waf/scoring_extended_test.go	SWEPT	DELETED	485f1b9a	removed outside the swee
 pkg/waf/waf.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/waf_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/wardenbeat/client.go	SWEPT	CLEAN		
-pkg/wardenbeat/client_test.go	PENDING			
+pkg/wardenbeat/client_test.go	SWEPT	TRIMMED	f35c96a12	mended: limits a slow machine would miss
 pkg/wardenbeat/sender.go	SWEPT	TRIMMED	acc1bb12	mended: a digest day of a clock that ran ahead hid the true days, and the other mailer sent a second digest
-pkg/wardenbeat/sender_test.go	PENDING			
+pkg/wardenbeat/sender_test.go	SWEPT	CLEAN		
 pkg/webauthn/assertion.go	SWEPT	CLEAN		
 pkg/webauthn/assertion_test.go	PENDING			
 pkg/webauthn/cbor.go	SWEPT	CLEAN		
