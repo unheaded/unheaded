@@ -11,6 +11,8 @@
 set -euo pipefail
 
 BASE_IMAGE="images:ubuntu/24.04/cloud"
+# Every container made here carries it; cleanup deletes those and no other.
+MARK="user.unheaded-example=true"
 CLOUD_INIT_BASE="cloud-init/base.yaml"
 CLOUD_INIT_EBPF="cloud-init/ebpf.yaml"
 CLOUD_INIT_GPU="cloud-init/gpu.yaml"
@@ -20,70 +22,70 @@ CLOUD_INIT_GPU="cloud-init/gpu.yaml"
 # ============================================================================
 
 launch_api_gateway() {
-    lxc launch "$BASE_IMAGE" api-gateway \
+    lxc launch "$BASE_IMAGE" api-gateway -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_auth_service() {
-    lxc launch "$BASE_IMAGE" auth-service \
+    lxc launch "$BASE_IMAGE" auth-service -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_user_service() {
-    lxc launch "$BASE_IMAGE" user-service \
+    lxc launch "$BASE_IMAGE" user-service -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_catalog_service() {
-    lxc launch "$BASE_IMAGE" catalog-service \
+    lxc launch "$BASE_IMAGE" catalog-service -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_order_service() {
-    lxc launch "$BASE_IMAGE" order-service \
+    lxc launch "$BASE_IMAGE" order-service -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_payment_processor() {
-    lxc launch "$BASE_IMAGE" payment-processor \
+    lxc launch "$BASE_IMAGE" payment-processor -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_notification_service() {
-    lxc launch "$BASE_IMAGE" notification-service \
+    lxc launch "$BASE_IMAGE" notification-service -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_search_indexer() {
-    lxc launch "$BASE_IMAGE" search-indexer \
+    lxc launch "$BASE_IMAGE" search-indexer -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_recommendation_engine() {
-    lxc launch "$BASE_IMAGE" recommendation-engine \
+    lxc launch "$BASE_IMAGE" recommendation-engine -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_analytics_pipeline() {
-    lxc launch "$BASE_IMAGE" analytics-pipeline \
+    lxc launch "$BASE_IMAGE" analytics-pipeline -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
@@ -94,14 +96,14 @@ launch_analytics_pipeline() {
 # ============================================================================
 
 launch_shield() {
-    lxc launch "$BASE_IMAGE" shield \
+    lxc launch "$BASE_IMAGE" shield -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-ebpf \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE" && cat "$CLOUD_INIT_EBPF")"
 }
 
 launch_unheaded_daemon() {
-    lxc launch "$BASE_IMAGE" unheaded-daemon \
+    lxc launch "$BASE_IMAGE" unheaded-daemon -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-ebpf \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE" && cat "$CLOUD_INIT_EBPF")"
@@ -109,14 +111,14 @@ launch_unheaded_daemon() {
 
 
 launch_network_tracer() {
-    lxc launch "$BASE_IMAGE" network-tracer \
+    lxc launch "$BASE_IMAGE" network-tracer -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-ebpf \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE" && cat "$CLOUD_INIT_EBPF")"
 }
 
 launch_syscall_monitor() {
-    lxc launch "$BASE_IMAGE" syscall-monitor \
+    lxc launch "$BASE_IMAGE" syscall-monitor -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-ebpf \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE" && cat "$CLOUD_INIT_EBPF")"
@@ -127,42 +129,42 @@ launch_syscall_monitor() {
 # ============================================================================
 
 launch_postgres() {
-    lxc launch "$BASE_IMAGE" postgres \
+    lxc launch "$BASE_IMAGE" postgres -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_redis_primary() {
-    lxc launch "$BASE_IMAGE" redis-primary \
+    lxc launch "$BASE_IMAGE" redis-primary -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_redis_replica() {
-    lxc launch "$BASE_IMAGE" redis-replica \
+    lxc launch "$BASE_IMAGE" redis-replica -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_elasticsearch() {
-    lxc launch "$BASE_IMAGE" elasticsearch \
+    lxc launch "$BASE_IMAGE" elasticsearch -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_minio() {
-    lxc launch "$BASE_IMAGE" minio \
+    lxc launch "$BASE_IMAGE" minio -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_mongodb() {
-    lxc launch "$BASE_IMAGE" mongodb \
+    lxc launch "$BASE_IMAGE" mongodb -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
@@ -175,7 +177,7 @@ launch_mongodb() {
 
 launch_embeddings_service() {
     # GPU passthrough only available on host-a with RX 7700 XT
-    lxc launch "$BASE_IMAGE" embeddings-service \
+    lxc launch "$BASE_IMAGE" embeddings-service -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-gpu \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE" && cat "$CLOUD_INIT_GPU")"
@@ -186,28 +188,28 @@ launch_embeddings_service() {
 # ============================================================================
 
 launch_prometheus() {
-    lxc launch "$BASE_IMAGE" prometheus \
+    lxc launch "$BASE_IMAGE" prometheus -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-telemetry \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_grafana() {
-    lxc launch "$BASE_IMAGE" grafana \
+    lxc launch "$BASE_IMAGE" grafana -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-service \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_loki() {
-    lxc launch "$BASE_IMAGE" loki \
+    lxc launch "$BASE_IMAGE" loki -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-telemetry \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
 }
 
 launch_victoria_metrics() {
-    lxc launch "$BASE_IMAGE" victoria-metrics \
+    lxc launch "$BASE_IMAGE" victoria-metrics -c "$MARK" \
         --profile unheaded-base \
         --profile unheaded-telemetry \
         --config user.user-data="$(cat "$CLOUD_INIT_BASE")"
@@ -293,11 +295,18 @@ verify_infrastructure() {
 }
 
 cleanup_all() {
-    echo "WARNING: Deleting all Unheaded containers..."
+    local names
+    names=$(lxc list "$MARK" --format=csv --columns=n)
+    if [ -z "$names" ]; then
+        echo "No container of this script (${MARK})"
+        return
+    fi
+    echo "WARNING: Deleting the containers this script launched:"
+    echo "$names"
     read -p "Are you sure? (yes/no): " confirm
     if [ "$confirm" = "yes" ]; then
-        lxc list --format=csv | awk -F',' '{print $1}' | xargs -I {} lxc delete -f {}
-        echo "All containers deleted"
+        for name in $names; do lxc delete -f "$name"; done
+        echo "Deleted"
     fi
 }
 
@@ -330,7 +339,7 @@ if [ "${1:-}" == "" ]; then
     echo ""
     echo "  verify                         Verify infrastructure"
     echo "  status                         Show container status"
-    echo "  cleanup                        Delete all containers (destructive)"
+    echo "  cleanup                        Delete the containers this script launched"
     echo ""
     exit 0
 fi
