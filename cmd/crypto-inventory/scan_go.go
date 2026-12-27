@@ -123,8 +123,8 @@ func classifyTLS(minV, maxV string, groups []string, dynGroups bool) string {
 	if below13(maxV) {
 		return pqClassical // a session capped below 1.3 has no ML-KEM
 	}
-	if dynGroups {
-		return pqUnknown
+	if dynGroups || maxV == dynamic {
+		return pqUnknown // a cap set at run time may be below 1.3
 	}
 	if len(groups) > 0 {
 		hyb, pq := 0, 0
@@ -513,6 +513,12 @@ func (g *goFile) version(e ast.Expr) string {
 			return v
 		}
 	}
+	// The wire value written out (0x0303) is as good as the constant.
+	if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.INT {
+		if n, err := strconv.ParseUint(lit.Value, 0, 16); err == nil && n >= 0x0300 && n <= 0x0304 {
+			return [...]string{"0.3", "1.0", "1.1", "1.2", "1.3"}[n-0x0300]
+		}
+	}
 	return dynamic
 }
 
@@ -665,8 +671,8 @@ func applyProfile(p, minV, maxV string) (string, string, []string) {
 	if minV == "" || minV == dynamic || below13(minV) {
 		minV = "1.3"
 	}
-	if below13(maxV) {
-		maxV = "1.3"
+	if below13(maxV) || maxV == dynamic {
+		maxV = "1.3" // lifted if it was below, and there is nothing above
 	}
 	if p == profileStrict {
 		return minV, maxV, append([]string(nil), strictGroups...)
@@ -766,8 +772,11 @@ func tlsDetail(minV, maxV string, grp []string, dynGroups bool) string {
 	case dynamic:
 		parts = append(parts, "MinVersion set at run time")
 	}
-	if below13(maxV) {
+	switch {
+	case below13(maxV):
 		parts = append(parts, "MaxVersion below TLS 1.3")
+	case maxV == dynamic:
+		parts = append(parts, "MaxVersion set at run time")
 	}
 	switch {
 	case dynGroups:

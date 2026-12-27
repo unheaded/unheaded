@@ -562,7 +562,7 @@
         },
         {
           "name": "unheaded:detail",
-          "value": "MinVersion set at run time; Go default groups (X25519MLKEM768 first)"
+          "value": "MinVersion set at run time; MaxVersion set at run time; Go default groups (X25519MLKEM768 first)"
         },
         {
           "name": "unheaded:link-state",
@@ -1425,7 +1425,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/zhen-ui-front/main.go:275:tls-config",
+      "bom-ref": "cmd/zhen-ui-front/main.go:278:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -1465,7 +1465,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/zhen-ui-front/main.go:275"
+          "value": "cmd/zhen-ui-front/main.go:278"
         }
       ]
     },

@@ -117,6 +117,59 @@ func TestLint_PGGroupsClassical(t *testing.T) {
 	}
 }
 
+// PostgreSQL takes more words for "on" than "on"; read as off, the server
+// dropped out of the lint.
+func TestLint_PGOnInEverySpelling(t *testing.T) {
+	for v, want := range map[string]bool{"on": true, "yes": true, "1": true, "TRUE": true, "t": true, "off": false, "no": false, "0": false, "o": false, "''": false} {
+		root := t.TempDir()
+		writeFile(t, root, "db/postgresql.conf", "ssl = "+v+"\n")
+		writeFile(t, root, "compose.yml", "services:\n  db:\n    image: postgres:16.15-alpine\n")
+		tr, err := dirTree(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assets, err := scanAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(lintAssets(assets)) > 0; got != want {
+			t.Errorf("ssl = %s: violation %v, want %v", v, got, want)
+		}
+	}
+}
+
+// A cap written as its wire value is a cap; one set at run time is not known
+// to leave TLS 1.3 on.
+func TestLint_VersionCapWithoutTheConstant(t *testing.T) {
+	for v, want := range map[string]struct{ status, rules string }{
+		"0x0303": {pqClassical, ruleCap},
+		"771":    {pqClassical, ruleCap},
+		"0x0304": {pqHybrid, ""},
+		"limit":  {pqUnknown, ""},
+	} {
+		assets, err := scanGoFile("pkg/x/x.go", []byte("package x\nimport \"crypto/tls\"\nvar limit uint16\nvar c = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: "+v+"}\n"))
+		if err != nil || len(assets) != 1 {
+			t.Fatalf("%s: %v %v", v, assets, err)
+		}
+		if got := strings.Join(rulesFor(assets[0]), ","); assets[0].PQStatus != want.status || got != want.rules {
+			t.Errorf("MaxVersion %s: %s [%s], want %s [%s]", v, assets[0].PQStatus, got, want.status, want.rules)
+		}
+	}
+	src := "package x\nimport (\"crypto/tls\"; pq \"unheaded/pkg/tls\")\nvar limit uint16\nfunc f() { c := &tls.Config{MaxVersion: limit}; pq.ApplyStrict(c) }\n"
+	assets, err := scanGoFile("pkg/x/x.go", []byte(src))
+	if err != nil || len(assets) != 1 || assets[0].PQStatus != pqHybridStrict {
+		t.Errorf("a profile lifts the cap: %+v %v", assets, err)
+	}
+}
+
+func TestReadBaseline_OwnPrimitiveIsNeverBaselined(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "b.txt", "pkg/x/sha.go "+ruleOwnPrimitive+"\n")
+	if _, _, err := readBaseline(root, "b.txt"); err == nil {
+		t.Error("a hand-written primitive was accepted by a line in the baseline")
+	}
+}
+
 func TestRatchet(t *testing.T) {
 	current := []string{"a x", "b y", "c z"}
 	tests := []struct {
