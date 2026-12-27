@@ -113,6 +113,7 @@ cmd/compliance-evidence/findings_test.go	PENDING
 cmd/compliance-evidence/hostout.go	SWEPT	CLEAN		
 cmd/compliance-evidence/hostout_test.go	PENDING			
 cmd/compliance-evidence/journal.go	SWEPT	TRIMMED	3f56a201	mended: the record stayed a pass when The Well refused the journal as rewritten or cut short
+cmd/compliance-evidence/journal_test.go	PENDING			
 cmd/compliance-evidence/main.go	SWEPT	CLEAN		low: one host that hangs can use up the 30-minute run, so later hosts get no verdict
 cmd/compliance-evidence/profile.go	SWEPT	CLEAN		
 cmd/compliance-evidence/snapshot.go	SWEPT	CLEAN		low: the output is not written atomically
@@ -567,6 +568,7 @@ cmd/protocol-api/integration_test.go	PENDING
 cmd/protocol-api/l5_test.go	PENDING			
 cmd/protocol-api/logging_test.go	PENDING			
 cmd/protocol-api/main.go	SWEPT	TRIMMED	2ab629fb	mended: a key that may only read could write over gRPC. Open: every REST route is a stub: parseJSON reads nothing and writeJSON writes no body, so a write answers 200 and does nothing
+cmd/protocol-api/mock_bounds_test.go	PENDING			
 cmd/protocol-api/monad.go	SWEPT	FLAGGED		only its test calls EncodeBytesWithIPv6, which answers nil with no error; Encode drops the bits of a sequence or dictionary id past 16
 cmd/protocol-api/monad_test.go	PENDING			
 cmd/protocol-api/sophia.go	SWEPT	TRIMMED	2ab629fb	mended: the mock cut its pages from a map in random order
@@ -809,6 +811,7 @@ cmd/unheaded-cli/cmd/hop.go	SWEPT	CLEAN
 cmd/unheaded-cli/cmd/hop_test.go	PENDING			
 cmd/unheaded-cli/cmd/network.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/observe.go	SWEPT	FLAGGED		an unknown service gets the made-up port 8080 in the Nagios definition; five services are in the code. Proposal: take them from the manifest, refuse the rest
+cmd/unheaded-cli/cmd/observe_test.go	PENDING			
 cmd/unheaded-cli/cmd/root.go	SWEPT	TRIMMED	f161261e	mended: a broken config file ended in the defaults. Open: an unknown --output is a table without a word
 cmd/unheaded-cli/cmd/root_test.go	PENDING			
 cmd/unheaded-cli/cmd/secret.go	SWEPT	TRIMMED	58b5f106	set no longer repeats an argument in its error; generate refuses a length under 1
@@ -998,6 +1001,7 @@ cmd/wiki-server/search.go	SWEPT	CLEAN		low: when only the second, wiki-only sear
 cmd/wiki-server/search_test.go	PENDING			
 cmd/wiki-server/sheetlinks.go	SWEPT	CLEAN		
 cmd/wiki-server/sheetlinks_test.go	PENDING			
+cmd/wiki-server/sweep_test.go	PENDING			
 cmd/wiki-server/xss_test.go	PENDING			
 cmd/wotan-ctl/boot.go	PENDING			
 cmd/wotan-ctl/bpf_maps.go	PENDING			
@@ -1027,6 +1031,8 @@ cmd/zhen-agent/main.go	PENDING
 cmd/zhen-agent/main_test.go	PENDING			
 cmd/zhen-agentd/adv_vor_test.go	PENDING			
 cmd/zhen-agentd/ask_tokens_test.go	PENDING			
+cmd/zhen-agentd/asklimits.go	PENDING			
+cmd/zhen-agentd/asklimits_test.go	PENDING			
 cmd/zhen-agentd/audit.go	PENDING			
 cmd/zhen-agentd/audit_test.go	PENDING			
 cmd/zhen-agentd/audit_wellint_test.go	PENDING			
@@ -2888,6 +2894,7 @@ pkg/metrics/funcmetric.go	SWEPT	CLEAN
 pkg/metrics/funcmetric_test.go	PENDING			
 pkg/metrics/gocollector.go	SWEPT	CLEAN		
 pkg/metrics/gocollector_test.go	PENDING			
+pkg/metrics/handler_test.go	PENDING			
 pkg/metrics/lxd.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/lxd_test.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/metrics.go	SWEPT	TRIMMED	7c966856	mended: Handler answered half a page under 200 when a collector failed, and held the registry lock while writing to a slow scraper; types only tests reached are removed
@@ -3939,6 +3946,7 @@ services/anamnesis/anamnesis_extended_test.go	SWEPT	DELETED	876438a7	S-REAL-STEE
 services/anamnesis/anamnesis_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/anomaly/anomaly.go	SWEPT	TRIMMED	9951e8e5	mended: unbounded flow table and baselines, a race, an alert counter that stood still at 10000. Open: a manual threshold is overwritten by the 5-minute update, no threshold is compared with anything, no alert is published, POST model changes metadata only
 services/anomaly/anomaly_test.go	PENDING			
+services/anomaly/bounds_test.go	PENDING			
 services/anomaly/late_wotan_test.go	PENDING			
 services/anomaly/listen_test.go	PENDING			
 services/anomaly/scores.go	SWEPT	CLEAN		
