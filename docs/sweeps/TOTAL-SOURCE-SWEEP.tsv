@@ -3271,12 +3271,12 @@ pkg/tls/ca_test.go	SWEPT	TRIMMED	88f76cff7	mended: three tests of TLS off read t
 pkg/tls/client.go	SWEPT	CLEAN		
 pkg/tls/export_test.go	SWEPT	CLEAN		
 pkg/tls/grpc.go	SWEPT	CLEAN		
-pkg/tls/kex_cnsa_test.go	SWEPT	CLEAN		
+pkg/tls/kex_cnsa_test.go	SWEPT	TRIMMED	0d06cce5b	mended: a gauge set once a process took what this test had changed
 pkg/tls/listener.go	SWEPT	CLEAN		
 pkg/tls/local_go127.go	SWEPT	CLEAN		
 pkg/tls/mldsa_go127.go	SWEPT	CLEAN		
 pkg/tls/observe.go	SWEPT	CLEAN		
-pkg/tls/observe_test.go	SWEPT	CLEAN		
+pkg/tls/observe_test.go	SWEPT	TRIMMED	0d06cce5b	mended: a gauge set once a process took what this test had changed
 pkg/tls/observed_policy_test.go	SWEPT	CLEAN		
 pkg/tls/pq.go	SWEPT	CLEAN		
 pkg/tls/pq_go127_test.go	SWEPT	CLEAN		
@@ -3289,7 +3289,7 @@ pkg/tls/server.go	SWEPT	TRIMMED	62270e97	mended: client certificates required wi
 pkg/tls/setup.go	SWEPT	CLEAN		low: UNHEADED_TLS_ENABLED other than "true" (1, TRUE) means plaintext, with a warning only off loopback
 pkg/tls/setup_rules_test.go	PENDING			
 pkg/tls/strict_server_test.go	SWEPT	CLEAN		
-pkg/tls/suite_test.go	SWEPT	CLEAN		
+pkg/tls/suite_test.go	SWEPT	TRIMMED	0d06cce5b	mended: a gauge set once a process took what this test had changed
 pkg/trace/traceid.go	PENDING			
 pkg/trace/traceid_test.go	PENDING			
 pkg/tracing/collector.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
