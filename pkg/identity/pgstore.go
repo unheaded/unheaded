@@ -27,7 +27,8 @@ func NewWellStore(db *sql.DB) *WellStore { return &WellStore{db: db} }
 
 // classify turns a driver error into the package's: a server that is not
 // there (connection, startup, shutdown, out of connections) is ErrWellDown;
-// a unique violation ErrExists; a CHECK or a trigger's refusal ErrInvalid.
+// a unique violation ErrExists; a CHECK or a trigger's refusal, and text no
+// column can hold (a NUL), ErrInvalid.
 func classify(err error) error {
 	if err == nil {
 		return nil
@@ -40,7 +41,7 @@ func classify(err error) error {
 		switch {
 		case pe.Code == "23505":
 			return fmt.Errorf("%w: %s", ErrExists, pe.Constraint)
-		case pe.Code == "23514" || pe.Code == "23001" || pe.Code == "23502" || pe.Code == "22001" || pe.Code == "23503":
+		case pe.Code == "23514" || pe.Code == "23001" || pe.Code == "23502" || pe.Code == "22001" || pe.Code == "22021" || pe.Code == "23503":
 			return fmt.Errorf("%w: %s", ErrInvalid, pe.Message)
 		case strings.HasPrefix(string(pe.Code), "08"), strings.HasPrefix(string(pe.Code), "53"), strings.HasPrefix(string(pe.Code), "57"):
 			return fmt.Errorf("%w: %s", ErrWellDown, pe.Code)
@@ -167,6 +168,9 @@ func (w *WellStore) Create(ctx context.Context, nu NewUser, reason, source strin
 	return w.ByName(ctx, Name(nu.Provider, nu.Subject))
 }
 
+// An hour's events are counted up to the Well's own clock, which stamps them:
+// one written while that clock was ahead would else count until its time comes.
+
 // CreateCapped implements Store: the provider's provider_state row is
 // locked, the caps counted under the lock, and the user created in the
 // same transaction.
@@ -189,7 +193,7 @@ func (w *WellStore) CreateCapped(ctx context.Context, nu NewUser, reason, source
 	}
 	var hour, total int
 	if err := tx.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2),
+		(SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2 AND at <= clock_timestamp()),
 		(SELECT count(*) FROM identity.users WHERE provider = $1)`, nu.Provider, now.Add(-time.Hour)).Scan(&hour, &total); err != nil {
 		return User{}, classify(err)
 	}
@@ -234,7 +238,7 @@ func (w *WellStore) CreatePublic(ctx context.Context, nu NewUser, reason, source
 	var public, hour, total int
 	if err := tx.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM identity.users WHERE public),
-		(SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2),
+		(SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2 AND at <= clock_timestamp()),
 		(SELECT count(*) FROM identity.users WHERE provider = $1)`, nu.Provider, now.Add(-time.Hour)).Scan(&public, &hour, &total); err != nil {
 		return User{}, classify(err)
 	}
@@ -272,7 +276,7 @@ func (w *WellStore) DisableCapped(ctx context.Context, id int64, provider, reaso
 		return classify(err)
 	}
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'disabled' AND reason = $2 AND at >= $3`, provider, reason, since).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'disabled' AND reason = $2 AND at >= $3 AND at <= clock_timestamp()`, provider, reason, since).Scan(&n); err != nil {
 		return classify(err)
 	}
 	if n >= max {
@@ -387,7 +391,7 @@ func (w *WellStore) RecordLogin(ctx context.Context, id int64, issuer string, at
 // CountCreatedSince implements Store.
 func (w *WellStore) CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error) {
 	var n int
-	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2`, provider, since).Scan(&n)
+	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2 AND at <= clock_timestamp()`, provider, since).Scan(&n)
 	return n, classify(err)
 }
 
@@ -527,7 +531,7 @@ func (w *WellStore) SetPaused(ctx context.Context, provider string, at time.Time
 // CountEvents implements Store.
 func (w *WellStore) CountEvents(ctx context.Context, provider, kind, reason string, since time.Time) (int, error) {
 	var n int
-	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = $2 AND reason = $3 AND at >= $4`, provider, kind, reason, since).Scan(&n)
+	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = $2 AND reason = $3 AND at >= $4 AND at <= clock_timestamp()`, provider, kind, reason, since).Scan(&n)
 	return n, classify(err)
 }
 

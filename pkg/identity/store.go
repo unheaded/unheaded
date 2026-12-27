@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -257,6 +258,9 @@ func checkNew(u NewUser) (NewUser, error) {
 	if u.Subject == "" || len(u.Subject) > 255 || len(u.DisplayName) > 255 || len(u.Email) > 320 || len(u.ExternalID) > 255 || len(u.UserName) > 255 || len(u.Issuer) > MaxIssuer {
 		return u, fmt.Errorf("%w: a field out of bounds", ErrInvalid)
 	}
+	if err := checkText(u.Subject, u.DisplayName, u.Email, u.ExternalID, u.UserName, u.Issuer); err != nil {
+		return u, err
+	}
 	if u.Assurance == "" {
 		u.Assurance = AssuranceOIDC
 	}
@@ -269,6 +273,17 @@ func checkNew(u NewUser) (NewUser, error) {
 	}
 	u.Roles = roles
 	return u, nil
+}
+
+// checkText refuses what PostgreSQL's text cannot hold, a NUL: the Well
+// refuses the statement, and SCIM would be told to try the same again.
+func checkText(all ...string) error {
+	for _, s := range all {
+		if strings.ContainsRune(s, 0) {
+			return fmt.Errorf("%w: a NUL in a field", ErrInvalid)
+		}
+	}
+	return nil
 }
 
 // checkRoles returns roles sorted and de-duplicated, refusing an unknown
@@ -548,13 +563,20 @@ func (m *MemStore) RecordLogin(_ context.Context, id int64, issuer string, at ti
 	return nil
 }
 
+// within reports whether e is of the time from since to now. One stamped
+// after now was written while the clock was ahead: it would count against
+// every hour until that time comes.
+func (m *MemStore) within(e memEvent, since time.Time) bool {
+	return !e.at.Before(since) && !e.at.After(m.now())
+}
+
 // CountCreatedSince implements Store.
 func (m *MemStore) CountCreatedSince(_ context.Context, provider string, since time.Time) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
 	for _, e := range m.events {
-		if e.Provider == provider && e.Kind == EventCreated && !e.at.Before(since) {
+		if e.Provider == provider && e.Kind == EventCreated && m.within(e, since) {
 			n++
 		}
 	}
@@ -609,6 +631,9 @@ func (m *MemStore) FindSCIM(_ context.Context, provider, attr, value string) ([]
 func (m *MemStore) UpdateProfile(_ context.Context, id int64, displayName, email, userName string) error {
 	if len(displayName) > 255 || len(email) > 320 || len(userName) > 255 {
 		return fmt.Errorf("%w: a field out of bounds", ErrInvalid)
+	}
+	if err := checkText(displayName, email, userName); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -695,7 +720,7 @@ func (m *MemStore) CountEvents(_ context.Context, provider, kind, reason string,
 	defer m.mu.Unlock()
 	n := 0
 	for _, e := range m.events {
-		if e.Provider == provider && e.Kind == kind && e.Reason == reason && !e.at.Before(since) {
+		if e.Provider == provider && e.Kind == kind && e.Reason == reason && m.within(e, since) {
 			n++
 		}
 	}
@@ -740,6 +765,9 @@ type Cached struct {
 
 	mu sync.Mutex
 	m  map[string]cachedUser
+	// writes counts this process's changes to people. An answer the Well gave
+	// before one of them may be older than it, and is not remembered.
+	writes uint64
 }
 
 type cachedUser struct {
@@ -761,9 +789,12 @@ func NewCached(s Store, now func() time.Time) *Cached {
 	return &Cached{Store: s, now: now, ttl: CacheTTL, m: map[string]cachedUser{}}
 }
 
-func (c *Cached) remember(u User) {
+func (c *Cached) remember(u User, writes uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.writes != writes {
+		return
+	}
 	if len(c.m) >= maxCached {
 		var oldest string
 		var at time.Time
@@ -791,11 +822,27 @@ func (c *Cached) recall(name string) (User, bool) {
 	return u, true
 }
 
-func (c *Cached) answer(name string, u User, err error) (User, error) {
+// before is the count of writes to ask the Well after.
+func (c *Cached) before() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.writes
+}
+
+func (c *Cached) forget(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.m, name)
+	c.writes++
+}
+
+func (c *Cached) answer(name string, writes uint64, u User, err error) (User, error) {
 	switch {
 	case err == nil:
-		c.remember(u)
+		c.remember(u, writes)
 		return u, nil
+	case errors.Is(err, ErrNotFound):
+		c.forget(name) // deleted, here or by another process
 	case errors.Is(err, ErrWellDown):
 		if cu, ok := c.recall(name); ok {
 			return cu, nil
@@ -806,8 +853,9 @@ func (c *Cached) answer(name string, u User, err error) (User, error) {
 
 // Lookup implements Store, with the cache behind it.
 func (c *Cached) Lookup(ctx context.Context, provider, subject string) (User, error) {
+	writes := c.before()
 	u, err := c.Store.Lookup(ctx, provider, subject)
-	return c.answer(Name(provider, subject), u, err)
+	return c.answer(Name(provider, subject), writes, u, err)
 }
 
 // change applies f to the cached entry of user id, if there is one: the
@@ -818,6 +866,7 @@ func (c *Cached) Lookup(ctx context.Context, provider, subject string) (User, er
 func (c *Cached) change(id int64, f func(*User)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.writes++
 	for k, e := range c.m {
 		if e.u.ID == id {
 			f(&e.u)
@@ -879,6 +928,30 @@ func (c *Cached) SetRoles(ctx context.Context, id int64, roles []string) error {
 
 // ByName implements Store, with the cache behind it.
 func (c *Cached) ByName(ctx context.Context, name string) (User, error) {
+	writes := c.before()
 	u, err := c.Store.ByName(ctx, name)
-	return c.answer(name, u, err)
+	return c.answer(name, writes, u, err)
+}
+
+// AddKey implements Store, and gives the cached entry the key: without it a
+// person who has just enrolled one would be let in from the cache as somebody
+// who has none.
+func (c *Cached) AddKey(ctx context.Context, id int64, k Key) error {
+	if err := c.Store.AddKey(ctx, id, k); err != nil {
+		return err
+	}
+	if k.Added.IsZero() {
+		k.Added = c.now()
+	}
+	c.change(id, func(u *User) { u.Keys = append(slices.Clone(u.Keys), k) })
+	return nil
+}
+
+// DeleteIdlePublic implements Store, and forgets who was deleted.
+func (c *Cached) DeleteIdlePublic(ctx context.Context, provider string, before time.Time) ([]User, error) {
+	gone, err := c.Store.DeleteIdlePublic(ctx, provider, before)
+	for _, u := range gone {
+		c.forget(u.Name)
+	}
+	return gone, err
 }
