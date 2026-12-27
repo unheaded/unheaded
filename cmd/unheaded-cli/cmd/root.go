@@ -6,9 +6,11 @@
 package cmd
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -48,8 +50,12 @@ type Command struct {
 // Context holds the runtime context for command execution.
 type Context struct {
 	Config *Config
-	Output *output.Writer
-	Logger *logger.Logger
+	// ConfigErr is why the user's configuration file, which exists, could not
+	// be read; Config then holds the defaults. A command that would act on
+	// the configuration, or write it, returns this instead.
+	ConfigErr error
+	Output    *output.Writer
+	Logger    *logger.Logger
 
 	// Global flags
 	OutputFormat string
@@ -149,19 +155,19 @@ func (e *UsageError) Error() string { return e.msg }
 // globalFlagSet defines the root's global flags on ctx, with defaults from
 // config. -h and --help set *showHelp.
 func globalFlagSet(ctx *Context, config *Config, showHelp *bool) *flag.FlagSet {
-	fs := flag.NewFlagSet("global", flag.ContinueOnError)
-	fs.SetOutput(io.Discard) // Suppress default error output
-	fs.BoolVar(showHelp, "help", false, "Show help")
-	fs.BoolVar(showHelp, "h", false, "Show help (short)")
-	fs.StringVar(&ctx.OutputFormat, "output", config.Defaults.OutputFormat, "Output format: table, json, yaml, wide")
-	fs.StringVar(&ctx.OutputFormat, "o", config.Defaults.OutputFormat, "Output format (short)")
-	fs.BoolVar(&ctx.Verbose, "verbose", false, "Enable verbose output")
-	fs.BoolVar(&ctx.Verbose, "v", false, "Enable verbose output (short)")
-	fs.BoolVar(&ctx.Quiet, "quiet", false, "Suppress non-essential output")
-	fs.BoolVar(&ctx.Quiet, "q", false, "Suppress non-essential output (short)")
-	fs.BoolVar(&ctx.NoColor, "no-color", false, "Disable color output")
-	fs.StringVar(&ctx.Context, "context", config.CurrentContext, "Context to use")
-	return fs
+	gf := flag.NewFlagSet("global", flag.ContinueOnError)
+	gf.SetOutput(io.Discard) // Suppress default error output
+	gf.BoolVar(showHelp, "help", false, "Show help")
+	gf.BoolVar(showHelp, "h", false, "Show help (short)")
+	gf.StringVar(&ctx.OutputFormat, "output", config.Defaults.OutputFormat, "Output format: table, json, yaml, wide")
+	gf.StringVar(&ctx.OutputFormat, "o", config.Defaults.OutputFormat, "Output format (short)")
+	gf.BoolVar(&ctx.Verbose, "verbose", false, "Enable verbose output")
+	gf.BoolVar(&ctx.Verbose, "v", false, "Enable verbose output (short)")
+	gf.BoolVar(&ctx.Quiet, "quiet", false, "Suppress non-essential output")
+	gf.BoolVar(&ctx.Quiet, "q", false, "Suppress non-essential output (short)")
+	gf.BoolVar(&ctx.NoColor, "no-color", false, "Disable color output")
+	gf.StringVar(&ctx.Context, "context", config.CurrentContext, "Context to use")
+	return gf
 }
 
 // manSpec is the man page shape of the root: the long text and each
@@ -194,8 +200,10 @@ func (c *Command) Execute(args []string) error {
 	// Load configuration
 	config, err := LoadConfig()
 	if err != nil {
-		// Config file is optional, use defaults
 		config = DefaultConfig()
+		if !errors.Is(err, fs.ErrNotExist) { // the file is optional, not its content
+			ctx.ConfigErr = err
+		}
 	}
 	ctx.Config = config
 
@@ -440,7 +448,24 @@ func SaveConfig(config *Config) error {
 		return err
 	}
 
-	return os.WriteFile(configPath, data, 0600)
+	return writeConfigFile(configPath, data)
+}
+
+// writeConfigFile puts data in place of path: a write that fails half way
+// leaves the old file.
+func writeConfigFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config.yaml.") // 0600
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name()) // the write's error is the one returned
+	}
+	return err
 }
 
 // DefaultConfig returns the default configuration.

@@ -25,163 +25,6 @@ func TestBold(t *testing.T) {
 	}
 }
 
-func TestDim(t *testing.T) {
-	got := Dim("hello")
-	want := ColorDim + "hello" + ColorReset
-	if got != want {
-		t.Errorf("Dim(\"hello\") = %q, want %q", got, want)
-	}
-}
-
-func TestColorFunctions(t *testing.T) {
-	tests := []struct {
-		name string
-		fn   func(string) string
-		code string
-	}{
-		{"Red", Red, ColorRed},
-		{"Green", Green, ColorGreen},
-		{"Yellow", Yellow, ColorYellow},
-		{"Blue", Blue, ColorBlue},
-		{"Cyan", Cyan, ColorCyan},
-		{"Magenta", Magenta, ColorMagenta},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.fn("text")
-			want := tt.code + "text" + ColorReset
-			if got != want {
-				t.Errorf("%s(\"text\") = %q, want %q", tt.name, got, want)
-			}
-		})
-	}
-}
-
-func TestColorFunctionsEmptyString(t *testing.T) {
-	got := Red("")
-	want := ColorRed + "" + ColorReset
-	if got != want {
-		t.Errorf("Red(\"\") = %q, want %q", got, want)
-	}
-}
-
-func TestHighlightMatch(t *testing.T) {
-	tests := []struct {
-		name    string
-		s       string
-		match   string
-		enabled bool
-		want    string
-	}{
-		{
-			name:    "enabled with match",
-			s:       "hello world",
-			match:   "world",
-			enabled: true,
-			want:    "hello " + ColorYellow + ColorBold + "world" + ColorReset,
-		},
-		{
-			name:    "disabled",
-			s:       "hello world",
-			match:   "world",
-			enabled: false,
-			want:    "hello world",
-		},
-		{
-			name:    "empty match",
-			s:       "hello world",
-			match:   "",
-			enabled: true,
-			want:    "hello world",
-		},
-		{
-			name:    "match not found",
-			s:       "hello world",
-			match:   "xyz",
-			enabled: true,
-			want:    "hello world",
-		},
-		{
-			name:    "multiple occurrences",
-			s:       "aXbXc",
-			match:   "X",
-			enabled: true,
-			want:    "a" + ColorYellow + ColorBold + "X" + ColorReset + "b" + ColorYellow + ColorBold + "X" + ColorReset + "c",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := HighlightMatch(tt.s, tt.match, tt.enabled)
-			if got != tt.want {
-				t.Errorf("HighlightMatch(%q, %q, %v) = %q, want %q", tt.s, tt.match, tt.enabled, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestDefaultTheme(t *testing.T) {
-	theme := DefaultTheme()
-
-	if theme.Primary != ColorCyan {
-		t.Errorf("Primary = %q, want %q", theme.Primary, ColorCyan)
-	}
-	if theme.Success != ColorGreen {
-		t.Errorf("Success = %q, want %q", theme.Success, ColorGreen)
-	}
-	if theme.Error != ColorRed {
-		t.Errorf("Error = %q, want %q", theme.Error, ColorRed)
-	}
-	if theme.Warning != ColorYellow {
-		t.Errorf("Warning = %q, want %q", theme.Warning, ColorYellow)
-	}
-	if theme.Info != ColorBlue {
-		t.Errorf("Info = %q, want %q", theme.Info, ColorBlue)
-	}
-	if theme.Secondary != ColorMagenta {
-		t.Errorf("Secondary = %q, want %q", theme.Secondary, ColorMagenta)
-	}
-	if theme.Muted != ColorDim {
-		t.Errorf("Muted = %q, want %q", theme.Muted, ColorDim)
-	}
-}
-
-func TestColorThemeApply(t *testing.T) {
-	theme := DefaultTheme()
-
-	tests := []struct {
-		style string
-		color string
-	}{
-		{"primary", ColorCyan},
-		{"secondary", ColorMagenta},
-		{"success", ColorGreen},
-		{"warning", ColorYellow},
-		{"error", ColorRed},
-		{"info", ColorBlue},
-		{"muted", ColorDim},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.style, func(t *testing.T) {
-			got := theme.Apply(tt.style, "text")
-			want := tt.color + "text" + ColorReset
-			if got != want {
-				t.Errorf("Apply(%q, \"text\") = %q, want %q", tt.style, got, want)
-			}
-		})
-	}
-}
-
-func TestColorThemeApplyUnknown(t *testing.T) {
-	theme := DefaultTheme()
-	got := theme.Apply("unknown", "text")
-	if got != "text" {
-		t.Errorf("Apply(\"unknown\", \"text\") = %q, want %q", got, "text")
-	}
-}
-
 func TestBanner(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -291,90 +134,6 @@ func TestGradientTextPreservesContent(t *testing.T) {
 	stripped := stripANSI(got)
 	if stripped != text {
 		t.Errorf("stripped gradient = %q, want %q", stripped, text)
-	}
-}
-
-func TestIconString(t *testing.T) {
-	tests := []struct {
-		icon Icon
-		want string
-	}{
-		{IconSuccess, "\u2714"},
-		{IconError, "\u2718"},
-		{IconWarning, "\u26A0"},
-		{IconInfo, "\u2139"},
-	}
-
-	for _, tt := range tests {
-		if got := tt.icon.String(); got != tt.want {
-			t.Errorf("icon.String() = %q, want %q", got, tt.want)
-		}
-	}
-}
-
-func TestIconWithColor(t *testing.T) {
-	got := IconSuccess.WithColor(ColorGreen)
-	want := ColorGreen + string(IconSuccess) + ColorReset
-	if got != want {
-		t.Errorf("WithColor = %q, want %q", got, want)
-	}
-}
-
-func TestStatusIcon(t *testing.T) {
-	tests := []struct {
-		status  string
-		enabled bool
-		wantOK  func(string) bool
-	}{
-		{"running", true, func(s string) bool { return strings.Contains(s, ColorGreen) }},
-		{"healthy", true, func(s string) bool { return strings.Contains(s, ColorGreen) }},
-		{"active", true, func(s string) bool { return strings.Contains(s, ColorGreen) }},
-		{"stopped", true, func(s string) bool { return strings.Contains(s, ColorRed) }},
-		{"error", true, func(s string) bool { return strings.Contains(s, ColorRed) }},
-		{"failed", true, func(s string) bool { return strings.Contains(s, ColorRed) }},
-		{"pending", true, func(s string) bool { return strings.Contains(s, ColorYellow) }},
-		{"starting", true, func(s string) bool { return strings.Contains(s, ColorYellow) }},
-		{"unknown", true, func(s string) bool { return strings.Contains(s, ColorCyan) }},
-		{"running", false, func(s string) bool { return s == "" }},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.status, func(t *testing.T) {
-			got := StatusIcon(tt.status, tt.enabled)
-			if !tt.wantOK(got) {
-				t.Errorf("StatusIcon(%q, %v) = %q, unexpected", tt.status, tt.enabled, got)
-			}
-		})
-	}
-}
-
-func TestColorizeStatus(t *testing.T) {
-	tests := []struct {
-		status  string
-		enabled bool
-	}{
-		{"running", true},
-		{"running", false},
-		{"stopped", true},
-		{"pending", true},
-		{"frozen", true},
-		{"other", true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.status, func(t *testing.T) {
-			got := ColorizeStatus(tt.status, tt.enabled)
-			if !tt.enabled {
-				if got != tt.status {
-					t.Errorf("disabled ColorizeStatus should return original, got %q", got)
-				}
-			} else {
-				stripped := stripANSI(got)
-				if stripped != tt.status {
-					t.Errorf("stripped ColorizeStatus = %q, want %q", stripped, tt.status)
-				}
-			}
-		})
 	}
 }
 
@@ -890,74 +649,6 @@ func TestStatusOutput_Colorize(t *testing.T) {
 	}
 }
 
-func TestBox(t *testing.T) {
-	tests := []struct {
-		name    string
-		title   string
-		content string
-		color   bool
-	}{
-		{"simple no color", "Title", "content line", false},
-		{"simple with color", "Title", "content line", true},
-		{"no title", "", "just content", false},
-		{"multiline content", "Info", "line1\nline2\nline3", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Box(tt.title, tt.content, tt.color)
-			stripped := stripANSI(got)
-
-			// Should contain border characters
-			if !strings.Contains(stripped, "+") {
-				t.Error("box should contain '+' corners")
-			}
-			if !strings.Contains(stripped, "-") {
-				t.Error("box should contain '-' horizontal borders")
-			}
-			if !strings.Contains(stripped, "|") {
-				t.Error("box should contain '|' vertical borders")
-			}
-
-			if tt.title != "" {
-				if !strings.Contains(stripped, tt.title) {
-					t.Errorf("box should contain title %q", tt.title)
-				}
-			}
-
-			// All content should be present
-			for _, line := range strings.Split(tt.content, "\n") {
-				if !strings.Contains(stripped, line) {
-					t.Errorf("box should contain content line %q", line)
-				}
-			}
-
-			if tt.color {
-				if !strings.Contains(got, ColorCyan) {
-					t.Error("colored box should contain cyan color code")
-				}
-			} else {
-				if strings.Contains(got, "\033[") {
-					t.Error("uncolored box should not contain ANSI codes")
-				}
-			}
-		})
-	}
-}
-
-func TestBoxConsistentWidth(t *testing.T) {
-	got := Box("AB", "ABCDE\nX", false)
-	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
-
-	// All lines should have equal length
-	lineLen := len(lines[0])
-	for i, line := range lines {
-		if len(line) != lineLen {
-			t.Errorf("line %d length = %d, want %d (line: %q)", i, len(line), lineLen, line)
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // table.go tests
 // ---------------------------------------------------------------------------
@@ -986,7 +677,7 @@ func TestTableSetHeaders(t *testing.T) {
 	tbl := NewTable(&buf).SetHeaders("A", "B", "C")
 
 	// Verify widths initialized
-	if tbl.RowCount() != 0 {
+	if len(tbl.rows) != 0 {
 		t.Error("initial row count should be 0")
 	}
 }
@@ -997,8 +688,8 @@ func TestTableAddRow(t *testing.T) {
 	tbl.AddRow("foo", "bar")
 	tbl.AddRow("baz", "qux")
 
-	if tbl.RowCount() != 2 {
-		t.Errorf("RowCount() = %d, want 2", tbl.RowCount())
+	if len(tbl.rows) != 2 {
+		t.Errorf("%d rows, want 2", len(tbl.rows))
 	}
 }
 
@@ -1142,13 +833,13 @@ func TestTableFewerCellsThanHeaders(t *testing.T) {
 func TestTableUnicodeContent(t *testing.T) {
 	var buf bytes.Buffer
 	tbl := NewTable(&buf).SetColor(false).SetHeaders("Name", "Symbol")
-	tbl.AddRow("Check", string(IconSuccess))
-	tbl.AddRow("Cross", string(IconError))
+	tbl.AddRow("Check", "\u2714")
+	tbl.AddRow("Cross", "\u2718")
 	tbl.AddRow("Japanese", "\u6771\u4EAC") // Tokyo in kanji
 	tbl.Render()
 
 	output := buf.String()
-	if !strings.Contains(output, string(IconSuccess)) {
+	if !strings.Contains(output, "\u2714") {
 		t.Error("should contain unicode check mark")
 	}
 	if !strings.Contains(output, "\u6771\u4EAC") {
@@ -1159,8 +850,8 @@ func TestTableUnicodeContent(t *testing.T) {
 func TestTableWithANSIInCells(t *testing.T) {
 	var buf bytes.Buffer
 	tbl := NewTable(&buf).SetColor(false).SetHeaders("Name", "Status")
-	tbl.AddRow("web", Green("running"))
-	tbl.AddRow("db", Red("stopped"))
+	tbl.AddRow("web", ColorGreen+"running"+ColorReset)
+	tbl.AddRow("db", ColorRed+"stopped"+ColorReset)
 	tbl.Render()
 
 	output := buf.String()
@@ -1181,100 +872,6 @@ func TestTableWithANSIInCells(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RenderWithBorders tests
-// ---------------------------------------------------------------------------
-
-func TestTableRenderWithBordersNoHeaders(t *testing.T) {
-	var buf bytes.Buffer
-	tbl := NewTable(&buf).SetColor(false)
-	tbl.RenderWithBorders() // should not panic
-	if buf.String() != "" {
-		t.Errorf("empty bordered table should produce no output, got %q", buf.String())
-	}
-}
-
-func TestTableRenderWithBordersBasic(t *testing.T) {
-	var buf bytes.Buffer
-	tbl := NewTable(&buf).SetColor(false).SetHeaders("Name", "Value")
-	tbl.AddRow("key1", "val1")
-	tbl.AddRow("key2", "val2")
-	tbl.RenderWithBorders()
-
-	output := buf.String()
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-
-	// Should have borders: top + header + middle + row1 + row2 + bottom = 6 lines
-	if len(lines) != 6 {
-		t.Fatalf("bordered table with 2 rows should have 6 lines, got %d: %v", len(lines), lines)
-	}
-
-	// Top and bottom borders should start with +
-	if !strings.HasPrefix(lines[0], "+") || !strings.HasSuffix(lines[0], "+") {
-		t.Errorf("top border malformed: %q", lines[0])
-	}
-	if !strings.HasPrefix(lines[len(lines)-1], "+") || !strings.HasSuffix(lines[len(lines)-1], "+") {
-		t.Errorf("bottom border malformed: %q", lines[len(lines)-1])
-	}
-
-	// Middle border (between header and data)
-	if !strings.HasPrefix(lines[2], "+") {
-		t.Errorf("middle border should start with +, got %q", lines[2])
-	}
-
-	// Data rows should have pipes
-	if !strings.Contains(lines[3], "key1") {
-		t.Errorf("data row should contain 'key1', got %q", lines[3])
-	}
-}
-
-func TestTableRenderWithBordersColor(t *testing.T) {
-	var buf bytes.Buffer
-	tbl := NewTable(&buf).SetColor(true).SetHeaders("H")
-	tbl.AddRow("val")
-	tbl.RenderWithBorders()
-
-	output := buf.String()
-	if !strings.Contains(output, ColorDim) {
-		t.Error("colored bordered table should use dim for borders")
-	}
-	if !strings.Contains(output, ColorBold) {
-		t.Error("colored bordered table should use bold for headers")
-	}
-}
-
-func TestTableRenderWithBordersNoColor(t *testing.T) {
-	var buf bytes.Buffer
-	tbl := NewTable(&buf).SetColor(false).SetHeaders("H")
-	tbl.AddRow("val")
-	tbl.RenderWithBorders()
-
-	output := buf.String()
-	if strings.Contains(output, "\033[") {
-		t.Error("uncolored bordered table should not contain ANSI codes")
-	}
-}
-
-func TestTableRowCount(t *testing.T) {
-	var buf bytes.Buffer
-	tbl := NewTable(&buf).SetHeaders("X")
-
-	if tbl.RowCount() != 0 {
-		t.Errorf("initial RowCount() = %d, want 0", tbl.RowCount())
-	}
-
-	tbl.AddRow("a")
-	if tbl.RowCount() != 1 {
-		t.Errorf("RowCount() = %d, want 1", tbl.RowCount())
-	}
-
-	tbl.AddRow("b")
-	tbl.AddRow("c")
-	if tbl.RowCount() != 3 {
-		t.Errorf("RowCount() = %d, want 3", tbl.RowCount())
-	}
-}
-
-// ---------------------------------------------------------------------------
 // stripANSI tests
 // ---------------------------------------------------------------------------
 
@@ -1290,7 +887,7 @@ func TestStripANSI(t *testing.T) {
 		{"nested", ColorBold + ColorRed + "both" + ColorReset, "both"},
 		{"empty", "", ""},
 		{"only codes", ColorBold + ColorReset, ""},
-		{"multiple segments", Red("a") + Green("b"), "ab"},
+		{"multiple segments", ColorRed + "a" + ColorReset + ColorGreen + "b" + ColorReset, "ab"},
 	}
 
 	for _, tt := range tests {
@@ -1445,201 +1042,6 @@ func TestListTableEmpty(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// TreeTable tests
-// ---------------------------------------------------------------------------
-
-func TestTreeTableBasic(t *testing.T) {
-	root := &TreeNode{
-		Name: "root",
-		Children: []*TreeNode{
-			{Name: "child1", Value: "v1"},
-			{Name: "child2", Value: "v2"},
-		},
-	}
-
-	var buf bytes.Buffer
-	tt := NewTreeTable(&buf, root).SetColor(false)
-	tt.Render()
-
-	output := buf.String()
-	if !strings.Contains(output, "root") {
-		t.Error("should contain root node")
-	}
-	if !strings.Contains(output, "child1") {
-		t.Error("should contain child1")
-	}
-	if !strings.Contains(output, "child2") {
-		t.Error("should contain child2")
-	}
-	if !strings.Contains(output, "= v1") {
-		t.Error("should contain value v1")
-	}
-}
-
-func TestTreeTableNested(t *testing.T) {
-	root := &TreeNode{
-		Name: "root",
-		Children: []*TreeNode{
-			{
-				Name: "parent",
-				Children: []*TreeNode{
-					{Name: "grandchild", Value: "deep"},
-				},
-			},
-		},
-	}
-
-	var buf bytes.Buffer
-	tt := NewTreeTable(&buf, root).SetColor(false)
-	tt.Render()
-
-	output := buf.String()
-	if !strings.Contains(output, "grandchild") {
-		t.Error("should contain nested grandchild")
-	}
-	if !strings.Contains(output, "= deep") {
-		t.Error("should contain nested value")
-	}
-}
-
-func TestTreeTableWithColor(t *testing.T) {
-	root := &TreeNode{Name: "root", Value: "val"}
-
-	var buf bytes.Buffer
-	tt := NewTreeTable(&buf, root).SetColor(true)
-	tt.Render()
-
-	output := buf.String()
-	if !strings.Contains(output, ColorBold) {
-		t.Error("colored tree should use bold for names")
-	}
-	if !strings.Contains(output, ColorGreen) {
-		t.Error("colored tree should use green for values")
-	}
-}
-
-func TestTreeTableNilRoot(t *testing.T) {
-	var buf bytes.Buffer
-	tt := NewTreeTable(&buf, nil).SetColor(false)
-	tt.Render() // should not panic
-	if buf.String() != "" {
-		t.Errorf("nil root should produce no output, got %q", buf.String())
-	}
-}
-
-func TestTreeTableNoValue(t *testing.T) {
-	root := &TreeNode{Name: "leaf"}
-
-	var buf bytes.Buffer
-	tt := NewTreeTable(&buf, root).SetColor(false)
-	tt.Render()
-
-	output := buf.String()
-	if strings.Contains(output, "=") {
-		t.Error("node without value should not contain '='")
-	}
-}
-
-func TestTreeTableBranchCharacters(t *testing.T) {
-	root := &TreeNode{
-		Name: "root",
-		Children: []*TreeNode{
-			{Name: "first"},
-			{Name: "last"},
-		},
-	}
-
-	var buf bytes.Buffer
-	tt := NewTreeTable(&buf, root).SetColor(false)
-	tt.Render()
-
-	output := buf.String()
-	// Non-last children use |-- and last uses `--
-	if !strings.Contains(output, "|-- ") {
-		t.Error("non-last child should use '|-- ' branch")
-	}
-	if !strings.Contains(output, "`-- ") {
-		t.Error("last child should use backtick branch")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// ProgressBar tests
-// ---------------------------------------------------------------------------
-
-func TestProgressBarRender(t *testing.T) {
-	var buf bytes.Buffer
-	pb := &ProgressBar{
-		total: 100,
-		width: 20,
-		out:   &buf,
-		color: false,
-	}
-
-	pb.Update(50)
-	output := buf.String()
-	if !strings.Contains(output, "50%") {
-		t.Errorf("50%% progress should show '50%%', got %q", output)
-	}
-	if !strings.Contains(output, "[") || !strings.Contains(output, "]") {
-		t.Error("progress bar should have brackets")
-	}
-}
-
-func TestProgressBarComplete(t *testing.T) {
-	var buf bytes.Buffer
-	pb := &ProgressBar{
-		total: 10,
-		width: 10,
-		out:   &buf,
-		color: false,
-	}
-
-	pb.Complete()
-	output := buf.String()
-	if !strings.Contains(output, "100%") {
-		t.Errorf("complete should show 100%%, got %q", output)
-	}
-}
-
-func TestProgressBarIncrement(t *testing.T) {
-	var buf bytes.Buffer
-	pb := &ProgressBar{
-		total:   4,
-		current: 0,
-		width:   10,
-		out:     &buf,
-		color:   false,
-	}
-
-	pb.Increment()
-	if pb.current != 1 {
-		t.Errorf("current = %d, want 1", pb.current)
-	}
-
-	pb.Increment()
-	if pb.current != 2 {
-		t.Errorf("current = %d, want 2", pb.current)
-	}
-}
-
-func TestProgressBarColorMode(t *testing.T) {
-	var buf bytes.Buffer
-	pb := &ProgressBar{
-		total: 10,
-		width: 10,
-		out:   &buf,
-		color: true,
-	}
-
-	pb.Update(5)
-	output := buf.String()
-	if !strings.Contains(output, ColorCyan) {
-		t.Error("colored progress bar should contain cyan")
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Table with long strings / edge cases
 // ---------------------------------------------------------------------------
 
@@ -1664,8 +1066,8 @@ func TestTableWithEmptyCells(t *testing.T) {
 	tbl.AddRow("", "y")
 	tbl.Render()
 
-	if tbl.RowCount() != 3 {
-		t.Errorf("RowCount() = %d, want 3", tbl.RowCount())
+	if len(tbl.rows) != 3 {
+		t.Errorf("%d rows, want 3", len(tbl.rows))
 	}
 }
 
@@ -1710,38 +1112,6 @@ func TestTableSetColorChaining(t *testing.T) {
 	ret := tbl.SetColor(false)
 	if ret != tbl {
 		t.Error("SetColor should return the same table for chaining")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// RenderWithBorders edge cases
-// ---------------------------------------------------------------------------
-
-func TestTableRenderWithBordersANSICells(t *testing.T) {
-	var buf bytes.Buffer
-	tbl := NewTable(&buf).SetColor(false).SetHeaders("Status")
-	tbl.AddRow(Green("ok"))
-	tbl.RenderWithBorders()
-
-	output := buf.String()
-	stripped := stripANSI(output)
-	if !strings.Contains(stripped, "ok") {
-		t.Error("bordered table should contain cell text after stripping ANSI")
-	}
-}
-
-func TestTableRenderWithBordersSingleRow(t *testing.T) {
-	var buf bytes.Buffer
-	tbl := NewTable(&buf).SetColor(false).SetHeaders("X")
-	tbl.AddRow("val")
-	tbl.RenderWithBorders()
-
-	output := buf.String()
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-
-	// top + header + middle + row + bottom = 5
-	if len(lines) != 5 {
-		t.Fatalf("single-row bordered table should have 5 lines, got %d", len(lines))
 	}
 }
 

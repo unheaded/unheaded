@@ -7,7 +7,10 @@ package output
 
 import (
 	"os"
+	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ANSI color codes.
@@ -15,34 +18,11 @@ const (
 	ColorReset  = "\033[0m"
 	ColorBold   = "\033[1m"
 	ColorDim    = "\033[2m"
-	ColorItalic = "\033[3m"
-
-	ColorBlack   = "\033[30m"
-	ColorRed     = "\033[31m"
-	ColorGreen   = "\033[32m"
-	ColorYellow  = "\033[33m"
-	ColorBlue    = "\033[34m"
-	ColorMagenta = "\033[35m"
-	ColorCyan    = "\033[36m"
-	ColorWhite   = "\033[37m"
-
-	ColorBrightBlack   = "\033[90m"
-	ColorBrightRed     = "\033[91m"
-	ColorBrightGreen   = "\033[92m"
-	ColorBrightYellow  = "\033[93m"
-	ColorBrightBlue    = "\033[94m"
-	ColorBrightMagenta = "\033[95m"
-	ColorBrightCyan    = "\033[96m"
-	ColorBrightWhite   = "\033[97m"
-
-	BgBlack   = "\033[40m"
-	BgRed     = "\033[41m"
-	BgGreen   = "\033[42m"
-	BgYellow  = "\033[43m"
-	BgBlue    = "\033[44m"
-	BgMagenta = "\033[45m"
-	BgCyan    = "\033[46m"
-	BgWhite   = "\033[47m"
+	ColorRed    = "\033[31m"
+	ColorGreen  = "\033[32m"
+	ColorYellow = "\033[33m"
+	ColorBlue   = "\033[34m"
+	ColorCyan   = "\033[36m"
 )
 
 // IsTerminal checks if stdout is a terminal.
@@ -73,109 +53,41 @@ func IsTerminal() bool {
 	return fileInfo.Mode()&os.ModeCharDevice != 0
 }
 
-// ColorizeStatus returns a status string with appropriate color.
-func ColorizeStatus(status string, enabled bool) string {
-	if !enabled {
-		return status
+// colour is a colour sequence, the only kind this package writes.
+var colour = regexp.MustCompile("^\033\\[[0-9;]{0,16}m")
+
+// Printable is s with every control character but colour turned into a space,
+// for text that came from a service: a container's label or a service's name
+// can hold an escape sequence, which a terminal obeys. A newline in one would
+// draw a row of its own.
+func Printable(s string) string { return printable(s, false) }
+
+// printableLines is Printable for a message, which may have lines and tabs.
+func printableLines(s string) string { return printable(s, true) }
+
+func printable(s string, lines bool) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == 0x1b {
+			if m := colour.FindString(s[i:]); m != "" {
+				b.WriteString(m)
+				i += len(m)
+				continue
+			}
+		}
+		r, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+		if unicode.IsControl(r) && !(lines && (r == '\n' || r == '\t')) {
+			r = ' '
+		}
+		b.WriteRune(r)
 	}
-	return StatusOutput{Status: status}.Colorize(enabled)
+	return b.String()
 }
 
 // Bold wraps text in bold formatting.
 func Bold(s string) string {
 	return ColorBold + s + ColorReset
-}
-
-// Dim wraps text in dim formatting.
-func Dim(s string) string {
-	return ColorDim + s + ColorReset
-}
-
-// Red wraps text in red color.
-func Red(s string) string {
-	return ColorRed + s + ColorReset
-}
-
-// Green wraps text in green color.
-func Green(s string) string {
-	return ColorGreen + s + ColorReset
-}
-
-// Yellow wraps text in yellow color.
-func Yellow(s string) string {
-	return ColorYellow + s + ColorReset
-}
-
-// Blue wraps text in blue color.
-func Blue(s string) string {
-	return ColorBlue + s + ColorReset
-}
-
-// Cyan wraps text in cyan color.
-func Cyan(s string) string {
-	return ColorCyan + s + ColorReset
-}
-
-// Magenta wraps text in magenta color.
-func Magenta(s string) string {
-	return ColorMagenta + s + ColorReset
-}
-
-// HighlightMatch highlights a search match in a string.
-func HighlightMatch(s, match string, enabled bool) string {
-	if !enabled || match == "" {
-		return s
-	}
-	highlighted := ColorYellow + ColorBold + match + ColorReset
-	return strings.ReplaceAll(s, match, highlighted)
-}
-
-// ColorTheme defines a color theme for the CLI.
-type ColorTheme struct {
-	Primary   string
-	Secondary string
-	Success   string
-	Warning   string
-	Error     string
-	Info      string
-	Muted     string
-}
-
-// DefaultTheme returns the default color theme.
-func DefaultTheme() ColorTheme {
-	return ColorTheme{
-		Primary:   ColorCyan,
-		Secondary: ColorMagenta,
-		Success:   ColorGreen,
-		Warning:   ColorYellow,
-		Error:     ColorRed,
-		Info:      ColorBlue,
-		Muted:     ColorDim,
-	}
-}
-
-// Apply applies a theme color to text.
-func (t ColorTheme) Apply(style, text string) string {
-	var color string
-	switch style {
-	case "primary":
-		color = t.Primary
-	case "secondary":
-		color = t.Secondary
-	case "success":
-		color = t.Success
-	case "warning":
-		color = t.Warning
-	case "error":
-		color = t.Error
-	case "info":
-		color = t.Info
-	case "muted":
-		color = t.Muted
-	default:
-		return text
-	}
-	return color + text + ColorReset
 }
 
 // Banner returns a styled banner for the CLI.
@@ -229,60 +141,4 @@ func GradientText(text string, enabled bool) string {
 	result.WriteString(ColorReset)
 
 	return result.String()
-}
-
-// Icon returns an icon character (Unicode).
-type Icon string
-
-const (
-	IconSuccess    Icon = "\u2714"  // check mark
-	IconError      Icon = "\u2718"  // cross mark
-	IconWarning    Icon = "\u26A0"  // warning
-	IconInfo       Icon = "\u2139"  // info
-	IconArrowRight Icon = "\u2192"  // right arrow
-	IconArrowLeft  Icon = "\u2190"  // left arrow
-	IconArrowUp    Icon = "\u2191"  // up arrow
-	IconArrowDown  Icon = "\u2193"  // down arrow
-	IconBullet     Icon = "\u2022"  // bullet
-	IconStar       Icon = "\u2605"  // star
-	IconCircle     Icon = "\u25CF"  // filled circle
-	IconSquare     Icon = "\u25A0"  // filled square
-	IconTriangle   Icon = "\u25B6"  // right triangle
-	IconDiamond    Icon = "\u25C6"  // diamond
-	IconContainer  Icon = "\u2395"  // container (like box)
-	IconNetwork    Icon = "\u2261"  // network (triple bar)
-	IconLock       Icon = "\u26BF"  // lock
-	IconUnlock     Icon = "\u26BF"  // unlock (same for simplicity)
-	IconClock      Icon = "\u23F0"  // clock
-	IconGear       Icon = "\u2699"  // gear
-	IconFolder     Icon = "\u1F4C1" // folder
-	IconFile       Icon = "\u1F4C4" // file
-)
-
-// String returns the icon as a string.
-func (i Icon) String() string {
-	return string(i)
-}
-
-// WithColor returns the icon with the specified color.
-func (i Icon) WithColor(color string) string {
-	return color + string(i) + ColorReset
-}
-
-// StatusIcon returns an appropriate icon for a status.
-func StatusIcon(status string, enabled bool) string {
-	if !enabled {
-		return ""
-	}
-
-	switch strings.ToLower(status) {
-	case "running", "healthy", "active", "success", "ok":
-		return Green(string(IconSuccess))
-	case "stopped", "error", "failed", "unhealthy":
-		return Red(string(IconError))
-	case "pending", "starting", "stopping", "warning":
-		return Yellow(string(IconWarning))
-	default:
-		return Cyan(string(IconInfo))
-	}
 }
