@@ -4473,3 +4473,26 @@ tomb/lich/lich-runner.sh	SWEPT	TRIMMED	7fe6e2c6	mended: a target that is gone or
 tomb/lich/seeds/auth/gen/main.go	PENDING			
 tomb/provision.sh	SWEPT	TRIMMED	557a62de	mended: air gap verified by any failure, root redirections as the user, scp port, verify always 0, a written Grafana password
 tools/mbc-asm/mbc_asm.py	SWEPT	FLAGGED		nothing runs it: crates/monad-mbc has its own mbc_asm; an immediate over 16 bits is cut silently, newer opcodes are missing. Proposal: delete
+cmd/alert-mailer/rcpt_test.go	PENDING			
+cmd/alert-mailer/sweep_test.go	PENDING			
+cmd/dashboard-backend/internal/ebpf/sweep_test.go	PENDING			
+cmd/honeypot/sweep_test.go	PENDING			
+cmd/shield/serve_test.go	PENDING			
+cmd/tyrin/internal/collect/replace_test.go	PENDING			
+cmd/tyrin/sweep_test.go	PENDING			
+cmd/unheaded-auth/sweep_test.go	PENDING			
+cmd/warden/sweep_test.go	PENDING			
+pkg/auditstream/receive/sweep_test.go	PENDING			
+pkg/auth/sweep_linux_test.go	PENDING			
+pkg/auth/sweep_test.go	PENDING			
+pkg/bff/sweep_test.go	PENDING			
+pkg/httputil/sweep_test.go	PENDING			
+pkg/identity/sweep_test.go	PENDING			
+pkg/oidcrp/sweep_test.go	PENDING			
+pkg/scim/sweep_test.go	PENDING			
+pkg/storage/wal/durability_test.go	PENDING			
+services/gateway/middleware/sweep_test.go	PENDING			
+services/gateway/proxy/sweep_test.go	PENDING			
+services/gateway/sweep_test.go	PENDING			
+services/shield/sweep_test.go	PENDING			
+services/yaldabaoth/sweep8_test.go	PENDING			
