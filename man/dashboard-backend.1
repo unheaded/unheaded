@@ -1,4 +1,4 @@
-.TH DASHBOARD\-BACKEND 1 "2026-12-22" "unheaded c66f4c8d2" "Unheaded Kingdom"
+.TH DASHBOARD\-BACKEND 1 "2026-12-27" "unheaded abd69dc8d" "Unheaded Kingdom"
 .SH NAME
 dashboard\-backend \- Serve the Kingdom dashboard API and WebSocket feed.
 .SH SYNOPSIS
@@ -57,7 +57,7 @@ Wotan HTTP address (host:port); default WOTAN_ADDR, then localhost:18000
 Wotan gRPC address for TopicStream (enables real eBPF events)
 .TP
 .B \-\-ws\-allowed\-origins \fISTRING\fR
-Comma\-separated WebSocket allowed origins (empty=localhost only)
+Comma\-separated WebSocket allowed origins (empty=same origin only)
 .TP
 .B \-h, \-\-help
 display this help and exit
