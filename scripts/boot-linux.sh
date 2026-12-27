@@ -52,12 +52,13 @@ if command -v wotan-ctl &>/dev/null; then
         --ramdisk arch/mbc/boot/rootfs.img \
         --args "console=ttyMBC0 root=/dev/ram0"
 else
-    echo "  [NOTE] wotan-ctl not found — skipping actual boot."
+    echo "  [NOTE] wotan-ctl not found — nothing was booted."
     echo "  To boot manually:"
     echo "    wotan-ctl boot \\"
     echo "      --kernel arch/mbc/boot/init/init.upcf \\"
     echo "      --ramdisk arch/mbc/boot/rootfs.img \\"
     echo "      --args \"console=ttyMBC0 root=/dev/ram0\""
+    exit 1
 fi
 
 echo ""

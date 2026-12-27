@@ -81,7 +81,7 @@ if [ "${BUILD}" -eq 1 ]; then
     ./scripts/build-binaries.sh --out "${STAGING}/bin"
     echo "  Go build: OK"
     echo "=== Phase 2: Build eBPF programs ==="
-    (cd "${PROJECT_ROOT}/ebpf" && cargo build --release 2>&1 | tail -3)
+    (cd "${PROJECT_ROOT}/ebpf" && cargo build --release --locked 2>&1 | tail -3)
     echo "  eBPF build: OK"
 else
     echo "=== Phases 1-2: builds SKIPPED (--no-build) ==="

@@ -37,9 +37,10 @@ LIST=false
 want=()
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+	--time|--out) [[ $# -ge 2 ]] || { echo "$1 needs a value" >&2; exit 2; } ;;&
 	--list) LIST=true; shift ;;
-	--time) TIME="${2:-}"; shift 2 ;;
-	--out) OUT="${2:-}"; shift 2 ;;
+	--time) TIME="$2"; shift 2 ;;
+	--out) OUT="$2"; shift 2 ;;
 	-h|--help) sed -n '4,30p' "$0"; exit 0 ;;
 	-*) echo "unknown flag $1" >&2; exit 2 ;;
 	*) want+=("$1"); shift ;;

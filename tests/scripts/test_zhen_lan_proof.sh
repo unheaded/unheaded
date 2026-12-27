@@ -46,6 +46,8 @@ printf '%s\n' "$plan2" | grep -q '^POST /api/v1/thing/1/do ' || fail "an int par
 
 rc=0; bash "$script" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "no BASE_URL: exit $rc, want 2"
+rc=0; : >"$tmp/none"; ZHEN_ROUTES="$tmp/none" bash "$script" --dry-run https://x >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "no route at all: exit $rc, want 2"
 rc=0; bash "$script" --nope https://x >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "unknown flag: exit $rc, want 2"
 

@@ -10,6 +10,8 @@
 # The throwaways go under $TMPDIR (set it to a disk on a host whose /tmp is a
 # small tmpfs). Needs git and go. Exit 0 every case held, 1 one did not.
 set -uo pipefail
+# Run from a git hook, these would point the git calls below at the caller's repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 GATE="$REPO/scripts/check-artifact-freshness.sh"

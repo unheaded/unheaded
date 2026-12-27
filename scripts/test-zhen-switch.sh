@@ -82,11 +82,13 @@ elif kind == "value":
 }
 
 active() { [ "$(systemctl is-active "$1" 2>/dev/null)" = active ]; }
+# Off is what systemd says, not that it said nothing.
+off() { local s; s="$(systemctl is-active "$1" 2>/dev/null)"; [ -n "$s" ] && [ "$s" != active ]; }
 enabled() { [ "$(systemctl is-enabled "$1" 2>/dev/null)" = enabled ]; }
 
 c1() {
     if [ "$expect" = on ]; then active unheaded-zhen.target; verdict C1 $? "unheaded-zhen.target active"
-    else ! active unheaded-zhen.target; verdict C1 $? "unheaded-zhen.target not active"; fi
+    else off unheaded-zhen.target; verdict C1 $? "unheaded-zhen.target not active"; fi
 }
 
 c2() {
@@ -99,9 +101,9 @@ c2() {
         [ -z "$bad" ]; verdict C2 $? "Zhen units active${bad:+; not active:$bad}"
     else
         for u in zhen-agentd.service unheaded-zhen-ui-front.service unheaded-zhen-app.service unheaded-llama.service; do
-            active "$u" && bad+=" $u"
+            off "$u" || bad+=" $u"
         done
-        [ -z "$bad" ]; verdict C2 $? "no Zhen unit active${bad:+; active:$bad}"
+        [ -z "$bad" ]; verdict C2 $? "no Zhen unit active${bad:+; active or unreadable:$bad}"
     fi
 }
 
@@ -142,6 +144,8 @@ c9() {
     else
         local hit
         hit="$(grep -x -E '8081|20103|20111|20112' <<<"$ports" | tr '\n' ' ')"
+        # No port at all is ss failing: Prometheus itself listens here.
+        [ -n "$ports" ] || hit="unreadable (ss)"
         [ -z "$hit" ]; verdict C9 $? "no Zhen port listens${hit:+; listening: $hit}"
     fi
 }

@@ -54,9 +54,12 @@ STUB
 chmod +x "${WORK}/bin/sudo" "${WORK}/bin/go" "${WORK}/bin/cargo"
 
 upc_build_verdicts() { # $1 stub mode; prints the harness's build FAIL lines
-	UPC_STUB_CARGO="$1" PATH="${WORK}/bin:${PATH}" DOOM_RUNNER=/nonexistent \
-		timeout 120 bash "${REPO_ROOT}/scripts/upc-regression.sh" 2>&1 |
-		sed 's/\x1b\[[0-9;]*m//g' | grep -E 'FAIL +(ascend build|non-ascend build|cartridge-ebpf build|upc-cartridge \(cart CLI\) build)' |
+	local out
+	out="$(UPC_STUB_CARGO="$1" PATH="${WORK}/bin:${PATH}" DOOM_RUNNER=/nonexistent \
+		timeout 120 bash "${REPO_ROOT}/scripts/upc-regression.sh" 2>&1)"
+	# Cut short, it has no FAIL line either.
+	grep -q '^== REGRESSION DETECTED ==$' <<<"${out}" || { echo "the harness did not reach its end"; return; }
+	sed 's/\x1b\[[0-9;]*m//g' <<<"${out}" | grep -E 'FAIL +(ascend build|non-ascend build|cartridge-ebpf build|upc-cartridge \(cart CLI\) build)' |
 		sed -E 's/^ *FAIL +//' | sort | tr '\n' ',' | sed 's/,$//'
 }
 

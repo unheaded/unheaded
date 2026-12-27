@@ -8,6 +8,8 @@
 # meta-gate needs a clean tree and this needs a red gate. The meta-gate under
 # test is this checkout's, committed there.
 set -uo pipefail
+# Run from a git hook, these would point the git calls below at the caller's repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d "${TMPDIR:-/var/tmp}/test-gates-can-fail.XXXXXX")"
 trap 'rm -rf "$T"' EXIT

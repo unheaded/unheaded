@@ -61,6 +61,7 @@ if ! curl -sf --max-time 3 "$WEBUI_URL/health" > /dev/null; then
     exit 1
 fi
 
+[[ ! -e "$OUT" ]] || { echo "$OUT exists, and may hold graded results: move it away first" >&2; exit 1; }
 cp "$TEMPLATE" "$OUT"
 
 # Replace template placeholders with actual run values.
@@ -83,6 +84,7 @@ echo "## Raw outputs" >> "$OUT"
 echo "" >> "$OUT"
 
 n=0
+failed=0
 total="$(wc -l < "$PROMPTS")"
 while IFS= read -r line; do
     [[ -z "$line" ]] && continue
@@ -104,9 +106,10 @@ print(json.dumps({
 " "$prompt" "$id")
 
     start=$(date +%s)
-    response=$(curl -s --max-time 180 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
+    status="ok"
+    response=$(curl -s --fail-with-body --max-time 180 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
         -H 'Content-Type: application/json' \
-        -d "$payload")
+        -d "$payload") || { status="FAILED (curl rc=$?)"; failed=$((failed + 1)); }
     elapsed=$(( $(date +%s) - start ))
 
     answer=$(printf '%s' "$response" | python3 -c "
@@ -145,7 +148,7 @@ except Exception:
         echo ""
         echo "**Expected (review prompts only):** ${expected:-(no flag — syntax)}"
         echo ""
-        echo "**Latency:** ${elapsed}s · status: ok"
+        echo "**Latency:** ${elapsed}s · status: ${status}"
         echo ""
         echo "**Retrieved (top-5 vor topic IDs):** ${sources}"
         echo ""
@@ -162,5 +165,6 @@ done < "$PROMPTS"
 
 echo ""
 echo "Done. Output: $OUT"
+[[ "$n" -gt 0 && "$failed" -eq 0 ]] || { echo "FAILED: $failed of $n prompts got no answer" >&2; exit 1; }
 echo "Now hand-grade per eval/coding-gate/RUBRIC.md and compare to"
 echo "baseline at eval/coding-gate/baseline-direct-cmd-zhen-rag-2026-05-02.md"

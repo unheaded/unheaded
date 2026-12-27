@@ -11,6 +11,8 @@
 # gone, or a clone with no history.
 # Each case runs in a throwaway repository holding a copy of the script.
 set -uo pipefail
+# Run from a git hook, these would point the git calls below at the caller's repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
@@ -89,7 +91,7 @@ mkdir -p "${WORK}/bin"
 printf '#!/bin/sh\nexit 22\n' >"${WORK}/bin/curl"
 chmod +x "${WORK}/bin/curl"
 XDG_CACHE_HOME="${WORK}/empty-cache" PATH="${WORK}/bin:${PATH}" "${R}/scripts/check-gitleaks.sh" --history >/dev/null 2>&1
-[ $? -ne 0 ]
+[ $? -eq 2 ]
 history_case_result "the tool cannot be fetched" $?
 
 # shellcheck source=scripts/lib/tool-pins.sh
@@ -97,7 +99,7 @@ source "${REPO_ROOT}/scripts/lib/tool-pins.sh"
 mkdir -p "${WORK}/swapped/unheaded-tools/gitleaks-${GITLEAKS_VERSION}"
 echo "not the release" >"${WORK}/swapped/unheaded-tools/gitleaks-${GITLEAKS_VERSION}/gitleaks.tar.gz"
 XDG_CACHE_HOME="${WORK}/swapped" PATH="${WORK}/bin:${PATH}" "${R}/scripts/check-gitleaks.sh" --history >/dev/null 2>&1
-[ $? -ne 0 ]
+[ $? -eq 2 ]
 history_case_result "the cached tool fails its sha256" $?
 
 B="${WORK}/broken"
@@ -116,7 +118,7 @@ history_case_result "the baseline is gone" $?
 
 command git clone -q --depth 1 "file://${R}" "${WORK}/shallow" 2>/dev/null
 "${WORK}/shallow/scripts/check-gitleaks.sh" --history >/dev/null 2>&1
-[ $? -ne 0 ]
+[ $? -eq 2 ]
 history_case_result "a shallow clone has no history to scan" $?
 
 echo

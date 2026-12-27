@@ -54,6 +54,18 @@ run() {
 
 [ "$APPLY" = 1 ] && echo "== applying ==" || echo "== dry run (pass --apply to make these changes) =="
 
+# The directory is 0750 root:cuirass once this has run, so whoever runs it
+# again cannot look inside: "no file" from a plain test there made a second
+# key while LXD went on trusting the first certificate.
+have() {
+  if [ -d "$DIR" ] && [ ! -x "$DIR" ]; then
+    sudo test -d "$DIR" || { echo "ERROR: cannot look into $DIR (sudo)" >&2; exit 1; }
+    sudo test -s "$DIR/$1"
+  else
+    [ -s "$DIR/$1" ]
+  fi
+}
+
 echo "-- 1. project $PROJECT --"
 if lxc project list -f csv | cut -d, -f1 | sed 's/ (current)//' | grep -qx "$PROJECT"; then
   echo "  exists"
@@ -92,7 +104,7 @@ else
 fi
 
 echo "-- 2. client key + certificate in $DIR --"
-if [ -f "$DIR/client.crt" ] && [ -f "$DIR/client.key" ]; then
+if have client.crt && have client.key; then
   echo "  exist"
 else
   # Two calls: west's uutils install rejects a numeric group with no passwd entry.
@@ -113,12 +125,14 @@ else
 fi
 
 echo "-- 4. server certificate to pin --"
-if [ -f "$DIR/server.crt" ]; then
+if have server.crt; then
   echo "  exists"
 else
   echo "  lxc query /1.0 | jq -r .environment.certificate > $DIR/server.crt"
   if [ "$APPLY" = 1 ]; then
-    lxc query /1.0 | jq -r .environment.certificate | sudo tee "$DIR/server.crt" >/dev/null
+    cert="$(lxc query /1.0 | jq -r .environment.certificate)"
+    [[ "$cert" == "-----BEGIN CERTIFICATE-----"* ]] || { echo "ERROR: LXD gave no server certificate; none written" >&2; exit 1; }
+    printf '%s\n' "$cert" | sudo tee "$DIR/server.crt" >/dev/null
     sudo chmod 0444 "$DIR/server.crt"
   fi
 fi

@@ -7,6 +7,9 @@
 # Exits 0 if all services become healthy, exits 1 if any remain unhealthy.
 #
 # Usage: ./scripts/wait-for-healthy.sh [--timeout SECONDS]
+#
+# The https ones are checked against the deployment CA (UNHEADED_HEALTH_CA,
+# default configs/certs/dev/ca.pem). TRAEFIK_HTTP_PORT as compose has it.
 
 set -euo pipefail
 
@@ -17,6 +20,7 @@ set -euo pipefail
 MAX_RETRIES="${UNHEADED_HEALTH_RETRIES:-30}"
 RETRY_INTERVAL="${UNHEADED_HEALTH_INTERVAL:-2}"
 CURL_TIMEOUT=3
+CA="${UNHEADED_HEALTH_CA:-$(cd "$(dirname "$0")/.." && pwd)/configs/certs/dev/ca.pem}"
 
 # Colors
 RED='\033[0;31m'
@@ -25,33 +29,27 @@ BOLD='\033[1m'
 NC='\033[0m'
 
 # Parse optional --timeout flag (overrides MAX_RETRIES * RETRY_INTERVAL)
-for arg in "$@"; do
-    case "$arg" in
-        --timeout)
-            shift
-            TIMEOUT_SEC="${1:-60}"
-            MAX_RETRIES=$(( TIMEOUT_SEC / RETRY_INTERVAL ))
-            shift
-            ;;
-    esac
-done
+if [[ $# -gt 0 ]]; then
+    [[ $# -eq 2 && "$1" == --timeout && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 [--timeout SECONDS]" >&2; exit 2; }
+    MAX_RETRIES=$(( ($2 + RETRY_INTERVAL - 1) / RETRY_INTERVAL ))
+fi
 
 # ============================================================================
 # SERVICE DEFINITIONS
 # ============================================================================
-# Format: "name|host|port|path"
+# Format: "name|scheme://host|port|path"
 # host is localhost when accessed from the Docker host via published ports.
 # Adjust if services do not publish ports to the host.
 
 SERVICES=(
     # Infrastructure services
-    "traefik|localhost|80|ping"       # requires --ping=true in compose
-    "victoria|localhost|8428|-/healthy"
-    "clickhouse|localhost|8123|ping"
-    "grafana|localhost|3001|api/health"
+    "traefik|http://localhost|${TRAEFIK_HTTP_PORT:-80}|ping"       # requires --ping=true in compose
+    "victoria|http://localhost|8428|-/healthy"
+    "clickhouse|http://localhost|8123|ping"
+    "grafana|https://localhost|3001|api/health"
     # Application services (Kingdom Core) -- Doom Range ports
-    "wotan|localhost|18000|health"
-    "timeguru|localhost|19000|health"
+    "wotan|https://localhost|18000|health"
+    "timeguru|https://localhost|19000|health"
 )
 
 # ============================================================================
@@ -64,9 +62,9 @@ check_service() {
     local port="$3"
     local path="$4"
 
-    local url="http://${host}:${port}/${path}"
+    local url="${host}:${port}/${path}"
     local status
-    status=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout "$CURL_TIMEOUT" "$url" 2>/dev/null || echo "000")
+    status=$(curl -s --cacert "$CA" -o /dev/null -w "%{http_code}" --max-time "$CURL_TIMEOUT" "$url" 2>/dev/null || echo "000")
 
     if [[ "$status" == "200" || "$status" == "204" ]]; then
         return 0
@@ -126,10 +124,10 @@ final_total=${#SERVICES[@]}
 for entry in "${SERVICES[@]}"; do
     IFS='|' read -r name host port path <<< "$entry"
     if check_service "$name" "$host" "$port" "$path"; then
-        printf "%-20s ${GREEN}%-10s${NC} %-30s\n" "$name" "HEALTHY" "http://${host}:${port}/${path}"
+        printf "%-20s ${GREEN}%-10s${NC} %-30s\n" "$name" "HEALTHY" "${host}:${port}/${path}"
         final_healthy=$((final_healthy + 1))
     else
-        printf "%-20s ${RED}%-10s${NC} %-30s\n" "$name" "UNHEALTHY" "http://${host}:${port}/${path}"
+        printf "%-20s ${RED}%-10s${NC} %-30s\n" "$name" "UNHEALTHY" "${host}:${port}/${path}"
     fi
 done
 

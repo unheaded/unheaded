@@ -5,12 +5,11 @@
 # clean-artifacts.sh — Nuke non-source, uncommitted files based on .gitignore
 #
 # This script removes:
-#   1. All files matched by .gitignore (git clean -fdX)
+#   1. All files matched by .gitignore, except what no build
+#      makes again (KEEP below: keys, .env, databases, models, local state)
 #   2. Known heavy artifact directories (Rust target/, Go bin/, node_modules/)
 #   3. Stale root-level Go binaries (architect, captain, sophia, etc.)
-#   4. Junk files (.DS_Store, coverage.*, swap files, backups)
-#   5. Python __pycache__ directories
-#   6. Fuzz corpus/artifacts (crates/monad-mbc/fuzz/)
+#   4. Fuzz corpus/artifacts (crates/monad-mbc/fuzz/)
 #
 # Usage:
 #   ./scripts/clean-artifacts.sh          # Dry run (shows what would be removed)
@@ -51,9 +50,6 @@ ARTIFACT_DIRS=(
     ".build"
     "dist"
 
-
-    # Runtime data (SQLite DBs, WAL files)
-    "data"
 
     # Fuzz corpus & artifacts (regenerate on next fuzz run)
     "crates/monad-mbc/fuzz/corpus"
@@ -98,18 +94,36 @@ STALE_SUBDIR_BINARIES=(
     "demos/c/test_add.elf"
 )
 
-# ─── Junk file patterns ──────────────────────────────────────────────────
-# Individual files scattered across the repo.
-JUNK_PATTERNS=(
-    ".DS_Store"
-    "coverage.out"
-    "coverage.html"
-    "*.swp"
-    "*.bak"
-    "*~"
-    "*.db-shm"
-    "*.db-wal"
+# ─── Ignored, and kept ───────────────────────────────────────────────────
+# Gitignored because it is secret, local or large, not because it is made
+# again.
+KEEP=(
+    # Keys, certificates, credentials, users
+    '**/.env' '**/.env.*' '**/*.pem' '**/*.key' '**/*.crt' '**/*.p12' '**/*.pfx' '**/*.agekey'
+    '**/age.key' '**/age-identity.txt' '**/sops-age-key.txt' '**/credentials.json' '**/service-account.json'
+    '**/secrets/**' '**/.secrets/**' 'configs/keys/**' 'configs/certs/**' 'configs/auth/**' 'configs/trust.d/**'
+    # Databases and state
+    'data/**' 'cmd/*/data/**' 'var/**' '**/*.db' '**/*.db-*' '**/*.tfstate' '**/*.tfstate.backup' 'deploy/tofu/.state/**'
+    # Models, corpora, images, disks
+    '**/*.gguf' '**/*.wad' '**/*.qcow2' '**/*.raw' '**/*.pdf' 'raft/**' 'llama.cpp' 'llama.cpp/**' 'eval/**' 'docs/archive/**'
+    # This host's settings
+    '**/docker-compose.override.yml' 'go.work' '.claude/**' '.idea/**' '.vscode/**' '**/*.backup'
 )
+
+# clean_ignored [-n]: removes, or with -n lists, every ignored file that is not
+# kept, and the directories that leaves empty. File by file: git clean takes a
+# wholly ignored directory as one entry, whatever is excluded inside it. An
+# entry with a / at its end is another repository, and stays.
+clean_ignored() {
+    local k spec=()
+    for k in "${KEEP[@]}"; do spec+=(":(exclude,glob)$k"); done
+    git ls-files -z --others --ignored --exclude-standard -- . "${spec[@]}" | grep -zv '/$' >"$LIST" || true
+    if [ "${1:-}" = -n ]; then tr '\0' '\n' <"$LIST"; return; fi
+    xargs -0r rm -f -- <"$LIST"
+    { grep -z / <"$LIST" || true; } | sed -z 's|/[^/]*$||' | sort -zu | xargs -0r rmdir -p --ignore-fail-on-non-empty -- 2>/dev/null || true
+}
+LIST="$(mktemp)"
+trap 'rm -f "$LIST"' EXIT
 
 # ─── Functions ───────────────────────────────────────────────────────────────
 
@@ -154,20 +168,9 @@ show_sizes() {
         echo ""
     fi
 
-    # Junk files
-    local junk_count=0
-    for pattern in "${JUNK_PATTERNS[@]}"; do
-        count=$(find . -name "$pattern" -not -path "*/target/*" 2>/dev/null | wc -l)
-        junk_count=$((junk_count + count))
-    done
-    if [ "$junk_count" -gt 0 ]; then
-        echo -e "  ${YELLOW}${junk_count}${NC} junk files (.DS_Store, coverage.*, etc.)"
-        echo ""
-    fi
-
     # Also show gitignored files not in those dirs
-    ignored_count=$(git clean -fdXn 2>/dev/null | wc -l)
-    echo -e "  ${YELLOW}${ignored_count}${NC} total gitignored files/dirs"
+    ignored_count=$(clean_ignored -n | wc -l)
+    echo -e "  ${YELLOW}${ignored_count}${NC} gitignored files to remove"
     echo ""
     echo -e "  ${BOLD}Estimated recoverable: ${GREEN}${total}M+${NC}"
     echo ""
@@ -213,40 +216,21 @@ dry_run() {
         echo ""
     fi
 
-    # Junk files
-    local junk_count=0
-    echo -e "${YELLOW}Junk files:${NC}"
-    for pattern in "${JUNK_PATTERNS[@]}"; do
-        while IFS= read -r junk; do
-            junk_count=$((junk_count + 1))
-            if [ "$junk_count" -le 20 ]; then
-                echo -e "  ${RED}[DELETE]${NC} $junk"
-            fi
-        done < <(find . -name "$pattern" -not -path "*/target/*" 2>/dev/null)
-    done
-    if [ "$junk_count" -gt 20 ]; then
-        echo -e "  ${YELLOW}... and $((junk_count - 20)) more junk files${NC}"
-    fi
-    echo ""
-
-    # Show all gitignored files (git clean -fdXn = dry run, ignored only)
-    echo -e "${YELLOW}All gitignored files (git clean -fdXn):${NC}"
+    echo -e "${YELLOW}Gitignored files:${NC}"
     local count=0
-    while IFS= read -r line; do
-        # git clean -n output: "Would remove foo/bar"
-        file="${line#Would remove }"
+    while IFS= read -r file; do
         count=$((count + 1))
         if [ $count -le 50 ]; then
             echo -e "  ${RED}[DELETE]${NC} $file"
         fi
-    done < <(git clean -fdXn 2>/dev/null)
+    done < <(clean_ignored -n)
 
     if [ $count -gt 50 ]; then
         echo -e "  ${YELLOW}... and $((count - 50)) more files${NC}"
     fi
 
     echo ""
-    echo -e "${BOLD}Total: ${count} gitignored entries, ${stale_found} stale binaries, ${junk_count} junk files${NC}"
+    echo -e "${BOLD}Total: ${count} gitignored entries, ${stale_found} stale binaries${NC}"
     echo -e "${BOLD}Estimated recoverable: ~${total_mb}M+${NC}"
     echo ""
     echo -e "${GREEN}Run with --nuke to actually delete.${NC}"
@@ -278,13 +262,11 @@ nuke() {
     # Get before size
     before=$(du -sm . 2>/dev/null | cut -f1)
 
-    # Remove gitignored files (this is the nuclear option for .gitignore matches)
-    # -f = force, -d = directories, -X = ONLY gitignored files
-    echo -e "${YELLOW}Running: git clean -fdX${NC}"
-    git clean -fdX
+    echo -e "${YELLOW}Removing gitignored files${NC}"
+    clean_ignored
 
-    # Double-check known artifact dirs (git clean should have gotten them,
-    # but some might be in nested repos or have permission issues)
+    # Double-check known artifact dirs (what is left there is
+    # empty directories and nested repositories)
     for dir in "${ARTIFACT_DIRS[@]}"; do
         if [ -d "$dir" ]; then
             echo -e "${YELLOW}Force-removing leftover dir: ${dir}/${NC}"
@@ -306,11 +288,6 @@ nuke() {
             echo -e "${YELLOW}Removing stale binary: ${bin}${NC}"
             rm -f "$bin"
         fi
-    done
-
-    # Remove junk files (.DS_Store, coverage.*, swap files, etc.)
-    for pattern in "${JUNK_PATTERNS[@]}"; do
-        find . -name "$pattern" -not -path "*/target/*" -delete 2>/dev/null
     done
 
     # Get after size

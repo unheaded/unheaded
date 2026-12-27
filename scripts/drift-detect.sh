@@ -9,7 +9,8 @@
 # `terragrunt plan -detailed-exitcode`: 0 clean, 2 drift, anything else an
 # error. Layers with no state are reported as not deployed, never as clean.
 #
-# Exit: 0 no drift (or nothing deployed), 2 drift, 1 a plan failed.
+# Exit: 0 no drift (or nothing deployed), 2 drift, 1 a plan failed
+# or there is no layer at all.
 # With GITHUB_OUTPUT set, writes result=clean|drift|error|none and a job
 # summary, so the workflow opens an issue only for real drift.
 set -uo pipefail
@@ -21,22 +22,20 @@ TERRAGRUNT="${TERRAGRUNT:-terragrunt}"
 echo "=== Unheaded Drift Detection ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
 
 drift=() errors=() clean=() undeployed=()
-for env in dev staging prod; do
-    for layer in networking compute identity observability ebpf; do
-        dir="$REPO_ROOT/deploy/tofu/environments/$env/$layer"
-        [[ -d "$dir" ]] || continue
-        if [[ ! -f "$STATE_ROOT/$env/$layer/terraform.tfstate" ]]; then
-            undeployed+=("$env/$layer")
-            continue
-        fi
-        echo "--- $env/$layer"
-        (cd "$dir" && "$TERRAGRUNT" plan -detailed-exitcode -input=false -lock=false)
-        case $? in
-            0) clean+=("$env/$layer") ;;
-            2) drift+=("$env/$layer"); echo "  DRIFT in $env/$layer" ;;
-            *) errors+=("$env/$layer"); echo "  ERROR: plan failed for $env/$layer" >&2 ;;
-        esac
-    done
+for dir in "$REPO_ROOT"/deploy/tofu/environments/*/*/; do
+    [[ -d "$dir" ]] || { errors+=("no layer under deploy/tofu/environments"); break; }
+    layer="$(basename "$(dirname "$dir")")/$(basename "$dir")"
+    if [[ ! -f "$STATE_ROOT/$layer/terraform.tfstate" ]]; then
+        undeployed+=("$layer")
+        continue
+    fi
+    echo "--- $layer"
+    (cd "$dir" && "$TERRAGRUNT" plan -detailed-exitcode -input=false -lock=false)
+    case $? in
+        0) clean+=("$layer") ;;
+        2) drift+=("$layer"); echo "  DRIFT in $layer" ;;
+        *) errors+=("$layer"); echo "  ERROR: plan failed for $layer" >&2 ;;
+    esac
 done
 
 if ((${#errors[@]})); then

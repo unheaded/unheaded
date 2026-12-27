@@ -175,6 +175,15 @@ grep -q 'psql failed' <<<"$out" || rc=1
 if KANBAN_LINK_PSQL="$TMP/no-such-psql" bash "$LINK" >/dev/null 2>&1; then rc=1; fi
 result "K3 linked, skipped, and a failing psql fails the run" "$rc"
 
+# K8
+rc=0
+mkdir "$TMP/badgit"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *--all*) exit 128 ;; esac' "exec $(command -v git) \"\$@\"" >"$TMP/badgit/git"
+chmod +x "$TMP/badgit/git"
+if out="$(PATH="$TMP/badgit:$PATH" KANBAN_LINK_PSQL="$STUB" bash "$LINK" 2>&1)"; then rc=1; fi
+grep -q 'git log failed' <<<"$out" || rc=1
+result "K8 a git log that fails is not a run with nothing to link" "$rc"
+
 # K4
 rc=0
 [[ "$(g for-each-ref; g rev-parse HEAD; g status --porcelain; g stash list)" == "$refs_before" ]] || rc=1

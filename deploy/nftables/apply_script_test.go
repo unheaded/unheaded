@@ -22,12 +22,15 @@ type harness struct {
 	env   []string
 }
 
-// fake nft: `list table inet unheaded` prints $DIR/table if it exists;
+// fake nft: `list table inet unheaded` prints $DIR/table if it exists, and
+// `list tables` its name; with $DIR/fail-list or fail-delete that call fails;
 // `-f F` copies F to $DIR/table unless F contains FAIL_APPLY; `delete table`
 // removes it; `-c -f F` fails if F contains FAIL_CHECK.
 const fakeNft = `#!/usr/bin/env bash
 echo "nft $*" >>"$FAKE_DIR/calls"
+[[ -e "$FAKE_DIR/fail-$1" ]] && exit 1
 case "$*" in
+"list tables") echo "table ip filter"; [[ -f "$FAKE_DIR/table" ]] && echo "table inet unheaded"; exit 0 ;;
 "list table inet unheaded") [[ -f "$FAKE_DIR/table" ]] && cat "$FAKE_DIR/table" && exit 0; exit 1 ;;
 "delete table inet unheaded") [[ -f "$FAKE_DIR/table" ]] && rm "$FAKE_DIR/table" && exit 0; exit 1 ;;
 "-c -f "*) grep -q FAIL_CHECK "$3" && exit 1; exit 0 ;;
@@ -162,6 +165,55 @@ func TestRollbackWithNoPreviousTableRemovesIt(t *testing.T) {
 	}
 }
 
+// A rollback that leaves the ruleset applied is not a rollback: it says so and
+// stays pending, so it can be run again.
+func TestRollbackThatCannotRemoveTheTableStaysPending(t *testing.T) {
+	h := newHarness(t)
+	if out, err := h.run("apply", h.ruleset("east.nft", "table inet unheaded { v1 }\n")); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, "fail-delete"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := h.run("rollback"); err == nil || !strings.Contains(out, "still applied") {
+		t.Errorf("rollback: %v %s", err, out)
+	}
+	if !exists(filepath.Join(h.state, "pending.nft")) {
+		t.Error("a failed rollback is no longer pending")
+	}
+}
+
+// The whole file is judged, not the lines that start with "table": defines
+// and the owned table pass however they are written.
+func TestApplyReadsEveryStatement(t *testing.T) {
+	const own = "table inet unheaded {\n\tset s { type ipv4_addr; elements = { 192.0.2.1 } } # } add table ip x\n\tchain c { log prefix \"a { b\" }\n}\n"
+	for name, tc := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"own table":             {own, true},
+		"define":                {"define lan = {\n\t192.0.2.0/24,\n\t198.51.100.0/24\n}\n" + own, true},
+		"add table":             {own + "add table ip filter\n", false},
+		"add rule":              {own + "add rule ip filter INPUT accept\n", false},
+		"destroy":               {own + "destroy table ip filter\n", false},
+		"include":               {own + "include \"/etc/nftables.d/x.nft\"\n", false},
+		"a name that starts so": {own + "table inet unheaded_other { }\n", false},
+		"after a brace":         {"table inet unheaded { }; flush ruleset\n", false},
+		"continued line":        {own + "flush \\\n ruleset\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			out, err := h.run("apply", h.ruleset("x.nft", tc.body))
+			if tc.ok && err != nil {
+				t.Fatalf("refused: %s", out)
+			}
+			if !tc.ok && (err == nil || !strings.Contains(out, "touches something other") || strings.Contains(h.calls(), "nft -f")) {
+				t.Fatalf("err %v out %s", err, out)
+			}
+		})
+	}
+}
+
 func TestApplyRefusals(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body, secs, failBin, want string
@@ -172,6 +224,7 @@ func TestApplyRefusals(t *testing.T) {
 		"timeout too short":    {"table inet unheaded { }\n", "5", "", "30-3600"},
 		"cannot arm the timer": {"table inet unheaded { }\n", "120", "systemd-run", "could not arm"},
 		"apply fails":          {"table inet unheaded { FAIL_APPLY }\n", "120", "", "applying"},
+		"cannot list tables":   {"table inet unheaded { }\n", "120", "list", "nothing changed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
@@ -201,6 +254,10 @@ func TestShippedRulesetsTouchOnlyTheirTable(t *testing.T) {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
+		}
+		h := newHarness(t)
+		if out, err := h.run("apply", f); err != nil {
+			t.Errorf("%s: %s", f, out)
 		}
 		for _, line := range strings.Split(string(b), "\n") {
 			l := strings.TrimSpace(line)

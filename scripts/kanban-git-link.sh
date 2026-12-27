@@ -27,7 +27,7 @@
 # 2026-12-22 the subject was pasted into the statement, so a commit subject
 # with a quote in it broke the statement or became part of it.
 #
-# Exit: 0 when every statement ran (linked or not), 1 when psql failed, 2 on
+# Exit: 0 when every statement ran (linked or not), 1 when psql or git failed, 2 on
 # a usage mistake.
 set -uo pipefail
 
@@ -77,6 +77,8 @@ RETURNING id;"
 
 GUID_LINE='^[Tt]ask:[[:space:]]*([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})[[:space:]]*$'
 
+hashes="$(git log --all --since="$SINCE" --format=%H)" || { echo "kanban-git-link: git log failed" >&2; exit 1; }
+
 linked=0
 skipped=0
 failed=0
@@ -110,7 +112,7 @@ while IFS= read -r hash; do
 			echo "kanban-git-link: psql failed for $hash -> $guid" >&2
 		fi
 	done <<<"$guids"
-done < <(git log --all --since="$SINCE" --format=%H)
+done <<<"$hashes"
 
 ((PRINT)) && exit 0
 echo "Done. Linked: $linked, already linked or no such card: $skipped"

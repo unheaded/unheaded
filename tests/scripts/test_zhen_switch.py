@@ -157,6 +157,17 @@ def test_off(host):
     assert r.stdout.strip().splitlines()[-1].startswith("RESULT off: pass")
 
 
+def test_off_is_not_a_host_that_gives_no_answer(host):
+    host.set(on=False)
+    (host.state / "ss").unlink()
+    for u in ("unheaded-zhen.target", "zhen-agentd.service"):
+        (host.state / f"is-active.{u}").write_text("")
+    r = host.check("--expect", "off")
+    assert r.returncode == 1
+    failed = {ln.split()[1].rstrip(":") for ln in lines(r.stdout, "FAIL")}
+    assert failed == {"C1", "C2", "C9"}, r.stdout
+
+
 def test_off_with_the_fragments_still_there_waits_then_fails(host):
     host.set(on=False)
     (host.run / "zhen").mkdir()

@@ -161,6 +161,9 @@ for pkg in "${PKGS[@]}"; do
         grep -B1 -- '--- SKIP' "$log" >&2
         echo "[FAIL] ${pkg}: a root test skipped, so it did not run"
         fail=1
+    elif [[ "$passed" -eq 0 ]]; then
+        echo "[FAIL] ${pkg}: no test ran"
+        fail=1
     else
         echo "[PASS] ${pkg} (${passed} passed)"
     fi

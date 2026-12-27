@@ -34,13 +34,13 @@ step() {
     fi
 }
 
-# 1. monad-mbc lib tests (251 expected)
+# 1. monad-mbc lib tests
 step "monad-mbc lib tests" \
-    bash -c 'cd crates/monad-mbc && cargo test --release --lib 2>&1 | grep -q "251 passed; 0 failed"'
+    bash -c 'cd crates/monad-mbc && cargo test --release --lib 2>&1 | grep -qE "ok\. [1-9][0-9]* passed; 0 failed"'
 
-# 2. monad-mbc OS-primitive integration tests (55 expected: 46 original + 9 ASCEND)
+# 2. monad-mbc OS-primitive integration tests
 step "monad-mbc OS-primitive tests (incl. 9 ASCEND-LINUX)" \
-    bash -c 'cd crates/monad-mbc && cargo test --release --test os_primitives_test 2>&1 | grep -q "55 passed; 0 failed"'
+    bash -c 'cd crates/monad-mbc && cargo test --release --test os_primitives_test 2>&1 | grep -qE "ok\. [1-9][0-9]* passed; 0 failed"'
 
 # 3. eBPF programs build
 step "eBPF workspace build (monad-cpu-ebpf with new opcodes)" \
@@ -54,10 +54,11 @@ step "BPF verifier check (gate ≤25% budget)" \
 step "xv6-mbc shim crate" \
     bash -c 'cd crates/xv6-mbc && cargo build --release 2>&1 | tail -1 | grep -q "Finished"'
 
-# 6. xv6 kernel builds end-to-end (kernel.elf + xv6-mbc.mbc emit)
+# 6. xv6 kernel builds end-to-end (kernel.elf + xv6-mbc.mbc emit). Only the
+#    kernel's own outputs go first: target/ also holds fs.img and the programs.
 step "xv6 kernel build (kernel.elf + xv6-mbc.mbc emit)" \
     bash -c 'cd crates/xv6-mbc/upstream && \
-             rm -f ../adapters/*.o kernel/*.o target/* 2>/dev/null; \
+             rm -f ../adapters/*.o kernel/*.o target/kernel.elf target/xv6-mbc.*; \
              make -f ../adapters/Makefile.mbc kernel 2>&1 | tail -3 | grep -q "Wrote.*xv6-mbc.mbc"'
 
 # 7. upc-bootctl tool validates the kernel image
@@ -77,9 +78,7 @@ step "upc-bootctl boot --dry-run" \
 
 # 9. upc-tty-bridge builds
 step "upc-tty-bridge Go build" \
-    bash -c 'go build -o /tmp/upc-tty-bridge.smoke ./cmd/upc-tty-bridge/ && \
-             test -x /tmp/upc-tty-bridge.smoke && \
-             rm /tmp/upc-tty-bridge.smoke'
+    bash -c 'go build -o /dev/null ./cmd/upc-tty-bridge/'
 
 # 11. GPL boundary check passes (no contamination from new ASCEND-LINUX crates)
 step "GPL boundary check (no contamination from new code)" \
@@ -91,7 +90,7 @@ step "GPL boundary check (no contamination from new code)" \
 # comment line before the command and must not follow a line continuation.
 # shellcheck disable=SC2088
 step "govulncheck (zero kingdom vulnerabilities)" \
-    bash -c '~/go/bin/govulncheck ./... 2>&1 | grep -q "affected by 0 vulnerabilities"'
+    bash -c '~/go/bin/govulncheck ./...'
 
 printf "\n════════════════════════════════════════\n"
 printf "  ASCEND-LINUX smoke test summary\n"

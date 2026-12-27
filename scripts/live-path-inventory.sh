@@ -188,11 +188,14 @@ case "$MODE" in
         echo "[FAIL] $SNAPSHOT is missing; run: scripts/live-path-inventory.sh --report > $SNAPSHOT" >&2
         exit 1
     fi
-    if diff -u "$SNAPSHOT" <(generate) >/tmp/live-paths.diff 2>&1; then
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    generate >"$work/now"
+    if diff -u "$SNAPSHOT" "$work/now" >"$work/diff" 2>&1; then
         echo "[PASS] live-path inventory matches $SNAPSHOT"
     else
         echo "[FAIL] live-path inventory drifted from $SNAPSHOT:" >&2
-        cat /tmp/live-paths.diff >&2
+        cat "$work/diff" >&2
         echo >&2
         echo "A binary was added, removed, or changed reachability." >&2
         echo "Regenerate: scripts/live-path-inventory.sh --report > $SNAPSHOT" >&2

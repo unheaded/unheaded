@@ -114,7 +114,7 @@ while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--list) while read -r n; do printf '%-20s %s\n' "$n" "$(pkg_of "$n")"; done < <(names); exit 0 ;;
 	--check-units) check_units; exit $? ;;
-	--out) out="${2:-}"; shift 2 ;;
+	--out) [[ $# -ge 2 ]] || { echo "--out needs a directory" >&2; exit 2; }; out="$2"; shift 2 ;;
 	-h|--help) sed -n '4,20p' "$0"; exit 0 ;;
 	-*) echo "unknown flag $1" >&2; exit 2 ;;
 	*) want+=("$1"); shift ;;

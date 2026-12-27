@@ -41,6 +41,8 @@ LLAMA_URL="${LLAMA_URL:-http://127.0.0.1:8081}"
 [[ -f "$TEMPLATE" ]] || { echo "missing $TEMPLATE" >&2; exit 1; }
 [[ -x "$ZHEN_RAG" ]] || { echo "missing $ZHEN_RAG — run 'make build-zhen-rag' first" >&2; exit 1; }
 
+[[ ! -e "$RESULTS" ]] || { echo "$RESULTS exists, and may hold graded results: move it away first" >&2; exit 1; }
+
 if ! curl -sf "$VOR_URL/api/categories" > /dev/null; then
     echo "vor unreachable at $VOR_URL — start it with 'cs serve'" >&2
     exit 1
@@ -69,6 +71,7 @@ cp "$TEMPLATE" "$RESULTS"
 # --- run all 14 prompts ---
 
 idx=0
+failed=0
 while IFS= read -r line; do
     [[ -z "$line" ]] && continue
     idx=$((idx + 1))
@@ -111,6 +114,7 @@ while IFS= read -r line; do
         status="ok"
     else
         status="FAILED (rc=$?)"
+        failed=$((failed + 1))
     fi
     end=$(date +%s)
     dur=$((end - start))
@@ -149,3 +153,5 @@ done < "$PROMPTS"
 
 echo ""
 echo "Done. Output: $RESULTS"
+# A prompt nothing answered is not a wrong answer: the run is no result.
+[[ "$idx" -gt 0 && "$failed" -eq 0 ]] || { echo "FAILED: $failed of $idx prompts got no answer" >&2; exit 1; }

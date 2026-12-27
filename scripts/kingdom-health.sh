@@ -99,12 +99,9 @@ echo ""
 
 echo "$(color bold "[3] Tests")"
 gate "go test -short -count=1 -timeout 120s ./..." bash -c '
-    OUT=$(go test -short -count=1 -timeout 120s ./... 2>&1)
-    FAILS_OUT=$(echo "$OUT" | grep -E "^(FAIL|---|panic)" | head -5)
-    OK=$(echo "$OUT" | grep -c "^ok")
-    if [ -n "$FAILS_OUT" ]; then echo "$FAILS_OUT"; exit 1; fi
-    echo "242 packages expected, got $OK"
-    [ "$OK" -ge 240 ]
+    OUT=$(go test -short -count=1 -timeout 120s ./... 2>&1) && exit 0
+    grep -E "^(FAIL|--- FAIL|panic)" <<<"$OUT" | head -5
+    exit 1
 '
 echo ""
 

@@ -104,15 +104,7 @@ fi
 run_step "Go Vet" go vet ./...
 
 # 4. SPDX Header Check
-run_step "SPDX Headers" bash -c '
-    missing=$(find . -name "*.go" -not -path "./.git/*" -not -path "./vendor/*" \
-        -exec grep -L "SPDX-License-Identifier" {} + 2>/dev/null | head -20)
-    if [ -n "$missing" ]; then
-        echo "Files missing SPDX-License-Identifier:"
-        echo "$missing"
-        exit 1
-    fi
-'
+run_step "SPDX Headers" scripts/check-spdx.sh
 
 # 5. Rust Check + Build across all kingdom workspaces.
 #    Pre-2026-05-08: only crates/monad-mbc was wired (cmd/waf had AI-slop
@@ -126,17 +118,11 @@ RUST_WORKSPACES=(
 )
 if command -v cargo &>/dev/null; then
     for ws in "${RUST_WORKSPACES[@]}"; do
-        if [ -f "${ws}/Cargo.toml" ]; then
-            run_step "Rust Check (${ws})" cargo check --manifest-path "${ws}/Cargo.toml"
-        else
-            skip_step "Rust Check (${ws})" "Cargo.toml not present"
-        fi
+        run_step "Rust Check (${ws})" cargo check --locked --manifest-path "${ws}/Cargo.toml"
     done
     # Run tests on a curated subset (faster CI; the full sweep runs in GitHub Actions).
     for ws in crates/monad-mbc crates/zhend; do
-        if [ -f "${ws}/Cargo.toml" ]; then
-            run_step "Rust Test (${ws})" cargo test --manifest-path "${ws}/Cargo.toml" --release
-        fi
+        run_step "Rust Test (${ws})" cargo test --locked --manifest-path "${ws}/Cargo.toml" --release
     done
     # Each loader's refusal of an object a non-root user could write.
     for ws in cmd/ebpf-collector cmd/ebpf-load-check cmd/ebpf-loader cmd/upc-bootctl; do
@@ -147,12 +133,10 @@ else
 fi
 
 # 6. gosec: the pinned build CI uses (tools/gosec; see tools/gosec/README.md)
-GOSEC_BIN="$(mktemp -d)/gosec"
-if go -C tools/gosec build -o "$GOSEC_BIN" github.com/securego/gosec/v2/cmd/gosec 2>/dev/null; then
-    run_step "gosec" "$GOSEC_BIN" -quiet ./...
-else
-    skip_step "gosec" "could not build tools/gosec"
-fi
+GOSEC_DIR="$(mktemp -d)"
+trap 'rm -rf "$GOSEC_DIR"' EXIT
+run_step "gosec build" go -C tools/gosec build -o "$GOSEC_DIR/gosec" github.com/securego/gosec/v2/cmd/gosec
+run_step "gosec" "$GOSEC_DIR/gosec" -quiet ./...
 
 # 7. govulncheck (optional)
 if command -v govulncheck &>/dev/null; then
@@ -169,11 +153,7 @@ else
 fi
 
 # 9. GPL Boundary Verification
-if [ -x scripts/verify-gpl-boundary.sh ]; then
-    run_step "GPL Boundary Check" scripts/verify-gpl-boundary.sh
-else
-    skip_step "GPL Boundary Check" "scripts/verify-gpl-boundary.sh not found or not executable"
-fi
+run_step "GPL Boundary Check" scripts/verify-gpl-boundary.sh
 
 # 10. haproxy configs parse (S-CLEAN-SLATE M-035)
 if command -v docker &>/dev/null && docker info &>/dev/null; then

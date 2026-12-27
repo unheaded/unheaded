@@ -97,12 +97,15 @@ done
 # with the binary again hands the binary its own path as the first argument,
 # Go's flag parsing stops there, and every flag is silently ignored (akira,
 # micromanager and architect ran like that until 2026-09-29).
+seen=0; repeated=0
 for c in $("${DOCKER[@]}" ps -q --filter "label=com.docker.compose.project=$project" 2>/dev/null); do
   name=$("${DOCKER[@]}" inspect -f '{{.Name}}' "$c" | tr -d /)
-  dup=$("${DOCKER[@]}" inspect -f '{{if and .Config.Entrypoint .Config.Cmd}}{{if eq (index .Config.Entrypoint 0) (index .Config.Cmd 0)}}repeated{{end}}{{end}}' "$c" 2>/dev/null)
-  [ -n "$dup" ] && check "command/$name" "flags-reach-binary" "entrypoint-repeated"
+  dup=$("${DOCKER[@]}" inspect -f '{{if and .Config.Entrypoint .Config.Cmd}}{{if eq (index .Config.Entrypoint 0) (index .Config.Cmd 0)}}repeated{{end}}{{end}}' "$c" 2>/dev/null) || continue
+  seen=$((seen + 1))
+  [ -n "$dup" ] && { repeated=$((repeated + 1)); check "command/$name" "flags-reach-binary" "entrypoint-repeated"; }
 done
-check "command/no-repeated-entrypoint" "ok" "ok"
+[ "$seen" -gt 0 ] || repeated="none-read"
+check "command/no-repeated-entrypoint" "0" "$repeated"
 
 [ "$JSON" -eq 0 ] && echo "== HTTP endpoints =="
 
@@ -110,7 +113,7 @@ check "http/dashboard"   "200" "$(http https://localhost:20000/)"
 check "http/kanban"      "200" "$(http https://localhost:20001/)"
 check "http/victoria"    "200" "$(http http://localhost:8428/)"
 check "http/clickhouse"  "200" "$(http http://localhost:8123/)"
-check "http/grafana"     "302" "$(http http://localhost:3001/)"
+check "http/grafana"     "302" "$(http https://localhost:3001/)"
 
 for sp in timeguru:19000 wotan:18000; do
   check "health/${sp%%:*}" "200" "$(http "https://localhost:${sp##*:}/health")"
