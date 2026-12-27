@@ -520,13 +520,19 @@ func (c *Champion) logMutation(ctx context.Context, actionType, intent, triggere
 	return id, nil
 }
 
+// completeTimeout bounds the write of an action's outcome.
+const completeTimeout = 10 * time.Second
+
 // completeAction updates an action's status after execution. A failed
 // update is counted and logged; the operation already happened (or was
-// refused), so it is not undone.
+// refused), so it is not undone. It is written for a caller that has gone away
+// too: a row left "planned" says that nothing happened.
 func (c *Champion) completeAction(ctx context.Context, id int64, status, result, errMsg string, elapsed time.Duration) {
 	if c.store == nil || id == 0 {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), completeTimeout)
+	defer cancel()
 	if err := c.store.UpdateAction(ctx, id, status, result, errMsg, int(elapsed.Milliseconds())); err != nil {
 		auditWriteFailures.WithLabelValues("complete").Inc()
 		log.Warn().Str("service", "champion").Int64("action_id", id).Str("status", status).Err(err).Msg("audit log status update failed")

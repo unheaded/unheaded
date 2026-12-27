@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -114,15 +115,8 @@ func hashFile(path string) (string, error) {
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	buf := make([]byte, 64*1024)
-	for {
-		n, err := f.Read(buf)
-		if n > 0 {
-			h.Write(buf[:n])
-		}
-		if err != nil {
-			break
-		}
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -140,8 +134,8 @@ func hashFile(path string) (string, error) {
 // T19 (S-CHAMPION-HARDENING Step 216): before the swap it reads which key
 // is serving (switch-model.sh --json --status) and the target's documented
 // load time; the swap gets 4x that plus the GPU lease wait (swapBudget).
-// A swap that runs out of time, or exits 1 (the script had stopped the old
-// server), is followed by a swap back to the previous key, unless that key
+// A swap that runs out of time, is cut off by its caller, or exits 1 (the
+// script had stopped the old server), is followed by a swap back to the previous key, unless that key
 // is still serving. The error says what happened: errors.Is(err,
 // ErrSwapTimeout) holds after a timeout either way.
 func (c *Champion) ModelSwap(ctx context.Context, key string) (res *ModelSwapResult, err error) {
@@ -249,7 +243,9 @@ func (c *Champion) ModelSwap(ctx context.Context, key string) (res *ModelSwapRes
 	output, timedOut, runErr := c.runSwitchScript(ctx, scriptPath, key, budget)
 	elapsed := time.Since(start)
 
-	if timedOut || exitCode(runErr) == 1 {
+	// A caller that went away killed the script wherever it was.
+	cutOff := runErr != nil && ctx.Err() != nil
+	if timedOut || cutOff || exitCode(runErr) == 1 {
 		// The old server may be gone: put the previous model back.
 		note, rolled := c.rollbackModel(ctx, scriptPath, key, before)
 		if rolled {
@@ -346,7 +342,8 @@ func (c *Champion) runSwitchScript(ctx context.Context, scriptPath, key string, 
 	if len(output) > swapOutputCap {
 		output = "[…earlier output truncated]\n" + output[len(output)-swapOutputCap:]
 	}
-	return output, errors.Is(cmdCtx.Err(), context.DeadlineExceeded), err
+	// A script that ended well just as its time ran out did not run out of it.
+	return output, err != nil && errors.Is(cmdCtx.Err(), context.DeadlineExceeded), err
 }
 
 // rollbackModel starts the previous key again after a failed swap to key.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -68,6 +69,8 @@ func (c *Champion) RememberMemory(ctx context.Context, m MemoryRecord) (*MemoryW
 		return nil, fmt.Errorf("memory_write: question and answer are capped at %d bytes each", MaxMemoryFieldBytes)
 	case !utf8.ValidString(m.Question) || !utf8.ValidString(m.Answer) || !utf8.ValidString(m.Model):
 		return nil, errors.New("memory_write: text is not valid UTF-8")
+	case strings.ContainsRune(m.Question+m.Answer+m.Model+m.Source, 0): // Postgres takes none
+		return nil, errors.New("memory_write: text holds a NUL character")
 	}
 	// Redacted before it is cut: half a secret would not be known for one. A
 	// memory has no end date and is shown to whoever asks something like it.
@@ -75,12 +78,8 @@ func (c *Champion) RememberMemory(ctx context.Context, m MemoryRecord) (*MemoryW
 	m.Answer, _ = zhencapture.Redact(m.Answer)
 	m.Source, _ = zhencapture.Redact(m.Source)
 	m.Model, _ = zhencapture.Redact(m.Model)
-	if len(m.Source) > 100 { // zhen_memories.source is VARCHAR(100)
-		m.Source = m.Source[:100]
-	}
-	if len(m.Model) > 50 { // zhen_memories.model is VARCHAR(50)
-		m.Model = m.Model[:50]
-	}
+	m.Source = firstRunes(m.Source, 100) // zhen_memories.source is VARCHAR(100)
+	m.Model = firstRunes(m.Model, 50)    // zhen_memories.model is VARCHAR(50)
 	start := time.Now()
 	actionID, err := c.logMutation(ctx, "memory_write", fmt.Sprintf("Remember answer (%d bytes) from %s", len(m.Answer), m.Source), m.Source)
 	if err != nil {
@@ -93,6 +92,17 @@ func (c *Champion) RememberMemory(ctx context.Context, m MemoryRecord) (*MemoryW
 	}
 	c.completeAction(ctx, actionID, "completed", fmt.Sprintf("memory %d", id), "", time.Since(start))
 	return &MemoryWriteResult{ID: id}, nil
+}
+
+// firstRunes is the first n characters of s.
+func firstRunes(s string, n int) string {
+	for i := range s {
+		if n == 0 {
+			return s[:i]
+		}
+		n--
+	}
+	return s
 }
 
 // memoryWriteCall turns memory_write's args into a record; the principal
