@@ -91,6 +91,10 @@ In the Well, database `unheaded_config`, schema `tyrin` (migrations 065 for the 
 
 `TYRIN_STORE=jsonl` keeps the verdicts in an append-only JSON-lines file (`TYRIN_LOG`) instead, for a host without the Well.
 
+- **A write that failed half-way** (a full disk, a power cut) leaves part of a line at the end of that file. The next write, or the next start, cuts it off; the start says so in the journal with the number of bytes. No verdict that was answered with "saved" ends that way. A line that does not read anywhere else is damage, and the service does not start on it.
+- **"It is not known whether the verdict was kept"** is the answer when the disk did not confirm the line, or the Well's answer to the commit was lost. Give the verdict again: one that is there already is not written twice.
+- **While the Well is down** Tyrin shows the verdicts it read last. The page says how old they are; `GET /api/v1/state` has `stale`, `verdicts_read_at` and `age_seconds`, the markdown export begins with a line about it, and every such answer has the header `Tyrin-Verdicts-Read-At`. A signed export made then has that time as its `generated_at`.
+
 ## Configuration
 
 | Key | Default | Meaning |

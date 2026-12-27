@@ -174,14 +174,18 @@ func gateVerdicts(cat *verdict.Catalog, o gateOpts) (verdicts map[string]string,
 		if !ok {
 			return seed("no log at " + o.logPath)
 		}
-		st, err := verdict.Open(cat, o.logPath)
+		st, err := verdict.OpenRead(cat, o.logPath)
 		if err != nil {
 			return nil, "", fmt.Errorf("the log %s: %w", o.logPath, err)
 		}
 		defer st.Close()
 		snap, _ := st.Snapshot()
 		m := current(snap)
-		return m, fmt.Sprintf("verdicts from the log %s (%d verdicts, the seed's and the log's)", o.logPath, len(m)), nil
+		from := fmt.Sprintf("verdicts from the log %s (%d verdicts, the seed's and the log's)", o.logPath, len(m))
+		if t := st.Tail(); t.Bytes > 0 && !t.Kept {
+			from += fmt.Sprintf("; its last %d bytes are part of a line and were not read", t.Bytes)
+		}
+		return m, from, nil
 
 	case o.exportPath != "":
 		ok, err := exists(o.exportPath)

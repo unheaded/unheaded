@@ -298,7 +298,23 @@ func openReadStore(cat *verdict.Catalog, p string) (*verdict.Store, error) {
 			p = ""
 		}
 	}
-	return verdict.Open(cat, p)
+	return verdict.OpenRead(cat, p)
+}
+
+// openLog opens the service's own verdict log, and says so when the last
+// write to it had failed half-way.
+func openLog(cat *verdict.Catalog, path string, log zerolog.Logger) (*verdict.Store, error) {
+	s, err := verdict.Open(cat, path)
+	if err != nil {
+		return nil, err
+	}
+	switch t := s.Tail(); {
+	case t.Kept:
+		log.Warn().Str("log", path).Int64("bytes", t.Bytes).Msg("the verdict log ended with a whole verdict and no newline: kept, and the newline written")
+	case t.Bytes > 0:
+		log.Warn().Str("log", path).Int64("bytes", t.Bytes).Msg("the verdict log ended with part of a line, from a write that failed: cut back to the last whole line")
+	}
+	return s, nil
 }
 
 func writeJSON(w io.Writer, v any) error {
@@ -391,7 +407,7 @@ func serve(cat *verdict.Catalog) error {
 	var db *sql.DB
 	switch cfg.store {
 	case "jsonl":
-		s, err := verdict.Open(cat, cfg.logPath)
+		s, err := openLog(cat, cfg.logPath, log)
 		if err != nil {
 			return fmt.Errorf("store: %w", err)
 		}

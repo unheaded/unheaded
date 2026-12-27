@@ -65,9 +65,10 @@ type Store struct {
 	cat    *verdict.Catalog
 	closed atomic.Bool
 
-	mu    sync.Mutex // guards cache and seq
-	cache map[string]*verdict.State
-	seq   uint64
+	mu     sync.Mutex // guards the three below
+	cache  map[string]*verdict.State
+	seq    uint64
+	readAt time.Time // when the Well last said that cache is the present state
 }
 
 // OpenSeeded checks the schema, upserts cat into tyrin.component and
@@ -311,8 +312,8 @@ RETURNING decided_at`, e.ID, string(e.V), e.Note, e.By, e.At.UTC()).Scan(&at)
 	if err != nil {
 		return verdict.State{}, false, fmt.Errorf("wellstore: insert verdict: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return verdict.State{}, false, fmt.Errorf("wellstore: commit: %w", err)
+	if err := tx.Commit(); err != nil { // the answer may be lost, and not the row
+		return verdict.State{}, false, fmt.Errorf("%w: wellstore: commit: %w", verdict.ErrUnsure, err)
 	}
 	e.At = at.UTC()
 	return fold(append(hist, e)), true, nil
@@ -359,17 +360,24 @@ func fold(hist []verdict.Event) verdict.State {
 
 // Snapshot returns every current state and max(tyrin.verdict.id), with
 // CallTimeout. On a database error it returns the last good snapshot;
-// use SnapshotContext to see the error.
+// SnapshotAged says that it did, SnapshotContext returns the error.
 func (s *Store) Snapshot() (map[string]verdict.State, uint64) {
+	m, seq, _ := s.SnapshotAged()
+	return m, seq
+}
+
+// SnapshotAged is Snapshot, and when the Well last answered if it does not
+// answer now; the zero time says that it did.
+func (s *Store) SnapshotAged() (map[string]verdict.State, uint64, time.Time) {
 	ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
 	defer cancel()
 	m, seq, err := s.SnapshotContext(ctx)
 	if err != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return cloneAll(s.cache), s.seq
+		return cloneAll(s.cache), s.seq, s.readAt
 	}
-	return m, seq
+	return m, seq, time.Time{}
 }
 
 // SnapshotContext returns every current state and max(tyrin.verdict.id).
@@ -386,6 +394,7 @@ func (s *Store) SnapshotContext(ctx context.Context) (map[string]verdict.State, 
 		return nil, 0, fmt.Errorf("wellstore: max id: %w", err)
 	}
 	if s.cache != nil && top == s.seq {
+		s.readAt = time.Now()
 		return cloneAll(s.cache), s.seq, nil
 	}
 
@@ -417,7 +426,7 @@ LIMIT $1`, maxRows+1)
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("wellstore: snapshot: %w", err)
 	}
-	s.cache, s.seq = state, uint64(seq)
+	s.cache, s.seq, s.readAt = state, uint64(seq), time.Now()
 	return cloneAll(state), s.seq, nil
 }
 

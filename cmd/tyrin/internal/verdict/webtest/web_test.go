@@ -28,6 +28,13 @@ func needNode(t *testing.T) string {
 func TestThePage(t *testing.T) {
 	node := needNode(t)
 	for _, scenario := range []string{"item.cjs", "typing.cjs"} {
+		// go test does not see what node reads: a changed page would pass on
+		// the result it has cached.
+		for _, f := range []string{scenario, "../web/app.js"} {
+			if _, err := os.ReadFile(f); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if out, err := exec.Command(node, scenario, "../web/app.js").CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", scenario, err, out)
 		}

@@ -31,9 +31,9 @@ const every = []; global.setInterval = f => every.push(f);
 let timer = null; global.setTimeout = f => { timer = f; return 1; }; global.clearTimeout = () => { timer = null; };
 const state = { snapshot: 's', rubric: 'r', source: 's', items: ['one', 'two'].map(id => ({ id, name: id, where: 'go.mod', sec: 'Go' })), recs: {}, verdicts: {}, writable: true };
 let answer = () => ({ status: 200, body: state });
-const posts = []; let release;
+const posts = []; let release, refuse = null;
 global.fetch = async (url, o) => {
-  if (o.method === 'POST') { posts.push(JSON.parse(o.body)); await new Promise(r => { release = r; }); return { ok: true, status: 200, json: async () => ({ changed: true, state: { ...posts.at(-1), at: '2026-12-27T10:00:00Z' } }) }; }
+  if (o.method === 'POST') { posts.push(JSON.parse(o.body)); await new Promise(r => { release = r; }); if (refuse) return { ok: false, status: 500, json: async () => refuse }; return { ok: true, status: 200, json: async () => ({ changed: true, state: { ...posts.at(-1), at: '2026-12-27T10:00:00Z' } }) }; }
   if (url.startsWith('/api/v1/advisories')) return { ok: false, status: 404 };
   const a = answer();
   return { ok: a.status === 200, status: a.status, headers: { get: () => '"1"' }, json: async () => a.body };
@@ -68,6 +68,21 @@ const type = (row, text) => { row.note.focus(); row.note.value = text; row.note.
   answer = () => ({ status: 304 });
   await every[0]();
   check('and back', get('#status').textContent, 'Verdicts are live and saved to the log.');
+
+  answer = () => ({ status: 200, body: { ...state, stale: true, verdicts_read_at: '2026-12-27T10:30:00Z', age_seconds: 9000 } });
+  await every[0](); await settle();
+  check('verdicts that could not be read anew say their age', /cannot read its verdicts.* 2 hours old/.test(get('#status').textContent), true);
+  answer = () => ({ status: 200, body: state });
+  await every[0](); await settle();
+  check('and no more once they are read', get('#status').textContent, 'Verdicts are live and saved to the log.');
+  refuse = { error: 'it is not known', unsure: true };
+  groups.on.click({ target: rows[0].keep });
+  await settle(); release(); await settle();
+  check('an unknown end is told as one', [/not known whether the verdict was kept/.test(get('#status').textContent), /Could not save/.test(get('#status').textContent)], [true, false]);
+  refuse = { error: 'could not save' };
+  groups.on.click({ target: rows[0].keep });
+  await settle(); release(); await settle();
+  check('and a refusal as a refusal', /Could not save/.test(get('#status').textContent), true);
   console.log(fails ? fails + ' FAILED' : 'ALL OK');
   process.exit(fails ? 1 : 0);
 })();
