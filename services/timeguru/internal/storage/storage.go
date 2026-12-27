@@ -36,6 +36,12 @@ var (
 	// ErrWellLimit: a milestone timeline_milestones (migration 050) cannot
 	// hold; the timeline is refused before memory or the Well change.
 	ErrWellLimit = errors.New("milestone does not fit the Well")
+	// ErrEmptyTimeline: neither a phase nor a milestone. The Well's rows
+	// follow the timeline, so a file caught half written, or a body of the
+	// wrong shape, would delete every one of them.
+	ErrEmptyTimeline = errors.New("the timeline has no phases and no milestones")
+	// ErrRefused wraps why Load kept the timeline it had.
+	ErrRefused = errors.New("timeline refused")
 )
 
 // wellTimeout bounds one call to the Well; the store's lock is held across
@@ -133,17 +139,18 @@ func (s *Store) Connect(ctx context.Context, connect func(context.Context) (Back
 // source. With the Well connected, rows changed after fileMod keep their
 // status and progress, and the result is written to it; without the Well
 // the file is served as it is. A failed Well write is returned; the
-// timeline in memory is the file's either way.
+// timeline in memory is the file's either way. A timeline that is not valid
+// is ErrRefused and changes nothing.
 func (s *Store) Load(ctx context.Context, tl *timeline.Timeline, fileMod time.Time) error {
 	if tl == nil {
 		return ErrNilTimeline
 	}
 	if err := validate(tl); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	c, err := clone(tl)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -168,6 +175,9 @@ const (
 func validate(tl *timeline.Timeline) error {
 	if err := tl.Validate(); err != nil {
 		return fmt.Errorf("validate timeline: %w", err)
+	}
+	if len(tl.Phases) == 0 && len(tl.Milestones) == 0 {
+		return ErrEmptyTimeline
 	}
 	for _, m := range tl.Milestones {
 		if n := utf8.RuneCountInString(m.ID); n > maxKeyChars {

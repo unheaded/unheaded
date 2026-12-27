@@ -14,8 +14,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/rs/zerolog/log"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"gopkg.in/yaml.v3"
@@ -60,6 +62,10 @@ type Store interface {
 type Handler struct {
 	store  Store
 	syncer *tsync.Syncer // optional file syncer, nil if not configured
+	syncMu sync.Mutex    // one writer of the mirrors at a time
+
+	stop     chan struct{} // closed by StopStreams
+	stopOnce sync.Once
 	// wotanHealth, when set before serving, supplies /health's Wotan detail.
 	wotanHealth func() any
 	// critHealth supplies /health's critical_alerts detail.
@@ -73,8 +79,12 @@ func NewHandler(store Store) *Handler {
 	if store == nil {
 		panic("store cannot be nil")
 	}
-	return &Handler{store: store}
+	return &Handler{store: store, stop: make(chan struct{})}
 }
+
+// StopStreams ends every open timeline stream. The server's shutdown waits
+// for its requests, and a stream has no end of its own.
+func (h *Handler) StopStreams() { h.stopOnce.Do(func() { close(h.stop) }) }
 
 // SetSyncer attaches a file syncer for auto-sync on timeline changes.
 func (h *Handler) SetSyncer(s *tsync.Syncer) {
@@ -349,11 +359,12 @@ func (h *Handler) inferSubtaskStatus(parentStatus string, parentProgress int, ta
 // SSE STREAM ENDPOINT
 // ============================================================================
 
-// SSEEvent represents a server-sent event
-type SSEEvent struct {
-	Event string      `json:"event"`
-	Data  interface{} `json:"data"`
-}
+// streamPoll is how often a stream looks for a changed timeline;
+// streamWriteTimeout is how long a client may take to read one event.
+var (
+	streamPoll         = 5 * time.Second
+	streamWriteTimeout = 15 * time.Second
+)
 
 // HandleTimelineStream handles GET /api/v1/timeline/stream
 // Provides Server-Sent Events for real-time timeline updates
@@ -375,24 +386,40 @@ func (h *Handler) HandleTimelineStream(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
+	// The server's WriteTimeout is for one answer: it cut the stream 15 s
+	// after the request, in silence, with the connection still open. Here a
+	// deadline bounds each write. A writer without deadlines (tests) has none
+	// to move.
+	rc := http.NewResponseController(w)
+	send := func(event string, data any) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(streamWriteTimeout))
+		err := h.sendSSEEvent(w, flusher, event, data)
+		_ = rc.SetWriteDeadline(time.Time{}) // none while the stream is quiet
+		return err == nil
+	}
+
 	// Send initial connection event
-	h.sendSSEEvent(w, flusher, "connected", map[string]string{
+	if !send("connected", map[string]string{
 		"message": "Connected to timeline stream",
 		"service": "timeguru",
-	})
+	}) {
+		return
+	}
 
 	// Send initial tasks data
 	tl, err := h.store.GetTimeline(ctx)
 	if err == nil && tl != nil {
 		tasks := h.transformToKanbanTasks(tl)
-		h.sendSSEEvent(w, flusher, "tasks", TasksResponse{
+		if !send("tasks", TasksResponse{
 			Tasks:      tasks,
 			TotalCount: len(tasks),
-		})
+		}) {
+			return
+		}
 	}
 
 	// Keep connection alive and poll for updates
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(streamPoll)
 	defer ticker.Stop()
 
 	// Track last update time for change detection
@@ -411,11 +438,16 @@ func (h *Handler) HandleTimelineStream(w http.ResponseWriter, r *http.Request) {
 			// Client disconnected
 			return
 
+		case <-h.stop:
+			return
+
 		case <-heartbeat.C:
 			// Send heartbeat to keep connection alive
-			h.sendSSEEvent(w, flusher, "heartbeat", map[string]int64{
+			if !send("heartbeat", map[string]int64{
 				"timestamp": time.Now().Unix(),
-			})
+			}) {
+				return
+			}
 
 		case <-ticker.C:
 			// Check for timeline updates
@@ -429,25 +461,28 @@ func (h *Handler) HandleTimelineStream(w http.ResponseWriter, r *http.Request) {
 				lastUpdate = currentTL.LastUpdated
 
 				tasks := h.transformToKanbanTasks(currentTL)
-				h.sendSSEEvent(w, flusher, "update", TasksResponse{
+				if !send("update", TasksResponse{
 					Tasks:      tasks,
 					TotalCount: len(tasks),
-				})
+				}) {
+					return
+				}
 			}
 		}
 	}
 }
 
-// sendSSEEvent sends a Server-Sent Event
-func (h *Handler) sendSSEEvent(w http.ResponseWriter, flusher http.Flusher, eventType string, data interface{}) {
+// sendSSEEvent sends a Server-Sent Event; the error is the write's.
+func (h *Handler) sendSSEEvent(w http.ResponseWriter, flusher http.Flusher, eventType string, data interface{}) error {
 	jsonData, err := json.Marshal(data)
 	if err != nil {
-		return
+		return err
 	}
-
-	fmt.Fprintf(w, "event: %s\n", eventType)
-	fmt.Fprintf(w, "data: %s\n\n", jsonData)
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventType, jsonData); err != nil {
+		return err
+	}
 	flusher.Flush()
+	return nil
 }
 
 // HandleUpdateMilestone handles POST /milestones/:id/update
@@ -521,7 +556,7 @@ func (h *Handler) HandleUpdateMilestone(w http.ResponseWriter, r *http.Request, 
 	}
 
 	// Auto-sync to files after milestone update
-	h.AutoSync(tl)
+	h.AutoSync()
 
 	h.writeJSON(w, http.StatusOK, map[string]interface{}{
 		"milestone": milestone,
@@ -685,7 +720,9 @@ func (h *Handler) HandleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.syncMu.Lock()
 	result := h.syncer.Sync(tl)
+	h.syncMu.Unlock()
 	resp := SyncResponse{
 		FilesWritten: result.FilesWritten,
 	}
@@ -700,6 +737,9 @@ func (h *Handler) HandleSync(w http.ResponseWriter, r *http.Request) {
 
 	h.writeJSON(w, http.StatusOK, resp)
 }
+
+// maxImportBytes bounds an import's body.
+const maxImportBytes = 10 << 20
 
 // HandleImport handles POST /api/v1/timeline/import - imports timeline from JSON/YAML body
 func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
@@ -730,9 +770,15 @@ func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// SECURITY: limit body to 10MB
-	body, err := io.ReadAll(io.LimitReader(r.Body, 10*1024*1024))
+	// SECURITY: limit the body. One over the limit is refused: a YAML body cut
+	// short can still parse, and would be saved as the whole timeline.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImportBytes))
 	if err != nil {
+		if mbe := (*http.MaxBytesError)(nil); errors.As(err, &mbe) {
+			h.writeError(w, http.StatusRequestEntityTooLarge, "TOO_LARGE",
+				fmt.Sprintf("the body is over %d bytes", mbe.Limit), nil)
+			return
+		}
 		h.writeError(w, http.StatusBadRequest, "READ_ERROR", "failed to read request body", err)
 		return
 	}
@@ -758,17 +804,15 @@ func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 			h.writeError(w, http.StatusBadRequest, "WELL_LIMIT", err.Error(), nil)
 			return
 		}
+		if errors.Is(err, storage.ErrEmptyTimeline) {
+			h.writeError(w, http.StatusBadRequest, "EMPTY_TIMELINE", err.Error(), nil)
+			return
+		}
 		h.writeError(w, http.StatusInternalServerError, "SAVE_ERROR", "failed to save imported timeline", err)
 		return
 	}
 
-	// Auto-sync to files if syncer is configured
-	if h.syncer != nil {
-		go func() {
-			result := h.syncer.Sync(tl)
-			tsync.LogSyncResult(result)
-		}()
-	}
+	h.AutoSync()
 
 	h.writeJSON(w, http.StatusOK, map[string]interface{}{
 		"message":    "timeline imported successfully",
@@ -778,14 +822,22 @@ func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// AutoSync runs a background sync if a syncer is configured. Fire-and-forget.
-func (h *Handler) AutoSync(tl *timeline.Timeline) {
-	if h.syncer == nil || tl == nil {
+// AutoSync writes the mirrors in the background, if a syncer is configured.
+// Each run writes the timeline the store holds when its turn comes, so the
+// last one to write has the newest.
+func (h *Handler) AutoSync() {
+	if h.syncer == nil {
 		return
 	}
 	go func() {
-		result := h.syncer.Sync(tl)
-		tsync.LogSyncResult(result)
+		h.syncMu.Lock()
+		defer h.syncMu.Unlock()
+		tl, err := h.store.GetTimeline(context.Background())
+		if err != nil {
+			log.Error().Err(err).Msg("mirrors not written: no timeline")
+			return
+		}
+		tsync.LogSyncResult(h.syncer.Sync(tl))
 	}()
 }
 

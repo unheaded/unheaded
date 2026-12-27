@@ -46,9 +46,6 @@ type Syncer struct {
 	formats []Format
 }
 
-// NewSyncer creates a Syncer that writes to the given directory in the specified formats.
-// If formats is empty, all 4 formats are used.
-// Creates the directory if it doesn't exist.
 // defaultSyncFormats is what NewSyncer writes when no formats are
 // passed explicitly. Markdown is DELIBERATELY EXCLUDED — per the
 // triple-mirror strategy in CLAUDE.md, timeline.md is the SOURCE of
@@ -62,6 +59,8 @@ type Syncer struct {
 // explicitly; the encoder is still functional. Just not by default.
 var defaultSyncFormats = []Format{FormatJSON, FormatYAML}
 
+// NewSyncer creates a Syncer that writes to dir, which it creates if needed,
+// in the given formats, or in defaultSyncFormats when there are none.
 func NewSyncer(dir string, formats ...Format) (*Syncer, error) {
 	if dir == "" {
 		return nil, ErrEmptyDirectory
@@ -103,7 +102,7 @@ func (s *Syncer) Sync(tl *timeline.Timeline) *SyncResult {
 			continue
 		}
 
-		if err := os.WriteFile(path, data, 0640); err != nil { // #nosec G306 -- 0640 — group-readable only, no world access
+		if err := replaceFile(path, data); err != nil {
 			result.Errors = append(result.Errors, fmt.Errorf("write %s: %w", path, err))
 			continue
 		}
@@ -112,6 +111,23 @@ func (s *Syncer) Sync(tl *timeline.Timeline) *SyncResult {
 	}
 
 	return result
+}
+
+// replaceFile puts data in path's place, 0640: a reader never sees half a
+// mirror, and a write that fails leaves the old one.
+func replaceFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Chmod(0o640), tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name()) // the write's error is the one returned
+	}
+	return err
 }
 
 // Encode serializes a Timeline to the given format.

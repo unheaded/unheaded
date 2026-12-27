@@ -10,8 +10,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -262,6 +264,9 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 			status := extractStatus(line)
 			if status != "" {
 				if currentMilestone != nil && currentMilestone.Status == "pending" {
+					if status == "planned" { // a phase's word for it; Milestone.Validate refuses it
+						status = "pending"
+					}
 					currentMilestone.Status = status
 				} else if currentPhase != nil && !phaseStatusFromHeader && currentPhase.Status == "planned" {
 					// Only infer a phase status from body text when the header did
@@ -296,8 +301,7 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 		// Parse Progress. An explicit "Progress: N%" declaration wins and cannot
 		// be overwritten by a percentage mentioned later in the same section.
 		if declMatch := progressDeclRe.FindStringSubmatch(line); declMatch != nil {
-			progress := 0
-			_, _ = fmt.Sscanf(declMatch[1], "%d", &progress)
+			progress := min(percent(declMatch[1]), 100)
 			if currentMilestone != nil {
 				currentMilestone.Progress = progress
 				milestoneProgressDeclared = true
@@ -305,9 +309,10 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 				currentPhase.Progress = progress
 				phaseProgressDeclared = true
 			}
-		} else if progressMatch := progressRe.FindStringSubmatch(line); progressMatch != nil {
-			progress := 0
-			_, _ = fmt.Sscanf(progressMatch[1], "%d", &progress)
+		} else if progressMatch := progressRe.FindStringSubmatch(line); progressMatch != nil && percent(progressMatch[1]) <= 100 {
+			// "300% faster" is no progress, and one such line would have
+			// Validate refuse the whole timeline.
+			progress := percent(progressMatch[1])
 			if currentMilestone != nil {
 				if !milestoneProgressDeclared {
 					currentMilestone.Progress = progress
@@ -427,6 +432,15 @@ var (
 	statusWordBlockedRe  = regexp.MustCompile(`(?i)\bBLOCK(?:ED)?\b`)
 )
 
+// percent reads a run of digits; one too long for an int is over any limit.
+func percent(digits string) int {
+	n, err := strconv.Atoi(digits)
+	if err != nil {
+		return math.MaxInt
+	}
+	return n
+}
+
 // extractStatus extracts status from line content
 func extractStatus(line string) string {
 	if statusCompleteRe.MatchString(line) {
@@ -517,7 +531,9 @@ func (w *FileWatcher) HasChanged() (bool, error) {
 		return false, fmt.Errorf("stat file: %w", err)
 	}
 
-	if info.ModTime().After(w.lastModTime) {
+	// Another time, not a later one: a copy that keeps its times, or a
+	// restored file, is older than the one it replaces.
+	if !info.ModTime().Equal(w.lastModTime) {
 		w.lastModTime = info.ModTime()
 		return true, nil
 	}
