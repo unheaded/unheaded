@@ -170,12 +170,16 @@ func snapshotTree(t *testing.T, root string) string {
 }
 
 // normaliseCalls drops the script's logger line (the journal replaced it)
-// and the precheck's temp file name, which differs by design.
+// and the precheck's temp file name, which differs by design, and the
+// executor's questions about a unit's state, which change nothing.
 func normaliseCalls(log string) string {
 	var keep []string
 	for _, l := range strings.Split(strings.TrimSpace(log), "\n") {
 		if strings.HasPrefix(l, "visudo -cf ") {
 			l = "visudo -cf <temp copy>"
+		}
+		if strings.HasPrefix(l, "systemctl is-") {
+			continue
 		}
 		if l != "" && !strings.HasPrefix(l, "logger ") {
 			keep = append(keep, l)

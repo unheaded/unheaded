@@ -157,8 +157,11 @@ type undoStep struct {
 	// restore, remove, rmdir, chmod, run, and reload: a fix's reload or
 	// restart, replayed after every other step so the restored files are
 	// what gets reloaded (records written before reload existed say run).
-	Op     string   `json:"op"`
-	Path   string   `json:"path,omitempty"`
+	Op   string `json:"op"`
+	Path string `json:"path,omitempty"`
+	// Tree is the directory a chmod must not leave (chmodUnder); without it,
+	// the path's own directory.
+	Tree   string   `json:"tree,omitempty"`
 	Backup string   `json:"backup,omitempty"`
 	Mode   uint32   `json:"mode,omitempty"`
 	UID    int      `json:"uid"`
@@ -257,6 +260,25 @@ func noSymlink(path string, fi fs.FileInfo) error {
 		return fmt.Errorf("%w: %s is a symlink; not following it", ErrRefused, path)
 	}
 	return nil
+}
+
+// chmodUnder sets path's mode without following a link out of tree (path's
+// own directory when tree is empty). Services write in directories of their
+// own under /var/log, and could put a link to a file of root's where a log
+// was between the look and the chmod, or between apply and undo.
+func chmodUnder(tree, path string, mode os.FileMode) error {
+	if tree == "" {
+		tree = filepath.Dir(path)
+	}
+	rel, err := filepath.Rel(tree, path)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(tree)
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.Chmod(rel, mode), root.Close())
 }
 
 // backup records p's current state (content, mode, owner, or absence).
@@ -564,8 +586,12 @@ func (r *applyRun) apply(ctx context.Context, a remediation.Action) error {
 	case a.Divert != "":
 		return r.applyDivert(ctx, a.Divert)
 	case a.Package != nil:
-		if err := r.record(undoStep{Op: "run", Argv: []string{e.o.Cmd.Apt, "remove", "-y", a.Package.Name}}); err != nil {
-			return err
+		// Undo takes away only what this apply brought: a host that had
+		// auditd before must have it after a refused fix.
+		if query(ctx, e.o.Cmd.DpkgQuery, "-W", "-f=${db:Status-Status}", a.Package.Name) != "installed" {
+			if err := r.record(undoStep{Op: "run", Argv: []string{e.o.Cmd.Apt, "remove", "-y", a.Package.Name}}); err != nil {
+				return err
+			}
 		}
 		e.printf("  installing %s\n", a.Package.Name)
 		return runCmd(ctx, e.aptInstall(a.Package), "DEBIAN_FRONTEND=noninteractive")
@@ -721,6 +747,7 @@ func (r *applyRun) applyCeiling(name string) error {
 	if err != nil {
 		return err
 	}
+	tree := e.path(remediation.Ceilings[name].Root)
 	for _, o := range over {
 		full := e.path(o.path)
 		fi, err := os.Lstat(full)
@@ -734,11 +761,11 @@ func (r *applyRun) applyCeiling(name string) error {
 			continue // replaced by something else since the walk: not ours to touch
 		}
 		// The special bits are restored too: os.Chmod takes them as flags.
-		if err := r.record(undoStep{Op: "chmod", Path: full, Mode: uint32(fi.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)), UID: -1, GID: -1}); err != nil {
+		if err := r.record(undoStep{Op: "chmod", Path: full, Tree: tree, Mode: uint32(fi.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)), UID: -1, GID: -1}); err != nil {
 			return err
 		}
 		// 0777 of the ceiling at most, so setuid, setgid and sticky go too.
-		if err := os.Chmod(full, os.FileMode(unixMode(fi)&o.max&0o777)); err != nil {
+		if err := chmodUnder(tree, full, os.FileMode(unixMode(fi)&o.max&0o777)); err != nil {
 			return err
 		}
 		e.printf("  %s: %04o to %04o\n", o.path, o.mode, o.mode&o.max)
@@ -778,7 +805,7 @@ func (r *applyRun) applyMode(ma *remediation.ModeAction) error {
 		if err := r.record(undoStep{Op: "chmod", Path: full, Mode: uint32(fi.Mode().Perm()), UID: ou, GID: og}); err != nil {
 			return err
 		}
-		if err := os.Chmod(full, os.FileMode(perm)); err != nil {
+		if err := chmodUnder("", full, os.FileMode(perm)); err != nil {
 			return err
 		}
 		if err := os.Lchown(full, uid, gid); err != nil && (!e.o.AllowNonRoot || !errors.Is(err, fs.ErrPermission)) {
@@ -794,8 +821,25 @@ func (r *applyRun) applyMode(ma *remediation.ModeAction) error {
 // guess at its undo.
 func (r *applyRun) applyService(ctx context.Context, s *remediation.ServiceAction) error {
 	e := r.e
+	// Undo puts back the state the unit had, not the opposite of the action:
+	// a unit that ran before must run after a refused fix. A state systemctl
+	// does not name counts as changed by the action.
+	enabled := query(ctx, e.o.Cmd.Systemctl, "is-enabled", s.Name)
+	active := query(ctx, e.o.Cmd.Systemctl, "is-active", s.Name)
+	undo := func(argv ...string) error {
+		return r.record(undoStep{Op: "run", Argv: append([]string{e.o.Cmd.Systemctl}, append(argv, s.Name)...)})
+	}
 	if enables(s) {
-		if err := r.record(undoStep{Op: "run", Argv: []string{e.o.Cmd.Systemctl, "disable", "--now", s.Name}}); err != nil {
+		var err error
+		switch on, runs := enabled == "enabled", active == "active"; {
+		case !on && !runs:
+			err = undo("disable", "--now")
+		case !on:
+			err = undo("disable")
+		case !runs:
+			err = undo("stop")
+		}
+		if err != nil {
 			return err
 		}
 		if err := runCmd(ctx, []string{e.o.Cmd.Systemctl, "enable", "--now", s.Name}); err != nil {
@@ -808,7 +852,16 @@ func (r *applyRun) applyService(ctx context.Context, s *remediation.ServiceActio
 		return fmt.Errorf("%w: service %s: only disable/stop, mask, and enable with start are supported", ErrRefused, s.Name)
 	}
 	if s.Enabled != nil || s.Active != nil {
-		if err := r.record(undoStep{Op: "run", Argv: []string{e.o.Cmd.Systemctl, "enable", "--now", s.Name}}); err != nil {
+		var err error
+		switch off, stopped := enabled == "disabled" || enabled == "masked", active == "inactive" || active == "failed"; {
+		case !off && !stopped:
+			err = undo("enable", "--now")
+		case !off:
+			err = undo("enable")
+		case !stopped:
+			err = undo("start")
+		}
+		if err != nil {
 			return err
 		}
 		if err := runCmd(ctx, []string{e.o.Cmd.Systemctl, "disable", "--now", s.Name}); err != nil {
@@ -816,8 +869,10 @@ func (r *applyRun) applyService(ctx context.Context, s *remediation.ServiceActio
 		}
 	}
 	if s.Masked != nil {
-		if err := r.record(undoStep{Op: "run", Argv: []string{e.o.Cmd.Systemctl, "unmask", s.Name}}); err != nil {
-			return err
+		if enabled != "masked" {
+			if err := undo("unmask"); err != nil {
+				return err
+			}
 		}
 		if err := runCmd(ctx, []string{e.o.Cmd.Systemctl, "mask", s.Name}); err != nil {
 			return err
@@ -876,21 +931,24 @@ func (r *applyRun) validate(ctx context.Context, v string) error {
 		}
 		return nil
 	}
-	var argv []string
-	if v == remediation.ValidateAideConfig {
-		// Parses the config and reads nothing else: no database, no tree.
-		argv = []string{e.o.Cmd.Aide, "--config=" + e.path(aideConfig), "--config-check"}
-	} else {
-		var err error
-		if argv, err = e.o.Cmd.argv(v); err != nil {
-			return err
-		}
+	argv, err := e.validateArgv(v)
+	if err != nil {
+		return err
 	}
 	if err := runCmd(ctx, argv); err != nil {
 		return fmt.Errorf("%w: %s failed: %v", ErrRefused, v, err)
 	}
 	e.printf("  %s: ok\n", v)
 	return nil
+}
+
+// validateArgv is the argv of an allowlisted validation that is a command.
+func (e *Executor) validateArgv(v string) ([]string, error) {
+	if v == remediation.ValidateAideConfig {
+		// Parses the config and reads nothing else: no database, no tree.
+		return []string{e.o.Cmd.Aide, "--config=" + e.path(aideConfig), "--config-check"}, nil
+	}
+	return e.o.Cmd.argv(v)
 }
 
 func runCmd(ctx context.Context, argv []string, env ...string) error {
@@ -986,7 +1044,7 @@ func runUndo(ctx context.Context, steps []undoStep, out io.Writer, allowNonRoot 
 				err = nil
 			}
 		case "chmod":
-			if err = os.Chmod(s.Path, os.FileMode(s.Mode)); err == nil && s.UID >= 0 {
+			if err = chmodUnder(s.Tree, s.Path, os.FileMode(s.Mode)); err == nil && s.UID >= 0 {
 				if cerr := os.Lchown(s.Path, s.UID, s.GID); cerr != nil && (!allowNonRoot || !errors.Is(cerr, fs.ErrPermission)) {
 					err = cerr
 				}

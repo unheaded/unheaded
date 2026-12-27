@@ -22,7 +22,7 @@ import (
 // Check reports how the host differs from what applying fix would leave,
 // one line per difference, and changes nothing. It reads files, modes and
 // owners, and asks dpkg-query, systemctl and the kernel's AppArmor list
-// about packages, units and profiles. A run action (a reload) leaves no
+// about packages, diversions, units and profiles. A run action (a reload) leaves no
 // state to compare and is not checked; validations are (sshd -t, visudo -c
 // and the auditd halt rule only read).
 func (e *Executor) Check(ctx context.Context, fix remediation.Fix) ([]string, error) {
@@ -108,6 +108,14 @@ func (e *Executor) Check(ctx context.Context, fix remediation.Fix) ([]string, er
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				return nil, err
 			}
+		case a.Divert != "":
+			out, err := runOut(ctx, []string{e.o.Cmd.DpkgDivert, "--listpackage", a.Divert})
+			if err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(string(out)) == "" {
+				add("%s: not diverted", a.Divert)
+			}
 		case a.Package != nil:
 			out := query(ctx, e.o.Cmd.DpkgQuery, "-W", "-f=${db:Status-Status}", a.Package.Name)
 			if out != "installed" {
@@ -128,7 +136,7 @@ func (e *Executor) Check(ctx context.Context, fix remediation.Fix) ([]string, er
 				add("auditd.conf halts the host on a full or failing disk")
 			}
 		case a.Validate != "":
-			argv, err := e.o.Cmd.argv(a.Validate)
+			argv, err := e.validateArgv(a.Validate)
 			if err != nil {
 				return nil, err
 			}

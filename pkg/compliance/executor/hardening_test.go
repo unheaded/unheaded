@@ -203,8 +203,111 @@ func TestEnableTimerAndUndo(t *testing.T) {
 	if err := Undo(context.Background(), dir, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.TrimSpace(e.callLog()), "systemctl enable --now dailyaidecheck.timer\nsystemctl disable --now dailyaidecheck.timer"; got != want {
+	if got, want := strings.TrimSpace(e.callLog()), "systemctl is-enabled dailyaidecheck.timer\nsystemctl is-active dailyaidecheck.timer\nsystemctl enable --now dailyaidecheck.timer\nsystemctl disable --now dailyaidecheck.timer"; got != want {
 		t.Errorf("calls:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Undo is the state before, not the opposite of the action: a refused fix
+// once removed a package, or stopped a unit, that the host had all along.
+func TestUndoKeepsWhatWasThereBefore(t *testing.T) {
+	const pkgq = "-W -f=${db:Status-Status} auditd"
+	on := &remediation.ServiceAction{Name: "x.timer", Enabled: yes(), Active: yes()}
+	off := &remediation.ServiceAction{Name: "x.timer", Enabled: no(), Active: no(), Masked: yes()}
+	pkg := remediation.Action{Package: &remediation.PackageAction{Name: "auditd"}}
+	for _, c := range []struct {
+		name            string
+		a               remediation.Action
+		enabled, active string
+		want            string
+	}{
+		{"package there", pkg, "", "", ""},
+		{"on, was on", remediation.Action{Service: on}, "enabled", "active", ""},
+		{"on, was enabled only", remediation.Action{Service: on}, "enabled", "inactive", "systemctl stop x.timer"},
+		{"on, ran only", remediation.Action{Service: on}, "disabled", "active", "systemctl disable x.timer"},
+		{"off, was off", remediation.Action{Service: off}, "disabled", "inactive", "systemctl unmask x.timer"},
+		{"off, was masked", remediation.Action{Service: off}, "masked", "inactive", ""},
+		{"off, was enabled only", remediation.Action{Service: off}, "enabled", "failed", "systemctl unmask x.timer\nsystemctl enable x.timer"},
+		{"off, ran only", remediation.Action{Service: off}, "disabled", "active", "systemctl unmask x.timer\nsystemctl start x.timer"},
+		{"off, was on", remediation.Action{Service: off}, "enabled", "active", "systemctl unmask x.timer\nsystemctl enable --now x.timer"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.answer("dpkg-query", pkgq, "installed")
+			e.answer("systemctl", "is-enabled x.timer", c.enabled)
+			e.answer("systemctl", "is-active x.timer", c.active)
+			dir, err := e.executor("west").Apply(context.Background(), inline(t, "u", c.a))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(e.calls, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := Undo(context.Background(), dir, nil, true); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.TrimSpace(e.callLog()); got != c.want {
+				t.Errorf("undo calls:\n%s\nwant:\n%s", got, c.want)
+			}
+		})
+	}
+}
+
+// Between apply and undo a service swaps its log, or the directory it is
+// in, for a link: undo must not change the mode of what the link names.
+func TestUndoModeDoesNotFollowALink(t *testing.T) {
+	for _, swapDir := range []bool{false, true} {
+		e := newEnv(t)
+		e.write("/etc/secret.log", "s\n", 0o600)
+		if err := os.MkdirAll(e.root+"/var/log/svc/d", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		e.write("/var/log/svc/d/secret.log", "", 0o666)
+		dir, err := e.executor("west").Apply(context.Background(), inline(t, "m", remediation.Action{Mode: &remediation.ModeAction{Ceiling: "var-log"}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		from, to := e.root+"/var/log/svc/d", e.root+"/etc"
+		if !swapDir {
+			from, to = from+"/secret.log", to+"/secret.log"
+		}
+		if err := errors.Join(os.RemoveAll(from), os.Symlink(to, from)); err != nil {
+			t.Fatal(err)
+		}
+		if err := Undo(context.Background(), dir, nil, true); err == nil {
+			t.Errorf("swapDir=%v: undo through a link was no error", swapDir)
+		}
+		if fi, err := os.Stat(e.root + "/etc/secret.log"); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("swapDir=%v: undo changed the link's target to %v (%v)", swapDir, fi.Mode(), err)
+		}
+	}
+}
+
+// Check once ignored a divert, so a fix whose diversion was gone was "in
+// place", and refused the aide validation as not allowlisted, so the one
+// shipped fix that has it could not be checked at all.
+func TestCheckDivertAndAideValidation(t *testing.T) {
+	e := newEnv(t)
+	x := e.executor("west")
+	d := inline(t, "d", remediation.Action{Divert: "/etc/cron.daily/aide"})
+	if devs, err := x.Check(context.Background(), d); err != nil || len(devs) != 1 {
+		t.Errorf("not diverted: %v %v", devs, err)
+	}
+	e.answer("dpkg-divert", "--listpackage /etc/cron.daily/aide", "LOCAL")
+	if devs, err := x.Check(context.Background(), d); err != nil || len(devs) != 0 {
+		t.Errorf("diverted: %v %v", devs, err)
+	}
+	v := inline(t, "v", remediation.Action{Validate: remediation.ValidateAideConfig})
+	if devs, err := x.Check(context.Background(), v); err != nil || len(devs) != 0 {
+		t.Errorf("a config that parses: %v %v", devs, err)
+	}
+	e.failing("aide")
+	if devs, err := x.Check(context.Background(), v); err != nil || len(devs) != 1 {
+		t.Errorf("a config that does not parse: %v %v", devs, err)
+	}
+	e.failing("dpkg-divert")
+	if _, err := x.Check(context.Background(), d); err == nil {
+		t.Error("a failing dpkg-divert was not an error")
 	}
 }
 
@@ -333,14 +436,19 @@ func TestAideInstallAppliesQuietlyAndUndoes(t *testing.T) {
 	}
 	conf := e.root + "/etc/aide/aide-unheaded.conf"
 	want := strings.Join([]string{
+		"dpkg-query -W -f=${db:Status-Status} aide",
 		"apt-get install -y -q --no-install-recommends aide",
 		"systemctl daemon-reload",
+		"systemctl is-enabled dailyaidecheck.timer",
+		"systemctl is-active dailyaidecheck.timer",
 		"systemctl mask dailyaidecheck.timer",
 		"dpkg-divert --listpackage /etc/cron.daily/dailyaidecheck",
 		"dpkg-divert --local --rename --add /etc/cron.daily/dailyaidecheck",
 		"dpkg-divert --listpackage /etc/cron.daily/aide",
 		"dpkg-divert --local --rename --add /etc/cron.daily/aide",
 		"aide --config=" + conf + " --config-check",
+		"systemctl is-enabled unheaded-aide-check.timer",
+		"systemctl is-active unheaded-aide-check.timer",
 		"systemctl enable --now unheaded-aide-check.timer",
 	}, "\n")
 	if got := strings.TrimSpace(e.callLog()); got != want {
