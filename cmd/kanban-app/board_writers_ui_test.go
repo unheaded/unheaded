@@ -22,6 +22,18 @@ func TestPageUnderOtherWriters(t *testing.T) {
 	}
 }
 
+// TestStreamClient runs testdata/stream.cjs under node: the page says when its
+// stream is gone, and comes back by itself however long the server was away.
+func TestStreamClient(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	if out, err := exec.Command(node, "testdata/stream.cjs", "static/js").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // Every id the page's scripts need for a notice is in the page.
 func TestPageHasItsNotices(t *testing.T) {
 	page, err := staticFiles.ReadFile("static/index.html")

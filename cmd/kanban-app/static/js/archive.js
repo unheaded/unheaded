@@ -110,8 +110,13 @@
                 var title = document.createElement('span');
                 title.className = 'archive-item-title';
                 title.textContent = t.title;
+                title.tabIndex = 0;
+                title.role = 'button';
                 title.addEventListener('click', function() {
                     if (window.App) App.openDetailModal(t);
+                });
+                title.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' && window.App) App.openDetailModal(t);
                 });
                 info.appendChild(title);
 
@@ -146,7 +151,11 @@
                     var restoreBtn = document.createElement('button');
                     restoreBtn.className = 'archive-restore-btn';
                     restoreBtn.textContent = 'Restore';
-                    restoreBtn.addEventListener('click', function() { restoreTask(t.id, t.updated_at); });
+                    restoreBtn.addEventListener('click', async function() {
+                        restoreBtn.disabled = true; // one restore, not one a press
+                        await restoreTask(t.id, t.updated_at);
+                        restoreBtn.disabled = false;
+                    });
                     actions.appendChild(restoreBtn);
                 }
 

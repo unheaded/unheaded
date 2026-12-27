@@ -383,9 +383,9 @@ const App = (function() {
                 if (previousConnectionState === WebSocketClient.ConnectionState.RECONNECTING ||
                     previousConnectionState === WebSocketClient.ConnectionState.DISCONNECTED ||
                     previousConnectionState === WebSocketClient.ConnectionState.ERROR) {
+                    // The board is read again when the stream sends its cards
+                    // (tasks.loaded, setupWebSocket).
                     Board.showToast('success', 'Reconnected', 'Connection restored');
-                    // Refresh tasks to sync any missed updates
-                    Board.loadTasks();
                 }
                 break;
             case WebSocketClient.ConnectionState.CONNECTING:

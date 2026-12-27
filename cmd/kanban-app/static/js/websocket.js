@@ -15,7 +15,7 @@ const WebSocketClient = (function() {
         reconnectInterval: 2000,      // Initial reconnect delay
         maxReconnectInterval: 30000,  // Maximum reconnect delay
         reconnectDecay: 1.5,          // Exponential backoff multiplier
-        maxReconnectAttempts: 10,     // Maximum reconnection attempts (0 = infinite)
+        maxReconnectAttempts: 0,      // Maximum reconnection attempts (0 = infinite: a board left open comes back by itself)
         heartbeatInterval: 30000,     // Heartbeat ping interval
         heartbeatTimeout: 10000       // Heartbeat response timeout
     };
@@ -249,6 +249,10 @@ const WebSocketClient = (function() {
                     if (!isManuallyClosed) {
                         scheduleReconnect();
                     }
+                } else if (!isManuallyClosed) {
+                    // The browser tries again by itself. Until it is through,
+                    // the page is not connected and must not say so.
+                    updateState(ConnectionState.RECONNECTING);
                 }
             };
 
@@ -391,6 +395,9 @@ const WebSocketClient = (function() {
 
         console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${reconnectAttempts + 1})`);
 
+        // One try at a time: a failed one reports itself twice (the socket
+        // closes, the stream closes).
+        clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(() => {
             reconnectAttempts++;
             connect().catch(() => {

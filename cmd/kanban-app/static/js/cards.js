@@ -200,7 +200,7 @@ const Cards = (function() {
         // Build type badge HTML if type is available
         let typeBadge = '';
         if (task.type) {
-            typeBadge = `<span class="type-badge type-${task.type}">${escapeHtml(task.type)}</span>`;
+            typeBadge = `<span class="type-badge type-${escapeHtml(task.type).replace(/[^\w-]/g, '-')}">${escapeHtml(task.type)}</span>`;
         }
 
         // Build review actions HTML if card is in review column
@@ -246,7 +246,7 @@ const Cards = (function() {
             <div class="card-meta">
                 ${task.assignee ? `
                     <div class="meta-item">
-                        <span class="assignee-avatar">${getInitials(task.assignee)}</span>
+                        <span class="assignee-avatar">${escapeHtml(getInitials(task.assignee))}</span>
                         <span class="assignee-name">${escapeHtml(task.assignee)}</span>
                     </div>
                 ` : ''}
@@ -338,6 +338,8 @@ const Cards = (function() {
 
         // Keyboard navigation
         card.addEventListener('keydown', (e) => {
+            // A key on one of the card's own buttons is that button's.
+            if (e.target !== card) return;
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 window.dispatchEvent(new CustomEvent('task:view', {

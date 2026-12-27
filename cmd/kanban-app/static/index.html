@@ -27,7 +27,7 @@
                 </nav>
             </div>
             <div class="header-right">
-                <div class="connection-status" id="connectionStatus">
+                <div class="connection-status" id="connectionStatus" role="status">
                     <span class="status-dot"></span>
                     <span class="status-text">Connecting...</span>
                 </div>
@@ -65,7 +65,7 @@
         <div class="board-toolbar" id="boardToolbar">
             <div class="toolbar-left">
                 <div class="toolbar-group">
-                    <label class="toolbar-label">Sort</label>
+                    <label class="toolbar-label" for="sortSelect">Sort</label>
                     <select class="toolbar-select" id="sortSelect">
                         <option value="priority">Priority</option>
                         <option value="progress">Progress</option>
@@ -80,7 +80,7 @@
                     </select>
                 </div>
                 <div class="toolbar-group">
-                    <label class="toolbar-label">Type</label>
+                    <label class="toolbar-label" for="typeFilter">Type</label>
                     <select class="toolbar-select" id="typeFilter">
                         <option value="">All Types</option>
                         <option value="milestone">Milestone</option>
@@ -94,7 +94,7 @@
                     </select>
                 </div>
                 <div class="toolbar-group">
-                    <label class="toolbar-label">Owner</label>
+                    <label class="toolbar-label" for="ownerFilter">Owner</label>
                     <select class="toolbar-select" id="ownerFilter">
                         <option value="">All Owners</option>
                         <option value="Architect">Architect</option>
@@ -107,7 +107,7 @@
             </div>
             <div class="toolbar-right">
                 <div class="toolbar-group">
-                    <input type="text" class="toolbar-search" id="searchInput"
+                    <input type="text" class="toolbar-search" id="searchInput" aria-label="Search cards"
                            placeholder="Search cards..." autocomplete="off">
                 </div>
                 <button class="btn btn-secondary btn-archive" id="archiveViewBtn">Archive</button>
@@ -119,7 +119,7 @@
                     </svg>
                     Clear
                 </button>
-                <span class="toolbar-count" id="taskCount">0 tasks</span>
+                <span class="toolbar-count" id="taskCount"></span>
             </div>
         </div>
 
@@ -130,7 +130,7 @@
                 <div class="column" data-status="backlog">
                     <div class="column-header">
                         <h2 class="column-title">Backlog</h2>
-                        <span class="column-count" data-count="0">0</span>
+                        <span class="column-count" data-count="0">-</span>
                     </div>
                     <div class="column-content" data-status="backlog">
                         <!-- Cards will be rendered here -->
@@ -141,7 +141,7 @@
                 <div class="column" data-status="in_progress">
                     <div class="column-header">
                         <h2 class="column-title">In Progress</h2>
-                        <span class="column-count" data-count="0">0</span>
+                        <span class="column-count" data-count="0">-</span>
                     </div>
                     <div class="column-content" data-status="in_progress">
                         <!-- Cards will be rendered here -->
@@ -152,7 +152,7 @@
                 <div class="column" data-status="review">
                     <div class="column-header">
                         <h2 class="column-title">Review</h2>
-                        <span class="column-count" data-count="0">0</span>
+                        <span class="column-count" data-count="0">-</span>
                     </div>
                     <div class="column-content" data-status="review">
                         <!-- Cards will be rendered here -->
@@ -163,7 +163,7 @@
                 <div class="column" data-status="done">
                     <div class="column-header">
                         <h2 class="column-title">Done</h2>
-                        <span class="column-count" data-count="0">0</span>
+                        <span class="column-count" data-count="0">-</span>
                     </div>
                     <div class="column-content" data-status="done">
                         <!-- Cards will be rendered here -->
@@ -174,17 +174,17 @@
 
         <!-- Create/Edit Task Modal -->
         <div class="modal-overlay" id="taskModal">
-            <div class="modal">
+            <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
                 <div class="modal-header">
                     <h2 class="modal-title" id="modalTitle">New Task</h2>
-                    <button class="modal-close" id="modalClose">&times;</button>
+                    <button type="button" class="modal-close" id="modalClose" aria-label="Close">&times;</button>
                 </div>
                 <form class="modal-form" id="taskForm">
                     <input type="hidden" id="taskId" value="">
 
                     <!-- GUID display (read-only, shown in edit mode) -->
                     <div class="form-group" id="guidGroup" hidden>
-                        <label class="edit-guid-label">GUID</label>
+                        <label class="edit-guid-label" for="taskGuid">GUID</label>
                         <input type="text" id="taskGuid" readonly class="edit-guid-input"
                                title="Click to select, Ctrl+C to copy">
                     </div>
@@ -253,13 +253,13 @@
 
         <!-- Task Detail Modal -->
         <div class="modal-overlay" id="taskDetailModal">
-            <div class="modal modal-large">
+            <div class="modal modal-large" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
                 <div class="modal-header">
                     <div class="modal-header-content">
                         <span class="priority-badge" id="detailPriority">P2</span>
                         <h2 class="modal-title" id="detailTitle">Task Title</h2>
                     </div>
-                    <button class="modal-close" id="detailClose">&times;</button>
+                    <button type="button" class="modal-close" id="detailClose" aria-label="Close">&times;</button>
                 </div>
                 <div class="modal-body">
                     <p class="form-notice" id="detailNotice" role="status" hidden>
@@ -269,7 +269,7 @@
                     <!-- GUID (click to select, easy copy) -->
                     <div class="detail-guid-row" id="detailGuidRow">
                         <span class="detail-guid-label">GUID</span>
-                        <input type="text" id="detailGuid" readonly class="detail-guid-input"
+                        <input type="text" id="detailGuid" aria-label="GUID" readonly class="detail-guid-input"
                                title="Click to select, Ctrl+C to copy">
                     </div>
                     <div class="detail-section">
@@ -332,10 +332,10 @@
 
         <!-- Delete Confirmation Modal -->
         <div class="modal-overlay" id="deleteModal">
-            <div class="modal modal-small">
+            <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
                 <div class="modal-header">
-                    <h2 class="modal-title">Confirm Delete</h2>
-                    <button class="modal-close" id="deleteClose">&times;</button>
+                    <h2 class="modal-title" id="deleteTitle">Confirm Delete</h2>
+                    <button type="button" class="modal-close" id="deleteClose" aria-label="Close">&times;</button>
                 </div>
                 <div class="modal-body">
                     <p class="delete-warning">Delete this task? It stays under Archive, Deleted, and can be restored from there.</p>
@@ -350,7 +350,7 @@
         </div>
 
         <!-- Toast Notifications -->
-        <div class="toast-container" id="toastContainer">
+        <div class="toast-container" id="toastContainer" role="status">
             <!-- Toast notifications will be rendered here -->
         </div>
 

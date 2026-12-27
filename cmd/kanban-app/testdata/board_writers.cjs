@@ -584,6 +584,63 @@ tests['the answer to a save does not hide a later change the stream brought firs
     assert.equal(p.Board.getTask('a').status, 'done');
 };
 
+tests['a new card whose answer was lost is there, once'] = async () => {
+    const p = await page();
+    await p.start();
+    await p.el('newTaskBtn').fire('click');
+    p.el('taskTitle').value = 'typed once';
+    p.server.other = u => {
+        const now = p.server.cards.get(u.pathname.split('/').pop());
+        return now ? p.server.json(200, now) : p.server.json(200, { tasks: [] });
+    };
+    let tries = 0;
+    p.server.answer = (method, u, body) => {
+        if (tries++ === 0) { p.server.cards.set(body.id, { ...body, updated_at: 'v1' }); throw new Error('connection reset'); }
+        return p.server.json(409, null); // http.Error: "task already exists"
+    };
+    await p.save();
+    assert.equal(tries, 2);
+    assert.ok(!p.el('taskModal').classList.contains('active'), 'saved, and closed: nobody types it again');
+    assert.equal(p.Board.getAllTasks().filter(t => t.title === 'typed once').length, 1);
+    assert.ok(!p.toasts.join().includes('Not saved'));
+};
+
+tests["a card's own buttons work from the keyboard"] = async () => {
+    const p = await page();
+    await p.start();
+    const made = p.win.Cards.createCard(card('a', { type: '"><img src=x>', owner: '<b' }));
+    let viewed = 0, stopped = 0;
+    p.win.addEventListener('task:view', () => viewed++);
+    const key = target => made.on.keydown[0]({ key: 'Enter', target, preventDefault() { stopped++; } });
+    key(new Element());
+    assert.deepEqual([viewed, stopped], [0, 0], 'Enter on Edit is Edit, not the card');
+    key(made);
+    assert.deepEqual([viewed, stopped], [1, 1]);
+    assert.ok(!made.innerHTML.includes('<B'), 'initials are text too');
+    assert.match(made.innerHTML, /class="type-badge type-[\w-]*">/, 'a type is text, not markup');
+};
+
+tests['"Hand to Zhen" without an answer says so, and can be pressed again'] = async () => {
+    const zhen = { ...card('a', { owner: 'zhen' }), zhen_module: true, card_sha256: 's', zhen_opt_in: null };
+    const p = await page();
+    p.server.other = () => p.server.json(200, zhen);
+    await p.start();
+    p.win.dispatchEvent({ type: 'task:view', detail: { task: zhen } });
+    await p.tick();
+    const button = p.el('detailZhenOptInButton');
+    for (const [answer, want] of [[() => { throw new Error('gone'); }, /No answer/], [() => p.server.json(503, {}), /Not done \(503\)/], [() => p.server.json(403, {}), /operator login/]]) {
+        p.server.answer = answer;
+        await button.onclick();
+        assert.match(p.el('detailZhenOptIn').textContent, want);
+        assert.ok(!button.disabled);
+    }
+    // Handed over, and the card cannot be read again: "Not handed" is no longer so.
+    p.server.answer = () => p.server.json(200, {});
+    p.server.other = () => p.server.json(503, {});
+    await button.onclick();
+    assert.match(p.el('detailZhenOptIn').textContent, /^Done\./);
+};
+
 (async () => {
     let failed = 0;
     for (const [name, f] of Object.entries(tests)) {

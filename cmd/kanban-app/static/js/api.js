@@ -202,8 +202,16 @@ const API = (function() {
                 progress: parseInt(taskData.progress, 10) || 0
             };
 
-            const result = await request('POST', '/tasks', { body: payload });
-            return result?.task || result;
+            try {
+                const result = await request('POST', '/tasks', { body: payload });
+                return result?.task || result;
+            } catch (error) {
+                // The answer to a create can get lost after the create: the
+                // second try then finds the id, made here a moment ago, taken
+                // by us. Said to have failed, it was typed again.
+                if (error.status === 409 && !taskData.id) return this.getById(id);
+                throw error;
+            }
         },
 
         /**
