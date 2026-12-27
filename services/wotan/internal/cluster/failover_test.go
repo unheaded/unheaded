@@ -5,6 +5,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -36,15 +37,38 @@ func TestFailoverStateMachine(t *testing.T) {
 		t.Fatal("should not be able to promote from primary state")
 	}
 
-	// Demote: cooldown only applies to promote, so demotion from primary is
-	// always allowed and we don't assert on the err either way.
-	_ = fm.DemoteToReader(context.Background())
+	// The cooldown holds back a promotion only.
+	if err := fm.DemoteToReader(context.Background()); err != nil {
+		t.Fatalf("demote: %v", err)
+	}
+	if fm.State() != StateStandby || fm.IsWritable() {
+		t.Fatalf("after demotion: %s, writable %v", fm.State(), fm.IsWritable())
+	}
+}
+
+// A node whose promotion or demotion fails stays what it was.
+func TestFailover_AFailedChangeChangesNothing(t *testing.T) {
+	fm := NewFailoverManager(Config{Mode: ModeCluster, Role: RoleStandby, NodeID: "east", PeerAddr: "west:18002", ReplicationPort: 18002})
+	fail := errors.New("no")
+	hook := func(context.Context) error { return fail }
+	fm.OnPromote = hook
+	if err := fm.PromoteToWriter(t.Context()); !errors.Is(err, fail) || fm.State() != StateStandby || fm.IsWritable() {
+		t.Fatalf("failed promotion: %v, state %s", err, fm.State())
+	}
+	fm.OnPromote = nil
+	if err := fm.PromoteToWriter(t.Context()); err != nil {
+		t.Fatalf("a failed promotion started the cooldown: %v", err)
+	}
+	fm.OnDemote = hook
+	if err := fm.DemoteToReader(t.Context()); !errors.Is(err, fail) || fm.State() != StatePrimary {
+		t.Fatalf("failed demotion: %v, state %s", err, fm.State())
+	}
 }
 
 func TestFailoverCooldown(t *testing.T) {
 	cfg := Config{Mode: ModeCluster, Role: RoleStandby, NodeID: "east", PeerAddr: "west:18002", ReplicationPort: 18002}
 	fm := NewFailoverManager(cfg)
-	fm.cooldownPeriod = 100 * time.Millisecond // Short for testing
+	fm.cooldownPeriod = time.Minute
 
 	// First promote succeeds
 	if err := fm.PromoteToWriter(context.Background()); err != nil {
@@ -59,8 +83,7 @@ func TestFailoverCooldown(t *testing.T) {
 		t.Fatal("should fail due to cooldown")
 	}
 
-	// Wait for cooldown
-	time.Sleep(150 * time.Millisecond)
+	fm.lastFailover = fm.lastFailover.Add(-time.Minute) // the cooldown is over
 
 	// Now should succeed
 	if err := fm.PromoteToWriter(context.Background()); err != nil {

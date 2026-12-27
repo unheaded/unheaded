@@ -4,10 +4,8 @@
 package store
 
 import (
-	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -128,12 +126,12 @@ func TestNew(t *testing.T) {
 		},
 		{
 			name:    "wal store with valid dir",
-			cfg:     Config{Type: WALStoreType, DataDir: "/tmp/wal-test-" + fmt.Sprintf("%d", time.Now().UnixNano())},
+			cfg:     Config{Type: WALStoreType, DataDir: t.TempDir()},
 			wantErr: false,
 		},
 		{
 			name:    "sqlite store not implemented",
-			cfg:     Config{Type: SQLiteStoreType, DataDir: "/tmp/sqlite"},
+			cfg:     Config{Type: SQLiteStoreType, DataDir: t.TempDir()},
 			wantErr: true,
 		},
 	}

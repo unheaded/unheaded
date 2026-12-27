@@ -46,6 +46,9 @@ func TestEncodeDecodeMessage(t *testing.T) {
 	if decoded.Content != msg.Content {
 		t.Errorf("Content mismatch: %s != %s", decoded.Content, msg.Content)
 	}
+	if decoded.CreatorID != msg.CreatorID || !decoded.Timestamp.Equal(msg.Timestamp) {
+		t.Errorf("creator %v at %v, want %v at %v", decoded.CreatorID, decoded.Timestamp, msg.CreatorID, msg.Timestamp)
+	}
 }
 
 func TestEncodeNilMessage(t *testing.T) {

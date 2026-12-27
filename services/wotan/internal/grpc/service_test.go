@@ -6,6 +6,7 @@ package grpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -64,6 +65,12 @@ func (m *mockStream) SendHeader(md metadata.MD) error { return nil }
 func (m *mockStream) SetTrailer(md metadata.MD)       {}
 func (m *mockStream) SendMsg(msg any) error           { return nil }
 func (m *mockStream) RecvMsg(msg any) error           { return nil }
+
+// waitRoomSub waits until the stream under test is subscribed to test-room.
+func waitRoomSub(t *testing.T, service *ChatService) {
+	t.Helper()
+	waitUntil(t, "the room subscription", func() bool { return service.wotan.GetSubscriptionCount("test-room") == 1 })
+}
 
 // setupTestService creates a service with all dependencies
 func setupTestService() *ChatService {
@@ -286,9 +293,7 @@ func TestStreamMessages_HistoricalMessages(t *testing.T) {
 
 	// Add historical messages
 	rm.SendMessage(mbr.ID, "Message 1")
-	time.Sleep(10 * time.Millisecond)
 	rm.SendMessage(mbr.ID, "Message 2")
-	time.Sleep(10 * time.Millisecond)
 	rm.SendMessage(mbr.ID, "Message 3")
 
 	// Create context that cancels after receiving messages
@@ -328,10 +333,43 @@ func TestStreamMessages_HistoricalMessages(t *testing.T) {
 		t.Errorf("Received %d events, want 3", len(stream.events))
 	}
 
-	for _, event := range stream.events {
-		if event.Type != chatpb.EventType_MESSAGE_CREATED {
-			t.Errorf("Event type = %v, want MESSAGE_CREATED", event.Type)
+	for i, event := range stream.events {
+		if want := fmt.Sprintf("Message %d", i+1); event.Content != want || event.Type != chatpb.EventType_MESSAGE_CREATED {
+			t.Errorf("event %d = %q (%v), want %q, MESSAGE_CREATED", i, event.Content, event.Type, want)
 		}
+	}
+}
+
+// A message that arrived between the subscription and the read of the
+// history is in both; it is sent once.
+func TestStreamMessages_HistoryIsNotSentAgainLive(t *testing.T) {
+	service := setupTestService()
+	rm, _ := service.roomManager.Create("test-room", "Test Room")
+	mbr, _ := service.memberManager.RequestJoin("test-room", "Alice", "", 5*time.Minute)
+	service.memberManager.Approve(mbr.ID, "admin")
+	both, _ := rm.SendMessage(mbr.ID, "both")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stream := newMockStream(ctx)
+	var got []string
+	stream.sendFunc = func(event *chatpb.MessageEvent) error {
+		got = append(got, event.Content)
+		if len(got) == 1 {
+			service.wotan.PublishMessageCreated(both)
+			live, _ := rm.SendMessage(mbr.ID, "live")
+			service.wotan.PublishMessageCreated(live)
+		}
+		if event.Content == "live" {
+			cancel()
+		}
+		return nil
+	}
+	_ = service.StreamMessages(&chatpb.StreamRequest{
+		MemberId: mbr.ID.String(), RoomId: "test-room", Since: timestamppb.New(time.Now().Add(-time.Hour)),
+	}, stream)
+	if fmt.Sprint(got) != "[both live]" {
+		t.Errorf("sent %v, want [both live]", got)
 	}
 }
 
@@ -401,8 +439,7 @@ func TestStreamMessages_LiveMessages(t *testing.T) {
 		errCh <- service.StreamMessages(req, stream)
 	}()
 
-	// Give time for subscription to be set up
-	time.Sleep(50 * time.Millisecond)
+	waitRoomSub(t, service)
 
 	// Publish live messages
 	msg1 := &ringbuffer.Message{
@@ -469,7 +506,7 @@ func TestStreamMessages_DeletedEvent(t *testing.T) {
 		errCh <- service.StreamMessages(req, stream)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	waitRoomSub(t, service)
 
 	// Publish deletion event
 	service.wotan.PublishMessageDeleted("test-room", uuid.New())
@@ -514,7 +551,7 @@ func TestStreamMessages_SendErrorLive(t *testing.T) {
 		errCh <- service.StreamMessages(req, stream)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	waitRoomSub(t, service)
 
 	// Publish a message to trigger send
 	service.wotan.PublishMessageCreated(&ringbuffer.Message{
@@ -559,7 +596,7 @@ func TestStreamMessages_ChannelClosed(t *testing.T) {
 		errCh <- service.StreamMessages(req, stream)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	waitRoomSub(t, service)
 
 	// Close the wotan (closes all subscription channels)
 	service.wotan.Close()
@@ -608,7 +645,7 @@ func TestStreamMessages_NoSinceTimestamp(t *testing.T) {
 		errCh <- service.StreamMessages(req, stream)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	waitRoomSub(t, service)
 
 	// Send new message
 	service.wotan.PublishMessageCreated(&ringbuffer.Message{
@@ -664,7 +701,7 @@ func TestStreamMessages_FutureSinceTimestamp(t *testing.T) {
 		errCh <- service.StreamMessages(req, stream)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	waitRoomSub(t, service)
 
 	// Send new message
 	service.wotan.PublishMessageCreated(&ringbuffer.Message{
@@ -678,8 +715,8 @@ func TestStreamMessages_FutureSinceTimestamp(t *testing.T) {
 	<-errCh
 
 	// Should only get new message (future Since doesn't replay anything)
-	if len(stream.events) != 1 {
-		t.Errorf("Received %d events, want 1", len(stream.events))
+	if len(stream.events) != 1 || stream.events[0].Content != "New message" {
+		t.Errorf("received %v, want only the new message", stream.events)
 	}
 }
 
@@ -713,7 +750,7 @@ func TestStreamMessages_EventFields(t *testing.T) {
 		errCh <- service.StreamMessages(req, stream)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	waitRoomSub(t, service)
 
 	msgID := uuid.New()
 	service.wotan.PublishMessageCreated(&ringbuffer.Message{

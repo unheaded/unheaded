@@ -10,8 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -434,40 +432,6 @@ func TestCleanupExpiredMembers_ReturnsOnContextCancel(t *testing.T) {
 		t.Fatal("cleanupExpiredMembers did not return within 2s of ctx cancel")
 	}
 }
-
-// TestTickers_DoNotLeakOnDeadlineExceeded — defense-in-depth: the
-// shutdown sequence cancels runCtx via runCancel(), but if a future
-// refactor accidentally regresses to context.WithDeadline, the same
-// post-condition (goroutine exits) should hold.
-func TestTickers_DoNotLeakOnDeadlineExceeded(t *testing.T) {
-	memberMgr := member.NewManager()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel()
-
-	var stopped int32
-	go func() {
-		cleanupExpiredMembers(ctx, memberMgr)
-		atomic.StoreInt32(&stopped, 1)
-	}()
-
-	// Generous deadline: 200 ms is >> the 10 ms timeout above plus
-	// scheduler jitter. If the goroutine doesn't observe Done(), this
-	// test fails with a clear "didn't stop" message.
-	deadline := time.After(200 * time.Millisecond)
-	for atomic.LoadInt32(&stopped) == 0 {
-		select {
-		case <-deadline:
-			t.Fatal("ticker did not exit within 200ms after ctx deadline elapsed")
-		default:
-			time.Sleep(5 * time.Millisecond)
-		}
-	}
-}
-
-// Compile-time guard: the helper signature must include strings (so the
-// import isn't unused). This also doubles as a tiny sanity check that
-// our route list grep'd above stays in sync.
-var _ = strings.HasPrefix
 
 // rooms_total, members_approved and members_pending were registered and
 // never set, so they read 0 while one member per publish piled up

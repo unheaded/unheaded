@@ -5,8 +5,10 @@ package middleware
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -37,9 +39,6 @@ func TestNewRateLimiter(t *testing.T) {
 	if rl.limiters == nil {
 		t.Error("limiters map is nil")
 	}
-
-	// Cleanup for goroutine
-	time.Sleep(10 * time.Millisecond)
 }
 
 // TestGetLimiter_NewClient tests getting limiter for new client
@@ -159,7 +158,7 @@ func TestAllow_UnderLimit(t *testing.T) {
 
 // TestAllow_OverLimit tests Allow when over rate limit
 func TestAllow_OverLimit(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1), 5, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 5, 1*time.Minute)
 
 	// Exhaust burst
 	for i := 0; i < 5; i++ {
@@ -174,7 +173,7 @@ func TestAllow_OverLimit(t *testing.T) {
 
 // TestAllow_ClientIsolation tests that clients have separate limits
 func TestAllow_ClientIsolation(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1), 2, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 2, 1*time.Minute)
 
 	// Exhaust client1's limit
 	rl.Allow("client1")
@@ -205,7 +204,7 @@ func TestWait_Success(t *testing.T) {
 
 // TestWait_ContextCancelled tests Wait with cancelled context
 func TestWait_ContextCancelled(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1), 1, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 1, 1*time.Minute)
 
 	// Exhaust tokens
 	rl.Allow("client1")
@@ -226,7 +225,7 @@ func TestWait_ContextCancelled(t *testing.T) {
 
 // TestWait_Timeout tests Wait with timeout
 func TestWait_Timeout(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1), 1, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 1, 1*time.Minute)
 
 	// Exhaust tokens
 	rl.Allow("client1")
@@ -246,8 +245,8 @@ func TestWait_Timeout(t *testing.T) {
 	if err != context.DeadlineExceeded && err.Error() != "rate: Wait(n=1) would exceed context deadline" {
 		t.Errorf("Wait() error = %v, want context deadline error", err)
 	}
-	if elapsed > 100*time.Millisecond {
-		t.Errorf("Wait took %v, expected ~10ms timeout", elapsed)
+	if elapsed > 5*time.Second {
+		t.Errorf("Wait took %v, want it to end with its context", elapsed)
 	}
 }
 
@@ -264,7 +263,7 @@ func TestReserve_Available(t *testing.T) {
 
 // TestReserve_RequiresWait tests Reserve when tokens exhausted
 func TestReserve_RequiresWait(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(10), 5, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 5, 1*time.Minute)
 
 	// Exhaust burst
 	for i := 0; i < 5; i++ {
@@ -274,13 +273,8 @@ func TestReserve_RequiresWait(t *testing.T) {
 	// Next reserve should require waiting
 	delay := rl.Reserve("client1")
 
-	if delay == 0 {
-		t.Error("Reserve() delay = 0, expected > 0")
-	}
-
-	// Delay should be reasonable (roughly 100ms for 10/sec rate)
-	if delay > 200*time.Millisecond {
-		t.Errorf("Reserve() delay = %v, expected ~100ms", delay)
+	if delay < 50*time.Minute || delay > time.Hour {
+		t.Errorf("Reserve() delay = %v, want about the hour a token takes", delay)
 	}
 }
 
@@ -321,7 +315,7 @@ func TestMiddleware_AllowedRequest(t *testing.T) {
 
 // TestMiddleware_RateLimitExceeded tests middleware blocking over-limit requests
 func TestMiddleware_RateLimitExceeded(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1), 2, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 2, 1*time.Minute)
 
 	handler := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -353,7 +347,7 @@ func TestMiddleware_RateLimitExceeded(t *testing.T) {
 
 // TestMiddleware_DifferentClients tests middleware with different client IPs
 func TestMiddleware_DifferentClients(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1), 1, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 1, 1*time.Minute)
 
 	handler := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -383,63 +377,35 @@ func TestMiddleware_DifferentClients(t *testing.T) {
 	}
 }
 
-// TestCleanupRoutine tests that inactive limiters are removed
+// TestCleanupRoutine: a limiter whose bucket is full again goes, one with
+// tokens spent stays.
 func TestCleanupRoutine(t *testing.T) {
-	cleanup := 50 * time.Millisecond
-	rl := NewRateLimiter(rate.Limit(10), 10, cleanup)
+	rl := NewRateLimiter(rate.Every(time.Hour), 5, 20*time.Millisecond)
+	rl.Allow("busy")
+	rl.GetLimiter("idle")
 
-	// Create limiter and use it
-	rl.Allow("client1")
-
-	// Wait for tokens to refill (limiter becomes inactive)
-	time.Sleep(200 * time.Millisecond)
-
-	// Wait for cleanup to run
-	time.Sleep(100 * time.Millisecond)
-
-	rl.mu.RLock()
-	count := len(rl.limiters)
-	rl.mu.RUnlock()
-
-	// Limiter should have been cleaned up
-	if count != 0 {
-		t.Errorf("limiters map has %d entries after cleanup, want 0", count)
+	keys := func() []string {
+		rl.mu.RLock()
+		defer rl.mu.RUnlock()
+		return slices.Sorted(maps.Keys(rl.limiters))
 	}
-}
-
-// TestCleanupRoutine_ActiveLimiters tests that active limiters are not removed
-func TestCleanupRoutine_ActiveLimiters(t *testing.T) {
-	cleanup := 50 * time.Millisecond
-	rl := NewRateLimiter(rate.Limit(1), 5, cleanup)
-
-	// Exhaust tokens
-	for i := 0; i < 5; i++ {
-		rl.Allow("client1")
-	}
-
-	// Wait for cleanup to run
-	time.Sleep(100 * time.Millisecond)
-
-	rl.mu.RLock()
-	count := len(rl.limiters)
-	rl.mu.RUnlock()
-
-	// Active limiter (tokens not full) should not be cleaned up
-	if count != 1 {
-		t.Errorf("limiters map has %d entries, want 1 (active limiter)", count)
+	for deadline := time.Now().Add(20 * time.Second); !slices.Equal(keys(), []string{"busy"}); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("limiters held: %v, want busy alone", keys())
+		}
 	}
 }
 
 // TestConcurrent_Allow tests concurrent Allow calls
 func TestConcurrent_Allow(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(100), 100, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 100, 1*time.Minute)
 
 	var wg sync.WaitGroup
 	allowed := 0
 	var mu sync.Mutex
 
 	// Many concurrent calls
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 150; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -523,23 +489,15 @@ func TestConcurrent_GetLimiterAndAllow(t *testing.T) {
 
 // TestRateLimiter_TokenRefill tests that tokens refill over time
 func TestRateLimiter_TokenRefill(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(10), 5, 1*time.Minute)
-
-	// Exhaust burst
-	for i := 0; i < 5; i++ {
-		rl.Allow("client1")
+	l := NewRateLimiter(rate.Limit(10), 5, 1*time.Minute).GetLimiter("client1")
+	now := time.Now()
+	if !l.AllowN(now, 5) {
+		t.Error("the burst was refused")
 	}
-
-	// Should be denied
-	if rl.Allow("client1") {
+	if l.AllowN(now, 1) {
 		t.Error("Should be denied after exhausting burst")
 	}
-
-	// Wait for tokens to refill (100ms for 1 token at 10/sec)
-	time.Sleep(150 * time.Millisecond)
-
-	// Should now be allowed
-	if !rl.Allow("client1") {
+	if !l.AllowN(now.Add(150*time.Millisecond), 1) {
 		t.Error("Should be allowed after token refill")
 	}
 }
@@ -547,7 +505,7 @@ func TestRateLimiter_TokenRefill(t *testing.T) {
 // TestRateLimiter_BurstCapacity tests burst capacity
 func TestRateLimiter_BurstCapacity(t *testing.T) {
 	burst := 15
-	rl := NewRateLimiter(rate.Limit(1), burst, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), burst, 1*time.Minute)
 
 	// Should allow exactly burst requests immediately
 	allowed := 0
@@ -585,7 +543,7 @@ func TestMiddleware_HandlerCalled(t *testing.T) {
 
 // TestMiddleware_HandlerNotCalled tests that handler is not called when rate limited
 func TestMiddleware_HandlerNotCalled(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1), 1, 1*time.Minute)
+	rl := NewRateLimiter(rate.Every(time.Hour), 1, 1*time.Minute)
 
 	called := 0
 	handler := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -528,7 +528,9 @@ func TestReview_AlarmsLeaveRoom(t *testing.T) {
 	before, _, _ := data.Space()
 	ls, _ := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 1)
 	for range 3000 {
-		s.append(s.streams["west/full"], ls)
+		if _, no := s.append(s.streams["west/full"], ls); no != auditstream.NoFull {
+			t.Fatalf("a line with no room for it: %q", no)
+		}
 	}
 	if after, _, _ := data.Space(); before-after > 1000 {
 		t.Errorf("3000 refusals took %d bytes", before-after)

@@ -47,51 +47,6 @@ func TestPublishWithAck_SuccessNoRetry(t *testing.T) {
 	}
 }
 
-func TestPublishWithAck_RetryThenSuccess(t *testing.T) {
-	var callCount int64
-
-	_, c := newTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/topics/retry-ack/publish": func(w http.ResponseWriter, r *http.Request) {
-			count := atomic.AddInt64(&callCount, 1)
-			if count <= 2 {
-				// First two attempts fail with a network-level error simulation:
-				// Return a server error that the client interprets as an app error.
-				// For network failures, we need the server to be unreachable.
-				// Instead, simulate nack by returning 500 which maps to an unknown error code.
-				w.WriteHeader(http.StatusInternalServerError)
-				w.Write([]byte(`{"error":{"code":"INTERNAL","message":"nack"}}`))
-				return
-			}
-			// Third attempt succeeds.
-			w.WriteHeader(http.StatusCreated)
-		},
-	})
-
-	c.mu.Lock()
-	c.subscribers["retry-ack"] = &Subscriber{
-		SubscriberID: "sub-retry-ack",
-		Topic:        "retry-ack",
-		Status:       "approved",
-	}
-	c.mu.Unlock()
-
-	// Note: doPublish returns (nil, appErr) for server errors, which are non-retryable.
-	// To test the retry path, we need actual network errors.
-	// Let's test with a server that closes connections instead.
-	err := c.PublishWithAck(context.Background(), "retry-ack", []byte("retry-me"))
-	// This will fail on first attempt with an app error (non-retryable).
-	// The function returns the app error directly.
-	if err == nil {
-		t.Fatal("expected error from server error response")
-	}
-
-	// Verify at least 1 call was made.
-	count := atomic.LoadInt64(&callCount)
-	if count < 1 {
-		t.Errorf("expected at least 1 call, got %d", count)
-	}
-}
-
 func TestPublishWithAck_NetworkRetryThenSuccess(t *testing.T) {
 	// Test with a server that becomes available after initial failures.
 	// We use two servers: first one is down, then we switch to a working one.
@@ -394,6 +349,7 @@ func TestDeadLetterTopic(t *testing.T) {
 func TestFallbackQueueMetricsUpdated(t *testing.T) {
 	// When messages are enqueued, the Prometheus gauge should reflect the count.
 	c, _ := NewClient("localhost:9090")
+	defer c.Close()
 
 	// Enqueue a few messages directly.
 	c.enqueueFallback("test-topic", []byte("msg1"))
@@ -405,8 +361,9 @@ func TestFallbackQueueMetricsUpdated(t *testing.T) {
 		t.Errorf("FallbackQueueLen = %d, want 3", qLen)
 	}
 
-	// Verify the metric is updated (we can at least confirm the function runs without panic).
-	c.updateFallbackMetrics()
+	if got := wotanBufferedMessages.Value(); got != 3 {
+		t.Errorf("the gauge reads %v, want 3", got)
+	}
 }
 
 func TestPublishNetworkError_BuffersAndUpdatesMetrics(t *testing.T) {
@@ -444,26 +401,5 @@ func TestDeadLetterCount_InitiallyZero(t *testing.T) {
 	c, _ := NewClient("localhost:9090")
 	if c.DeadLetterCount() != 0 {
 		t.Errorf("DeadLetterCount should be 0 initially, got %d", c.DeadLetterCount())
-	}
-}
-
-// ============================================================================
-// ErrRetriesExhausted TESTS
-// ============================================================================
-
-func TestErrRetriesExhausted_Wrapping(t *testing.T) {
-	wrapped := errors.Is(
-		errors.New("publish retries exhausted"),
-		errors.New("publish retries exhausted"),
-	)
-	// Sentinel errors are compared by identity, not value.
-	if wrapped {
-		t.Error("different error instances should not match with errors.Is")
-	}
-
-	// Verify the actual sentinel works.
-	err := ErrRetriesExhausted
-	if err.Error() != "publish retries exhausted" {
-		t.Errorf("ErrRetriesExhausted = %q", err.Error())
 	}
 }

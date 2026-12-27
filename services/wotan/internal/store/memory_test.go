@@ -519,12 +519,8 @@ func TestMemoryStore_ConcurrentAccess(t *testing.T) {
 	wg.Wait()
 
 	count, _ := s.Count(ctx)
-	expected := numGoroutines * msgsPerGoroutine
-	if count > 1000 {
-		expected = 1000 // Buffer capacity
-	}
-	if count != expected && count != 1000 {
-		t.Logf("Count = %d (expected ~%d or 1000 if wrapped)", count, expected)
+	if want := numGoroutines * msgsPerGoroutine; count != want {
+		t.Errorf("Count = %d, want %d", count, want)
 	}
 }
 

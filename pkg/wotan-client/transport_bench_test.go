@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"unheaded/pkg/testport"
 	chatpb "unheaded/services/wotan/proto"
 )
 
@@ -444,43 +445,12 @@ func BenchmarkTransport_ClientCreation_HTTP(b *testing.B) {
 
 func BenchmarkTransport_ClientCreation_DualTransport(b *testing.B) {
 	b.ReportAllocs()
+	addr := testport.Unheard(b)
 	for i := 0; i < b.N; i++ {
-		c, err := NewClientWithGRPC("localhost:8080", "localhost:9090")
+		c, err := NewClientWithGRPC(addr, addr)
 		if err != nil {
 			b.Fatal(err)
 		}
 		c.Close()
 	}
-}
-
-// ============================================================================
-// TRANSPORT STRATEGY DOCUMENTATION
-// ============================================================================
-
-func TestTransportComparison_Documentation(t *testing.T) {
-	t.Log("Transport Strategy: gRPC PRIMARY, HTTP CIRCUIT-BREAKER FALLBACK")
-	t.Log("================================================================")
-	t.Log("")
-	t.Log("gRPC Streaming (PRIMARY — used exclusively when healthy):")
-	t.Log("  Delivery lag:      ~0.01ms (server push, zero polling)")
-	t.Log("  Connection model:  Single HTTP/2 stream, multiplexed")
-	t.Log("  Memory per client: ~4KB (stream buffer + channel)")
-	t.Log("  Auto-reconnect:    Exponential backoff, 10 retries")
-	t.Log("  CPU cost:          Near zero (event-driven, no polling loop)")
-	t.Log("")
-	t.Log("HTTP Polling (FALLBACK — circuit breaker degraded mode only):")
-	t.Log("  Poll interval:     500ms")
-	t.Log("  Avg delivery lag:  250ms (half poll interval)")
-	t.Log("  Per-poll cost:     1 HTTP GET roundtrip")
-	t.Log("  Connection model:  Keep-alive HTTP/1.1")
-	t.Log("  Memory per client: ~2KB (channel buffer)")
-	t.Log("  CPU cost:          2 req/sec/topic (poll + parse)")
-	t.Log("")
-	t.Log("Startup sequence:")
-	t.Log("  1. NewClientWithGRPC() probes gRPC → if healthy, TransportGRPC")
-	t.Log("  2. If probe fails → TransportHTTP (degraded, logs warning)")
-	t.Log("  3. StreamMessages() uses active transport exclusively (no dual)")
-	t.Log("  4. If gRPC fails mid-stream → degradeToHTTP() circuit breaker")
-	t.Log("  5. Call ProbeGRPC() periodically to re-promote when recovered")
-	t.Log("  6. HTTP REST always used for control plane (Subscribe, Publish)")
 }

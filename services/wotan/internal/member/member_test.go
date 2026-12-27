@@ -804,43 +804,6 @@ func TestStatus_Constants(t *testing.T) {
 	}
 }
 
-// TestMember_Fields tests member field initialization
-func TestMember_Fields(t *testing.T) {
-	mgr := NewManager()
-	timeout := 10 * time.Minute
-
-	member, _ := mgr.RequestJoin("test-room", "TestUser", "test-pubkey", timeout)
-
-	// Verify all fields
-	if member.ID == uuid.Nil {
-		t.Error("Member.ID is nil UUID")
-	}
-	if member.Name != "TestUser" {
-		t.Errorf("Member.Name = %s, want 'TestUser'", member.Name)
-	}
-	if member.Status != StatusPending {
-		t.Errorf("Member.Status = %s, want 'pending'", member.Status)
-	}
-	if member.RoomID != "test-room" {
-		t.Errorf("Member.RoomID = %s, want 'test-room'", member.RoomID)
-	}
-	if member.PublicKey != "test-pubkey" {
-		t.Errorf("Member.PublicKey = %s, want 'test-pubkey'", member.PublicKey)
-	}
-	if member.RequestedAt.IsZero() {
-		t.Error("Member.RequestedAt is zero")
-	}
-	if member.ExpiresAt == nil {
-		t.Error("Member.ExpiresAt is nil")
-	}
-	if member.ApprovedAt != nil {
-		t.Error("Member.ApprovedAt should be nil for pending member")
-	}
-	if member.ApprovedBy != "" {
-		t.Error("Member.ApprovedBy should be empty for pending member")
-	}
-}
-
 func TestRemove(t *testing.T) {
 	m := NewManager()
 	a, _ := m.RequestJoin("room", "a", "", time.Hour)

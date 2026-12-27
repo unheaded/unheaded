@@ -71,9 +71,21 @@ func TestIdempotencyCache_DuplicateDetection(t *testing.T) {
 	}
 }
 
+// expire puts every entry past its time to live.
+func expire(ic *IdempotencyCache) {
+	ic.mu.Lock()
+	defer ic.mu.Unlock()
+	for id, e := range ic.entries {
+		if left := time.Until(e.Expires); left < 59*time.Minute || left > time.Hour {
+			panic("an entry does not live for the cache's TTL")
+		}
+		e.Expires = time.Now().Add(-time.Second)
+		ic.entries[id] = e
+	}
+}
+
 func TestIdempotencyCache_TTLExpiry(t *testing.T) {
-	// Use a very short TTL.
-	ic := NewIdempotencyCache(50 * time.Millisecond)
+	ic := NewIdempotencyCache(time.Hour)
 	defer ic.Stop()
 
 	ic.Record("msg-expire", ProcessResult{Err: nil, Processed: time.Now()})
@@ -84,8 +96,7 @@ func TestIdempotencyCache_TTLExpiry(t *testing.T) {
 		t.Fatal("expected immediate cache hit")
 	}
 
-	// Wait for expiry.
-	time.Sleep(100 * time.Millisecond)
+	expire(ic)
 
 	_, ok = ic.Check("msg-expire")
 	if ok {
@@ -117,20 +128,18 @@ func TestIdempotencyCache_Len(t *testing.T) {
 }
 
 func TestIdempotencyCache_Cleanup(t *testing.T) {
-	ic := NewIdempotencyCache(50 * time.Millisecond)
+	ic := NewIdempotencyCache(time.Hour)
 	defer ic.Stop()
 
 	ic.Record("x", ProcessResult{Processed: time.Now()})
 	ic.Record("y", ProcessResult{Processed: time.Now()})
 
-	// Wait for entries to expire.
-	time.Sleep(100 * time.Millisecond)
-
-	// Manually trigger cleanup.
+	expire(ic)
+	ic.Record("fresh", ProcessResult{Processed: time.Now()})
 	ic.cleanup()
 
-	if ic.Len() != 0 {
-		t.Errorf("expected 0 after cleanup, got %d", ic.Len())
+	if _, ok := ic.Check("fresh"); !ok || ic.Len() != 1 {
+		t.Errorf("%d entries after cleanup, fresh kept: %v; want fresh alone", ic.Len(), ok)
 	}
 }
 

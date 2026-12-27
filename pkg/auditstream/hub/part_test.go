@@ -124,3 +124,51 @@ func TestHub_ARecordNoLineHolds(t *testing.T) {
 		t.Errorf("%v, lost %v, places %v", got, h.lost, h.places)
 	}
 }
+
+// Lines of full that went before the second stream had them are counted in it.
+func TestHub_FindAfterLinesAreGone(t *testing.T) {
+	h := testHub(t)
+	full, err := spool.Open(memdisk.New(), spool.Options{Stream: "west/full", Max: 1 << 20, File: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Full.Spool = full
+	add := func(n int) {
+		t.Helper()
+		for i := range n {
+			if err := full.Append(true, auditstream.Record{Source: "a", Place: fmt.Sprint(i), Data: []byte(`{}`)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add(3)
+	if err := h.find(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.drain(); err != nil {
+		t.Fatal(err)
+	}
+	had := full.State().Head.N
+	add(20)
+	full.Hold(-1)
+	if err := full.Ack(full.State().Head.N); err != nil {
+		t.Fatal(err)
+	}
+	gone := full.State().Oldest - 1 - had
+	if gone < 1 {
+		t.Fatalf("no line is gone: %+v", full.State())
+	}
+	if err := h.find(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.Part.Spool.Oldest().Next(1 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := got[len(got)-1].Own(); o == nil || o.Kind != auditstream.KindLost || o.Count != gone {
+		t.Errorf("the second stream says %+v, want %d lines lost", o, gone)
+	}
+	if err := h.drain(); err != nil || h.made != full.State().Head {
+		t.Errorf("it goes on to %+v (%v), want %+v", h.made, err, full.State().Head)
+	}
+}

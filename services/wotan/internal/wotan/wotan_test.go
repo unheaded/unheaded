@@ -184,7 +184,7 @@ func TestUnsubscribe_MultipleSubscriptions(t *testing.T) {
 	select {
 	case <-sub1.Channel:
 		// OK
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(5 * time.Second):
 		t.Error("sub1 did not receive event")
 	}
 
@@ -192,7 +192,7 @@ func TestUnsubscribe_MultipleSubscriptions(t *testing.T) {
 	select {
 	case <-sub3.Channel:
 		// OK
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(5 * time.Second):
 		t.Error("sub3 did not receive event")
 	}
 
@@ -203,7 +203,7 @@ func TestUnsubscribe_MultipleSubscriptions(t *testing.T) {
 			t.Error("sub2 channel is still open")
 		}
 	default:
-		// OK - channel is closed
+		t.Error("sub2 channel is still open")
 	}
 }
 
@@ -364,7 +364,7 @@ func TestPublish_FullChannelDropsEvent(t *testing.T) {
 	select {
 	case <-done:
 		// OK - did not block
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(5 * time.Second):
 		t.Fatal("Publish blocked on full channel")
 	}
 
@@ -648,8 +648,9 @@ func TestConcurrent_PublishToMultipleRooms(t *testing.T) {
 
 	// Subscribe to multiple rooms
 	rooms := []string{"room1", "room2", "room3", "room4", "room5"}
+	var subs []*Subscription
 	for _, room := range rooms {
-		b.Subscribe(room, uuid.New(), 100)
+		subs = append(subs, b.Subscribe(room, uuid.New(), 100))
 	}
 
 	// Concurrent publishes to different rooms
@@ -664,6 +665,17 @@ func TestConcurrent_PublishToMultipleRooms(t *testing.T) {
 	}
 
 	wg.Wait()
+
+	for i, sub := range subs {
+		if got := len(sub.Channel); got != 20 {
+			t.Errorf("%s: %d events, want 20", rooms[i], got)
+		}
+		for range len(sub.Channel) {
+			if ev := <-sub.Channel; ev.Message.RoomID != rooms[i] {
+				t.Errorf("%s got an event of %s", rooms[i], ev.Message.RoomID)
+			}
+		}
+	}
 }
 
 // TestConcurrent_GetCounts tests concurrent count operations

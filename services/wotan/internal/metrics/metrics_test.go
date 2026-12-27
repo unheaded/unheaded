@@ -21,140 +21,13 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-func TestInitialize_ReturnsNonNil(t *testing.T) {
-	if testMetrics == nil {
-		t.Fatal("Initialize returned nil")
-	}
-}
-
 func TestInitialize_SetsDefault(t *testing.T) {
-	got := Get()
-	if got == nil {
-		t.Fatal("Get() returned nil after Initialize")
+	if testMetrics == nil || Get() != testMetrics {
+		t.Fatalf("Get() = %p, want what Initialize returned (%p)", Get(), testMetrics)
 	}
-	if got != testMetrics {
-		t.Error("Get() returned different instance than Initialize")
+	if StreamsActive != testMetrics.StreamsActive || StreamErrors != testMetrics.StreamErrors || StreamMessagesSent != testMetrics.StreamMessagesSent {
+		t.Error("the package's stream metrics are not those of the default")
 	}
-}
-
-func TestInitialize_HTTPMetrics(t *testing.T) {
-	if testMetrics.HTTPRequestsTotal == nil {
-		t.Error("HTTPRequestsTotal is nil")
-	}
-	if testMetrics.HTTPRequestDuration == nil {
-		t.Error("HTTPRequestDuration is nil")
-	}
-	if testMetrics.HTTPRequestSize == nil {
-		t.Error("HTTPRequestSize is nil")
-	}
-	if testMetrics.HTTPResponseSize == nil {
-		t.Error("HTTPResponseSize is nil")
-	}
-}
-
-func TestInitialize_RoomMetrics(t *testing.T) {
-	if testMetrics.RoomsTotal == nil {
-		t.Error("RoomsTotal is nil")
-	}
-	if testMetrics.RoomMessagesTotal == nil {
-		t.Error("RoomMessagesTotal is nil")
-	}
-	if testMetrics.RoomBufferSize == nil {
-		t.Error("RoomBufferSize is nil")
-	}
-	if testMetrics.RoomBufferUsage == nil {
-		t.Error("RoomBufferUsage is nil")
-	}
-	if testMetrics.RoomBufferWrapped == nil {
-		t.Error("RoomBufferWrapped is nil")
-	}
-}
-
-func TestInitialize_MemberMetrics(t *testing.T) {
-	if testMetrics.MembersTotal == nil {
-		t.Error("MembersTotal is nil")
-	}
-	if testMetrics.MembersPending == nil {
-		t.Error("MembersPending is nil")
-	}
-	if testMetrics.MembersApproved == nil {
-		t.Error("MembersApproved is nil")
-	}
-	if testMetrics.MemberJoinRequests == nil {
-		t.Error("MemberJoinRequests is nil")
-	}
-}
-
-func TestInitialize_MessageMetrics(t *testing.T) {
-	if testMetrics.MessagesCreated == nil {
-		t.Error("MessagesCreated is nil")
-	}
-	if testMetrics.MessagesDeleted == nil {
-		t.Error("MessagesDeleted is nil")
-	}
-	if testMetrics.MessageDeleteFailed == nil {
-		t.Error("MessageDeleteFailed is nil")
-	}
-}
-
-func TestInitialize_StreamMetrics(t *testing.T) {
-	if testMetrics.StreamsActive == nil {
-		t.Error("StreamsActive is nil")
-	}
-	if testMetrics.StreamsTotal == nil {
-		t.Error("StreamsTotal is nil")
-	}
-	if testMetrics.StreamMessagesSent == nil {
-		t.Error("StreamMessagesSent is nil")
-	}
-	if testMetrics.StreamErrors == nil {
-		t.Error("StreamErrors is nil")
-	}
-}
-
-func TestInitialize_SystemMetrics(t *testing.T) {
-	if testMetrics.GoroutinesActive == nil {
-		t.Error("GoroutinesActive is nil")
-	}
-	if testMetrics.MemoryAllocated == nil {
-		t.Error("MemoryAllocated is nil")
-	}
-}
-
-func TestInitPackageVars(t *testing.T) {
-	// Verify package-level vars were set by Initialize
-	if HTTPRequestsTotal == nil {
-		t.Error("package HTTPRequestsTotal is nil")
-	}
-	if HTTPRequestDuration == nil {
-		t.Error("package HTTPRequestDuration is nil")
-	}
-	if RoomsTotal == nil {
-		t.Error("package RoomsTotal is nil")
-	}
-	if MembersTotal == nil {
-		t.Error("package MembersTotal is nil")
-	}
-	if MessagesCreated == nil {
-		t.Error("package MessagesCreated is nil")
-	}
-	if StreamsActive == nil {
-		t.Error("package StreamsActive is nil")
-	}
-	if GoroutinesActive == nil {
-		t.Error("package GoroutinesActive is nil")
-	}
-	if MemoryAllocated == nil {
-		t.Error("package MemoryAllocated is nil")
-	}
-}
-
-func TestRecordHTTPRequest(t *testing.T) {
-	// Should not panic
-	testMetrics.RecordHTTPRequest("GET", "/health", 200, 50*time.Millisecond)
-	testMetrics.RecordHTTPRequest("POST", "/api/v1/rooms", 201, 100*time.Millisecond)
-	testMetrics.RecordHTTPRequest("GET", "/not-found", 404, 5*time.Millisecond)
-	testMetrics.RecordHTTPRequest("POST", "/api/v1/rooms", 500, 200*time.Millisecond)
 }
 
 // The status label is the status class ("2xx", "4xx"). It was built with
@@ -188,45 +61,47 @@ func TestRecordHTTPRequest_StatusClassLabel(t *testing.T) {
 	}
 }
 
-func TestRecordMessageCreated(t *testing.T) {
-	// Without overwrite
-	testMetrics.RecordMessageCreated("room-1", false)
-	// With overwrite (buffer wrapped)
-	testMetrics.RecordMessageCreated("room-1", true)
-}
-
-func TestRecordMessageDeleted(t *testing.T) {
-	// Success
-	testMetrics.RecordMessageDeleted("room-1", true, "")
-	// Failure
-	testMetrics.RecordMessageDeleted("room-1", false, "not_found")
-	testMetrics.RecordMessageDeleted("room-2", false, "permission_denied")
-}
-
-func TestUpdateRoomBufferMetrics(t *testing.T) {
-	testMetrics.UpdateRoomBufferMetrics("room-1", 1024, 512, 4096)
-	testMetrics.UpdateRoomBufferMetrics("room-2", 2048, 2048, 0)
-}
-
-func TestRecordStreamCreated(t *testing.T) {
-	testMetrics.RecordStreamCreated("room-1")
-	testMetrics.RecordStreamCreated("room-2")
-}
-
-func TestRecordStreamClosed(t *testing.T) {
-	// Open then close
-	testMetrics.RecordStreamCreated("room-close-test")
-	testMetrics.RecordStreamClosed("room-close-test")
-}
-
-func TestRecordStreamMessage(t *testing.T) {
-	testMetrics.RecordStreamMessage("room-1", "message_created")
-	testMetrics.RecordStreamMessage("room-1", "member_joined")
-	testMetrics.RecordStreamMessage("room-2", "message_deleted")
-}
-
-func TestRecordStreamError(t *testing.T) {
-	testMetrics.RecordStreamError("room-1", "send_failed")
-	testMetrics.RecordStreamError("room-1", "connection_closed")
-	testMetrics.RecordStreamError("room-2", "timeout")
+// Each Record call moves its own series and no other.
+func TestRecord(t *testing.T) {
+	m := testMetrics
+	type series interface{ Value() float64 }
+	all := map[string]series{
+		"created":      m.MessagesCreated.WithLabelValues("r"),
+		"wrapped":      m.RoomBufferWrapped.WithLabelValues("r"),
+		"deleted":      m.MessagesDeleted.WithLabelValues("r"),
+		"deleteFailed": m.MessageDeleteFailed.WithLabelValues("r", "not_found"),
+		"size":         m.RoomBufferSize.WithLabelValues("r"),
+		"usage":        m.RoomBufferUsage.WithLabelValues("r"),
+		"bytes":        m.RoomBufferBytes.WithLabelValues("r"),
+		"active":       m.StreamsActive.WithLabelValues("r"),
+		"streams":      m.StreamsTotal.WithLabelValues("r"),
+		"sent":         m.StreamMessagesSent.WithLabelValues("r", "created"),
+		"errors":       m.StreamErrors.WithLabelValues("r", "send_failed"),
+	}
+	want := map[string]float64{}
+	for _, step := range []struct {
+		name string
+		do   func()
+		adds map[string]float64
+	}{
+		{"a message", func() { m.RecordMessageCreated("r", false) }, map[string]float64{"created": 1}},
+		{"one that overwrites", func() { m.RecordMessageCreated("r", true) }, map[string]float64{"created": 1, "wrapped": 1}},
+		{"a deletion", func() { m.RecordMessageDeleted("r", true, "") }, map[string]float64{"deleted": 1}},
+		{"a failed deletion", func() { m.RecordMessageDeleted("r", false, "not_found") }, map[string]float64{"deleteFailed": 1}},
+		{"the buffer", func() { m.UpdateRoomBufferMetrics("r", 1024, 512, 4096) }, map[string]float64{"size": 1024, "usage": 512, "bytes": 4096}},
+		{"a stream", func() { m.RecordStreamCreated("r") }, map[string]float64{"active": 1, "streams": 1}},
+		{"its end", func() { m.RecordStreamClosed("r") }, map[string]float64{"active": -1}},
+		{"an event", func() { m.RecordStreamMessage("r", "created") }, map[string]float64{"sent": 1}},
+		{"a stream error", func() { m.RecordStreamError("r", "send_failed") }, map[string]float64{"errors": 1}},
+	} {
+		step.do()
+		for k, v := range step.adds {
+			want[k] += v
+		}
+		for k, s := range all {
+			if s.Value() != want[k] {
+				t.Errorf("after %s: %s = %v, want %v", step.name, k, s.Value(), want[k])
+			}
+		}
+	}
 }

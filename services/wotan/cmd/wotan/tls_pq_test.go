@@ -25,8 +25,9 @@ import (
 // ADR-105: Wotan's listeners negotiate a hybrid ML-KEM group. The tests read
 // ConnectionState.CurveID, so re-pinning a classical curve turns them red.
 
-// TestHTTPTLSHybrid: the HTTP listener's config (Preferred) with a default
-// Go client negotiates a hybrid group over a real loopback socket.
+// TestHTTPTLSHybrid: the HTTP listener's config (Browser) with a default Go
+// client negotiates a hybrid group over a real loopback socket, and refuses
+// a client that offers classical groups only.
 func TestHTTPTLSHybrid(t *testing.T) {
 	cert := pqtest.SelfSigned(t)
 	cfg := httpTLSConfig()
@@ -60,6 +61,23 @@ func TestHTTPTLSHybrid(t *testing.T) {
 		t.Fatalf("server handshake: %v", err)
 	}
 	pqtest.RequireHybrid(t, cs)
+
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			_ = c.SetDeadline(time.Now().Add(pqtest.Timeout))
+			done <- c.(*tls.Conn).Handshake()
+			_ = c.Close()
+		}
+	}()
+	conn, err = tls.DialWithDialer(d, "tcp", ln.Addr().String(), &tls.Config{RootCAs: pqtest.Pool(cert), ServerName: "localhost",
+		MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}})
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("a client with classical groups only got a connection")
+	}
+	if err := <-done; err == nil {
+		t.Fatal("the listener finished a handshake with classical groups only")
+	}
 }
 
 // startGRPC serves the health service with Wotan's gRPC TLS (Strict) and

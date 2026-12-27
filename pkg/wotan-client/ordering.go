@@ -48,7 +48,8 @@ type orderedMessage struct {
 type destinationQueue struct {
 	destination string
 	ch          chan orderedMessage
-	done        chan struct{}
+	done        chan struct{} // closed by Close
+	finished    chan struct{} // closed when nothing takes from ch any more
 }
 
 // OrderedPublisher wraps a Client and provides per-destination FIFO ordering.
@@ -75,6 +76,9 @@ func NewOrderedPublisher(client *Client) *OrderedPublisher {
 // (or fails).
 func (op *OrderedPublisher) Publish(ctx context.Context, destination, topic string, payload []byte) error {
 	q := op.getOrCreateQueue(destination)
+	if q == nil {
+		return ErrNotConnected
+	}
 
 	msg := orderedMessage{
 		topic:   topic,
@@ -98,6 +102,15 @@ func (op *OrderedPublisher) Publish(ctx context.Context, destination, topic stri
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-q.finished:
+		// Close came in between: the message was answered, or went in after
+		// the queue was drained and nobody will.
+		select {
+		case err := <-msg.result:
+			return err
+		default:
+			return ErrNotConnected
+		}
 	}
 }
 
@@ -127,11 +140,15 @@ func (op *OrderedPublisher) QueueDepth(destination string) int {
 	return len(q.ch)
 }
 
-// getOrCreateQueue returns the queue for a destination, creating it if needed.
+// getOrCreateQueue returns the queue for a destination, creating it if
+// needed; nil after Close.
 func (op *OrderedPublisher) getOrCreateQueue(destination string) *destinationQueue {
 	op.mu.Lock()
 	defer op.mu.Unlock()
 
+	if op.closed {
+		return nil
+	}
 	if q, ok := op.queues[destination]; ok {
 		return q
 	}
@@ -140,6 +157,7 @@ func (op *OrderedPublisher) getOrCreateQueue(destination string) *destinationQue
 		destination: destination,
 		ch:          make(chan orderedMessage, 1024),
 		done:        make(chan struct{}),
+		finished:    make(chan struct{}),
 	}
 	op.queues[destination] = q
 
@@ -150,6 +168,7 @@ func (op *OrderedPublisher) getOrCreateQueue(destination string) *destinationQue
 // processQueue drains a destination queue sequentially.
 // Each message is published via PublishWithAck before the next starts.
 func (op *OrderedPublisher) processQueue(q *destinationQueue) {
+	defer close(q.finished)
 	for {
 		select {
 		case <-q.done:

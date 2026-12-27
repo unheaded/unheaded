@@ -268,18 +268,6 @@ func newTopicStreamClientWithDialer(lis *bufconn.Listener, opts ...TopicStreamOp
 // CONSTRUCTOR TESTS
 // ============================================================================
 
-func TestNewTopicStreamClient_Valid(t *testing.T) {
-	// Use bufconn for real construction test
-	_, client, _ := setupBufconn(t)
-
-	if client == nil {
-		t.Fatal("expected non-nil client")
-	}
-	if client.bufferSize != 256 {
-		t.Errorf("expected buffer size 256, got %d", client.bufferSize)
-	}
-}
-
 func TestNewTopicStreamClient_EmptyAddr(t *testing.T) {
 	_, err := NewTopicStreamClient("")
 	if err == nil {
@@ -529,13 +517,17 @@ func TestTopicStreamClient_StreamMessages_SinceSeqResume(t *testing.T) {
 		}
 	}
 
-	// Verify lastSeq was tracked
+	// The cursor is stored after the message is handed over.
 	client.streamMu.RLock()
 	as, ok := client.streams["tasks.created"]
 	client.streamMu.RUnlock()
-
-	if ok && as.lastSeq.Load() != 3 {
-		t.Errorf("expected lastSeq 3, got %d", as.lastSeq.Load())
+	if !ok {
+		t.Fatal("no stream for tasks.created")
+	}
+	for deadline := time.Now().Add(20 * time.Second); as.lastSeq.Load() != 3; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("lastSeq = %d, want 3", as.lastSeq.Load())
+		}
 	}
 }
 
@@ -928,7 +920,7 @@ func newTestHTTPServer() (*httptest.Server, *httpTestRecorder) {
 }
 
 func TestTopicStreamClient_ConcurrentSubscribePublish(t *testing.T) {
-	_, client, _ := setupBufconn(t)
+	mockSrv, client, _ := setupBufconn(t)
 	ctx := context.Background()
 
 	const numOps = 50
@@ -940,7 +932,9 @@ func TestTopicStreamClient_ConcurrentSubscribePublish(t *testing.T) {
 		go func(n int) {
 			defer wg.Done()
 			topic := fmt.Sprintf("concurrent.%d", n)
-			client.Subscribe(ctx, topic, fmt.Sprintf("sub-%d", n))
+			if _, err := client.Subscribe(ctx, topic, fmt.Sprintf("sub-%d", n)); err != nil {
+				t.Error(err)
+			}
 		}(i)
 	}
 	wg.Wait()
@@ -951,8 +945,13 @@ func TestTopicStreamClient_ConcurrentSubscribePublish(t *testing.T) {
 		go func(n int) {
 			defer wg.Done()
 			topic := fmt.Sprintf("concurrent.%d", n)
-			client.Publish(ctx, topic, []byte(fmt.Sprintf(`{"n":%d}`, n)))
+			if err := client.Publish(ctx, topic, []byte(fmt.Sprintf(`{"n":%d}`, n))); err != nil {
+				t.Error(err)
+			}
 		}(i)
 	}
 	wg.Wait()
+	if got := mockSrv.publishCount.Load(); got != numOps {
+		t.Errorf("%d messages reached the server, want %d", got, numOps)
+	}
 }

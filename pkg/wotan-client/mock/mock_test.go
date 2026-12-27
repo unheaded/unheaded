@@ -23,7 +23,10 @@ func TestPublish_MessageIDsAreUnique(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	msgs, _ := m.GetMessages(ctx, "t", 0, 0)
+	msgs, err := m.GetMessages(ctx, "t", 0, 0)
+	if err != nil || len(msgs) != 100 {
+		t.Fatalf("%d messages, %v; want 100", len(msgs), err)
+	}
 	seen := map[string]bool{}
 	for _, msg := range msgs {
 		if seen[msg.MessageID] {

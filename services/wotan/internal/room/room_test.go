@@ -568,9 +568,8 @@ func TestConcurrent_MixedOperations(t *testing.T) {
 
 	wg.Wait()
 
-	count := mgr.Count()
-	if count <= 0 {
-		t.Errorf("Count() = %d, want > 0", count)
+	if got, want := mgr.Count(), 5+2*operations; got != want {
+		t.Errorf("Count() = %d, want %d", got, want)
 	}
 }
 

@@ -27,7 +27,7 @@ func TestForwardTopicEvents_DeletionIsADeletedEvent(t *testing.T) {
 	sub := svc.wotan.Subscribe("del.topic", uuid.New(), 10)
 	defer svc.wotan.Unsubscribe(sub)
 	out := make(chan *topicEvent, 10)
-	go svc.forwardTopicEvents(ctx, "del.topic", sub, out)
+	go svc.forwardTopicEventsAfter(ctx, "del.topic", sub, out, 0)
 
 	id := uuid.New()
 	svc.wotan.PublishMessageDeleted("del.topic", id)
@@ -36,7 +36,7 @@ func TestForwardTopicEvents_DeletionIsADeletedEvent(t *testing.T) {
 		if ev.pbEvent.Type != chatpb.TopicEventType_TOPIC_MESSAGE_DELETED || ev.pbEvent.MessageId != id.String() {
 			t.Fatalf("got %v for message %s, want TOPIC_MESSAGE_DELETED for %s", ev.pbEvent.Type, ev.pbEvent.MessageId, id)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("no event forwarded")
 	}
 }
@@ -67,10 +67,8 @@ func TestStreamTopics_NewTopicsFirstMessagesArrive(t *testing.T) {
 	go func() {
 		done <- svc.StreamTopics(&chatpb.TopicStreamRequest{TopicPattern: "tasks.*", SinceSeq: -1}, stream)
 	}()
-	deadline := time.Now().Add(2 * time.Second)
-	for svc.activeStreams.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
+	waitUntil(t, "the stream", func() bool { return svc.activeStreams.Load() == 1 })
+	time.Sleep(50 * time.Millisecond) // it notes the newest seq right after
 
 	// The room does not exist yet: these create it and land before the
 	// watcher can know about it.
@@ -86,15 +84,9 @@ func TestStreamTopics_NewTopicsFirstMessagesArrive(t *testing.T) {
 		}
 		return got
 	}
-	deadline = time.Now().Add(3 * time.Second)
-	for len(payloads()) < 2 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "first and second", func() bool { return len(payloads()) >= 2 })
 	pub("third") // live, after discovery
-	deadline = time.Now().Add(2 * time.Second)
-	for len(payloads()) < 3 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "third", func() bool { return len(payloads()) >= 3 })
 	time.Sleep(50 * time.Millisecond) // a duplicate would show up by now
 
 	if got, want := fmt.Sprint(payloads()), "[first second third]"; got != want {

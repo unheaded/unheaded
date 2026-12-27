@@ -160,44 +160,26 @@ func TestLogging_Levels(t *testing.T) {
 // ============================================================================
 
 func TestMetrics(t *testing.T) {
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+	m := metrics.Get()
+	if m == nil {
+		m = metrics.Initialize("middleware_test")
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/test", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
 		w.Write([]byte("metrics test"))
 	})
-	handler := MetricsFor(MuxRoute(inner))(inner)
+	count := m.HTTPRequestsTotal.WithLabelValues("GET", "/api/test", "4xx")
+	before := count.Value()
 
-	req := httptest.NewRequest("GET", "/api/test", nil)
 	rec := httptest.NewRecorder()
+	MetricsFor(MuxRoute(mux))(mux).ServeHTTP(rec, httptest.NewRequest("GET", "/api/test", nil))
 
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("Status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != http.StatusTeapot || rec.Body.String() != "metrics test" {
+		t.Errorf("answer %d %q, want it unchanged", rec.Code, rec.Body)
 	}
-}
-
-func TestMetrics_NilMetrics(t *testing.T) {
-	// Save and restore the default metrics
-	savedMetrics := metrics.Get()
-	defer func() {
-		if savedMetrics != nil {
-			metrics.Initialize("middleware_test_restore")
-		}
-	}()
-
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	handler := MetricsFor(MuxRoute(inner))(inner)
-
-	req := httptest.NewRequest("GET", "/test", nil)
-	rec := httptest.NewRecorder()
-
-	// Should not panic even with nil metrics
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("Status = %d, want %d", rec.Code, http.StatusOK)
+	if got := count.Value() - before; got != 1 {
+		t.Errorf("4xx requests rose by %v, want 1", got)
 	}
 }
 

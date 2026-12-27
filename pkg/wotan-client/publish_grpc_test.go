@@ -101,13 +101,15 @@ func TestPublishPreferGRPC(t *testing.T) {
 
 	p.refuse()
 	for i := 0; i < 3; i++ {
-		_ = c.PublishPreferGRPC(ctx, "traces.flow", "trace-collector", []byte("y"))
+		if err := c.PublishPreferGRPC(ctx, "traces.flow", "trace-collector", []byte("y")); err != nil {
+			t.Errorf("publish %d with gRPC refused: %v", i, err)
+		}
 	}
 	if c.IsGRPCHealthy() {
 		t.Error("a failed gRPC publish left the client on gRPC")
 	}
-	if _, j, h := p.counts(); j != 1 || h < 2 {
-		t.Fatalf("gRPC refused: joins=%d http=%d, want 1 join and the publishes over HTTP", j, h)
+	if _, j, h := p.counts(); j != 1 || h != 3 {
+		t.Fatalf("gRPC refused: joins=%d http=%d, want 1 join and 3 publishes over HTTP", j, h)
 	}
 }
 
