@@ -6,7 +6,7 @@ The LICH is the automated adversary: fuzz harnesses, offensive campaign modules,
 
 | Part | Where | Run |
 |------|-------|-----|
-| Go fuzz harnesses | `tomb/lich/harnesses/lich_NNN_*_test.go` | `tomb/lich/lich-runner.sh [--harness 001] [--time 300s] [--parallel 4]`; crashes triaged by `crash-triage.sh`, reports in `tomb/lich/results/` |
+| Go fuzz harnesses | `tomb/lich/harnesses/lich_NNN_*_test.go` | `tomb/lich/lich-runner.sh [--harness 001] [--time 300s] [--parallel 4]` (exit 1 when a target fails, no longer exists or none ran); crashes triaged by `crash-triage.sh`, reports in `tomb/lich/results/` |
 | Rust fuzz targets | `crates/lich-fuzz/` (LICH-007 to 010) | cargo-fuzz |
 | Campaign modules | `cmd/lich-security/campaigns/` D1–D6 | `lich-security` against the running stack |
 

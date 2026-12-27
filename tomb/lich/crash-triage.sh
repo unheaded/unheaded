@@ -37,7 +37,10 @@ NC='\033[0m'
 
 if [[ -z "${RESULTS_DIR}" ]]; then
     # Find latest results
-    LATEST=$(ls -td "${SCRIPT_DIR}"/results/*/ 2>/dev/null | head -1)
+    LATEST=""
+    for d in "${SCRIPT_DIR}"/results/*/; do
+        [[ -d "$d" && ( -z "${LATEST}" || "$d" -nt "${LATEST}" ) ]] && LATEST="$d"
+    done
     if [[ -z "${LATEST}" ]]; then
         echo "No results found in ${SCRIPT_DIR}/results/"
         echo "Run lich-runner.sh first, then re-run this script."
@@ -85,43 +88,43 @@ classify_crash() {
     fi
 
     # CRITICAL: Memory safety violations
-    if echo "${log_content}" | grep -qiE "panic:|runtime error:|nil pointer dereference|index out of range|slice bounds|invalid memory|segfault|SIGSEGV"; then
+    if grep -qiE "panic:|runtime error:|nil pointer dereference|index out of range|slice bounds|invalid memory|segfault|SIGSEGV" <<<"${log_content}"; then
         echo "CRITICAL"
         return
     fi
 
     # CRITICAL: Buffer overflow indicators
-    if echo "${log_content}" | grep -qiE "buffer overflow|stack overflow|heap corruption|out of bounds"; then
+    if grep -qiE "buffer overflow|stack overflow|heap corruption|out of bounds" <<<"${log_content}"; then
         echo "CRITICAL"
         return
     fi
 
     # HIGH: Logic errors that bypass safety checks
-    if echo "${log_content}" | grep -qiE "CRC mismatch after successful|accepted unknown version|should error|bypass|escalation"; then
+    if grep -qiE "CRC mismatch after successful|accepted unknown version|should error|bypass|escalation" <<<"${log_content}"; then
         echo "HIGH"
         return
     fi
 
     # HIGH: State corruption
-    if echo "${log_content}" | grep -qiE "state corruption|invalid state|monotonicity violation.*false|roundtrip.*mismatch.*fatal"; then
+    if grep -qiE "state corruption|invalid state|monotonicity violation.*false|roundtrip.*mismatch.*fatal" <<<"${log_content}"; then
         echo "HIGH"
         return
     fi
 
     # MEDIUM: Correctness failures
-    if echo "${log_content}" | grep -qiE "roundtrip.*mismatch|assertion.*failed|consumed.*bytes.*want|length.*mismatch"; then
+    if grep -qiE "roundtrip.*mismatch|assertion.*failed|consumed.*bytes.*want|length.*mismatch" <<<"${log_content}"; then
         echo "MEDIUM"
         return
     fi
 
     # LOW: Non-critical issues
-    if echo "${log_content}" | grep -qiE "timeout|exceeded.*max|slow"; then
+    if grep -qiE "timeout|exceeded.*max|slow" <<<"${log_content}"; then
         echo "LOW"
         return
     fi
 
     # INFO: Expected findings (CRC collisions, overflow rejections)
-    if echo "${log_content}" | grep -qiE "COLLISION|STEALTH|LENGTH-EXTENSION|overflow.*expected"; then
+    if grep -qiE "COLLISION|STEALTH|LENGTH-EXTENSION|overflow.*expected" <<<"${log_content}"; then
         echo "INFO"
         return
     fi
@@ -162,14 +165,16 @@ SEVERITY_COUNTS[HIGH]=0
 SEVERITY_COUNTS[MEDIUM]=0
 SEVERITY_COUNTS[LOW]=0
 SEVERITY_COUNTS[INFO]=0
-
+# Targets counted by their crash files; the log pass does not count them again.
+declare -A COUNTED=()
+EXAMINED=0
 
 # Analyze crash files
 if [[ -d "${CRASH_DIR}" ]] && [[ "$(ls -A "${CRASH_DIR}" 2>/dev/null)" ]]; then
     echo "Analyzing crash files..."
     echo ""
 
-    find "${CRASH_DIR}" -type f | sort | while read -r crash_file; do
+    while read -r crash_file; do
         # Extract harness info from path
         dirname=$(basename "$(dirname "${crash_file}")")
         harness_id=$(echo "${dirname}" | grep -oP 'lich_\d{3}' || echo "unknown")
@@ -186,7 +191,9 @@ if [[ -d "${CRASH_DIR}" ]] && [[ "$(ls -A "${CRASH_DIR}" 2>/dev/null)" ]]; then
         echo "         Crash: ${crash_file}"
 
         SEVERITY_COUNTS[${severity}]=$((${SEVERITY_COUNTS[${severity}]} + 1))
-    done
+        COUNTED[${dirname}]=1
+        EXAMINED=$((EXAMINED + 1))
+    done < <(find "${CRASH_DIR}" -type f | sort)
 else
     echo "No crash files found."
 fi
@@ -207,7 +214,8 @@ if [[ -d "${LOG_DIR}" ]]; then
         # Check exit code
         if [[ -f "${exitcode_file}" ]]; then
             code=$(cat "${exitcode_file}")
-            if [[ "${code}" != "0" ]]; then
+            EXAMINED=$((EXAMINED + 1))
+            if [[ "${code}" != "0" && -z "${COUNTED[${basename}]:-}" ]]; then
                 severity=$(classify_crash "${log_file}" "" "${basename}")
                 color=$(severity_color "${severity}")
                 icon=$(severity_icon "${severity}")
@@ -281,6 +289,9 @@ fi
         echo "  RISK: ACCEPTABLE WITH TRACKING"
         echo "  ${SEVERITY_COUNTS[MEDIUM]} medium-severity finding(s) should be tracked."
         echo "  Correctness issues -- fix in next sprint."
+    elif [[ ${EXAMINED} -eq 0 ]]; then
+        echo "  RISK: UNKNOWN"
+        echo "  No crash file and no finished target in ${RESULTS_DIR}: nothing was triaged."
     else
         echo "  RISK: LOW"
         echo "  No critical, high, or medium findings."
@@ -315,4 +326,7 @@ printf "  ${CYAN}LOW:${NC}      %d\n" "${SEVERITY_COUNTS[LOW]}"
 printf "  ${GRAY}INFO:${NC}     %d\n" "${SEVERITY_COUNTS[INFO]}"
 echo ""
 echo "Triage report: ${TRIAGE_FILE}"
+if [[ ${EXAMINED} -eq 0 ]]; then
+    echo "Nothing was triaged: no crash file and no finished target." >&2
+fi
 echo ""
