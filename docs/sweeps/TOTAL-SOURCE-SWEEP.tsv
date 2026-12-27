@@ -2699,7 +2699,7 @@ pkg/lichtools/provider_test.go	PENDING
 pkg/lichtools/register_bridge_test.go	PENDING			
 pkg/lichtools/resource.go	PENDING			
 pkg/lichtools/resource_test.go	PENDING			
-pkg/lichtools/sandbox.go	PENDING			
+pkg/lichtools/sandbox.go	SWEPT	TRIMMED	950f2277	mended: docker's and LXD's sockets, the homes and the server's environment were in reach of a harness; only / was read-only; the command could unmount its confinement
 pkg/lichtools/sandbox_test.go	PENDING			
 pkg/lichtools/scope.go	PENDING			
 pkg/lichtools/scope_test.go	PENDING			
@@ -2707,7 +2707,7 @@ pkg/lichtools/seedgen.go	PENDING
 pkg/lichtools/seedgen_e2e_test.go	PENDING			
 pkg/lichtools/seedgen_test.go	PENDING			
 pkg/lichtools/self_redteam_test.go	PENDING			
-pkg/lichtools/tools_real.go	PENDING			
+pkg/lichtools/tools_real.go	SWEPT	TRIMMED	fd79fe12	mended: an unfinished triage said severity=none; a short dedup key hid a new finding; a control character broke the register; a crash file was read whole. Open: a cold harness build overruns pids 256; a crash the runner saves in a subdirectory cannot be read
 pkg/lichtools/tools_real_test.go	PENDING			
 pkg/lifecycle/shutdown.go	PENDING			
 pkg/lifecycle/shutdown_test.go	PENDING			
