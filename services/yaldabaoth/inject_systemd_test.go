@@ -48,7 +48,7 @@ func TestSystemd_HardDenyEvenIfAsked(t *testing.T) {
 }
 
 func TestSystemd_StopArgvExact(t *testing.T) {
-	run := &fakeRunner{}
+	run := &fakeRunner{active: true}
 	inj := sysdStop(run, east)
 	r, err := inj.Plan(t.Context(), ResolvedTarget{Kind: KindSystemd, ID: timeguru}, nil)
 	if err != nil {
@@ -67,7 +67,7 @@ func TestSystemd_StopArgvExact(t *testing.T) {
 }
 
 func TestSystemd_KillArgvExact(t *testing.T) {
-	run := &fakeRunner{}
+	run := &fakeRunner{active: true}
 	inj := sysdKill(run, east)
 	r, _ := inj.Plan(t.Context(), ResolvedTarget{Kind: KindSystemd, ID: timeguru}, nil)
 	if err := inj.Inject(t.Context(), ResolvedTarget{Kind: KindSystemd, ID: timeguru}, nil, r); err != nil {

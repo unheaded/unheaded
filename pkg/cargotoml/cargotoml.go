@@ -11,6 +11,7 @@ package cargotoml
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -75,6 +76,7 @@ func Dependencies(lines []string) ([]Dep, []Warning) {
 		single  string // [<table>.<name>]: the crate name
 		table   string
 		target  string
+		header  []string // the current table's keys
 		deps    map[string]*Dep
 		order   []string
 		skipArr int    // open '[' depth of a multi-line array being skipped
@@ -132,7 +134,7 @@ func Dependencies(lines []string) ([]Dep, []Warning) {
 		}
 		if strings.HasPrefix(text, "[") {
 			flush()
-			inTable, single, table, target = false, "", "", ""
+			inTable, single, table, target, header = false, "", "", "", nil
 			if strings.HasPrefix(text, "[[") {
 				continue
 			}
@@ -141,6 +143,7 @@ func Dependencies(lines []string) ([]Dep, []Warning) {
 				warn(n, "unparsed table header")
 				continue
 			}
+			header = keys
 			inTable, single, table, target = cargoTable(keys)
 			if single != "" {
 				get(single, n)
@@ -151,6 +154,13 @@ func Dependencies(lines []string) ([]Dep, []Warning) {
 			// Skip multi-line values outside dependency tables too.
 			if k, v, ok := strings.Cut(text, "="); ok && k != "" {
 				skipArr, skipStr = multiline(strings.TrimSpace(v))
+				// dependencies = { ... } and dependencies.x = "1" are legal
+				// TOML that this reader does not follow.
+				if keys, ok := parseTOMLKey(k); ok {
+					if in, _, _, _ := cargoTable(slices.Concat(header, keys)); in {
+						warn(n, "dependencies written as a key, not as a table: not read")
+					}
+				}
 			}
 			continue
 		}

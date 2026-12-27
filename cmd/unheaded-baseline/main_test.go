@@ -183,6 +183,7 @@ func TestRun_BadConfigIsAuditAndLoud(t *testing.T) {
 		"unknown key":  "mode=audit\nauto_revert=yes\n",
 		"no equals":    "enforcing\n",
 		"mode twice":   "mode=audit\nmode=enforcing\n",
+		"long line":    "mode=enforcing\n#" + strings.Repeat("x", 70<<10) + "\nmode=audit\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)

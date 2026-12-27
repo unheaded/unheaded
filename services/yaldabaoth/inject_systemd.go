@@ -76,13 +76,17 @@ func (n *SystemdInjector) requireEast(unit string) error {
 	return nil
 }
 
-// Plan checks the host and unit and records the revert recipe.
-func (n *SystemdInjector) Plan(_ context.Context, t ResolvedTarget, _ Params) (Recipe, error) {
+// Plan checks the host and that the unit runs, and records the revert recipe.
+func (n *SystemdInjector) Plan(ctx context.Context, t ResolvedTarget, _ Params) (Recipe, error) {
 	if t.Kind != KindSystemd || t.ID == "" {
 		return nil, fmt.Errorf("systemd fault needs a systemd target, got %q/%q", t.Kind, t.ID)
 	}
 	if err := n.requireEast(t.ID); err != nil {
 		return nil, err
+	}
+	// The revert starts the unit: one that did not run before would run after.
+	if !n.isActive(ctx, t.ID) {
+		return nil, fmt.Errorf("systemd: %s is not active, so there is nothing to %s", t.ID, n.verb)
 	}
 	return Recipe{"unit": t.ID, "verb": n.verb}, nil
 }

@@ -31,8 +31,10 @@
 package harnesses
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -111,18 +113,15 @@ func FuzzRealStorageWALScanCorrupt(f *testing.F) {
 // The record length field is not validated where it is used, but it is
 // bounded where the segment is opened — and that is what keeps it safe.
 //
-// Segment.Read does `data := make([]byte, length)` with length taken straight
-// from the record header, which looks like an unbounded allocation driven by
-// a value on disk. It is not reachable: OpenSegment runs scanSequences first,
-// which walks every record with Discard(int(length)), so a segment whose
-// length field points past EOF fails to open at all.
+// Segment.Read takes an entry's length straight from the record header, which
+// looks like an unbounded allocation driven by a value on disk. Nothing past
+// the last whole entry is reachable: OpenSegment walks every record first and
+// cuts what runs past EOF, keeping the bytes beside the segment as .torn.
 //
 // Predicted as a bug from reading Read() in isolation, then falsified by
-// testing it. Pinned here because the protection is load-bearing and lives in
-// a different function from the risk: anyone who makes scanSequences lazy, or
-// skips it on open, reintroduces the unbounded allocation without touching
-// the line that performs it.
-func TestOpenSegment_RejectsLengthPastEOF(t *testing.T) {
+// testing it. Pinned here because the protection lives in a different function
+// from the risk.
+func TestOpenSegment_CutsLengthPastEOF(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "000001.wal")
 
@@ -136,9 +135,17 @@ func TestOpenSegment_RejectsLengthPastEOF(t *testing.T) {
 	}
 
 	seg, err := wal.OpenSegment(path, false)
-	if err == nil {
-		_ = seg.Close()
-		t.Fatal("opened a segment whose length field runs past EOF; " +
-			"Segment.Read would then allocate that length verbatim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = seg.Close() }()
+	if seg.Torn() != int64(len(corrupt)) || seg.LastSequence() != 0 {
+		t.Fatalf("cut %d bytes, last sequence %d: the entry is still in the segment", seg.Torn(), seg.LastSequence())
+	}
+	if _, err := seg.Read(1); !errors.Is(err, wal.ErrSequenceNotFound) {
+		t.Fatalf("Read of the cut entry: %v", err)
+	}
+	if kept, err := os.ReadFile(path + ".torn"); err != nil || !bytes.Equal(kept, corrupt) {
+		t.Fatalf("the cut bytes are not kept: %x, %v", kept, err)
 	}
 }

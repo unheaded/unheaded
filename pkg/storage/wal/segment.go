@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 )
@@ -21,6 +22,7 @@ type Segment struct {
 	writer     *bufio.Writer
 	mu         sync.Mutex
 	size       int64
+	torn       int64
 	syncWrites bool
 	closed     bool
 	firstSeq   uint64
@@ -29,7 +31,7 @@ type Segment struct {
 
 // CreateSegment creates a new segment file.
 func CreateSegment(path string, syncWrites bool) (*Segment, error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600) // #nosec G304 -- a timestamped name under the configured WAL dir; a segment holds message payloads, so it is owner-only
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_TRUNC|os.O_APPEND, 0o600) // #nosec G304 -- a timestamped name under the configured WAL dir; a segment holds message payloads, so it is owner-only
 	if err != nil {
 		return nil, fmt.Errorf("create segment: %w", err)
 	}
@@ -44,7 +46,9 @@ func CreateSegment(path string, syncWrites bool) (*Segment, error) {
 
 // OpenSegment opens an existing segment file.
 func OpenSegment(path string, syncWrites bool) (*Segment, error) {
-	file, err := os.OpenFile(path, os.O_RDWR, 0) // #nosec G304 -- a *.wal entry listed in the configured WAL dir
+	// O_APPEND, here and in CreateSegment: Read and Scan move the file's
+	// offset, and an entry written after one must still go to the end.
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0) // #nosec G304 -- a *.wal entry listed in the configured WAL dir
 	if err != nil {
 		return nil, fmt.Errorf("open segment: %w", err)
 	}
@@ -72,29 +76,63 @@ func OpenSegment(path string, syncWrites bool) (*Segment, error) {
 	}
 
 	// Scan to find first and last sequence
-	if err := segment.scanSequences(); err != nil {
+	whole, err := segment.scanSequences()
+	if err == nil && whole < segment.size {
+		err = segment.cutTorn(whole)
+	}
+	if err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("scan sequences: %w", err)
-	}
-
-	// Seek to end for appending
-	if _, err := file.Seek(0, io.SeekEnd); err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("seek to end: %w", err)
 	}
 
 	return segment, nil
 }
 
+// cutTorn drops what follows the last whole entry, at offset whole: the entry
+// a crash cut short, which no Write reported as written. The bytes are kept
+// beside the segment, as <segment>.torn, in case it was damage and not a crash.
+func (s *Segment) cutTorn(whole int64) error {
+	dir, err := os.OpenRoot(filepath.Dir(s.path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	torn, err := dir.OpenFile(filepath.Base(s.path)+".torn", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(torn, io.NewSectionReader(s.file, whole, s.size-whole))
+	if err == nil {
+		err = torn.Sync()
+	}
+	if cerr := torn.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("keep the torn tail: %w", err)
+	}
+	if err := s.file.Truncate(whole); err != nil {
+		return err
+	}
+	s.torn = s.size - whole
+	s.size = whole
+	return nil
+}
+
+// Torn is how many bytes OpenSegment cut from the end.
+func (s *Segment) Torn() int64 { return s.torn }
+
 // scanSequences scans the segment to find first and last sequence numbers.
-func (s *Segment) scanSequences() error {
+// It returns where the last whole entry ends.
+func (s *Segment) scanSequences() (whole int64, err error) {
+	s.firstSeq, s.lastSeq = 0, 0
 	if s.size == 0 {
-		return nil
+		return 0, nil
 	}
 
 	// Seek to beginning
 	if _, err := s.file.Seek(0, io.SeekStart); err != nil {
-		return err
+		return 0, err
 	}
 
 	reader := bufio.NewReader(s.file)
@@ -103,30 +141,33 @@ func (s *Segment) scanSequences() error {
 
 	for {
 		// Read header
-		n, err := io.ReadFull(reader, header)
-		if err == io.EOF || n == 0 {
+		_, err := io.ReadFull(reader, header)
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
 			break
 		}
 		if err != nil {
-			return err
+			return 0, err
 		}
 
 		seq := binary.BigEndian.Uint64(header[0:8])
 		length := binary.BigEndian.Uint32(header[8:12])
+
+		// Skip data
+		if _, err := reader.Discard(int(length)); err == io.EOF {
+			break
+		} else if err != nil {
+			return 0, err
+		}
 
 		if first {
 			s.firstSeq = seq
 			first = false
 		}
 		s.lastSeq = seq
-
-		// Skip data
-		if _, err := reader.Discard(int(length)); err != nil {
-			return err
-		}
+		whole += entryHeaderSize + int64(length)
 	}
 
-	return nil
+	return whole, nil
 }
 
 // Write writes an entry to the segment.
@@ -428,7 +469,8 @@ func (s *Segment) Truncate(size int64) error {
 	atomic.StoreInt64(&s.size, size)
 
 	// Re-scan sequences after truncation
-	return s.scanSequences()
+	_, err := s.scanSequences()
+	return err
 }
 
 // Repair attempts to repair a corrupted segment.
@@ -491,7 +533,8 @@ func (s *Segment) Repair() error {
 	}
 
 	// Re-scan sequences
-	return s.scanSequences()
+	_, err := s.scanSequences()
+	return err
 }
 
 // crc32ChecksumIEEE calculates CRC32 checksum.

@@ -351,6 +351,25 @@ func TestNewServerTLSConfig_InvalidCA(t *testing.T) {
 	}
 }
 
+// An empty CA file used to give a server that asks no client for anything.
+func TestNewServerTLSConfig_MTLSWithNoCA(t *testing.T) {
+	ca, err := NewCA()
+	if err != nil {
+		t.Fatalf("NewCA: %v", err)
+	}
+	sc, err := ca.IssueCert(CertRequest{ServiceName: "test-svc"})
+	if err != nil {
+		t.Fatalf("IssueCert: %v", err)
+	}
+	for _, empty := range [][]byte{nil, {}} {
+		if cfg, err := NewServerTLSConfig(ServerConfig{
+			CertPEM: sc.CertPEM, KeyPEM: sc.KeyPEM, CAPEM: empty, RequireClientCert: true,
+		}); err == nil {
+			t.Errorf("no CA: ClientAuth %v and no error", cfg.ClientAuth)
+		}
+	}
+}
+
 func TestNewTLSServer(t *testing.T) {
 	ca, err := NewCA()
 	if err != nil {

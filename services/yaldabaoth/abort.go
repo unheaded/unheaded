@@ -35,6 +35,15 @@ type AbortSource interface {
 // WotanName is the subscriber name chaos-controller joins Wotan as.
 const WotanName = "chaos-controller"
 
+// OnAbort has f called at every abort of everything, by whatever path it
+// comes. The game day uses it: between two stages no experiment runs, and an
+// abort then would stop nothing. f must not wait for an experiment.
+func (s *Service) OnAbort(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onAbort = f
+}
+
 // Abort cancels every running experiment and returns how many it stopped. One
 // that is still being checked (that can take seconds) will not start.
 func (s *Service) Abort(path, reason string) int {
@@ -45,7 +54,11 @@ func (s *Service) Abort(path, reason string) int {
 	for id := range s.runs {
 		ids = append(ids, id)
 	}
+	hook := s.onAbort
 	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	for _, id := range ids {
 		s.cancelRun(id, path, reason)
 	}

@@ -211,16 +211,20 @@ func (b *LinuxBackend) Unpin(pinDir string) error {
 	return errors.Join(errs...)
 }
 
-// Pinned reports whether the maps are still pinned.
+// Pinned reports whether anything of the experiment may still be pinned: the
+// directory goes last. What cannot be read counts as pinned.
 func (b *LinuxBackend) Pinned(pinDir string) bool {
-	_, err := os.Stat(filepath.Join(pinDir, MapTargets))
-	return err == nil
+	return maybeThere(pinDir)
 }
 
-// Linked reports whether the link pin is still there.
+func maybeThere(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// Linked reports whether the link pin may still be there.
 func (b *LinuxBackend) Linked(pinDir string) bool {
-	_, err := os.Stat(filepath.Join(pinDir, PinLink))
-	return err == nil
+	return maybeThere(filepath.Join(pinDir, PinLink))
 }
 
 // goneTexts are tc's ways of saying the qdisc is not there.

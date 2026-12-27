@@ -305,6 +305,11 @@ func readReport(out []byte, code int, runErr error) (*report, int, error) {
 	if (code == 0) != (n == 0) {
 		return nil, exitUnreadable, fmt.Errorf("aide exited %d with %d changed entries in its report", code, n)
 	}
+	if r.Count.Total <= 0 {
+		// A config that selects nothing, or a report that does not say: no
+		// file was compared, and that is not a clean tree.
+		return nil, exitUnreadable, fmt.Errorf("aide compared no entry")
+	}
 	return r, code, nil
 }
 
@@ -525,9 +530,15 @@ func (t *tool) init(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	// One that an earlier init left is not this init's: AIDE may write
+	// elsewhere (its config names the file), or be stopped halfway.
+	if err := root.Remove(newDB); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	start := t.env.now()
 	out, code, runErr := t.runAide(ctx, "--init")
 	if runErr != nil {
+		_ = root.Remove(newDB)
 		return runErr
 	}
 	if code != 0 {
@@ -550,10 +561,11 @@ func (t *tool) init(ctx context.Context) error {
 	if total == 0 {
 		total = counted
 	}
-	fmt.Fprintf(t.out, "entries: %d\ndatabase: %s/%s, %d bytes", total, t.dbDir, newDB, fi.Size())
-	if total > 0 {
-		fmt.Fprintf(t.out, " (%d bytes an entry)", fi.Size()/int64(total))
+	if total <= 0 {
+		_ = root.Remove(newDB)
+		return fmt.Errorf("the new database holds no entry: %s selects nothing; it was thrown away", t.config)
 	}
+	fmt.Fprintf(t.out, "entries: %d\ndatabase: %s/%s, %d bytes (%d bytes an entry)", total, t.dbDir, newDB, fi.Size(), fi.Size()/int64(total))
 	fmt.Fprintf(t.out, "\nseconds: %d\nlargest directories by entries:\n", secs)
 	for i, d := range dirs {
 		if i == 10 {
@@ -671,6 +683,18 @@ func (t *tool) promote() error {
 	return nil
 }
 
+// visible is s for a terminal. Whoever can make a file chooses its name, and
+// a control character in one could wipe the line that names it from the
+// reviewer's screen: such a name is shown quoted.
+func visible(s string) string {
+	for _, r := range s {
+		if !strconv.IsPrint(r) || r == '\uFFFD' {
+			return strconv.QuoteToASCII(s)
+		}
+	}
+	return s
+}
+
 func (t *tool) review() error {
 	st, err := t.loadState()
 	if err != nil {
@@ -684,7 +708,7 @@ func (t *tool) review() error {
 	fmt.Fprintf(t.out, "diff %s\nfirst seen %s\nadded %d, removed %d, changed %d\n",
 		p.Hash, time.Unix(p.FirstSeen, 0).UTC().Format(time.RFC3339), p.Added, p.Removed, p.Changed)
 	for _, e := range p.Entries {
-		fmt.Fprintf(t.out, "%-8s %s  %s\n", e.Kind, e.Path, e.Flags)
+		fmt.Fprintf(t.out, "%-8s %s  %s\n", e.Kind, visible(e.Path), visible(e.Flags))
 	}
 	if p.Truncated > 0 {
 		fmt.Fprintf(t.out, "(%d more entries are not kept here: aide --config=%s --check lists them all)\n", p.Truncated, t.config)

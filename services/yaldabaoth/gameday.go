@@ -253,6 +253,15 @@ func (g *GameDayScheduler) runScenario(ctx context.Context, sc GameDayScenario, 
 	g.publish("gameday.finished", map[string]any{"scenario": sc.Name})
 }
 
+// Cancel ends the running scenario and does not wait for it.
+func (g *GameDayScheduler) Cancel() {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	if g.cancelFn != nil {
+		g.cancelFn()
+	}
+}
+
 // Stop cancels the running scenario; its running experiment is aborted
 // and reverted by the Service.
 func (g *GameDayScheduler) Stop() {

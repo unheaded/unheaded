@@ -302,3 +302,21 @@ func TestRevertAll(t *testing.T) {
 		t.Fatalf("second revert-all = %d", code)
 	}
 }
+
+// An abort that comes over Wotan or by the file ends a game day too, not only
+// one over HTTP.
+func TestGameDay_AnAbortByAnyPathEndsIt(t *testing.T) {
+	h := newHarness(t, true)
+	sc := `{"name":"gd","duration_ns":7200000000000,"stages":[{"name":"s1","delay_ns":3600000000000,"experiments":[` + body("50ms") + `]}]}`
+	if rec := h.do(http.MethodPost, "/api/v1/chaos/gameday", sc); rec.Code != http.StatusAccepted {
+		t.Fatalf("gameday = %d %s", rec.Code, rec.Body.String())
+	}
+	h.s.Abort("wotan", "enough")
+	deadline := time.Now().Add(10 * time.Second)
+	for h.a.gameday.Status().State != yaldabaoth.StateAborted {
+		if time.Now().After(deadline) {
+			t.Fatalf("the game day goes on: %+v", h.a.gameday.Status())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

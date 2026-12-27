@@ -220,6 +220,7 @@ func run(ctx context.Context, o options, logw io.Writer) (*report, error) {
 	for _, r := range recs {
 		latest[r.Source.Key()] = r
 	}
+	unjudged := 0 // checks a fix closes that this run could not read
 	for _, s := range sources {
 		c := check{Key: s.Key(), Verdict: "unevaluated"}
 		if r, ok := latest[s.Key()]; ok {
@@ -243,6 +244,9 @@ func run(ctx context.Context, o options, logw io.Writer) (*report, error) {
 			rep.Evaluated++
 		default:
 			rep.Unevaluated++
+			if _, ok := byKey[c.Key]; ok {
+				unjudged++
+			}
 			logf(logw, "UNEVALUATED host=%s key=%q", host, c.Key)
 		}
 		rep.Checks = append(rep.Checks, c)
@@ -256,10 +260,11 @@ func run(ctx context.Context, o options, logw io.Writer) (*report, error) {
 		}
 	}
 	// The soak clock runs in audit only, and only on runs that could judge
-	// what enforcing would do (a fix model loaded, nothing tampered with).
+	// what enforcing would do (a fix model loaded, nothing tampered with,
+	// every check a fix closes evaluated).
 	switch {
 	case rep.ModeEffective == modeEnforcing:
-	case modelErr != nil || len(rep.CriticalEvents) > 0 || rep.WouldEnforce > 0:
+	case modelErr != nil || len(rep.CriticalEvents) > 0 || rep.WouldEnforce > 0 || unjudged > 0:
 		soak.CleanSince = nil
 	case soak.CleanSince == nil:
 		t := now().UTC()
@@ -510,6 +515,9 @@ func readMode(path string) (mode, problem string) {
 			return modeAudit, fmt.Sprintf("line %d: mode %q is not audit or enforcing", n, v)
 		}
 		mode = v
+	}
+	if err := sc.Err(); err != nil { // a line past the scanner's limit: the rest was not read
+		return modeAudit, err.Error()
 	}
 	if mode == "" {
 		return modeAudit, ""

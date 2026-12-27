@@ -343,3 +343,51 @@ func TestGenerate_AnOldP256CAGoesToTheBundleForTheOverlap(t *testing.T) {
 		t.Fatal("a re-run with -reuse-ca changed a root")
 	}
 }
+
+// gen-dev-certs.sh re-issues as root into directories the services own.
+func TestGenerate_FollowsNoLinkAndNarrowsAKey(t *testing.T) {
+	out := t.TempDir()
+	o := options{out: out, services: "auth", ttl: time.Hour, layout: "per-service", reuseCA: true}
+	if err := generate(o, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(out, "auth", "auth-key.pem")
+	if err := os.Chmod(key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := generate(o, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(key)
+	if err != nil || after.Mode().Perm() != 0o600 || !os.SameFile(before, after) {
+		t.Errorf("a re-issued key is %v (%v), same file %v; want 0600 and the same file", after.Mode(), err, os.SameFile(before, after))
+	}
+
+	for _, name := range []string{"auth-key.pem", "auth.pem", "ca.pem"} {
+		victim := filepath.Join(t.TempDir(), "victim")
+		if err := os.WriteFile(victim, []byte("root's"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(out, "auth", name)
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(victim, link); err != nil {
+			t.Fatal(err)
+		}
+		err := generate(o, io.Discard)
+		if got, _ := os.ReadFile(victim); err == nil || string(got) != "root's" {
+			t.Errorf("%s as a link: %v, and the target holds %d bytes", name, err, len(got))
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := generate(o, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

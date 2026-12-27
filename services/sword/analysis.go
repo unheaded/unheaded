@@ -180,7 +180,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req *strategy.AnalysisRequest, p
 			last = "canary /metrics unreadable: " + err.Error()
 			continue
 		}
-		cd := c1.minus(c0)
+		cd := delta(c0, c1)
 		if cd.requests < float64(minSamples) {
 			last = fmt.Sprintf("%.0f canary requests in %v, need %d", cd.requests, interval, minSamples)
 			continue
@@ -196,7 +196,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req *strategy.AnalysisRequest, p
 			m.ErrorRate, m.LatencyP99, m.ClientLatencyP99, len(rtts), m.RequestCount)
 		if len(req.Stable) > 0 {
 			if serr := errors.Join(serr0, serr1); serr == nil {
-				sm := s1.minus(s0).metrics()
+				sm := delta(s0, s1).metrics()
 				msg += fmt.Sprintf("; stable error ratio %.4f, p99 %v over %d", sm.ErrorRate, sm.LatencyP99, sm.RequestCount)
 			} else {
 				msg += "; stable /metrics unreadable"
@@ -283,19 +283,30 @@ func clientQuantile(rtts []time.Duration, q float64) time.Duration {
 	return s[i]
 }
 
-// scrapeSet sums the instances' samples. Any instance failing is an error.
-func (a *Analyzer) scrapeSet(ctx context.Context, insts []strategy.Instance, port int) (httpSample, error) {
-	total := newSample()
+// scrapeSet reads each instance's sample, in insts' order. Any instance
+// failing is an error.
+func (a *Analyzer) scrapeSet(ctx context.Context, insts []strategy.Instance, port int) ([]httpSample, error) {
+	out := make([]httpSample, len(insts))
 	var errs []error
-	for _, inst := range insts {
+	for i, inst := range insts {
 		s, err := a.scrape(ctx, inst, port)
 		if err != nil {
 			errs = append(errs, err)
-			continue
 		}
-		total.add(s)
+		out[i] = s
 	}
-	return total, errors.Join(errs...)
+	return out, errors.Join(errs...)
+}
+
+// delta sums each instance's own delta between two scrapeSets of the same
+// instances. A restart is one instance's: taken off the sum, it counted the
+// others' whole history as this interval's, or hid their errors.
+func delta(from, to []httpSample) httpSample {
+	total := newSample()
+	for i := range to {
+		total.add(to[i].minus(from[i]))
+	}
+	return total
 }
 
 func (a *Analyzer) scrape(ctx context.Context, inst strategy.Instance, port int) (httpSample, error) {
@@ -317,7 +328,11 @@ func (a *Analyzer) scrape(ctx context.Context, inst strategy.Instance, port int)
 	if resp.StatusCode != http.StatusOK {
 		return httpSample{}, fmt.Errorf("%s: /metrics answered %d", inst.ID, resp.StatusCode)
 	}
-	s, err := parseHTTPMetrics(io.LimitReader(resp.Body, maxScrapeBody))
+	body := &io.LimitedReader{R: resp.Body, N: maxScrapeBody + 1}
+	s, err := parseHTTPMetrics(body)
+	if err == nil && body.N <= 0 {
+		err = fmt.Errorf("/metrics is over %d bytes", maxScrapeBody) // the rest was not counted
+	}
 	if err != nil {
 		return httpSample{}, fmt.Errorf("%s: %w", inst.ID, err)
 	}

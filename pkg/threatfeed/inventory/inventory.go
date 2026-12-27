@@ -41,10 +41,12 @@ func scanner(r io.Reader) *bufio.Scanner {
 }
 
 // ReadGoMod returns every required module. A module replaced by a local path
-// is first-party code and is skipped. Versions lose their leading v.
+// is first-party code and is skipped; one replaced by another module is
+// returned as that module, which is what the build takes. A replace that
+// names a version holds for that version only. Versions lose their leading v.
 func ReadGoMod(r io.Reader, source string) ([]Component, error) {
 	var req [][2]string
-	local := map[string]bool{}
+	repl := map[[2]string][2]string{} // module and version ("" for any) -> its replacement
 	block := ""
 	s := scanner(r)
 	for s.Scan() {
@@ -73,9 +75,17 @@ func ReadGoMod(r io.Reader, source string) ([]Component, error) {
 			}
 		case "replace":
 			for i, w := range f {
-				if w == "=>" && i+1 < len(f) && (strings.HasPrefix(f[i+1], "./") || strings.HasPrefix(f[i+1], "../")) {
-					local[f[1]] = true
+				if w != "=>" || i < 2 || i > 3 || i+1 >= len(f) {
+					continue
 				}
+				old, to := [2]string{f[1]}, [2]string{f[i+1]}
+				if i == 3 {
+					old[1] = f[2]
+				}
+				if i+2 < len(f) {
+					to[1] = f[i+2]
+				}
+				repl[old] = to
 			}
 		}
 	}
@@ -84,9 +94,17 @@ func ReadGoMod(r io.Reader, source string) ([]Component, error) {
 	}
 	var out []Component
 	for _, m := range req {
-		if !local[m[0]] {
-			out = append(out, Component{osv.EcoGo, m[0], strings.TrimPrefix(m[1], "v"), source})
+		to, ok := repl[m]
+		if !ok {
+			to, ok = repl[[2]string{m[0]}]
 		}
+		switch {
+		case ok && (strings.HasPrefix(to[0], "./") || strings.HasPrefix(to[0], "../")):
+			continue
+		case ok && to[1] != "":
+			m = to
+		}
+		out = append(out, Component{osv.EcoGo, m[0], strings.TrimPrefix(m[1], "v"), source})
 	}
 	return out, nil
 }

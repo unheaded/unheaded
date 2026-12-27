@@ -44,6 +44,8 @@ func personaArgs(cmd string, args []string, stdout, stderr io.Writer, extra func
 	return c, fs.Arg(0), 0, true
 }
 
+const needRoot = "honeypot: persona-net up and down need root"
+
 // runPersonaNet is `honeypot persona-net render|check|egress|up|down NAME`.
 func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -64,7 +66,22 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	var h hostNet
-	if c.PersonaNet.Mode == netSubnet && action != "down" {
+	if action == "down" {
+		// Before anything that asks what the persona is now: it may have been
+		// switched off, moved or taken out of the file since it came up.
+		down, err := renderDown(c, name, h)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "honeypot:", err)
+			return 2
+		}
+		if os.Geteuid() != 0 {
+			_, _ = fmt.Fprintln(stderr, needRoot)
+			return 1
+		}
+		_ = runSteps(down, stderr)
+		return 0
+	}
+	if c.PersonaNet.Mode == netSubnet {
 		var err error
 		if h, err = discoverHostNet(c.PersonaNet.Parent); err != nil {
 			_, _ = fmt.Fprintln(stderr, "honeypot:", err)
@@ -77,17 +94,23 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	down, _ := renderDown(c, name, h)
-	switch action {
-	case "render":
+	if action == "render" {
 		for _, s := range up {
 			_, _ = fmt.Fprintln(stdout, s)
 		}
 		return 0
-	case "check":
-		if err := c.PersonaNet.checkHost(hostPrefixes()); err != nil {
-			_, _ = fmt.Fprintln(stdout, "honeypot:", err)
-			return 2
-		}
+	}
+	// Up too, not check alone: a pool over the host's own network would
+	// route an address in use, its gateway's say, to the persona.
+	host, err := hostAddrs()
+	if err == nil {
+		err = c.PersonaNet.checkHost(host)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "honeypot:", err)
+		return 2
+	}
+	if action == "check" {
 		if c.PersonaNet.Mode == netRouted {
 			if up := forwardingUplinks("/proc/sys/net/ipv4/conf"); len(up) == 0 {
 				_, _ = fmt.Fprintln(stdout, "honeypot: no interface forwards IPv4 (net.ipv4.conf.<uplink>.forwarding): the personas are reachable from this host only")
@@ -99,19 +122,31 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if os.Geteuid() != 0 {
-		_, _ = fmt.Fprintln(stderr, "honeypot: persona-net up and down need root")
+		_, _ = fmt.Fprintln(stderr, needRoot)
 		return 1
 	}
-	if action == "down" {
-		_ = runSteps(down, stderr)
-		return 0
-	}
-	if err := runSteps(up, stderr); err != nil {
-		_, _ = fmt.Fprintln(stderr, "honeypot:", err, "(undoing)")
-		_ = runSteps(down, stderr)
+	if err := upOrUndo(up, down, stderr); err != nil {
+		_, _ = fmt.Fprintln(stderr, "honeypot:", err)
 		return 1
 	}
 	return 0
+}
+
+// hostAddrs is hostPrefixes; tests replace it.
+var hostAddrs = hostPrefixes
+
+// upOrUndo runs up, and down when a step of it fails. The first step makes
+// the namespace: when that fails there is nothing of this run to undo, and
+// what is there belongs to a persona that is up already.
+func upOrUndo(up, down []step, w io.Writer) error {
+	if err := runSteps(up[:1], w); err != nil {
+		return err
+	}
+	if err := runSteps(up[1:], w); err != nil {
+		_ = runSteps(down, w)
+		return fmt.Errorf("%w (undone)", err)
+	}
+	return nil
 }
 
 // forwardingUplinks lists the interfaces under dir (/proc/sys/net/ipv4/conf)
@@ -229,6 +264,10 @@ func (ps *persona) serve(ctx context.Context, metricsFile string) error {
 	}
 }
 
+// acceptPause is the wait after a failed accept, so a persona out of
+// descriptors does not spin.
+const acceptPause = 50 * time.Millisecond
+
 func (ps *persona) accept(g gated, port uint16) {
 	serveOne := map[uint16]func(net.Conn){22: ps.bastion, 23: ps.telnet, 80: ps.web}[port]
 	if ps.p.Kind == kindRouter && port == 80 {
@@ -240,6 +279,8 @@ func (ps *persona) accept(g gated, port uint16) {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			// Out of descriptors, or a connection gone before it was taken.
+			time.Sleep(acceptPause)
 			continue
 		}
 		go serveOne(c)

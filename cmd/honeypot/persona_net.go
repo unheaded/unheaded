@@ -151,15 +151,25 @@ func renderUp(c Config, name string, h hostNet) ([]step, error) {
 		step{argv: []string{ipBin, "netns", "exec", ns, nftBin, "-f", "/dev/stdin"}, stdin: egressTable()}), nil
 }
 
+// renderDown takes away what an up left, whatever the configuration says of
+// the persona now: one that is switched off or gone from the file still has
+// its namespace. The routes go with the link; they are named where they are
+// known.
 func renderDown(c Config, name string, _ hostNet) ([]step, error) {
-	_, a, err := findPersona(c, name)
+	if !personaNameRE.MatchString(name) {
+		return nil, fmt.Errorf("%q is not a persona's name", name)
+	}
+	addrs, err := c.PersonaNet.Assign(c.Personas)
 	if err != nil {
 		return nil, err
 	}
+	a := addrs[name]
 	ns, hl := nsName(name), linkName(name, 'h')
 	var s []step
 	if c.PersonaNet.Mode == netRouted {
-		s = append(s, ipc("route", "del", a.V4.String()+"/32", "dev", hl))
+		if a.V4.IsValid() {
+			s = append(s, ipc("route", "del", a.V4.String()+"/32", "dev", hl))
+		}
 		if a.V6.IsValid() {
 			s = append(s, ipc("-6", "route", "del", a.V6.String()+"/128", "dev", hl))
 		}

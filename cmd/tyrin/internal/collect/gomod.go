@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-// parseGoMod reads require and replace directives. Requires marked
+// parseGoMod reads require and replace directives. The module a replace
+// brings in is a dependency like a required one. Requires marked
 // "// indirect" are skipped. Requires of modules declared inside the tree,
 // or replaced by a local path inside the root, are dropped in result().
 func (s *scanner) parseGoMod(p string, lines []line) {
@@ -94,6 +95,9 @@ func (s *scanner) goDirective(p, dir string, n int, verb, args, comment string) 
 			return
 		}
 		s.replaces = append(s.replaces, rp)
+		if !rp.Local && rp.New != rp.Old { // the module the build really takes needs a verdict too
+			s.add(Finding{Ecosystem: EcoGo, Name: rp.New, Version: rp.NewVersion, Path: p, Line: n, Scope: "replace"})
+		}
 	}
 }
 

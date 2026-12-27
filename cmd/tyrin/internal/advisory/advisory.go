@@ -59,6 +59,9 @@ func Build(root, osvRoot, kevFile, commit string, items []string, now time.Time)
 		// A report that silently leaves part of the tree out reads as clean.
 		return r, fmt.Errorf("scan %s: directories not readable: %s", root, strings.Join(unread, ", "))
 	}
+	if len(comps) == 0 { // a wrong -root: the report would read as clean
+		return r, fmt.Errorf("scan %s: no component found", root)
+	}
 	r.Components = len(comps)
 	var vulns []osv.Vuln
 	for _, eco := range osvfeed.DefaultEcosystems {

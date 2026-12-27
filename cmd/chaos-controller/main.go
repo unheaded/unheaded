@@ -489,7 +489,9 @@ func newAPI(s *yaldabaoth.Service, pub yaldabaoth.Publisher, authEnabled bool) (
 	if err != nil {
 		return nil, err
 	}
-	return &api{s: s, gameday: yaldabaoth.NewGameDayScheduler(nil, s, pub), authEnabled: authEnabled, journal: ask}, nil
+	gd := yaldabaoth.NewGameDayScheduler(nil, s, pub)
+	s.OnAbort(gd.Cancel)
+	return &api{s: s, gameday: gd, authEnabled: authEnabled, journal: ask}, nil
 }
 
 // handler guards the routes with auth.NewServiceHandler: with auth on, a
