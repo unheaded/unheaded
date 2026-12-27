@@ -299,6 +299,10 @@ rules under one name, `reason: absent` and `reason: stale`; and
 (account changes, crontab edits, untrusted module loads, sudo commands, OOM
 kills and segfaults).
 
+On 2026-12-27 `WotanMessagesLostToReader` joined them, urgency `none`: a reader
+of a Wotan topic came back for messages that had left the buffer
+([[Wotan|Service-Wotan]], "Messages lost to a reader").
+
 ## Dead-man's switch
 
 Two alerts watch the watchers (ADR-100 section 4):

@@ -413,3 +413,29 @@ func TestConfirm_TTYRefusesQueueOnlyBeforeThePrompt(t *testing.T) {
 		t.Fatal("no queue-only tools: the test checks nothing")
 	}
 }
+
+// A confirmer approves and queues its own Champion's calls only: a tool of
+// another Champion would be described against one root and run in another.
+func TestConfirm_AnotherChampionsCallIsRefused(t *testing.T) {
+	own, other := newHarness(t, nil, nil).champ, newHarness(t, nil, nil)
+	path := filepath.Join(own.GetProjectRoot(), "a.txt")
+	theirs, err := champion.NewToolProvider(other.champ, "e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := ConfirmRequest{Conversation: "c", ToolUseID: "u", Tool: "write_file", EmittedBy: "e",
+		Args: map[string]any{"path": path, "content": "x"}, Provider: theirs}
+	tty, q := &fakeTTY{answer: approveWithCode}, &fakeQueue{}
+	for name, cf := range map[string]Confirmer{
+		"tty":   &TTYConfirmer{Champion: own, TTY: tty, ApprovedBy: "stevie@test"},
+		"queue": &QueueConfirmer{Champion: own, Queue: q, Source: "zhen-claude"},
+	} {
+		out := cf.Confirm(context.Background(), req)
+		if !out.IsError || !strings.Contains(out.Text, "only the Champion's own tools") {
+			t.Errorf("%s: %+v", name, out)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) || tty.all() != "" || len(q.rows) != 0 {
+		t.Errorf("shown %q, queued %d, stat %v", tty.all(), len(q.rows), err)
+	}
+}

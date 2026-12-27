@@ -463,20 +463,25 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 		if c.p.DefaultRole != "" {
 			roles = append(roles, c.p.DefaultRole)
 		}
+		// A person who arrives inactive is made disabled in the same step:
+		// they never had an access here to lose, so it is no disable and
+		// the hour's cap on those has no say.
+		inactive, reason := su.Active != nil && !*su.Active, "scim"
+		if inactive {
+			reason = "scim: arrived inactive"
+		}
 		// Bound from the start to the issuer this provider names: the one
 		// whose tokens will carry this subject.
 		u, err := s.fed.store.CreateCapped(ctx, identity.NewUser{Provider: c.p.ID, Subject: su.ExternalID, Issuer: c.p.rp.Issuer, ExternalID: su.ExternalID, UserName: su.UserName,
-			DisplayName: su.DisplayName, Email: su.PrimaryEmail(), Assurance: identity.AssuranceOIDC, Roles: roles},
-			"scim", c.src, c.p.MaxNewPerHour, c.p.MaxUsers, now)
+			DisplayName: su.DisplayName, Email: su.PrimaryEmail(), Assurance: identity.AssuranceOIDC, Roles: roles, Disabled: inactive},
+			reason, c.src, c.p.MaxNewPerHour, c.p.MaxUsers, now)
 		if err != nil {
 			storeError(s, w, c, err)
 			return
 		}
-		if su.Active != nil && !*su.Active {
-			if !s.scimDisable(ctx, w, c, u, now) {
-				return
-			}
-			u.Status = identity.StatusDisabled
+		if inactive {
+			// A session under this name can only be of a person deleted here.
+			_ = s.revokeFederated(ctx, u, "scim:"+c.p.ID)
 		}
 		s.scimAudit(c, "created")
 		w.Header().Set("Location", s.scimBase(c.p)+"/Users/"+strconv.FormatInt(u.ID, 10))

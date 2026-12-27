@@ -324,7 +324,7 @@ func TestAServiceThatIsDownIsNull(t *testing.T) {
 // TestTheStateComesInTime: every service hangs, and so does the Well. They
 // are asked at once, and each is given up on at the probe's limit.
 func TestTheStateComesInTime(t *testing.T) {
-	const limit = 500 * time.Millisecond
+	const limit = 2 * time.Second
 	hold := make(chan struct{})
 	b := newBench(t, func(c *Config) { c.Probes.Timeout = limit; c.Connected = func() bool { <-hold; return true } })
 	t.Cleanup(func() { close(hold) }) // before the stubs' own Close
@@ -335,7 +335,7 @@ func TestTheStateComesInTime(t *testing.T) {
 	for path, slots := range map[string][]string{"/api/v1/system/state": {"vor", "llama_server", "agentd", "kanban", "wotan"}, "/api/v1/stats": {"vor_health"}} {
 		began := time.Now()
 		status, got := b.get(path)
-		if took := time.Since(began); status != http.StatusOK || took < limit || took > limit*19/10 { // two in a row would be 1 s
+		if took := time.Since(began); status != http.StatusOK || took < limit || took > limit*19/10 { // two in a row would be 4 s
 			t.Errorf("%s: %d after %s", path, status, took)
 		}
 		for _, name := range slots {

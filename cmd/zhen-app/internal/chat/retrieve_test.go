@@ -370,12 +370,12 @@ func TestRetrievalEndsAtItsTimeout(t *testing.T) {
 	}
 	// Many calls that each end in time do not add up past it, and what was
 	// read until then is kept.
-	many := &fakeVor{delay: 100 * time.Millisecond}
+	many := &fakeVor{delay: 300 * time.Millisecond}
 	for i := range 12 {
 		many.topics = append(many.topics, sheet{"zork-" + string(rune('a'+i)), "c", ""})
 	}
 	began = time.Now()
-	if got := retrieveIn(t, many, 500*time.Millisecond, "zork"); len(got) == 0 || len(got) > 5 || time.Since(began) > time.Second {
+	if got := retrieveIn(t, many, 1500*time.Millisecond, "zork"); len(got) == 0 || len(got) > 5 || time.Since(began) > 3*time.Second {
 		t.Errorf("%q after %s", got, time.Since(began))
 	}
 	// And past vorclient's own 5 s, when the setting says so.

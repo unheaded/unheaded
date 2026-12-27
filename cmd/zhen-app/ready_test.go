@@ -231,12 +231,17 @@ func TestTheMetrics(t *testing.T) {
 	}
 }
 
-// TestTheProgramHasItsProbes, on the socket.
+// TestTheProgramHasItsProbes, on the socket. Its services are the test's own:
+// by default it would ask this host's.
 func TestTheProgramHasItsProbes(t *testing.T) {
 	socket := filepath.Join(rundir(t), "app.sock")
-	_, _, resp := start(t, socket)
+	var env []string
+	for k, v := range answersAll(t) {
+		env = append(env, k+"="+v)
+	}
+	_, _, resp := start(t, socket, env...)
 	_ = resp.Body.Close()
-	for target, want := range map[string]string{"/ready": `"status":"ready"`, "/metrics": "unheaded_zhen_app_well_connected 0"} {
+	for target, want := range map[string]string{"/ready": `"degraded":["well"]`, "/metrics": "unheaded_zhen_app_well_connected 0"} {
 		resp, err := client(socket).Get("http://localhost" + target)
 		if err != nil {
 			t.Fatal(err)

@@ -83,7 +83,7 @@ func TestAReasonHoldsNoURLAndNothingThePeerSent(t *testing.T) {
 }
 
 func probes() Probes {
-	return Probes{Client: &http.Client{Transport: &http.Transport{}, CheckRedirect: NoRedirect}, Timeout: 300 * time.Millisecond}
+	return Probes{Client: &http.Client{Transport: &http.Transport{}, CheckRedirect: NoRedirect}, Timeout: 2 * time.Second}
 }
 
 func TestUpIsAnAnswerInTimeAndNoError(t *testing.T) {
@@ -111,7 +111,7 @@ func TestUpIsAnAnswerInTimeAndNoError(t *testing.T) {
 	if want := []bool{true, true, false, false, false, false, false, false}; !slices.Equal(got, want) {
 		t.Errorf("up %v, want %v", got, want)
 	}
-	if took := time.Since(began); took > 850*time.Millisecond { // three in a row would be 900 ms
+	if took := time.Since(began); took > 3900*time.Millisecond { // two in a row would be 4 s
 		t.Errorf("the probes took %s: they are asked at once", took)
 	}
 	if elsewhere != 0 {

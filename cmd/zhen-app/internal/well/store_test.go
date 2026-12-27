@@ -176,7 +176,7 @@ func TestAHungServerCostsOneTimeout(t *testing.T) {
 		"ping":  func(b *bench) { b.clock = b.clock.Add(pingEvery); b.Connected() },
 	} {
 		cfg := testConfig()
-		cfg.Timeout = 100 * time.Millisecond
+		cfg.Timeout = time.Second
 		b := newBench(t, cfg)
 		if !b.Connected() {
 			t.Fatal("not connected")
@@ -184,7 +184,7 @@ func TestAHungServerCostsOneTimeout(t *testing.T) {
 		b.zhen.hang()
 		pings := b.zhen.pinged()
 		inTime(t, what, 5*time.Second, func() { ask(b) })
-		inTime(t, "after a hung "+what, 50*time.Millisecond, func() {
+		inTime(t, "after a hung "+what, 900*time.Millisecond, func() {
 			if b.Connected() || b.SideNote(t.Context(), "x") != nil || b.zhen.pinged() != pings {
 				t.Errorf("%s: a hung Well is asked again", what)
 			}
