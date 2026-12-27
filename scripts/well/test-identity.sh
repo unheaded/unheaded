@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Stevie Bellis.
 #
-# Checks the schema identity (db/migrations/068, 069, 073; ADR-158,
+# Checks the schema identity (db/migrations/068, 069, 070, 073, 079; ADR-158,
 # S-FEDERATE Phase 4) on a throwaway PostgreSQL server bootstrapped by db/init.sh from
 # the manifest, never the real Well:
 #   1. the bootstrap records 068 in postgres and 069 in unheaded_config; the
@@ -24,6 +24,8 @@
 #      file runs a second time without changing a bound row;
 #   6. identity_svc reads no other schema (tyrin) and nothing in the other
 #      databases' tables;
+#  6b. bff_revoke_subject (070, 079) ends one federated person's sessions and
+#      nobody else's, also when a front's clock is ahead of the Well's;
 #   7. pkg/identity's Well store (build tag wellint) against the same server
 #      as identity_svc (WELL_TEST_IDENTITY_DSN): the store's contract, the
 #      races, and the issuer rule (first login stores it, the same issuer
@@ -217,6 +219,19 @@ su unheaded_app "$(sess d other:00u1)" >/dev/null
 	pass "bff_revoke_subject ends the person's two sessions" || fail "bff_revoke_subject count"
 [[ "$(su unheaded_app "SELECT count(*) FROM bff_sessions WHERE subject = 'acme:00u1' AND revoked_by = 'scim:acme'")" == 2 ]] &&
 	pass "recorded as revoked by scim:acme" || fail "revoked_by"
+# A front's clock may be ahead of the Well's (AUTH_SESSION_MAX_CLOCK_SKEW, 2
+# minutes): one session begun "a minute from now" must not keep the person's
+# others open (079).
+su unheaded_app "$(sess e acme:00u9)" >/dev/null
+su unheaded_app "INSERT INTO bff_sessions (id_hash, front, subject, roles, created_at, last_used_at, expires_at, absolute_expires_at)
+	VALUES (repeat('f', 64), 'kanban-app', 'acme:00u9', 'operator', now() + interval '1 minute', now() + interval '1 minute', now() + interval '30 minutes', now() + interval '12 hours')" >/dev/null
+[[ "$(idb unheaded_app "SELECT bff_revoke_subject('acme:00u9', 'scim:acme')" 2>&1)" == 2 ]] &&
+	pass "a session from a front whose clock is ahead is ended with the others" || fail "a front's clock ahead kept the person's sessions open"
+[[ "$(su unheaded_app "SELECT count(*) || ' ' || bool_and(revoked_at >= created_at) FROM bff_sessions WHERE subject = 'acme:00u9' AND revoked_by = 'scim:acme'")" == "2 true" ]] &&
+	pass "both recorded as revoked, none before it began" || fail "the two rows after the revocation"
+ok "079 runs a second time" "${DOCKER[@]}" exec -i "$N" psql -X -q -v ON_ERROR_STOP=1 -U unheaded -d unheaded_app -f /migrations/079_app_identity_revoke_clock.sql
+[[ "$(su unheaded_app "SELECT pg_get_userbyid(proowner) || ' ' || has_function_privilege('identity_svc', oid, 'EXECUTE') || ' ' || has_function_privilege('app_kanban', oid, 'EXECUTE') FROM pg_proc WHERE proname = 'bff_revoke_subject'")" == "well_app_owner true false" ]] &&
+	pass "bff_revoke_subject: owner and grants as 070 left them" || fail "bff_revoke_subject owner or grants"
 refused "a local user's sessions" idb unheaded_app "SELECT bff_revoke_subject('dev', 'scim:acme')"
 refused "another provider's people" idb unheaded_app "SELECT bff_revoke_subject('other:00u1', 'scim:acme')"
 refused "an actor in the command line's name" idb unheaded_app "SELECT bff_revoke_subject('acme:00u1', 'cli:stevie')"
