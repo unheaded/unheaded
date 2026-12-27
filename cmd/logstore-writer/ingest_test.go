@@ -595,3 +595,19 @@ func TestIntegrationWellStore(t *testing.T) {
 		t.Fatal("log_writer read the rows back")
 	}
 }
+
+// fields as a bare object is taken as raw bytes, which encoding/json does not
+// repair. Postgres refuses invalid UTF-8, and one such row failed the whole
+// batch: Vector then sent it again for ever.
+func TestIngest_BareFieldsAreMadeValidUTF8(t *testing.T) {
+	r := newRig(t, 100, 1<<30)
+	body := strings.Replace(line(testNow, "e1", "m"), `"fields":"{\"_PID\":\"1\"}"`, "\"fields\":{\"C\":\"a\xffb\"}", 1)
+	if w := r.post(t, testToken, body); w.Code != http.StatusOK || len(r.store.rows) != 1 {
+		t.Fatalf("%d, %d rows", w.Code, len(r.store.rows))
+	}
+	for _, row := range r.store.rows {
+		if row.Fields != "{\"C\":\"a\uFFFDb\"}" {
+			t.Errorf("fields reached the store as %q", row.Fields)
+		}
+	}
+}
