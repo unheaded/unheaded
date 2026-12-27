@@ -19,15 +19,19 @@
 // Emitted metrics (all labelled host=):
 //   <whatever the files hold>
 //   huginn_textfile_mtime_seconds{file}   when the file was last written
-//   huginn_textfile_rejected_lines{file}  lines dropped as malformed
+//   huginn_textfile_rejected_lines{file}  lines dropped as malformed; one
+//                                         more for a file that cannot be
+//                                         read, or is cut at 64 KiB
 //   huginn_textfile_ok                    1 if the directory was read
 
 package main
 
 import (
-	"bufio"
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,21 +95,41 @@ func collectTextfiles(dir, host string, wardenUID uint32) (files []TextFile, ok 
 		if err != nil {
 			continue
 		}
-		f, err := os.Open(filepath.Join(dir, e.Name())) // #nosec G304 -- a name listed in the configured directory, regular files only
+		tf := TextFile{Name: e.Name(), MTime: info.ModTime().Unix()}
+		// O_NONBLOCK: the name may have become a FIFO since the listing, and
+		// an open that waits for its writer would end every push.
+		f, err := os.OpenFile(filepath.Join(dir, e.Name()), os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- a name listed in the configured directory, regular files only
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // replaced or taken away since the listing
+		}
 		if err != nil {
+			// Its series are missing: say so, or nobody looks.
+			tf.Rejected++
+			files = append(files, tf)
 			continue
 		}
-		tf := TextFile{Name: e.Name(), MTime: info.ModTime().Unix()}
 		// Asked of the open file itself, not of its name: a name can be
 		// given to another file between the two.
 		theWardens := false
 		if open, err := f.Stat(); err == nil {
+			if !open.Mode().IsRegular() {
+				_ = f.Close()
+				continue
+			}
 			st, isStat := open.Sys().(*syscall.Stat_t)
 			theWardens = isStat && st.Uid == wardenUID
 		}
-		sc := bufio.NewScanner(io.LimitReader(f, textfileMaxBytes))
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
+		body, err := io.ReadAll(io.LimitReader(f, textfileMaxBytes+1))
+		if len(body) > textfileMaxBytes {
+			// Up to the last whole line: half of one is another number.
+			body = body[:bytes.LastIndexByte(body[:textfileMaxBytes], '\n')+1]
+			tf.Rejected++
+		}
+		if err != nil {
+			tf.Rejected++
+		}
+		for line := range strings.Lines(string(body)) {
+			line = strings.TrimSpace(line)
 			if line == "" {
 				continue
 			}

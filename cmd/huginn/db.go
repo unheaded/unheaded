@@ -45,6 +45,8 @@ type DBConfig struct {
 type DBSnapshot struct {
 	Name        string
 	Up          float64
+	StatsRead   bool // the readings from SizeBytes to Deadlocks were taken
+	LocksRead   bool
 	SizeBytes   float64
 	Connections float64
 	Commits     float64
@@ -135,13 +137,14 @@ func (c *dbCollector) collect() []DBSnapshot {
 			snaps[i].Rollbacks = rollbacks
 			snaps[i].CacheHit = cacheHit
 			snaps[i].Deadlocks = deadlocks
+			snaps[i].StatsRead = true
 		}
 
 		// Total lock count across all relations
 		lockRow := db.QueryRow(`SELECT count(*) FROM pg_locks`)
 		var locks float64
 		if err := lockRow.Scan(&locks); err == nil {
-			snaps[i].Locks = locks
+			snaps[i].Locks, snaps[i].LocksRead = locks, true
 		}
 		snaps[i].SSL, snaps[i].Settings = collectTLS(db)
 	}
@@ -192,13 +195,19 @@ func promTextDB(host string, snaps []DBSnapshot) string {
 		if s.Up == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "huginn_pg_size_bytes%s %g\n", lbl, s.SizeBytes)
-		fmt.Fprintf(&b, "huginn_pg_connections%s %g\n", lbl, s.Connections)
-		fmt.Fprintf(&b, "huginn_pg_commits_total%s %g\n", lbl, s.Commits)
-		fmt.Fprintf(&b, "huginn_pg_rollbacks_total%s %g\n", lbl, s.Rollbacks)
-		fmt.Fprintf(&b, "huginn_pg_cache_hit_ratio%s %g\n", lbl, s.CacheHit)
-		fmt.Fprintf(&b, "huginn_pg_deadlocks_total%s %g\n", lbl, s.Deadlocks)
-		fmt.Fprintf(&b, "huginn_pg_locks%s %g\n", lbl, s.Locks)
+		// A query that failed has no reading. A zero in its place is a counter
+		// that was reset, and the next reading counts everything once more.
+		if s.StatsRead {
+			fmt.Fprintf(&b, "huginn_pg_size_bytes%s %g\n", lbl, s.SizeBytes)
+			fmt.Fprintf(&b, "huginn_pg_connections%s %g\n", lbl, s.Connections)
+			fmt.Fprintf(&b, "huginn_pg_commits_total%s %g\n", lbl, s.Commits)
+			fmt.Fprintf(&b, "huginn_pg_rollbacks_total%s %g\n", lbl, s.Rollbacks)
+			fmt.Fprintf(&b, "huginn_pg_cache_hit_ratio%s %g\n", lbl, s.CacheHit)
+			fmt.Fprintf(&b, "huginn_pg_deadlocks_total%s %g\n", lbl, s.Deadlocks)
+		}
+		if s.LocksRead {
+			fmt.Fprintf(&b, "huginn_pg_locks%s %g\n", lbl, s.Locks)
+		}
 		for _, c := range s.SSL {
 			fmt.Fprintf(&b, "huginn_pg_ssl_connections{host=%q,db=%q,version=%q,cipher=%q} %g\n", host, s.Name, c.Version, c.Cipher, c.N)
 		}

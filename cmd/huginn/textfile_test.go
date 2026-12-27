@@ -119,3 +119,33 @@ func TestWardenSeriesOnlyFromTheWardensOwnFile(t *testing.T) {
 		t.Errorf("what is forwarded:\n%s", out)
 	}
 }
+
+// The cut at the cap fell inside a number, and the front half of it was
+// forwarded as the reading.
+func TestTextfileOverTheCapIsCutAtALine(t *testing.T) {
+	dir := t.TempDir()
+	last := "last_success_timestamp_seconds 1792078339\n"
+	pad := "# HELP x " + strings.Repeat("y", textfileMaxBytes-len("# HELP x \n")-len(last)+5) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.prom"), []byte(pad+last), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := collectTextfiles(dir, "west", 0)
+	if len(files) != 1 || files[0].Rejected != 1 || len(files[0].Lines) != 1 {
+		t.Fatalf("%d files; rejected %d, %d lines, the last %.60q", len(files), files[0].Rejected, len(files[0].Lines), files[0].Lines[len(files[0].Lines)-1])
+	}
+}
+
+// A file huginn may not read vanished from the page without a sign.
+func TestTextfileThatCannotBeReadIsCounted(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.prom"), []byte("a 1\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	files, ok := collectTextfiles(dir, "west", 0)
+	if !ok || len(files) != 1 || files[0].Rejected != 1 {
+		t.Errorf("got %+v, %v; want the file with one line rejected", files, ok)
+	}
+}

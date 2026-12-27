@@ -30,3 +30,20 @@ func TestPromTextDBTLS(t *testing.T) {
 		t.Error("a server that is down reports connections")
 	}
 }
+
+// Zeros for a failed query read as a counter reset: the next good reading
+// added the server's whole commit count to every rate.
+func TestPromTextDB_AFailedQueryHasNoSeries(t *testing.T) {
+	text := promTextDB("west", []DBSnapshot{{Name: "well-app", Up: 1}})
+	for _, not := range []string{"commits_total", "size_bytes", "deadlocks_total", "pg_locks"} {
+		if strings.Contains(text, not) {
+			t.Errorf("%s reported for a query that failed:\n%s", not, text)
+		}
+	}
+	text = promTextDB("west", []DBSnapshot{{Name: "well-app", Up: 1, StatsRead: true, Commits: 7, LocksRead: true, Locks: 2}})
+	for _, want := range []string{`huginn_pg_commits_total{host="west",db="well-app"} 7`, `huginn_pg_locks{host="west",db="well-app"} 2`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %s in\n%s", want, text)
+		}
+	}
+}
