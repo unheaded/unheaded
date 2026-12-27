@@ -7,7 +7,8 @@
   sandbox_git_repo  a work clone with main, staging and develop, and a bare
                     "origin" in the temp dir: pushes go nowhere else
   throwaway_wotan   a Wotan built from services/wotan, on free ports, with a
-                    temp topic config; skipped with the reason if it cannot build
+                    temp topic config; skipped without a go, a failure when it
+                    does not build or start
 
 Marker `live`: a test that needs a lab component (an FRR VM, a Well); it is
 deselected in CI (-m "not live") and skips itself unless its env flag is set.
@@ -69,7 +70,7 @@ def wotan_binary(tmp_path_factory):
     r = subprocess.run(["go", "build", "-o", str(out), "./services/wotan/cmd/wotan"],
                        cwd=harness.REPO, capture_output=True, text=True, timeout=600, check=False)
     if r.returncode != 0:
-        pytest.skip(f"services/wotan does not build here: {r.stderr.strip()[-300:]}")
+        pytest.fail(f"services/wotan does not build: {r.stderr.strip()[-300:]}")
     return out
 
 
@@ -77,11 +78,9 @@ def wotan_binary(tmp_path_factory):
 def throwaway_wotan(wotan_binary, tmp_path):
     w = harness.Wotan(wotan_binary, tmp_path)
     try:
-        w.start()
-    except RuntimeError as e:
-        pytest.skip(f"throwaway wotan did not start: {e}")
-    yield w
-    w.stop()
+        yield w.start()
+    finally:
+        w.stop()
 
 
 def pytest_collection_modifyitems(config, items):

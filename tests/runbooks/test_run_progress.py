@@ -32,6 +32,7 @@ def write_runbook(tmp_path, steps, name="progress-fixture"):
 
 def run(path, env_extra, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith("RUNBOOK_")}
+    env["AUTH_KEY_FILE"] = "/nonexistent/service.key"  # never the operator's own key
     env.update(env_extra)
     r = subprocess.run(["python3", "-B", str(RUNNER), *args, str(path)], capture_output=True, text=True,
                        timeout=60, check=False, cwd=harness.REPO, env=env)

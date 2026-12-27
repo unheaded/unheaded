@@ -120,6 +120,17 @@ if [[ "$got" != "$want" ]]; then
     fail=1
 fi
 
+# A runbook's query the script cannot read stops it: passed over, the series
+# would be dropped and the runbook's check would read nothing.
+odd="$(mktemp -d)"
+trap 'rm -rf "$odd"' EXIT
+printf '%s\n' "command: curl -s 'http://127.0.0.1:9090/api/v1/query' --data-urlencode \"query=odd_total\"" >"$odd/odd.yaml"
+if got="$(python3 "$gen" --rules "$data/rules" --runbooks "$odd" --extra "$data/none" --modules "$data/none" --print 2>&1)" ||
+    [[ "$got" != *"odd.yaml:1:"* ]]; then
+    echo "FAIL: a query the script cannot read passed: $got" >&2
+    fail=1
+fi
+
 if [[ $fail -eq 0 ]]; then
     echo "test-prom-keep-list: OK"
 fi

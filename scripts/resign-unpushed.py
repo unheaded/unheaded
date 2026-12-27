@@ -6,7 +6,9 @@ Each commit is recreated with the same tree, author, committer and dates,
 on the rewritten parent, signed (or not, with --no-sign). References in
 messages (8 hex digits or more) to commits already rewritten are replaced
 with the new hash, cut to the same length. The branch is moved only if it still points
-at the old head (compare-and-swap); a backup ref keeps the old head.
+at the old head (compare-and-swap); a backup ref keeps the old head. A second
+run keeps the first one's backup and map under that head's short hash, and a
+run that rewrites nothing leaves both alone.
 
 usage: resign-unpushed.py REPO BASE [--no-sign] [--merges] [--only-needed] [--seed-map FILE] [--committer-name NAME] [--author-name NAME]
 
@@ -25,20 +27,27 @@ now cached, or to put the right name on them (--author-name and
 afterwards: git log --format=%G? BASE..HEAD shows G for every commit, and
 HEAD^{tree} equals the backup ref's tree.
 """
+import argparse
 import os
 import re
 import subprocess
 import sys
 
-repo, base = sys.argv[1], sys.argv[2]
-sign = "--no-sign" not in sys.argv
-only_needed = "--only-needed" in sys.argv
-committer_override = None
-if "--committer-name" in sys.argv:
-    committer_override = sys.argv[sys.argv.index("--committer-name") + 1]
-author_override = None
-if "--author-name" in sys.argv:
-    author_override = sys.argv[sys.argv.index("--author-name") + 1]
+# argparse, so that an option this does not know (--dry-run, a typo) stops
+# here instead of rewriting the branch.
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                             allow_abbrev=False)
+ap.add_argument("repo")
+ap.add_argument("base")
+ap.add_argument("--no-sign", action="store_true")
+ap.add_argument("--merges", action="store_true")
+ap.add_argument("--only-needed", action="store_true")
+ap.add_argument("--seed-map")
+ap.add_argument("--committer-name")
+ap.add_argument("--author-name")
+opts = ap.parse_args()
+repo, base, sign, only_needed = opts.repo, opts.base, not opts.no_sign, opts.only_needed
+committer_override, author_override = opts.committer_name, opts.author_name
 
 
 def git(*args, env=None, input=None):
@@ -49,15 +58,17 @@ def git(*args, env=None, input=None):
 branch = git("symbolic-ref", "--short", "HEAD").strip()
 old_head = git("rev-parse", "HEAD").strip()
 olds = git("rev-list", "--reverse", "--topo-order", f"{base}..HEAD").split()
+if not olds:
+    sys.exit(f"no commit in {base}..HEAD: nothing to sign")
 # Merges are recreated with their rewritten parents (the loop below takes
 # every parent); it still needs an explicit --merges so a range with merges
 # nobody expected is not rewritten by accident.
-if git("rev-list", "--merges", f"{base}..HEAD").strip() and "--merges" not in sys.argv:
+if git("rev-list", "--merges", f"{base}..HEAD").strip() and not opts.merges:
     sys.exit("merges in range; pass --merges to recreate them signed")
 
 mapping = {}  # old full sha -> new full sha
-if "--seed-map" in sys.argv:
-    with open(sys.argv[sys.argv.index("--seed-map") + 1]) as f:
+if opts.seed_map:
+    with open(opts.seed_map) as f:
         mapping = dict(line.split() for line in f if line.strip())
 seeded = len(mapping)
 hexref = re.compile(r"\b[0-9a-f]{8,40}\b")
@@ -91,10 +102,19 @@ for old in olds:
     print(f"{old[:8]} -> {new[:8]}  {msg.splitlines()[0][:70]}", flush=True)
 
 new_head = mapping.get(olds[-1], olds[-1])
-git("update-ref", f"refs/backup/{branch}-before-resign", old_head)
+if new_head == old_head:
+    print(f"{branch}: nothing to rewrite in {len(olds)} commits; branch, backup and map left as they are")
+    sys.exit(0)
+backup = f"refs/backup/{branch}-before-resign"
+earlier = git("for-each-ref", "--format=%(objectname)", backup).strip()
+if earlier and earlier != old_head:
+    git("update-ref", f"{backup}-{earlier[:8]}", earlier)
+git("update-ref", backup, old_head)
 git("update-ref", f"refs/heads/{branch}", new_head, old_head)  # CAS
 # In a linked worktree .git is a file, so ask git where its files go.
 map_path = os.path.join(repo, git("rev-parse", "--git-path", "resign-map.txt").strip())
+if earlier and os.path.exists(map_path):
+    os.replace(map_path, map_path.removesuffix(".txt") + f"-{earlier[:8]}.txt")
 with open(map_path, "w") as f:
     f.writelines(f"{o} {mapping[o]}\n" for o in olds if o in mapping)
 print(f"{branch}: {old_head[:8]} -> {new_head[:8]} ({len(mapping) - seeded} of {len(olds)} commits rewritten); backup refs/backup/{branch}-before-resign; map {map_path}")

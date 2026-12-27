@@ -32,6 +32,8 @@ An approval is three lines in the runbook, then `scripts/runbook-manifest.sh --w
 
 `scripts/run-runbook.py` runs a runbook's `verification:` section after its steps succeed: each entry's `command` (or `check`) runs, `action: manual` entries are printed for the operator, and the run ends with `verification: n/m passed`; any failed check exits 1 (no rollback: every step succeeded). `--dry-run` lists the checks without running them. The checker `bash -n`s verification commands too.
 
+The runner refuses a runbook before anything runs (`REFUSED: <path>: ...`, exit 1, dry run included) when there is no step or when it would have to pass over an entry: an unknown action, a precondition without `check`, a shell step with neither `command` nor `verify`, a section that is not a list. The checker reports the same as `nothing-to-run`. `--step N` outside the runbook exits 2. A step that reaches its `timeout` is stopped with everything it started; a child that runs as root cannot be, and is named with its pid (`STILL RUNNING`).
+
 `zhen-eval -family runbook-draft` scores the five runbook-draft tasks of `eval/two-brains` with the same harness: the drafted YAML must dry-run, pass `scripts/check-runbooks.py --one` (strict draft rules, no baseline) and match the task's `requirements.json` (judge contract: `eval/two-brains/PREREG.md`, amendment 2026-10-27).
 
 Plans in prose (not `runbook/v1`, not in the manifest): `runbooks/security/ir-plan-v1-2026-05-06.md` and `runbooks/security/ir-plan-v2-2026-10-27.md` (incident response), `runbooks/security/vuln-management-2026-05-06.md` (vulnerability management).

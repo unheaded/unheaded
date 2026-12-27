@@ -391,3 +391,32 @@ def test_one_takes_exactly_one_file(tmp_path):
     assert run(tmp_path, "--one", str(tmp_path / "runbooks"))[0] == 2
     assert run(tmp_path, "--one", "--write-baseline", str(tmp_path / "bl"), str(a))[0] == 2
 
+
+
+@pytest.mark.parametrize(("extra", "where"), [
+    ("preconditions:\n  - description: disk is free\n    command: df\n", "preconditions[0]"),
+    ("preconditions:\n  check: df\n", "preconditions"),
+    ("verification:\n  - name: v\n    cmd: df\n", "verification[0]"),
+    ("verification:\n  command: df\n", "verification"),
+])
+def test_a_check_with_nothing_to_run(tmp_path, extra, where):
+    p = write(tmp_path, "runbooks/x/empty-check.yaml", GOOD_LEGACY.format(name="empty-check") + extra)
+    r = subprocess.run([sys.executable, str(CHECKER), "--root", str(tmp_path), "--no-baseline", str(p)],
+                       capture_output=True, text=True, timeout=60, check=False)
+    assert r.returncode == 1 and f"nothing-to-run: {where}:" in r.stdout, r.stdout + r.stderr
+
+
+def test_a_step_with_nothing_to_run(tmp_path):
+    text = GOOD_LEGACY.format(name="empty-step").replace('command: "echo hi"\n    verify: "true"', 'command: ""')
+    p = write(tmp_path, "runbooks/x/empty-step.yaml", text)
+    r = subprocess.run([sys.executable, str(CHECKER), "--root", str(tmp_path), "--no-baseline", str(p)],
+                       capture_output=True, text=True, timeout=60, check=False)
+    assert r.returncode == 1 and "nothing-to-run: steps[0]:" in r.stdout, r.stdout + r.stderr
+
+
+def test_a_push_with_a_directory_is_irreversible_too(tmp_path):
+    text = GOOD_DRAFT.format(name="x", stem="x").replace("echo one", 'git -C "${HOME}" push origin main')
+    p = write(tmp_path, "runbooks/x/x.yaml", text)
+    r = subprocess.run([sys.executable, str(CHECKER), "--one", str(p)],
+                       capture_output=True, text=True, timeout=60, check=False)
+    assert r.returncode == 1 and "irreversible-manual" in r.stdout, r.stdout + r.stderr

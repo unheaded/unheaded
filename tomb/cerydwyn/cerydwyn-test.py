@@ -253,7 +253,6 @@ def test_cerydwyn_directories(result):
         result.passed = True
         result.message = f"All {len(expected)} Cerydwyn directories exist"
     elif found:
-        result.passed = True  # Partial pass
         result.message = f"{len(found)}/{len(expected)} dirs exist (missing: {set(expected) - set(found)})"
     else:
         result.message = f"No Cerydwyn directories found at {CERYDWYN_ROOT}"

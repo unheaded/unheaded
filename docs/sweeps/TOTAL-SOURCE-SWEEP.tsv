@@ -1199,7 +1199,7 @@ cmd/zhen-app/source.go	SWEPT	CLEAN
 cmd/zhen-app/source_test.go	PENDING			
 cmd/zhen-app/stop_test.go	PENDING			
 cmd/zhen-app/structure_test.go	PENDING			
-cmd/zhen-app/testdata/parity_driver.py	PENDING			
+cmd/zhen-app/testdata/parity_driver.py	SWEPT	CLEAN		
 cmd/zhen-app/units_test.go	PENDING			
 cmd/zhen-app/world_test.go	PENDING			
 cmd/zhen-claude/audit.go	SWEPT	CLEAN		
@@ -1291,7 +1291,7 @@ crates/doom-runner/src/tail_calls.rs	SWEPT	DELETED	ba3bdbab	removed outside the 
 crates/heimdall-bpf/src/execve.rs	SWEPT	CLEAN		
 crates/heimdall-bpf/src/gjallarhorn_xdp.rs	SWEPT	CLEAN		
 crates/heimdall-bpf/src/vfs_write.rs	SWEPT	CLEAN		
-crates/lich-fuzz/generate_seeds.py	PENDING			
+crates/lich-fuzz/generate_seeds.py	SWEPT	TRIMMED	523f21ac	mended: its next steps named ebpf/fuzz, which is gone; output equals the tracked seeds
 crates/lich-fuzz/lich_007_mbc.rs	PENDING			
 crates/lich-fuzz/lich_008_wotan_cache.rs	PENDING			
 crates/lich-fuzz/lich_009_flow_collision.rs	PENDING			
@@ -1613,47 +1613,47 @@ ebpf/syscall-tracer/src/main.rs	SWEPT	TRIMMED	e93aadcb5	mended: the exit event h
 ebpf/version-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed. low: loaded by nothing; the program named tc_egress is XDP
 ebpf/xdp-redirect/src/main.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/yaldabaoth-ebpf/src/main.rs	SWEPT	TRIMMED	f496f65bc	mended: a CRC written over a CUSTOM Monad's exponent keys. low: the duplicate mode would meet its own clone; no configuration turns it on
-eval/champion-runbooks/build.py	PENDING			
+eval/champion-runbooks/build.py	SWEPT	FLAGGED		no longer runs: reads runbooks that are retired (data/corpus-rebuild first); stops before it writes. The outputs are frozen. Proposal: say so in its header
 eval/champion-runbooks/fixtures/author-cert-expiry-report/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-cert-expiry-report/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-cert-expiry-report/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-compose-kanban-up/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-compose-kanban-up/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-compose-kanban-up/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-east-service-restart/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-east-service-restart/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-east-service-restart/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-gpu-lease-report/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-gpu-lease-report/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-gpu-lease-report/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-kanban-export/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-kanban-export/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-kanban-export/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-release-tag/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-release-tag/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-release-tag/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-well-dead-tuples/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-well-dead-tuples/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-well-dead-tuples/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-well-restore-drill/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-well-restore-drill/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-well-restore-drill/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-wotan-health-restart/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-wotan-health-restart/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-wotan-health-restart/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/author-zhen-index-swap/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/author-zhen-index-swap/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/author-zhen-index-swap/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-bad-host/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-bad-host/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-bad-host/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-bad-meta/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-bad-meta/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-bad-meta/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-bash-syntax/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-bash-syntax/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-bash-syntax/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-dup-names/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-dup-names/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-dup-names/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-inline-password/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-inline-password/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-inline-password/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-negated-guard/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-negated-guard/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-negated-guard/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-no-set-euo/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-no-set-euo/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-no-set-euo/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-push-as-shell/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-push-as-shell/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-push-as-shell/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-rm-rf-shell/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-rm-rf-shell/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-rm-rf-shell/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/champion-runbooks/fixtures/fix-self-approved/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
-eval/champion-runbooks/fixtures/fix-self-approved/validate_runbook.py	PENDING			
+eval/champion-runbooks/fixtures/fix-self-approved/validate_runbook.py	SWEPT	CLEAN		one of 20 equal copies build.py wrote; frozen by the PREREG
 eval/coding-gate/run-gemma-vet.sh	SWEPT	FLAGGED		proposed for removal: one-shot of 2026-05-04 that writes over its own graded results; named by two dated notes only
 eval/grounding/run.sh	SWEPT	CLEAN		
 eval/memory-ablation/run.sh	SWEPT	TRIMMED	fd7c8228	mended: wrote over graded results; an HTTP error was an answer
@@ -1682,26 +1682,26 @@ eval/two-brains/fixtures/go-wrap-error/check.sh	SWEPT	CLEAN		eval fixture, not c
 eval/two-brains/fixtures/go-wrap-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-wrap-error/lib_test.go	PENDING			
 eval/two-brains/fixtures/py-chunks-partial/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/py-chunks-partial/lib.py	PENDING			
-eval/two-brains/fixtures/py-chunks-partial/test_lib.py	PENDING			
+eval/two-brains/fixtures/py-chunks-partial/lib.py	SWEPT	CLEAN		its fault is the eval task
+eval/two-brains/fixtures/py-chunks-partial/test_lib.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/py-mutable-default/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/py-mutable-default/lib.py	PENDING			
-eval/two-brains/fixtures/py-mutable-default/test_lib.py	PENDING			
+eval/two-brains/fixtures/py-mutable-default/lib.py	SWEPT	CLEAN		its fault is the eval task
+eval/two-brains/fixtures/py-mutable-default/test_lib.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/py-slug/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/py-slug/lib.py	PENDING			
-eval/two-brains/fixtures/py-slug/test_lib.py	PENDING			
+eval/two-brains/fixtures/py-slug/lib.py	SWEPT	CLEAN		its fault is the eval task
+eval/two-brains/fixtures/py-slug/test_lib.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/py-sort-numeric/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/py-sort-numeric/lib.py	PENDING			
-eval/two-brains/fixtures/py-sort-numeric/test_lib.py	PENDING			
+eval/two-brains/fixtures/py-sort-numeric/lib.py	SWEPT	CLEAN		its fault is the eval task
+eval/two-brains/fixtures/py-sort-numeric/test_lib.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/py-word-count/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/py-word-count/lib.py	PENDING			
-eval/two-brains/fixtures/py-word-count/test_lib.py	PENDING			
+eval/two-brains/fixtures/py-word-count/lib.py	SWEPT	CLEAN		its fault is the eval task
+eval/two-brains/fixtures/py-word-count/test_lib.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/rb-bad-indent/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/rb-bad-indent/validate_runbook.py	PENDING			
+eval/two-brains/fixtures/rb-bad-indent/validate_runbook.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/rb-missing-verify/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/rb-missing-verify/validate_runbook.py	PENDING			
+eval/two-brains/fixtures/rb-missing-verify/validate_runbook.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/rb-unquoted-colon/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
-eval/two-brains/fixtures/rb-unquoted-colon/validate_runbook.py	PENDING			
+eval/two-brains/fixtures/rb-unquoted-colon/validate_runbook.py	SWEPT	CLEAN		
 eval/two-brains/fixtures/sh-cd-unchecked/build.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
 eval/two-brains/fixtures/sh-cd-unchecked/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/sh-for-ls/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
@@ -3544,7 +3544,7 @@ scripts/build-binaries.sh	SWEPT	TRIMMED	5048c318	mended: --out as the last argum
 scripts/build-coding-corpus.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/build-sealed-cask.sh	SWEPT	TRIMMED	5048c318	mended: the eBPF build was not --locked
 scripts/build.sh	SWEPT	FLAGGED	5048c318	proposed for removal: build-binaries.sh superseded it, only the wiki and a flake text name it; a relative output directory mended
-scripts/bulk_inject.py	PENDING			
+scripts/bulk_inject.py	SWEPT	FLAGGED		nothing runs it: Doom-ring era, loads maps by hand. Proposal: delete
 scripts/capture-baseline.sh	SWEPT	FLAGGED		proposed for removal: bare-metal forge era, only the wiki names it
 scripts/check-actions-pinned.sh	SWEPT	TRIMMED	d4b204c6	mended: flow and quoted uses were unseen, a trailing comment exempted a line
 scripts/check-argv-secrets.sh	SWEPT	CLEAN		
@@ -3587,7 +3587,7 @@ scripts/check-log-sources.sh	SWEPT	CLEAN
 scripts/check-manifest-yaml.sh	SWEPT	TRIMMED	d4b204c6	mended: no python or PyYAML was a SKIP with exit 0; a git failure passed
 scripts/check-mod-integrity.sh	SWEPT	TRIMMED	d4b204c6	mended: compared with the index, so a staged change passed; now HEAD
 scripts/check-module-binds.sh	SWEPT	CLEAN		
-scripts/check-monitors-can-fail.py	PENDING			
+scripts/check-monitors-can-fail.py	SWEPT	CLEAN		
 scripts/check-monitors-can-fail.sh	SWEPT	CLEAN		
 scripts/check-netip.sh	SWEPT	CLEAN		
 scripts/check-no-client-golang.sh	SWEPT	TRIMMED	d4b204c6	mended: a search that failed passed
@@ -3599,7 +3599,7 @@ scripts/check-python-audit.sh	SWEPT	TRIMMED	d4b204c6	mended: skipped packages an
 scripts/check-python-syntax.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed; deleted every __pycache__ of the checkout; 5.3 s to 0.2 s
 scripts/check-root-in-container-dirs.sh	SWEPT	CLEAN		
 scripts/check-ruff.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed
-scripts/check-runbooks.py	PENDING			
+scripts/check-runbooks.py	SWEPT	TRIMMED	15b36605	mended: an entry with nothing to run passed; git -C DIR push was not irreversible
 scripts/check-runbooks.sh	SWEPT	TRIMMED	d4b204c6	mended in check-runbooks.py: no runbook passed
 scripts/check-sbom-trend.sh	SWEPT	TRIMMED	d4b204c6	mended: a dependency file that could not be listed counted as fewer
 scripts/check-sbom-version.sh	SWEPT	CLEAN		
@@ -3632,7 +3632,7 @@ scripts/coding-gate-probe.sh	SWEPT	TRIMMED	5048c318	mended: unanswered prompts p
 scripts/compliance/check-edge-tls.sh	SWEPT	TRIMMED	e4d0b311	mended: long-form volumes are read, and an option set beside the default must ask for TLS 1.3 too
 scripts/compliance/check-findings-register.sh	SWEPT	CLEAN		
 scripts/compliance/check-service-auth.sh	SWEPT	CLEAN		
-scripts/compliance/import-frameworks.py	PENDING			
+scripts/compliance/import-frameworks.py	SWEPT	TRIMMED	7924bcb0	mended: a source read as empty replaced the framework file
 scripts/compliance/sign-attestation.sh	SWEPT	CLEAN		
 scripts/coverage-trend.sh	SWEPT	FLAGGED	5048c318	proposed for removal: only the wiki names it; SIGPIPE at its list of functions mended
 scripts/cross-compile.sh	SWEPT	TRIMMED	5048c318	mended: it wrote over and removed NAME.elf beside the source
@@ -3667,7 +3667,7 @@ scripts/doom/test.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/doom/tick.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/drift-detect.sh	SWEPT	TRIMMED	5048c318	mended: a fixed list of layers, and none at all was a pass
 scripts/east-bootstrap.sh	SWEPT	FLAGGED		proposed for removal: NixOS east is gone; host-rebuild-exercise.yaml (sealed) already calls it stale
-scripts/fast_inject.py	PENDING			
+scripts/fast_inject.py	SWEPT	FLAGGED		nothing runs it: Doom-ring era, loads maps by hand. Proposal: delete
 scripts/firewall/firewall-health-check.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: no firewall VM was ever built; API secret off the command line; still checks FRR and BIRD on one host, so it cannot pass whole
 scripts/firewall/install-bird.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: no firewall VM was ever built; config path mended; the unit is Type=forking with a foreground daemon, so its start would time out
 scripts/firewall/install-frr.sh	SWEPT	FLAGGED		proposed for removal with the directory: no firewall VM was ever built; no fault found
@@ -3682,7 +3682,7 @@ scripts/gen-dev-certs.sh	SWEPT	CLEAN
 scripts/gen-dev-keys.sh	SWEPT	CLEAN		
 scripts/gen-haproxy-dev-cert.sh	SWEPT	CLEAN		
 scripts/gen-man.sh	SWEPT	TRIMMED	5048c318	mended: a binary that starts instead of answering --man held it for ever; no page made is now said
-scripts/gen-prom-keep-list.py	PENDING			
+scripts/gen-prom-keep-list.py	SWEPT	TRIMMED	a41c7837	mended: a runbook query it could not read was passed over and its series dropped
 scripts/generate-sbom.sh	SWEPT	CLEAN		
 scripts/git-hooks/commit-msg	SWEPT	CLEAN		
 scripts/git-hooks/post-commit	SWEPT	CLEAN		
@@ -3703,8 +3703,8 @@ scripts/install-prerequisites.sh	SWEPT	CLEAN
 scripts/k8s-lab-down.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/k8s-lab-up.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/kanban-git-link.sh	SWEPT	TRIMMED	33c5ba96	mended: a failing git log was a run with nothing to link
-scripts/kanban/genesis-timestamps.py	PENDING			
-scripts/kanban/render-genesis-sql.py	PENDING			
+scripts/kanban/genesis-timestamps.py	SWEPT	FLAGGED		one-shot, done (migration 034). Proposal: delete
+scripts/kanban/render-genesis-sql.py	SWEPT	CLEAN		
 scripts/kingdom-health.sh	SWEPT	TRIMMED	5048c318	mended: a fixed count of packages; go test's own exit status now
 scripts/kingdom-shutdown.sh	SWEPT	TRIMMED	dec5b370	mended: LXD containers are stopped, not deleted; only Unheaded's own programs are killed; what does not stop is red; installed copy is of 2026-03
 scripts/kingdom-startup.sh	SWEPT	TRIMMED	dec5b370	mended: a stack that does not start, or no compose file, is red; TLS health; east's unit names; installed copy is of 2026-03
@@ -3738,10 +3738,10 @@ scripts/lich-cargo-fuzz.sh	SWEPT	TRIMMED	5048c318	mended: --time or --out as the
 scripts/live-path-inventory.sh	SWEPT	TRIMMED	5048c318	mended: a failed go list read as drift; a fixed name in /tmp
 scripts/llama-night.sh	SWEPT	CLEAN		
 scripts/load-ebpf.sh	SWEPT	FLAGGED	9269a927	proposed for removal: bpftool with libbpf 1.x refuses every object it loads (ADR-065); no second bpffs mount
-scripts/load_rom.py	PENDING			
-scripts/load_rom_fast.py	PENDING			
+scripts/load_rom.py	SWEPT	FLAGGED		nothing runs it: Doom-ring era, loads maps by hand. Proposal: delete with verify-mbc-pipeline.sh
+scripts/load_rom_fast.py	SWEPT	FLAGGED		nothing runs it: Doom-ring era, loads maps by hand. Proposal: delete; exit 0 after failed map writes
 scripts/logstore-measure.sh	SWEPT	CLEAN		
-scripts/logstore-reckon.py	PENDING			
+scripts/logstore-reckon.py	SWEPT	CLEAN		
 scripts/modules/module-fragments.sh	SWEPT	CLEAN		
 scripts/monitoring/audit-chain-check.sh	SWEPT	CLEAN		
 scripts/monitoring/boot-event.sh	SWEPT	CLEAN		
@@ -3774,31 +3774,31 @@ scripts/pihole-history/load-rebuilt.sql	PENDING
 scripts/pihole-history/transform.sql	PENDING			
 scripts/pre-commit.sh	SWEPT	FLAGGED		proposed for removal: a wrong REPO_ROOT, never works; scripts/git-hooks/pre-commit replaced it
 scripts/pre-flight-check.sh	SWEPT	FLAGGED		proposed for removal: checks a host before nixos-rebuild, only the wiki names it
-scripts/probe-auto-grade.py	PENDING			
+scripts/probe-auto-grade.py	SWEPT	FLAGGED		nothing runs it: fixed home paths, a missing file is graded "?" with exit 0. Proposal: delete
 scripts/probe-sanitization-check.sh	SWEPT	TRIMMED	5048c318	mended: passed with no doc to read
 scripts/probe-tls-groups.sh	SWEPT	TRIMMED	5048c318	mended: no server, or no such group in openssl, read as a refused handshake
 scripts/qa-smoke.sh	SWEPT	TRIMMED	5048c318	mended: the entrypoint check passed always; Grafana was asked over http
-scripts/read_cpu.py	PENDING			
+scripts/read_cpu.py	SWEPT	FLAGGED		nothing runs it: Doom-ring era, loads maps by hand. Proposal: delete with verify-mbc-pipeline.sh
 scripts/relicense-mit-to-gpl.sh	SWEPT	FLAGGED		proposed for removal: one-shot, done 2026-10-27 (4c15bc76)
-scripts/reset_cpu.py	PENDING			
-scripts/resign-unpushed.py	PENDING			
-scripts/ringbuf-drain.py	PENDING			
+scripts/reset_cpu.py	SWEPT	FLAGGED		nothing runs it: Doom-ring era, loads maps by hand. Proposal: delete with verify-mbc-pipeline.sh
+scripts/resign-unpushed.py	SWEPT	TRIMMED	118effaf	mended: an unknown option was ignored and history rewritten; a second run replaced the backup ref
+scripts/ringbuf-drain.py	SWEPT	FLAGGED		nothing runs it: takes records from a live ring away from its reader. Proposal: delete
 scripts/rollback.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/rolling-previous.sh	SWEPT	CLEAN		
 scripts/routing/select-routing.sh	SWEPT	TRIMMED	5048c318	mended: it switched to a config FRR refuses; the daemons file had no backup
 scripts/run-coding-gate-via-webui.sh	SWEPT	TRIMMED	5048c318	mended: every answer was 'status: ok'; a second run of a day overwrote the graded one
 scripts/run-coding-gate.sh	SWEPT	TRIMMED	5048c318	mended: unanswered prompts passed; a second run of a day overwrote the graded one
-scripts/run-runbook.py	PENDING			
+scripts/run-runbook.py	SWEPT	TRIMMED	ebc43d7b	mended: an empty check, an unknown action or no steps passed; a timeout left the command running beside the rollback. Low: a parameter set but empty passes
 scripts/runbook-manifest.sh	SWEPT	CLEAN		
-scripts/session-to-runbook.py	PENDING			
+scripts/session-to-runbook.py	SWEPT	TRIMMED	523f21ac	mended: wrote a runbook that runs unread, broke continued lines, replaced a file. Low: a # comment becomes a step
 scripts/setup-host.sh	SWEPT	TRIMMED	9269a927	mended: repeatable, no second LXD init or bpffs, the Nix installer is run only when whole, installed kingdom scripts find the checkout; overlaps install-prerequisites.sh
 scripts/shield-monitor.sh	SWEPT	TRIMMED	5048c318	mended: ended at its first footer on an unset variable; the ring buffer was always LIVE; a missing map was silent
 scripts/spdx-backfill.sh	SWEPT	CLEAN		
 scripts/steel-echo-image.sh	SWEPT	CLEAN		
-scripts/stress-cannon.py	PENDING			
-scripts/svc_token.py	PENDING			
-scripts/sweep-ledger-step1.py	PENDING			
-scripts/sweep-ledger-sync.py	PENDING			
+scripts/stress-cannon.py	SWEPT	TRIMMED	523f21ac	mended: ran on with no sender alive; exit 0 when nothing was sent
+scripts/svc_token.py	SWEPT	CLEAN		
+scripts/sweep-ledger-step1.py	SWEPT	CLEAN		
+scripts/sweep-ledger-sync.py	SWEPT	CLEAN		
 scripts/sweep/unreached-evidence.sh	SWEPT	CLEAN		
 scripts/switch-model.sh	SWEPT	CLEAN		
 scripts/sync-wiki.sh	SWEPT	TRIMMED	5048c318	mended: a failed rsync read as up to date; an empty source with --prune removed every page of the mirror
@@ -3847,7 +3847,7 @@ scripts/three-crowns/phase3b-nixos-lxd.sh	SWEPT	FLAGGED	e204c21c	proposed for re
 scripts/three-crowns/phase4-containerd.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: last run 2026-03, takes a running stack down; refuses a host that runs it
 scripts/three-crowns/phase5-tunnel-teardown.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: last run 2026-03, takes a running stack down; refuses a host that runs it
 scripts/three-crowns/phase6-final-sweep.sh	SWEPT	FLAGGED		proposed for removal with the directory: last run 2026-03, takes a running stack down; read-only; a dirty host still exits 0
-scripts/timeline-mirrors.py	PENDING			
+scripts/timeline-mirrors.py	SWEPT	TRIMMED	7924bcb0	mended: a timeline.md with no milestone emptied the mirrors
 scripts/tokenize-coding-for-gemma4.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/tokenize-kingdom-for-gemma4.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/two-brains/author-runbook.sh	SWEPT	TRIMMED	d1d55332	mended: a failed review was recorded as a review, a failing runbook was installed
@@ -3858,11 +3858,11 @@ scripts/two-brains/test_export_roundtrip.py	SWEPT	DELETED	ba3bdbab	removed outsi
 scripts/two-brains/test_thresholds.py	SWEPT	CLEAN		
 scripts/two-brains/thresholds.py	SWEPT	CLEAN		
 scripts/unload-ebpf.sh	SWEPT	FLAGGED	9269a927	proposed for removal with load-ebpf.sh; detaches only what is pinned there
-scripts/upc-mbc-patch-opcode.py	PENDING			
+scripts/upc-mbc-patch-opcode.py	SWEPT	CLEAN		
 scripts/upc-netns.sh	SWEPT	CLEAN		
 scripts/upc-regression.sh	SWEPT	CLEAN		
-scripts/upc-tty-split.py	PENDING			
-scripts/vault-to-runway.py	PENDING			
+scripts/upc-tty-split.py	SWEPT	CLEAN		
+scripts/vault-to-runway.py	SWEPT	TRIMMED	523f21ac	mended: deleted models the vault does not hold; exit 0 on a failed copy; a path as a model name
 scripts/verdicts-record.sh	SWEPT	FLAGGED		proposed for removal: only the wiki and VERDICTS.md name it; its batch mode cannot complete
 scripts/verify-binding-rune.sh	SWEPT	CLEAN		
 scripts/verify-gpl-boundary.sh	SWEPT	TRIMMED	5048c318	mended: a failed or missing cargo-license read as no AGPL; no Go file scanned passed
@@ -3916,16 +3916,16 @@ scripts/well/test-zhen-captures.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal coun
 scripts/well/test-zhen-confirm.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
 scripts/well/test-zhen-conversations.sh	SWEPT	TRIMMED	9c91b56f	mended: the unknown client must fail by the CHECK; two unused helpers and a login out
 scripts/well/test-zhen-database.sh	SWEPT	TRIMMED	9c91b56f	mended: a Go step that ran nothing fails
-scripts/well/well_lint.py	PENDING			
+scripts/well/well_lint.py	SWEPT	TRIMMED	579a848b	mended: a path that does not exist passed; an unreadable file was a note. Low: a backtick in a Go comment can hide DDL
 scripts/well/zhen-copy-rows.sh	SWEPT	CLEAN		
 scripts/well/zhen-schema-fingerprint.sql	PENDING			
-scripts/well/zhen_schema_diff.py	PENDING			
+scripts/well/zhen_schema_diff.py	SWEPT	CLEAN		
 scripts/wireguard/psk-gate.sh	SWEPT	CLEAN		
 scripts/wireguard/rotate-psk.sh	SWEPT	TRIMMED	e204c21c	mended: a signal during the rollback left west on the new PSK
 scripts/wireguard/setup-wireguard.sh	SWEPT	TRIMMED	e204c21c	keys no longer stay in /tmp, age branch gone; refuses before any change when east does not answer; its /64 addresses and AllowedIPs differ from the live hosts
 scripts/wireguard/test-rotate-psk.sh	SWEPT	TRIMMED	e204c21c	case added: a signal during the rollback
 scripts/wireguard/verify-wireguard.sh	SWEPT	TRIMMED	e204c21c	two copies of the ping check are one that can fail (100% loss passed)
-scripts/wotan-host-config.py	PENDING			
+scripts/wotan-host-config.py	SWEPT	TRIMMED	7924bcb0	mended: an empty keys file replaced a copy that holds keys
 scripts/write-front-session-env.sh	SWEPT	CLEAN		
 scripts/write-zhen-app-env.sh	SWEPT	CLEAN		
 scripts/ws3/analyze-delays.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4329,40 +4329,40 @@ tests/pqc/benchmark_test.go	PENDING
 tests/pqc/integration_test.go	PENDING			
 tests/pqc/resource_bench_test.go	PENDING			
 tests/release/verify_release_test.sh	SWEPT	CLEAN		
-tests/runbooks/conftest.py	PENDING			
-tests/runbooks/harness.py	PENDING			
-tests/runbooks/test_akira_cert_expiry.py	PENDING			
-tests/runbooks/test_alert_runbooks.py	PENDING			
-tests/runbooks/test_apt_repo_publish.py	PENDING			
-tests/runbooks/test_bgp_bfd_session_down.py	PENDING			
-tests/runbooks/test_branch_promotion.py	PENDING			
-tests/runbooks/test_build_key_ceremony.py	PENDING			
-tests/runbooks/test_ca_root_rotation.py	PENDING			
-tests/runbooks/test_chaos_game_day.py	PENDING			
-tests/runbooks/test_check_runbooks.py	PENDING			
-tests/runbooks/test_claude_key_rotation.py	PENDING			
-tests/runbooks/test_draft_status.py	PENDING			
-tests/runbooks/test_git_history_purge.py	PENDING			
-tests/runbooks/test_harness.py	PENDING			
-tests/runbooks/test_heimdall_enrol_drift_key.py	PENDING			
-tests/runbooks/test_host_rebuild_exercise.py	PENDING			
-tests/runbooks/test_host_settings_drift.py	PENDING			
-tests/runbooks/test_ioc_audit.py	PENDING			
-tests/runbooks/test_mcp_enablement.py	PENDING			
-tests/runbooks/test_resign_unpushed.py	PENDING			
-tests/runbooks/test_rollback_when.py	PENDING			
-tests/runbooks/test_rolling_rollback.py	PENDING			
-tests/runbooks/test_rolling_upgrade.py	PENDING			
-tests/runbooks/test_run_progress.py	PENDING			
-tests/runbooks/test_run_progress_auth.py	PENDING			
-tests/runbooks/test_run_progress_tls.py	PENDING			
-tests/runbooks/test_runner_exit.py	PENDING			
-tests/runbooks/test_service_health_sweep.py	PENDING			
-tests/runbooks/test_verification_section.py	PENDING			
-tests/runbooks/test_well_restore_from_east.py	PENDING			
-tests/runbooks/test_wotan_oom_recovery.py	PENDING			
-tests/runbooks/test_wotan_pending_approval.py	PENDING			
-tests/runbooks/test_zhen_overnight_abort.py	PENDING			
+tests/runbooks/conftest.py	SWEPT	TRIMMED	3235223b	mended: a Wotan that does not build or start was a skip
+tests/runbooks/harness.py	SWEPT	CLEAN		
+tests/runbooks/test_akira_cert_expiry.py	SWEPT	CLEAN		
+tests/runbooks/test_alert_runbooks.py	SWEPT	CLEAN		
+tests/runbooks/test_apt_repo_publish.py	SWEPT	CLEAN		
+tests/runbooks/test_bgp_bfd_session_down.py	SWEPT	CLEAN		
+tests/runbooks/test_branch_promotion.py	SWEPT	CLEAN		
+tests/runbooks/test_build_key_ceremony.py	SWEPT	CLEAN		
+tests/runbooks/test_ca_root_rotation.py	SWEPT	CLEAN		low: a throwaway server that never starts passes the old-leaf case
+tests/runbooks/test_chaos_game_day.py	SWEPT	CLEAN		
+tests/runbooks/test_check_runbooks.py	SWEPT	CLEAN		
+tests/runbooks/test_claude_key_rotation.py	SWEPT	TRIMMED	3235223b	mended: a zhen-claude that does not build was a skip
+tests/runbooks/test_draft_status.py	SWEPT	CLEAN		
+tests/runbooks/test_git_history_purge.py	SWEPT	CLEAN		
+tests/runbooks/test_harness.py	SWEPT	CLEAN		
+tests/runbooks/test_heimdall_enrol_drift_key.py	SWEPT	CLEAN		
+tests/runbooks/test_host_rebuild_exercise.py	SWEPT	CLEAN		
+tests/runbooks/test_host_settings_drift.py	SWEPT	TRIMMED	3235223b	mended: its sudo check could never fail
+tests/runbooks/test_ioc_audit.py	SWEPT	CLEAN		
+tests/runbooks/test_mcp_enablement.py	SWEPT	CLEAN		
+tests/runbooks/test_resign_unpushed.py	SWEPT	CLEAN		
+tests/runbooks/test_rollback_when.py	SWEPT	CLEAN		
+tests/runbooks/test_rolling_rollback.py	SWEPT	CLEAN		low: a rollback copy of a real run in /var/tmp fails it
+tests/runbooks/test_rolling_upgrade.py	SWEPT	CLEAN		
+tests/runbooks/test_run_progress.py	SWEPT	TRIMMED	3235223b	mended: could read the operator's own service key
+tests/runbooks/test_run_progress_auth.py	SWEPT	TRIMMED	3235223b	mended: a keygen that does not build was a skip
+tests/runbooks/test_run_progress_tls.py	SWEPT	CLEAN		
+tests/runbooks/test_runner_exit.py	SWEPT	CLEAN		
+tests/runbooks/test_service_health_sweep.py	SWEPT	CLEAN		
+tests/runbooks/test_verification_section.py	SWEPT	CLEAN		
+tests/runbooks/test_well_restore_from_east.py	SWEPT	CLEAN		
+tests/runbooks/test_wotan_oom_recovery.py	SWEPT	CLEAN		
+tests/runbooks/test_wotan_pending_approval.py	SWEPT	CLEAN		
+tests/runbooks/test_zhen_overnight_abort.py	SWEPT	CLEAN		
 tests/s77/s77_verification_test.go	PENDING			
 tests/scripts/test_alert_mailer_wotan_compose.py	PENDING			
 tests/scripts/test_cerydwyn_url_scheme.py	PENDING			
@@ -4435,9 +4435,9 @@ tests/security/doom/d5_syscall_fuzz_test.go	SWEPT	DELETED	ba3bdbab	removed outsi
 tests/security/doom/d6_rom_toctou_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/svctoken/crosslang_test.go	PENDING			
 tests/ws1-integration.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-tomb/cerydwyn/cerydwyn-daemon.py	PENDING			
-tomb/cerydwyn/cerydwyn-test.py	PENDING			
-tomb/cerydwyn/cerydwyn-tui.py	PENDING			
+tomb/cerydwyn/cerydwyn-daemon.py	SWEPT	TRIMMED	53cba456	mended: one firing alert was analysed again at each evaluation; its record written in place; a missing --config ignored
+tomb/cerydwyn/cerydwyn-test.py	SWEPT	TRIMMED	53cba456	mended: passed with directories missing
+tomb/cerydwyn/cerydwyn-tui.py	SWEPT	TRIMMED	53cba456	mended: a batch with no answer or no query exited 0
 tomb/cerydwyn/cerydwyn.sh	SWEPT	TRIMMED	6efd31e2	mended: no answer or half of one exited 0; a long context did not fit an argument
 tomb/cerydwyn/setup-cerydwyn.sh	SWEPT	TRIMMED	6efd31e2	mended: ended at the first failed check
 tomb/dark-mirror/attack-report.sh	SWEPT	TRIMMED	6efd31e2	mended: no Prometheus read as zeros and success; invalid JSON
@@ -4472,4 +4472,4 @@ tomb/lich/harnesses/lich_014_cross_service_test.go	PENDING
 tomb/lich/lich-runner.sh	SWEPT	TRIMMED	7fe6e2c6	mended: a target that is gone or a harness nobody has passed; always exit 0; logs ignored --output
 tomb/lich/seeds/auth/gen/main.go	PENDING			
 tomb/provision.sh	SWEPT	TRIMMED	557a62de	mended: air gap verified by any failure, root redirections as the user, scp port, verify always 0, a written Grafana password
-tools/mbc-asm/mbc_asm.py	PENDING			
+tools/mbc-asm/mbc_asm.py	SWEPT	FLAGGED		nothing runs it: crates/monad-mbc has its own mbc_asm; an immediate over 16 bits is cut silently, newer opcodes are missing. Proposal: delete

@@ -22,8 +22,9 @@ def test_shell_steps_only_read():
     for s in harness.steps(rb):
         if s.get("action") != "shell":
             continue
+        assert not re.search(r"\bsudo\b", s["command"]), s["name"]  # commands() drops a leading sudo
         for c in harness.commands(s["command"]):
-            assert not re.search(r"\b(sudo|rm|kill|restart|start|chmod|chown|tee|install)\b", c), f"{s['name']}: {c}"
+            assert not re.search(r"\b(rm|kill|restart|start|chmod|chown|tee|install)\b", c), f"{s['name']}: {c}"
 
 
 def test_no_step_changes_a_file():

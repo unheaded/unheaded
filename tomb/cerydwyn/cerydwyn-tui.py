@@ -521,6 +521,11 @@ def run_batch_mode(query_file):
     with open(query_file, "r") as f:
         queries = [line.strip() for line in f if line.strip() and not line.startswith("#")]
 
+    if not queries:
+        print(f"[ERROR] No query in {query_file}", file=sys.stderr)
+        sys.exit(1)
+
+    failed = 0
     for query in queries:
         print(f"\n{'='*60}")
         print(f"Query: {query}")
@@ -529,6 +534,7 @@ def run_batch_mode(query_file):
         rag_context = rag_retrieve(query)
         prompt = conversation.get_context_prompt(query, rag_context)
         response = query_ollama(prompt, conversation.system_prompt)
+        failed += response.startswith("[ERROR]")
 
         conversation.add_query(query)
         conversation.add_response(response)
@@ -541,6 +547,9 @@ def run_batch_mode(query_file):
     export_path = os.path.join(EXPORT_DIR, f"batch-{datetime.now().astimezone().strftime('%Y%m%d-%H%M%S')}.md")
     conversation.export_markdown(export_path)
     print(f"\n[Exported to {export_path}]")
+    if failed:
+        print(f"[ERROR] {failed} of {len(queries)} queries got no answer", file=sys.stderr)
+        sys.exit(1)
 
 
 def main():

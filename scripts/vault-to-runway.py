@@ -33,6 +33,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from datetime import UTC, datetime
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -179,11 +180,17 @@ def list_vault_models() -> list:
 # ─────────────────────────────────────────────────────────────────────────
 # PURGE (LRU eviction)
 # ─────────────────────────────────────────────────────────────────────────
+def in_vault(model: dict) -> bool:
+    """True when the vault holds this model whole: purging it then loses nothing."""
+    archived = os.path.join(VAULT_PATH, model["name"])
+    return os.path.isdir(archived) and get_dir_size(archived) >= model["size_bytes"]
+
+
 def purge_oldest(dry_run: bool = False) -> bool:
-    """Evict the least-recently-accessed model from NVMe runway."""
-    models = list_runway_models()
+    """Evict the least-recently-accessed model the vault holds from NVMe runway."""
+    models = [m for m in list_runway_models() if in_vault(m)]
     if not models:
-        warn("No models on runway to purge!")
+        warn("No model on the runway that the vault holds too: nothing to purge")
         return False
 
     oldest = models[0]  # sorted by atime ascending
@@ -209,7 +216,7 @@ def purge_oldest(dry_run: bool = False) -> bool:
         return False
 
 
-def ensure_runway_capacity(needed_gb: float = 0, dry_run: bool = False):
+def ensure_runway_capacity(needed_gb: float = 0, dry_run: bool = False) -> bool:
     """Purge models until runway has enough space or is below threshold."""
     total, used, free, pct = get_disk_usage(RUNWAY_PATH)
     info(f"NVMe status: {used:.1f}/{total:.1f}GB used ({pct:.1f}%), {free:.1f}GB free")
@@ -223,14 +230,15 @@ def ensure_runway_capacity(needed_gb: float = 0, dry_run: bool = False):
         # Check both threshold AND needed space
         if pct <= THRESHOLD_PCT and free >= needed_gb:
             ok(f"Runway clear: {pct:.1f}% used, {free:.1f}GB free")
-            return
+            return True
         rounds += 1
         warn(f"Runway at {pct:.1f}% (threshold: {THRESHOLD_PCT}%), need {needed_gb:.1f}GB free")
-        if not purge_oldest(dry_run=dry_run):
+        if not purge_oldest(dry_run=dry_run) or dry_run:
             break
 
     if rounds >= max_rounds:
         warn(f"Hit max purge rounds ({max_rounds}) — check manually")
+    return dry_run
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -238,6 +246,9 @@ def ensure_runway_capacity(needed_gb: float = 0, dry_run: bool = False):
 # ─────────────────────────────────────────────────────────────────────────
 def transfer_model(model_name: str, dry_run: bool = False) -> bool:
     """rsync model from HDD vault to NVMe runway (differential, resumable)."""
+    if model_name in (".", "..") or os.path.basename(model_name) != model_name:
+        err(f"'{model_name}' is a path, not the name of a model")
+        return False
     vault_dir = os.path.join(VAULT_PATH, model_name)
     runway_dir = os.path.join(RUNWAY_PATH, model_name)
 
@@ -267,7 +278,9 @@ def transfer_model(model_name: str, dry_run: bool = False) -> bool:
     phase(f"TRANSFERRING: {model_name} ({needed_gb:.1f}GB)")
 
     # Ensure capacity
-    ensure_runway_capacity(needed_gb=needed_gb, dry_run=dry_run)
+    if not ensure_runway_capacity(needed_gb=needed_gb, dry_run=dry_run) and get_disk_usage(RUNWAY_PATH)[2] < needed_gb:
+        err(f"No room for {model_name} on {RUNWAY_PATH}")
+        return False
 
     if dry_run:
         info(f"[DRY-RUN] Would rsync {vault_dir} → {RUNWAY_PATH}")
@@ -388,8 +401,7 @@ Environment:
         return
 
     if args.purge_only:
-        ensure_runway_capacity(dry_run=args.dry_run)
-        return
+        sys.exit(0 if ensure_runway_capacity(dry_run=args.dry_run) else 1)
 
     if not args.model:
         parser.print_help()
@@ -397,8 +409,9 @@ Environment:
         return
 
     # Transfer
-    if transfer_model(args.model, dry_run=args.dry_run):
-        info(f"Model ready: {os.path.join(RUNWAY_PATH, args.model)}")
+    if not transfer_model(args.model, dry_run=args.dry_run):
+        sys.exit(1)
+    info(f"Model ready: {os.path.join(RUNWAY_PATH, args.model)}")
 
 
 if __name__ == "__main__":

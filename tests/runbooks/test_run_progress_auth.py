@@ -34,7 +34,7 @@ def keygen(tmp_path_factory):
     r = subprocess.run(["go", "build", "-o", str(out), "./cmd/unheaded-keygen"], cwd=harness.REPO,
                        capture_output=True, text=True, timeout=600, check=False)
     if r.returncode != 0:
-        pytest.skip(f"unheaded-keygen does not build here: {r.stderr.strip()[-300:]}")
+        pytest.fail(f"unheaded-keygen does not build: {r.stderr.strip()[-300:]}")
     return out
 
 
