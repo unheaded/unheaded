@@ -10,8 +10,3 @@ import "unheaded/services/wotan/internal/topicpattern"
 func MatchTopic(pattern, topic string) bool {
 	return topicpattern.Match(pattern, topic)
 }
-
-// FilterTopics returns the topics that match pattern; see topicpattern.
-func FilterTopics(pattern string, topics []string) []string {
-	return topicpattern.FilterTopics(pattern, topics)
-}

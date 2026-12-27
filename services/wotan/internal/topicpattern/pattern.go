@@ -90,21 +90,6 @@ func Match(pattern, topic string) bool {
 	return patternIdx == len(patternSegments) && topicIdx == len(topicSegments)
 }
 
-// FilterTopics returns all topics from the list that match the pattern.
-func FilterTopics(pattern string, topics []string) []string {
-	if pattern == "" {
-		return []string{}
-	}
-
-	var result []string
-	for _, topic := range topics {
-		if Match(pattern, topic) {
-			result = append(result, topic)
-		}
-	}
-	return result
-}
-
 // IsPattern reports whether s contains a wildcard segment character, i.e.
 // names a set of topics rather than one. Publishing to a pattern is refused.
 func IsPattern(s string) bool {
