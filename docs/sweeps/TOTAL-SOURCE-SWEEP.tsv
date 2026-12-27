@@ -3485,7 +3485,7 @@ routing/bird/bird-check.sh	PENDING
 routing/frr/setup-vtep.sh	PENDING			
 routing/mpls/setup-mpls-kernel.sh	PENDING			
 scripts/apt-repo.sh	SWEPT	CLEAN		
-scripts/ascend-linux-smoke.sh	PENDING			
+scripts/ascend-linux-smoke.sh	SWEPT	FLAGGED	5048c318	proposed for removal: upc-regression.sh covers it and only the wiki names it; fixed counts, a fixed /tmp name and rm target/* mended
 scripts/auto-distill.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/backup/clickhouse-backup.sh	SWEPT	TRIMMED	41d8fb44	mended: retention or an old layout that cannot be listed is said; retention's failure is red; installed copy to renew
 scripts/backup/clickhouse-drill.sh	SWEPT	CLEAN		
@@ -3502,17 +3502,17 @@ scripts/bare-metal/preflight-host-b.sh	SWEPT	FLAGGED	e204c21c	proposed for remov
 scripts/bare-metal/validate-cross-host.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: the two hosts it checks were never built; --json is JSON again; pkg/ports/retired_ports_test.go names it
 scripts/bare-metal/validate-host-a.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: the two hosts it checks were never built; API secret off the command line; compose checks fail when docker does
 scripts/bare-metal/validate-host-b.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: the two hosts it checks were never built; compose checks fail when docker does
-scripts/boot-linux.sh	PENDING			
+scripts/boot-linux.sh	SWEPT	TRIMMED	5048c318	mended: exit 0 with wotan-ctl missing and nothing booted
 scripts/bootstrap-llm-lab.sh	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-scripts/bpf-profile.sh	PENDING			
-scripts/bpf-verifier-check.sh	PENDING			
-scripts/build-all-debs.sh	PENDING			
-scripts/build-binaries.sh	PENDING			
+scripts/bpf-profile.sh	SWEPT	CLEAN		
+scripts/bpf-verifier-check.sh	SWEPT	CLEAN		
+scripts/build-all-debs.sh	SWEPT	CLEAN		
+scripts/build-binaries.sh	SWEPT	TRIMMED	5048c318	mended: --out as the last argument looped for ever
 scripts/build-coding-corpus.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/build-sealed-cask.sh	PENDING			
-scripts/build.sh	PENDING			
+scripts/build-sealed-cask.sh	SWEPT	TRIMMED	5048c318	mended: the eBPF build was not --locked
+scripts/build.sh	SWEPT	FLAGGED	5048c318	proposed for removal: build-binaries.sh superseded it, only the wiki and a flake text name it; a relative output directory mended
 scripts/bulk_inject.py	PENDING			
-scripts/capture-baseline.sh	PENDING			
+scripts/capture-baseline.sh	SWEPT	FLAGGED		proposed for removal: bare-metal forge era, only the wiki names it
 scripts/check-actions-pinned.sh	SWEPT	TRIMMED	d4b204c6	mended: flow and quoted uses were unseen, a trailing comment exempted a line
 scripts/check-argv-secrets.sh	SWEPT	CLEAN		
 scripts/check-artifact-freshness.sh	SWEPT	CLEAN		
@@ -3589,26 +3589,26 @@ scripts/check-well-lint.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed
 scripts/check-well-migrations.sh	SWEPT	CLEAN		
 scripts/check-zhen-mcp.sh	SWEPT	TRIMMED	d4b204c6	mended: a fixed name in /tmp, now a directory of its own
 scripts/ci-fetch-doomgeneric.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/ci-install-tools.sh	PENDING			
-scripts/ci-local.sh	PENDING			
-scripts/ci-python-lock.sh	PENDING			
-scripts/clean-artifacts.sh	PENDING			
-scripts/coding-gate-agent.sh	PENDING			
-scripts/coding-gate-ci.sh	PENDING			
-scripts/coding-gate-probe.sh	PENDING			
+scripts/ci-install-tools.sh	SWEPT	CLEAN		
+scripts/ci-local.sh	SWEPT	TRIMMED	5048c318	mended: a gosec that does not build, a lost workspace and a lost GPL script were skips; cargo not --locked
+scripts/ci-python-lock.sh	SWEPT	CLEAN		
+scripts/clean-artifacts.sh	SWEPT	TRIMMED	5048c318	mended: --nuke removed ignored keys, .env, databases and models, and *.bak anywhere; a KEEP list now, and only ignored files
+scripts/coding-gate-agent.sh	SWEPT	TRIMMED	5048c318	mended: unanswered prompts passed; it overwrote graded results; no trace line ended it unsaid
+scripts/coding-gate-ci.sh	SWEPT	CLEAN		
+scripts/coding-gate-probe.sh	SWEPT	TRIMMED	5048c318	mended: unanswered prompts passed, and coding-gate-ci.sh called that OK; it overwrote graded results
 scripts/compliance/check-edge-tls.sh	SWEPT	TRIMMED	e4d0b311	mended: long-form volumes are read, and an option set beside the default must ask for TLS 1.3 too
 scripts/compliance/check-findings-register.sh	SWEPT	CLEAN		
 scripts/compliance/check-service-auth.sh	SWEPT	CLEAN		
 scripts/compliance/import-frameworks.py	PENDING			
 scripts/compliance/sign-attestation.sh	SWEPT	CLEAN		
-scripts/coverage-trend.sh	PENDING			
-scripts/cross-compile.sh	PENDING			
-scripts/cuirass-lxd-trust.sh	PENDING			
+scripts/coverage-trend.sh	SWEPT	FLAGGED	5048c318	proposed for removal: only the wiki names it; SIGPIPE at its list of functions mended
+scripts/cross-compile.sh	SWEPT	TRIMMED	5048c318	mended: it wrote over and removed NAME.elf beside the source
+scripts/cuirass-lxd-trust.sh	SWEPT	TRIMMED	5048c318	mended: a second run could not see into its own 0750 directory and made a new key; 'null' was written as LXD's certificate
 scripts/db-backup.sh	SWEPT	TRIMMED	41d8fb44	mended: version, LATEST, metric and retention failures are red; lock per root; a killed run's dump is removed; installed copy to renew
-scripts/demo-kanban.sh	PENDING			
-scripts/demo-reset.sh	PENDING			
-scripts/demo-start.sh	PENDING			
-scripts/dep-diff.sh	PENDING			
+scripts/demo-kanban.sh	SWEPT	FLAGGED		proposed for removal: scripts/README.md calls it TODO; a Makefile target and the wiki name it
+scripts/demo-reset.sh	SWEPT	FLAGGED		proposed for removal: removes live BPF pins, restarts units that are gone; demo docs name it, check-gates-can-fail.sh uses it as a provocation
+scripts/demo-start.sh	SWEPT	FLAGGED		proposed for removal: http on TLS ports, exit 0 always; only the demo docs name it
+scripts/dep-diff.sh	SWEPT	TRIMMED	5048c318	mended: a diff that failed read as no difference
 scripts/deploy-alpha.sh	SWEPT	FLAGGED	9269a927	proposed for removal: only make deploy-lxd calls it, Sword is the deploy path; keeps a container and its data unless --recreate
 scripts/doom-build-check.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/doom-capture-reference.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -3632,25 +3632,25 @@ scripts/doom/ring.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/doom/run.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/doom/test.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/doom/tick.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/drift-detect.sh	PENDING			
-scripts/east-bootstrap.sh	PENDING			
+scripts/drift-detect.sh	SWEPT	TRIMMED	5048c318	mended: a fixed list of layers, and none at all was a pass
+scripts/east-bootstrap.sh	SWEPT	FLAGGED		proposed for removal: NixOS east is gone; host-rebuild-exercise.yaml (sealed) already calls it stale
 scripts/fast_inject.py	PENDING			
 scripts/firewall/firewall-health-check.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: no firewall VM was ever built; API secret off the command line; still checks FRR and BIRD on one host, so it cannot pass whole
 scripts/firewall/install-bird.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: no firewall VM was ever built; config path mended; the unit is Type=forking with a foreground daemon, so its start would time out
 scripts/firewall/install-frr.sh	SWEPT	FLAGGED		proposed for removal with the directory: no firewall VM was ever built; no fault found
 scripts/firewall/setup-ipfire.sh	SWEPT	FLAGGED		proposed for removal with the directory: no firewall VM was ever built; calls systemctl, which IPFire lacks; accepts any packet with a Hop-by-Hop header before the drop policy
 scripts/firewall/setup-opnsense.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: no firewall VM was ever built; password off the command line, no default password, WAN pass-any rule gone
-scripts/flamegraph.sh	PENDING			
+scripts/flamegraph.sh	SWEPT	CLEAN		
 scripts/forge-train.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/forge-watchdog.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/gemma4-decode-tokens.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/gemma4-encode-prompt.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/gen-dev-certs.sh	PENDING			
-scripts/gen-dev-keys.sh	PENDING			
-scripts/gen-haproxy-dev-cert.sh	PENDING			
-scripts/gen-man.sh	PENDING			
+scripts/gen-dev-certs.sh	SWEPT	CLEAN		
+scripts/gen-dev-keys.sh	SWEPT	CLEAN		
+scripts/gen-haproxy-dev-cert.sh	SWEPT	CLEAN		
+scripts/gen-man.sh	SWEPT	TRIMMED	5048c318	mended: a binary that starts instead of answering --man held it for ever; no page made is now said
 scripts/gen-prom-keep-list.py	PENDING			
-scripts/generate-sbom.sh	PENDING			
+scripts/generate-sbom.sh	SWEPT	CLEAN		
 scripts/git-hooks/commit-msg	SWEPT	CLEAN		
 scripts/git-hooks/post-commit	SWEPT	CLEAN		
 scripts/git-hooks/pre-commit	SWEPT	TRIMMED	0e747a62	mended: gofmt, rustfmt, SPDX and workflow YAML judge the staged content; a git that fails blocks
@@ -3659,7 +3659,7 @@ scripts/git-hooks/test-post-commit.sh	SWEPT	TRIMMED	0e747a62	mended: waits up to
 scripts/git-hooks/test-pre-commit.sh	SWEPT	TRIMMED	0e747a62	mended: runs in a throwaway repository, not in the caller's index; new cases for staged content and a failing git
 scripts/host/executor_diff_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/host/model_parity_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
-scripts/host/nft-apply-confirm.sh	PENDING			
+scripts/host/nft-apply-confirm.sh	SWEPT	TRIMMED	4dced36a	mended: a failed look at the present table read as 'none before', so a rollback removed it; a failed rollback said done; add, destroy, include and text after a brace were not judged
 scripts/host/remediate.sh	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 scripts/host/remediate_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/init-project.sh	SWEPT	DELETED	8641ecb7	removed outside the sweep
@@ -3669,14 +3669,14 @@ scripts/install-nerdctl.sh	SWEPT	FLAGGED	9269a927	proposed for removal with thre
 scripts/install-prerequisites.sh	SWEPT	CLEAN		
 scripts/k8s-lab-down.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/k8s-lab-up.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/kanban-git-link.sh	PENDING			
+scripts/kanban-git-link.sh	SWEPT	TRIMMED	33c5ba96	mended: a failing git log was a run with nothing to link
 scripts/kanban/genesis-timestamps.py	PENDING			
 scripts/kanban/render-genesis-sql.py	PENDING			
-scripts/kingdom-health.sh	PENDING			
+scripts/kingdom-health.sh	SWEPT	TRIMMED	5048c318	mended: a fixed count of packages; go test's own exit status now
 scripts/kingdom-shutdown.sh	SWEPT	TRIMMED	dec5b370	mended: LXD containers are stopped, not deleted; only Unheaded's own programs are killed; what does not stop is red; installed copy is of 2026-03
 scripts/kingdom-startup.sh	SWEPT	TRIMMED	dec5b370	mended: a stack that does not start, or no compose file, is red; TLS health; east's unit names; installed copy is of 2026-03
 scripts/lab-netns.sh	SWEPT	CLEAN		
-scripts/lab-two-node.sh	PENDING			
+scripts/lab-two-node.sh	SWEPT	CLEAN		
 scripts/lib/deb-maintscripts.sh	SWEPT	CLEAN		
 scripts/lib/deb-packages.sh	SWEPT	CLEAN		
 scripts/lib/evidence_docs_test.go	SWEPT	CLEAN		
@@ -3701,15 +3701,15 @@ scripts/lib/switchmodel_fit_test.go	SWEPT	CLEAN
 scripts/lib/switchmodel_json_test.go	SWEPT	CLEAN		
 scripts/lib/switchmodel_pin_test.go	SWEPT	CLEAN		
 scripts/lib/tool-pins.sh	SWEPT	CLEAN		
-scripts/lich-cargo-fuzz.sh	PENDING			
-scripts/live-path-inventory.sh	PENDING			
+scripts/lich-cargo-fuzz.sh	SWEPT	TRIMMED	5048c318	mended: --time or --out as the last argument looped for ever
+scripts/live-path-inventory.sh	SWEPT	TRIMMED	5048c318	mended: a failed go list read as drift; a fixed name in /tmp
 scripts/llama-night.sh	SWEPT	CLEAN		
 scripts/load-ebpf.sh	SWEPT	FLAGGED	9269a927	proposed for removal: bpftool with libbpf 1.x refuses every object it loads (ADR-065); no second bpffs mount
 scripts/load_rom.py	PENDING			
 scripts/load_rom_fast.py	PENDING			
-scripts/logstore-measure.sh	PENDING			
+scripts/logstore-measure.sh	SWEPT	CLEAN		
 scripts/logstore-reckon.py	PENDING			
-scripts/modules/module-fragments.sh	PENDING			
+scripts/modules/module-fragments.sh	SWEPT	CLEAN		
 scripts/monitoring/audit-chain-check.sh	SWEPT	CLEAN		
 scripts/monitoring/boot-event.sh	SWEPT	CLEAN		
 scripts/monitoring/ci-status-textfile.sh	SWEPT	CLEAN		
@@ -3732,78 +3732,78 @@ scripts/monitoring/test-wait-container.sh	SWEPT	CLEAN
 scripts/monitoring/user-units-textfile.sh	SWEPT	CLEAN		
 scripts/monitoring/wait-container.sh	SWEPT	CLEAN		
 scripts/node-guard.sh	SWEPT	TRIMMED	9269a927	mended: a renewal never shows the loop an empty deadline; disarm fails when the guard still runs
-scripts/pihole-add-list.sh	PENDING			
-scripts/pihole-history.sh	PENDING			
+scripts/pihole-add-list.sh	SWEPT	TRIMMED	5048c318	mended: a failed read was 'already there', exit 0; no names in use meant nothing was checked; a quote went into the SQL
+scripts/pihole-history.sh	SWEPT	CLEAN		
 scripts/pihole-history/check.sql	PENDING			
 scripts/pihole-history/export-queries.sql	PENDING			
 scripts/pihole-history/load-lines.sql	PENDING			
 scripts/pihole-history/load-rebuilt.sql	PENDING			
 scripts/pihole-history/transform.sql	PENDING			
-scripts/pre-commit.sh	PENDING			
-scripts/pre-flight-check.sh	PENDING			
+scripts/pre-commit.sh	SWEPT	FLAGGED		proposed for removal: a wrong REPO_ROOT, never works; scripts/git-hooks/pre-commit replaced it
+scripts/pre-flight-check.sh	SWEPT	FLAGGED		proposed for removal: checks a host before nixos-rebuild, only the wiki names it
 scripts/probe-auto-grade.py	PENDING			
-scripts/probe-sanitization-check.sh	PENDING			
-scripts/probe-tls-groups.sh	PENDING			
-scripts/qa-smoke.sh	PENDING			
+scripts/probe-sanitization-check.sh	SWEPT	TRIMMED	5048c318	mended: passed with no doc to read
+scripts/probe-tls-groups.sh	SWEPT	TRIMMED	5048c318	mended: no server, or no such group in openssl, read as a refused handshake
+scripts/qa-smoke.sh	SWEPT	TRIMMED	5048c318	mended: the entrypoint check passed always; Grafana was asked over http
 scripts/read_cpu.py	PENDING			
-scripts/relicense-mit-to-gpl.sh	PENDING			
+scripts/relicense-mit-to-gpl.sh	SWEPT	FLAGGED		proposed for removal: one-shot, done 2026-10-27 (4c15bc76)
 scripts/reset_cpu.py	PENDING			
 scripts/resign-unpushed.py	PENDING			
 scripts/ringbuf-drain.py	PENDING			
 scripts/rollback.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/rolling-previous.sh	SWEPT	CLEAN		
-scripts/routing/select-routing.sh	PENDING			
-scripts/run-coding-gate-via-webui.sh	PENDING			
-scripts/run-coding-gate.sh	PENDING			
+scripts/routing/select-routing.sh	SWEPT	TRIMMED	5048c318	mended: it switched to a config FRR refuses; the daemons file had no backup
+scripts/run-coding-gate-via-webui.sh	SWEPT	TRIMMED	5048c318	mended: every answer was 'status: ok'; a second run of a day overwrote the graded one
+scripts/run-coding-gate.sh	SWEPT	TRIMMED	5048c318	mended: unanswered prompts passed; a second run of a day overwrote the graded one
 scripts/run-runbook.py	PENDING			
-scripts/runbook-manifest.sh	PENDING			
+scripts/runbook-manifest.sh	SWEPT	CLEAN		
 scripts/session-to-runbook.py	PENDING			
 scripts/setup-host.sh	SWEPT	TRIMMED	9269a927	mended: repeatable, no second LXD init or bpffs, the Nix installer is run only when whole, installed kingdom scripts find the checkout; overlaps install-prerequisites.sh
-scripts/shield-monitor.sh	PENDING			
-scripts/spdx-backfill.sh	PENDING			
-scripts/steel-echo-image.sh	PENDING			
+scripts/shield-monitor.sh	SWEPT	TRIMMED	5048c318	mended: ended at its first footer on an unset variable; the ring buffer was always LIVE; a missing map was silent
+scripts/spdx-backfill.sh	SWEPT	CLEAN		
+scripts/steel-echo-image.sh	SWEPT	CLEAN		
 scripts/stress-cannon.py	PENDING			
 scripts/svc_token.py	PENDING			
 scripts/sweep-ledger-step1.py	PENDING			
 scripts/sweep-ledger-sync.py	PENDING			
-scripts/sweep/unreached-evidence.sh	PENDING			
-scripts/switch-model.sh	PENDING			
-scripts/sync-wiki.sh	PENDING			
+scripts/sweep/unreached-evidence.sh	SWEPT	CLEAN		
+scripts/switch-model.sh	SWEPT	CLEAN		
+scripts/sync-wiki.sh	SWEPT	TRIMMED	5048c318	mended: a failed rsync read as up to date; an empty source with --prune removed every page of the mirror
 scripts/system-summary.sh	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-scripts/test-check-artifact-freshness.sh	PENDING			
-scripts/test-check-ci-verdicts.sh	PENDING			
-scripts/test-check-compose-pids.sh	PENDING			
-scripts/test-check-compose-publish-bind.sh	PENDING			
-scripts/test-check-compose-secrets.sh	PENDING			
-scripts/test-check-gates-can-fail.sh	PENDING			
-scripts/test-check-gitleaks-history.sh	PENDING			
-scripts/test-check-host-settings.sh	PENDING			
-scripts/test-check-http-auth.sh	PENDING			
-scripts/test-check-monitors-can-fail.sh	PENDING			
-scripts/test-check-nosec-ratchet.sh	PENDING			
-scripts/test-check-perf-regression.sh	PENDING			
-scripts/test-check-test-scripts-run.sh	PENDING			
-scripts/test-check-unit-flags.sh	PENDING			
-scripts/test-dashboard-logs-user.sh	PENDING			
-scripts/test-deb-maintscripts.sh	PENDING			
-scripts/test-fetch-tool.sh	PENDING			
-scripts/test-generate-sbom.sh	PENDING			
-scripts/test-go-root.sh	PENDING			
-scripts/test-gpl-boundary-classifier.sh	PENDING			
-scripts/test-honeypot-personas.sh	PENDING			
-scripts/test-kanban-git-link.sh	PENDING			
-scripts/test-lab-netns.sh	PENDING			
-scripts/test-logstore-measure.sh	PENDING			
+scripts/test-check-artifact-freshness.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository
+scripts/test-check-ci-verdicts.sh	SWEPT	CLEAN		
+scripts/test-check-compose-pids.sh	SWEPT	CLEAN		
+scripts/test-check-compose-publish-bind.sh	SWEPT	CLEAN		
+scripts/test-check-compose-secrets.sh	SWEPT	CLEAN		
+scripts/test-check-gates-can-fail.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository, a reset --hard among them
+scripts/test-check-gitleaks-history.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository; three cases took any failure
+scripts/test-check-host-settings.sh	SWEPT	CLEAN		
+scripts/test-check-http-auth.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository
+scripts/test-check-monitors-can-fail.sh	SWEPT	CLEAN		
+scripts/test-check-nosec-ratchet.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository
+scripts/test-check-perf-regression.sh	SWEPT	CLEAN		
+scripts/test-check-test-scripts-run.sh	SWEPT	CLEAN		
+scripts/test-check-unit-flags.sh	SWEPT	CLEAN		
+scripts/test-dashboard-logs-user.sh	SWEPT	CLEAN		
+scripts/test-deb-maintscripts.sh	SWEPT	CLEAN		
+scripts/test-fetch-tool.sh	SWEPT	CLEAN		
+scripts/test-generate-sbom.sh	SWEPT	CLEAN		
+scripts/test-go-root.sh	SWEPT	TRIMMED	5048c318	mended: a package in which no test ran passed
+scripts/test-gpl-boundary-classifier.sh	SWEPT	CLEAN		
+scripts/test-honeypot-personas.sh	SWEPT	FLAGGED		'stdio forwarding refused' asks a port nothing listens on, so it passes either way: aim it at the 8080 listener; needs root to prove
+scripts/test-kanban-git-link.sh	SWEPT	TRIMMED	33c5ba96	case K8 added: a failing git log
+scripts/test-lab-netns.sh	SWEPT	CLEAN		
+scripts/test-logstore-measure.sh	SWEPT	CLEAN		
 scripts/test-observability.sh	SWEPT	DELETED	acaeec23	removed outside the sweep
-scripts/test-pihole-history.sh	PENDING			
-scripts/test-prom-keep-list.sh	PENDING			
+scripts/test-pihole-history.sh	SWEPT	CLEAN		
+scripts/test-prom-keep-list.sh	SWEPT	CLEAN		
 scripts/test-secret-rotation.sh	SWEPT	DELETED	acaeec23	removed outside the sweep
 scripts/test-telemetry-pipeline.sh	SWEPT	DELETED	acaeec23	removed outside the sweep
-scripts/test-tripwire-nft.sh	PENDING			
-scripts/test-upc-regression-build.sh	PENDING			
-scripts/test-vector-config.sh	PENDING			
-scripts/test-vor-export-source.sh	PENDING			
-scripts/test-zhen-switch.sh	PENDING			
+scripts/test-tripwire-nft.sh	SWEPT	CLEAN		
+scripts/test-upc-regression-build.sh	SWEPT	TRIMMED	5048c318	mended: a harness cut short passed the good-build cases
+scripts/test-vector-config.sh	SWEPT	CLEAN		
+scripts/test-vor-export-source.sh	SWEPT	CLEAN		
+scripts/test-zhen-switch.sh	SWEPT	TRIMMED	33c5ba96	mended: no answer from systemctl or ss passed as off
 scripts/three-crowns.sh	SWEPT	FLAGGED		proposed for removal with the directory: last run 2026-03, takes a running stack down; the driver of scripts/three-crowns/
 scripts/three-crowns/lib.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: last run 2026-03, takes a running stack down; refuse_live_stack added
 scripts/three-crowns/phase0-prerequisites.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: last run 2026-03, takes a running stack down; refuses a host that runs it
@@ -3827,21 +3827,21 @@ scripts/two-brains/thresholds.py	SWEPT	CLEAN
 scripts/unload-ebpf.sh	SWEPT	FLAGGED	9269a927	proposed for removal with load-ebpf.sh; detaches only what is pinned there
 scripts/upc-mbc-patch-opcode.py	PENDING			
 scripts/upc-netns.sh	SWEPT	CLEAN		
-scripts/upc-regression.sh	PENDING			
+scripts/upc-regression.sh	SWEPT	CLEAN		
 scripts/upc-tty-split.py	PENDING			
 scripts/vault-to-runway.py	PENDING			
-scripts/verdicts-record.sh	PENDING			
-scripts/verify-binding-rune.sh	PENDING			
-scripts/verify-gpl-boundary.sh	PENDING			
-scripts/verify-mbc-pipeline.sh	PENDING			
-scripts/verify-release.sh	PENDING			
-scripts/vor-export-source.sh	PENDING			
-scripts/vor-fuzz.sh	PENDING			
-scripts/vulnmatch-fixture.sh	PENDING			
-scripts/wait-for-healthy.sh	PENDING			
+scripts/verdicts-record.sh	SWEPT	FLAGGED		proposed for removal: only the wiki and VERDICTS.md name it; its batch mode cannot complete
+scripts/verify-binding-rune.sh	SWEPT	CLEAN		
+scripts/verify-gpl-boundary.sh	SWEPT	TRIMMED	5048c318	mended: a failed or missing cargo-license read as no AGPL; no Go file scanned passed
+scripts/verify-mbc-pipeline.sh	SWEPT	FLAGGED		proposed for removal: calls doom-ring.sh, which is gone
+scripts/verify-release.sh	SWEPT	CLEAN		
+scripts/vor-export-source.sh	SWEPT	CLEAN		
+scripts/vor-fuzz.sh	SWEPT	TRIMMED	5048c318	mended: fixed names in /tmp; the longest query never left the shell; nothing said when a probe took vor down
+scripts/vulnmatch-fixture.sh	SWEPT	CLEAN		
+scripts/wait-for-healthy.sh	SWEPT	TRIMMED	5048c318	mended: three https services asked over http, so it could never pass; --timeout parsing
 scripts/wave14-rag-baseline.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/wave14-score-runB.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/well-reconcile-kanban.sh	PENDING			
+scripts/well-reconcile-kanban.sh	SWEPT	FLAGGED		proposed for removal: one-shot of 2026-09-21 that drops a live table; sqlstore.go and wiki/The-Well.md name it
 scripts/well/batch-apply.sh	SWEPT	CLEAN		
 scripts/well/batch-rollback.sh	SWEPT	TRIMMED	546881d8	mended: says which batch file is not there to read roles from
 scripts/well/index-drops-after-2026-11-15.sh	SWEPT	TRIMMED	546881d8	mended: a failed query was printed as no candidates
@@ -3893,8 +3893,8 @@ scripts/wireguard/setup-wireguard.sh	SWEPT	TRIMMED	e204c21c	keys no longer stay 
 scripts/wireguard/test-rotate-psk.sh	SWEPT	TRIMMED	e204c21c	case added: a signal during the rollback
 scripts/wireguard/verify-wireguard.sh	SWEPT	TRIMMED	e204c21c	two copies of the ping check are one that can fail (100% loss passed)
 scripts/wotan-host-config.py	PENDING			
-scripts/write-front-session-env.sh	PENDING			
-scripts/write-zhen-app-env.sh	PENDING			
+scripts/write-front-session-env.sh	SWEPT	CLEAN		
+scripts/write-zhen-app-env.sh	SWEPT	CLEAN		
 scripts/ws3/analyze-delays.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/ws3/baseline-measure.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/ws3/burst-profile.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -3902,11 +3902,11 @@ scripts/ws3/compare-injectors.sh	SWEPT	DELETED	ba3bdbab	removed outside the swee
 scripts/ws3/delay-profile.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/ws3/read-stats.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/ws3/sustained-test.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/zhen-agent-preflight.sh	PENDING			
-scripts/zhen-dev.sh	PENDING			
-scripts/zhen-lan-proof.sh	PENDING			
-scripts/zhen-mcp.sh	PENDING			
-scripts/zhen-morning-report.sh	PENDING			
+scripts/zhen-agent-preflight.sh	SWEPT	CLEAN		
+scripts/zhen-dev.sh	SWEPT	CLEAN		
+scripts/zhen-lan-proof.sh	SWEPT	TRIMMED	33c5ba96	mended: an empty route list passed
+scripts/zhen-mcp.sh	SWEPT	CLEAN		
+scripts/zhen-morning-report.sh	SWEPT	CLEAN		
 scripts/zlora-to-gguf.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 services/anamnesis/anamnesis.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/anamnesis/anamnesis_extended_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
@@ -4349,6 +4349,7 @@ tests/scripts/test_nix_firewall.py	PENDING
 tests/scripts/test_platform_schedule.py	PENDING			
 tests/scripts/test_pqc_slow_ci.py	PENDING			
 tests/scripts/test_raft_ci.py	PENDING			
+tests/scripts/test_repo_scripts.py	PENDING			
 tests/scripts/test_rust_ci.py	PENDING			
 tests/scripts/test_sbom_trend.py	PENDING			
 tests/scripts/test_set_role_limits.py	PENDING			
