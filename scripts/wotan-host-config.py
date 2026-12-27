@@ -27,6 +27,8 @@ written in place (same inode): Wotan's container mounts that one file, and a
 rename would leave it reading the old one. Wotan does not apply a change of
 signing keys on SIGHUP: restart it after a write.
 
+An empty keys file never replaces a copy that holds keys.
+
 Exit: 0 in step (or written), 1 refused (bad input), 2 usage, 4 drift (--check).
 """
 import argparse
@@ -142,6 +144,11 @@ def main(argv=None):
     if have == want:
         print(f"wotan-host-config: {out} is in step ({n_keys} key(s) over {len(enrolled)} prefix(es))")
         return 0
+    if have is not None and not enrolled and any(
+            (k := KEYS_LINE.match(line)) and k.group(2).replace(" ", "") != "[]" for line in have.splitlines()):
+        print(f"wotan-host-config: refused: {args.keys} holds no key and {out} does: writing it would drop every "
+              "enrolled key. Restore the keys file; to start again without keys, remove the copy first", file=sys.stderr)
+        return 1
     if args.check:
         what = "is missing" if have is None else "differs from the repository's file plus the enrolled keys"
         print(f"wotan-host-config: DRIFT: {out} {what}; run without --check, then restart Wotan", file=sys.stderr)

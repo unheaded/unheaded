@@ -194,3 +194,13 @@ def test_a_mirror_that_does_not_parse_fails_the_check(tree):
     got = run(tree, "--check")
     assert got.returncode == 1
     assert "timeline.yaml" in got.stdout
+
+
+def test_an_empty_timeline_is_an_error_and_empties_no_mirror(tmp_path):
+    for name in FILES:
+        shutil.copy(ROOT / "references" / name, tmp_path / name)
+    (tmp_path / "timeline.md").write_text("# Timeline\n\n### Age 3: x\n", encoding="utf-8")
+    before = (tmp_path / "timeline.json").read_bytes()
+    proc = run(tmp_path, "--write")
+    assert proc.returncode == 2 and "no milestone" in proc.stderr, proc.stdout + proc.stderr
+    assert (tmp_path / "timeline.json").read_bytes() == before
