@@ -99,6 +99,12 @@ ring buffer. With `--wotan host:18000` it publishes `anomaly.scores`
 JSON to the service directly. The message is flow key + score + model id;
 unknown fields are refused.
 
+The flow table holds at most `-max-flows` flows (65536), a flow for
+`-flow-ttl` after its last score (1h); past the limit the lowest scores go
+first and `anomaly_flows_evicted_total` counts them. `/health`
+(`cartridge_bridge`) and `anomaly_cartridge_bridge_up` say whether the reader
+of the cartridge ring runs.
+
 Supervised: `deploy/systemd/unheaded-anomaly.service` runs the service and
 the bridge as `unheaded-anomaly` with no capabilities. Load the interpreter
 with `sudo upc-cartridgectl -events-group unheaded-anomaly up`: only the

@@ -1,4 +1,4 @@
-.TH ANOMALY 1 "2026-11-16" "unheaded e6b73f22" "Unheaded Kingdom"
+.TH ANOMALY 1 "2026-12-27" "unheaded 00f58bafd" "Unheaded Kingdom"
 .SH NAME
 anomaly \- Run the Anomaly Detection service and bridge MBC cartridge scores into it (ADR\-108).
 .SH SYNOPSIS
@@ -8,8 +8,14 @@ anomaly \- Run the Anomaly Detection service and bridge MBC cartridge scores int
 Run the Anomaly Detection service and bridge MBC cartridge scores into it (ADR\-108).
 .SH OPTIONS
 .TP
+.B \-\-flow\-ttl \fIDURATION\fR
+how long a flow that is not scored again is kept (default 1h0m0s)
+.TP
 .B \-\-listen \fISTRING\fR
 HTTP listen address (loopback by default; off loopback needs AUTH_ENABLED=true) (default 127.0.0.1:19018)
+.TP
+.B \-\-max\-flows \fIN\fR
+flows kept with their last score; past it the lowest scores go first (default 65536)
 .TP
 .B \-\-no\-cartridge
 run the service without the cartridge bridge
