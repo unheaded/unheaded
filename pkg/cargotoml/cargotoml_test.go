@@ -107,6 +107,9 @@ func TestDependenciesWarns(t *testing.T) {
 		{"bad value", "[dependencies]\nx = 1 2\n", 2},
 		{"bad key", "[dependencies]\nx y = \"1\"\n", 2},
 		{"no equals", "[dependencies]\nserde\n", 2},
+		{"inline dependencies", "dependencies = { serde = \"1\" }\n[package]\nname = \"x\"\n", 1},
+		{"dotted dependencies", "[package]\nname = \"x\"\n[target.x]\ndependencies.serde = \"1\"\n", 4},
+		{"workspace dependencies", "[workspace]\ndependencies.serde = \"1\"\n", 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, warns := Dependencies(Lines([]byte(c.src)))
