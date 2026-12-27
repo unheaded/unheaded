@@ -148,6 +148,26 @@ func TestTheDigestDay(t *testing.T) {
 	}
 }
 
+// A day heard under a clock that was ahead is forgotten when the clock is right
+// again: kept, it would hide the true days, and the other host would send too.
+func TestADayToComeHidesNoTrueOne(t *testing.T) {
+	r := newRig(t)
+	r.now = noon.Add(60 * 24 * time.Hour)
+	r.own = []Reply{primary("2027-02-24")}
+	if b := r.round(false); b.DigestDay != "2027-02-24" {
+		t.Fatalf("under the clock of that day: %q", b.DigestDay)
+	}
+	r.now = noon
+	r.own = []Reply{primary("2026-12-26")}
+	if b := r.round(false); b.DigestDay != "2026-12-26" {
+		t.Errorf("after the clock was set back: %q", b.DigestDay)
+	}
+	r.own = []Reply{primary("2027-02-24")}
+	if b := r.round(false); b.DigestDay != "2026-12-26" {
+		t.Errorf("a day to come took the true one's place: %q", b.DigestDay)
+	}
+}
+
 // The sequence begins at the clock, moves on across a restart with and without
 // the file, and does not go back with the clock.
 func TestTheSequence(t *testing.T) {

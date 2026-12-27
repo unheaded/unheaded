@@ -441,9 +441,6 @@ func readGenerators(dir string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && d.Name() == "__pycache__" {
-			return filepath.SkipDir // an interpreter's copy of a script it imported
-		}
 		if !d.IsDir() && (strings.HasPrefix(d.Name(), "gen-") || strings.HasPrefix(d.Name(), "generate-")) {
 			out = append(out, "scripts/"+filepath.ToSlash(rel))
 		}

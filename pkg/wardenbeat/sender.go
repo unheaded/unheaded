@@ -102,6 +102,11 @@ func (s *Sender) Round(ctx context.Context, b expectations.Beat, leaving bool) (
 	// goes on from where it was.
 	s.Mem.Seq = max(s.Mem.Seq+1, uint64(max(now.Unix(), 1)))
 	b.Sequence, b.Leaving = s.Mem.Seq, leaving
+	if !Plausible(s.Mem.DigestDay, now) {
+		// Heard under a clock that was ahead: kept, it would hide every true day
+		// until its own has come.
+		s.Mem.DigestDay = ""
+	}
 	s.receipt(now)
 	if s.path.State == "" {
 		s.path.State = expectations.PathUnknown
@@ -140,7 +145,7 @@ func (s *Sender) Round(ctx context.Context, b expectations.Beat, leaving bool) (
 		if ctx.Err() != nil {
 			r = Reply{Outcome: Canceled}
 		}
-		s.heard(r, leaving)
+		s.heard(r, leaving, now)
 		s.receipt(now) // a digest may have gone while the mailer was asked
 		out = append(out, Result{*s.Own, true, r})
 		if s.Save != nil {
@@ -161,14 +166,14 @@ func (s *Sender) Round(ctx context.Context, b expectations.Beat, leaving bool) (
 }
 
 // heard takes up what became of the ask of the own mailer.
-func (s *Sender) heard(r Reply, leaving bool) {
+func (s *Sender) heard(r Reply, leaving bool, now time.Time) {
 	switch {
 	case r.Outcome == Canceled:
 	case r.Outcome == Taken && r.Answer != nil:
 		s.path = r.Answer.Path
 		s.Mem.Role = r.Answer.Path.Role
-		if r.Answer.DigestDay > s.Mem.DigestDay {
-			s.Mem.DigestDay = r.Answer.DigestDay
+		if d := r.Answer.DigestDay; d > s.Mem.DigestDay && Plausible(d, now) {
+			s.Mem.DigestDay = d
 		}
 	case r.Outcome == Silent && (!leaving || s.path.State == expectations.PathNoAnswer):
 		s.path = expectations.AlertPath{State: expectations.PathNoAnswer, Role: s.Mem.Role}
@@ -182,7 +187,7 @@ func (s *Sender) receipt(now time.Time) {
 	if s.Receipt == nil {
 		return
 	}
-	if d := s.Receipt(); d > s.Mem.DigestDay && plausible(d, now) {
+	if d := s.Receipt(); d > s.Mem.DigestDay && Plausible(d, now) {
 		s.Mem.DigestDay = d
 	}
 }
@@ -190,14 +195,14 @@ func (s *Sender) receipt(now time.Time) {
 // day is the digest day a beat carries: none that the receiver would refuse
 // the whole beat for.
 func (s *Sender) day(now time.Time) string {
-	if !plausible(s.Mem.DigestDay, now) {
+	if !Plausible(s.Mem.DigestDay, now) {
 		return ""
 	}
 	return s.Mem.DigestDay
 }
 
-// plausible reports whether d is a day that has begun somewhere on earth.
-func plausible(d string, now time.Time) bool {
+// Plausible reports whether d is a day that has begun somewhere on earth.
+func Plausible(d string, now time.Time) bool {
 	t, err := time.Parse(time.DateOnly, d)
 	return err == nil && !t.After(now.Add(24*time.Hour))
 }
