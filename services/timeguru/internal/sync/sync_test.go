@@ -6,6 +6,7 @@ package sync
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,7 +138,7 @@ func TestEncodeMarkdown(t *testing.T) {
 		"packet_marker.bpf",
 	}
 	for _, check := range checks {
-		if !contains(md, check) {
+		if !strings.Contains(md, check) {
 			t.Errorf("markdown missing %q", check)
 		}
 	}
@@ -392,19 +393,6 @@ func TestCrossFormatConsistency(t *testing.T) {
 			t.Errorf("%s: milestone[1].tasks = %d, want 2", name, len(src.Milestones[1].Tasks))
 		}
 	}
-}
-
-func contains(s, substr string) bool {
-	return len(s) > 0 && len(substr) > 0 && (s == substr || len(s) > len(substr) && containsSubstring(s, substr))
-}
-
-func containsSubstring(s, sub string) bool {
-	for i := 0; i <= len(s)-len(sub); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }
 
 // tp returns a pointer to t. The date fields are *time.Time so that a zero

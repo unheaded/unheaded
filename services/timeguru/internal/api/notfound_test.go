@@ -4,6 +4,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,16 +51,53 @@ func TestSyncImport_RequirePost(t *testing.T) {
 	}
 }
 
-// REV-4: an import the Well cannot hold is the client's mistake (400),
-// not a server error.
-func TestImportTheWellCannotHoldIs400(t *testing.T) {
-	h := NewHandler(&mockStore{saveErr: fmt.Errorf("%w: id too long", storage.ErrWellLimit)})
-	body := `{"version":"1.0.0","milestones":[]}`
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/timeline/import?format=json", strings.NewReader(body))
+// REV-4: an import the Well cannot hold, or an empty one, is the client's
+// mistake (400); a Well that is away is 503, any other failure 500.
+func TestImport_WhatTheStoreRefuses(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want int
+	}{
+		{fmt.Errorf("%w: id too long", storage.ErrWellLimit), http.StatusBadRequest},
+		{storage.ErrEmptyTimeline, http.StatusBadRequest},
+		{storage.ErrWellUnavailable, http.StatusServiceUnavailable},
+		{errors.New("disk full"), http.StatusInternalServerError},
+	} {
+		h := NewHandler(&mockStore{saveErr: c.err})
+		w := httptest.NewRecorder()
+		h.HandleImport(w, httptest.NewRequest(http.MethodPost, "/api/v1/timeline/import?format=json",
+			strings.NewReader(`{"version":"1.0.0","milestones":[]}`)))
+		if w.Code != c.want {
+			t.Errorf("import refused with %q: %d, want %d: %s", c.err, w.Code, c.want, w.Body)
+		}
+	}
+}
+
+// An import is stored whole in either format; one that names a milestone
+// twice is refused, for the Well would keep one of the two.
+func TestImport_StoresWhatItIsGiven(t *testing.T) {
+	const js = `{"version":"7","phases":[{"id":"p","name":"P","status":"planned"}],"milestones":[{"id":"a","name":"A","status":"pending"},{"id":"b","name":"B","status":"blocked","progress":5}]}`
+	const ym = "version: \"7\"\nphases:\n- {id: p, name: P, status: planned}\nmilestones:\n- {id: a, name: A, status: pending}\n- {id: b, name: B, status: blocked, progress: 5}\n"
+	for ct, body := range map[string]string{"application/json": js, "application/yaml": ym} {
+		st := &mockStore{}
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/timeline/import", strings.NewReader(body))
+		r.Header.Set("Content-Type", ct)
+		w := httptest.NewRecorder()
+		NewHandler(st).HandleImport(w, r)
+		if w.Code != http.StatusOK || st.timeline == nil {
+			t.Errorf("%s: %d %s", ct, w.Code, w.Body)
+			continue
+		}
+		tl := st.timeline
+		if tl.Version != "7" || len(tl.Phases) != 1 || len(tl.Milestones) != 2 || tl.Milestones[1].Progress != 5 || tl.LastUpdated.IsZero() {
+			t.Errorf("%s: stored %+v", ct, tl)
+		}
+	}
+	st := &mockStore{}
 	w := httptest.NewRecorder()
-	h.HandleImport(w, r)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("import refused by ErrWellLimit: %d, want 400: %s", w.Code, w.Body.String())
+	NewHandler(st).HandleImport(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(strings.ReplaceAll(js, `"id":"b"`, `"id":"a"`))))
+	if w.Code != http.StatusBadRequest || st.saveCalls.Load() != 0 {
+		t.Errorf("one id twice: %d, %d saves", w.Code, st.saveCalls.Load())
 	}
 }
 

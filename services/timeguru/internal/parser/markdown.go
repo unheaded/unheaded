@@ -74,10 +74,11 @@ var (
 	bulletItemRe    = regexp.MustCompile(`^-\s+(?:\[[ xX]\]\s+)?(\S.*)$`)
 
 	// Status markers in text: (COMPLETE ✓), (IN PROGRESS 🚀), (PLANNED)
-	statusCompleteRe   = regexp.MustCompile(`(?i)\(?COMPLETE[D]?\s*[✓✅]?\)?`)
-	statusInProgressRe = regexp.MustCompile(`(?i)\(?IN[\s_-]?PROGRESS\s*[🚀]?\)?`)
-	statusPlannedRe    = regexp.MustCompile(`(?i)\(?PLANNED\)?`)
-	statusBlockedRe    = regexp.MustCompile(`(?i)\(?BLOCKED\)?`)
+	// Word-bounded as in phaseHeaderRe: "incomplete" is not COMPLETE.
+	statusCompleteRe   = regexp.MustCompile(`(?i)\bCOMPLETED?\b`)
+	statusInProgressRe = regexp.MustCompile(`(?i)\bIN[\s_-]?PROGRESS\b`)
+	statusPlannedRe    = regexp.MustCompile(`(?i)\bPLANNED\b`)
+	statusBlockedRe    = regexp.MustCompile(`(?i)\bBLOCKED\b`)
 
 	// ETA patterns: ETA: Feb 3-4, 2026 or *ETA: Feb 8, 2026*
 	etaRe = regexp.MustCompile(`(?i)ETA:?\s*([A-Za-z]+\s+\d+(?:-\d+)?,?\s*\d{4})`)
@@ -170,10 +171,19 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 	// every phase header; set by a bold section line.
 	var bulletStatus string
 	var currentMilestone *timeline.Milestone
-	var lineNum int
+
+	// The Well and the board hold one row an id: the second line that would
+	// get an id already taken gets "-2".
+	seen := map[string]int{}
+	unique := func(id string) string {
+		seen[id]++
+		if n := seen[id]; n > 1 {
+			return fmt.Sprintf("%s-%d", id, n)
+		}
+		return id
+	}
 
 	for scanner.Scan() {
-		lineNum++
 		line := scanner.Text()
 
 		// Skip empty lines
@@ -211,8 +221,8 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 				tl.Phases = append(tl.Phases, currentPhase)
 			}
 
-			phaseID := fmt.Sprintf("phase-%s", phaseMatch[2])
-			phaseName := strings.TrimSpace(phaseMatch[3])
+			phaseID := unique("phase-" + phaseMatch[2])
+			phaseName := headingName(phaseMatch)
 
 			currentPhase = &timeline.Phase{
 				ID:         phaseID,
@@ -244,8 +254,8 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 				}
 			}
 
-			milestoneID := fmt.Sprintf("milestone-%s", milestoneMatch[2])
-			milestoneName := strings.TrimSpace(milestoneMatch[3])
+			milestoneID := unique("milestone-" + milestoneMatch[2])
+			milestoneName := headingName(milestoneMatch)
 			milestoneProgressDeclared = false
 
 			currentMilestone = &timeline.Milestone{
@@ -343,6 +353,7 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 		if currentPhase != nil && currentMilestone == nil {
 			if bm := bulletItemRe.FindStringSubmatch(line); bm != nil {
 				m := bulletMilestone(currentPhase, bm[1], bulletStatus, line)
+				m.ID = unique(m.ID)
 				tl.Milestones = append(tl.Milestones, m)
 				currentPhase.Milestones = append(currentPhase.Milestones, m.ID)
 				continue
@@ -409,6 +420,15 @@ func (p *MarkdownParser) ParseReader(scanner *bufio.Scanner) (*timeline.Timeline
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
+
+// headingName is a heading's name, or "Age 1" for one without: Validate
+// refuses an empty name, and with it the whole timeline.
+func headingName(match []string) string {
+	if name := strings.TrimSpace(match[3]); name != "" {
+		return name
+	}
+	return match[1] + " " + match[2]
+}
 
 // parseStatus converts status text to normalized status string
 func parseStatus(text string) string {
@@ -608,6 +628,9 @@ func bulletMilestone(phase *timeline.Phase, text, sectionStatus, rawLine string)
 	}
 	if name == "" {
 		name = text
+	}
+	if name == "" { // a bullet of nothing but a no-break space
+		name = id
 	}
 
 	progress := 0

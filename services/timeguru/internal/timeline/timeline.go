@@ -26,6 +26,7 @@ var (
 	ErrInvalidRisk      = errors.New("invalid risk level")
 	ErrInvalidPhase     = errors.New("invalid phase")
 	ErrInvalidMilestone = errors.New("invalid milestone")
+	ErrDuplicateID      = errors.New("two milestones have one ID")
 )
 
 // ============================================================================
@@ -168,10 +169,15 @@ func (t *Timeline) Validate() error {
 	}
 
 	// Validate all milestones
+	seen := make(map[string]bool, len(t.Milestones))
 	for i, milestone := range t.Milestones {
 		if err := milestone.Validate(); err != nil {
 			return fmt.Errorf("%w at index %d: %v", ErrInvalidMilestone, i, err)
 		}
+		if seen[milestone.ID] { // the Well would keep the last one only
+			return fmt.Errorf("%w: %q", ErrDuplicateID, milestone.ID)
+		}
+		seen[milestone.ID] = true
 	}
 
 	return nil

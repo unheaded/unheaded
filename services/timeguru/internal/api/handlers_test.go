@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -187,7 +188,7 @@ func TestHandleGetMilestones_HappyPath(t *testing.T) {
 	}
 
 	if len(response.Milestones) != 1 {
-		t.Errorf("HandleGetMilestones() count = %d, want 1", len(response.Milestones))
+		t.Fatalf("HandleGetMilestones() count = %d, want 1", len(response.Milestones))
 	}
 
 	if response.Milestones[0].ID != "milestone-1" {
@@ -235,6 +236,12 @@ func TestHandleUpdateMilestone_HappyPath(t *testing.T) {
 
 	if store.updateCalls.Load() != 1 {
 		t.Errorf("HandleUpdateMilestone() updateCalls = %d, want 1", store.updateCalls.Load())
+	}
+	if m := store.timeline.Milestones[0]; m.Progress != 50 {
+		t.Errorf("stored progress %d, want 50", m.Progress)
+	}
+	if !strings.Contains(w.Body.String(), `"progress":50`) {
+		t.Errorf("the answer lacks the new progress: %s", w.Body)
 	}
 }
 
@@ -569,8 +576,8 @@ func TestHandleGetTasks_HappyPath(t *testing.T) {
 		t.Fatalf("Decode response error = %v", err)
 	}
 
-	if response.TotalCount == 0 {
-		t.Error("HandleGetTasks() expected non-zero total_count")
+	if want := 4 + 6 + 3; response.TotalCount != want { // milestones, their tasks, phases
+		t.Errorf("total_count = %d, want %d", response.TotalCount, want)
 	}
 	if len(response.Tasks) != response.TotalCount {
 		t.Errorf("HandleGetTasks() tasks len = %d, total_count = %d, should match",
@@ -628,9 +635,8 @@ func TestTransformToKanbanTasks_WithNilEntries(t *testing.T) {
 		Milestones: []*timeline.Milestone{nil, {ID: "m1", Name: "M1", Status: "pending"}},
 	}
 	tasks := handler.transformToKanbanTasks(tl)
-	// Should not panic, should skip nils
-	if len(tasks) == 0 {
-		t.Error("expected at least some tasks from non-nil entries")
+	if len(tasks) != 2 || tasks[0].ID != "m1" || tasks[1].ID != "p1" {
+		t.Errorf("%d tasks, want m1 and p1", len(tasks))
 	}
 }
 
@@ -653,7 +659,7 @@ func TestTransformToKanbanTasks_SubtaskGeneration(t *testing.T) {
 
 	// Should have 1 milestone task + 4 subtasks = 5
 	if len(tasks) != 5 {
-		t.Errorf("expected 5 tasks (1 milestone + 4 subtasks), got %d", len(tasks))
+		t.Fatalf("expected 5 tasks (1 milestone + 4 subtasks), got %d", len(tasks))
 	}
 
 	// Verify subtask IDs
@@ -1172,32 +1178,16 @@ func TestHandleUpdateMilestone_StoreInternalError(t *testing.T) {
 	}
 }
 
+// The update is stored but the timeline cannot be read back: a 200 would show
+// nothing to the caller.
 func TestHandleUpdateMilestone_GetAfterUpdateFails(t *testing.T) {
-	// Store that succeeds on update but then fails on the subsequent get
-	callCount := int64(0)
-	store := &mockStore{
-		timeline: createMockTimeline(),
-	}
-	// Override GetTimeline to fail on the second call (after update)
-	origGet := store.getErr
-	_ = origGet
-	handler := NewHandler(store)
-
-	reqBody := UpdateMilestoneRequest{Progress: 50, Status: "in_progress"}
-	bodyJSON, _ := json.Marshal(reqBody)
-
-	// First, do a successful update to verify the flow
-	req := httptest.NewRequest("POST", "/milestones/milestone-1/update", bytes.NewReader(bodyJSON))
-	req.Header.Set("Content-Type", "application/json")
+	store := &mockStore{timeline: createMockTimeline(), getErr: errors.New("read failed")}
 	w := httptest.NewRecorder()
-	handler.HandleUpdateMilestone(w, req, "milestone-1")
-
-	if w.Code != http.StatusOK {
-		t.Errorf("HandleUpdateMilestone() status = %d, want %d", w.Code, http.StatusOK)
+	NewHandler(store).HandleUpdateMilestone(w,
+		httptest.NewRequest(http.MethodPost, "/milestones/milestone-1/update", strings.NewReader(`{"progress":50,"status":"in_progress"}`)), "milestone-1")
+	if w.Code != http.StatusInternalServerError || store.updateCalls.Load() != 1 {
+		t.Errorf("status %d after %d updates, want 500 after 1", w.Code, store.updateCalls.Load())
 	}
-
-	// Verify the update count
-	_ = atomic.LoadInt64(&callCount)
 }
 
 func TestHandleUpdateMilestone_AllValidStatuses(t *testing.T) {
@@ -1243,9 +1233,9 @@ func TestHandleTimelineStream_InitialEvents(t *testing.T) {
 	store := &mockStore{timeline: createMockTimeline()}
 	handler := NewHandler(store)
 
-	// Create a context that cancels quickly so the SSE loop exits
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
+	// Already over: the first events are written, then the loop ends.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
 
 	req := httptest.NewRequest("GET", "/api/v1/timeline/stream", nil)
 	req = req.WithContext(ctx)
@@ -1326,8 +1316,8 @@ func TestHandleTimelineStream_StoreError(t *testing.T) {
 	store := &mockStore{getErr: errors.New("store down")}
 	handler := NewHandler(store)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
 
 	req := httptest.NewRequest("GET", "/api/v1/timeline/stream", nil)
 	req = req.WithContext(ctx)
@@ -1353,7 +1343,9 @@ func TestSendSSEEvent(t *testing.T) {
 	w := httptest.NewRecorder()
 	flusher := &sseResponseWriter{ResponseRecorder: w}
 
-	handler.sendSSEEvent(flusher, flusher, "test_event", map[string]string{"key": "value"})
+	if err := handler.sendSSEEvent(flusher, flusher, "test_event", map[string]string{"key": "value"}); err != nil {
+		t.Fatal(err)
+	}
 
 	body := w.Body.String()
 	if !strings.Contains(body, "event: test_event") {
@@ -1418,45 +1410,19 @@ func TestWriteError_NilError(t *testing.T) {
 // ============================================================================
 
 func TestHandlers_ConcurrentMixedRequests(t *testing.T) {
-	store := &mockStore{timeline: createRichMockTimeline()}
-	handler := NewHandler(store)
-
-	const numRequests = 30
-	done := make(chan bool, numRequests*3)
-
-	// Concurrent GET /timeline
-	for i := 0; i < numRequests; i++ {
-		go func() {
-			req := httptest.NewRequest("GET", "/timeline", nil)
-			w := httptest.NewRecorder()
-			handler.HandleGetTimeline(w, req)
-			done <- true
-		}()
+	handler := NewHandler(&mockStore{timeline: createRichMockTimeline()})
+	var wg sync.WaitGroup
+	for _, h := range []http.HandlerFunc{handler.HandleGetTimeline, handler.HandleGetTasks, handler.HandleHealth} {
+		for range 30 {
+			wg.Go(func() {
+				w := httptest.NewRecorder()
+				if h(w, httptest.NewRequest(http.MethodGet, "/", nil)); w.Code != http.StatusOK {
+					t.Errorf("status %d: %s", w.Code, w.Body)
+				}
+			})
+		}
 	}
-
-	// Concurrent GET /api/v1/timeline/tasks
-	for i := 0; i < numRequests; i++ {
-		go func() {
-			req := httptest.NewRequest("GET", "/api/v1/timeline/tasks", nil)
-			w := httptest.NewRecorder()
-			handler.HandleGetTasks(w, req)
-			done <- true
-		}()
-	}
-
-	// Concurrent GET /health
-	for i := 0; i < numRequests; i++ {
-		go func() {
-			req := httptest.NewRequest("GET", "/health", nil)
-			w := httptest.NewRecorder()
-			handler.HandleHealth(w, req)
-			done <- true
-		}()
-	}
-
-	for i := 0; i < numRequests*3; i++ {
-		<-done
-	}
+	wg.Wait()
 }
 
 // tp returns a pointer to t. The date fields are *time.Time so that a zero
