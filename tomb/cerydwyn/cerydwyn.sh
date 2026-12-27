@@ -198,47 +198,39 @@ build_prompt() {
 }
 
 # --- Query Ollama ---
-query_ollama_stream() {
-    local prompt="$1"
+# The prompt goes through a pipe: a context file can be longer than an argument.
+ask_ollama() {
+    printf '%s' "$1" | jq -Rs --arg model "$CERYDWYN_MODEL" --argjson stream "$2" \
+        '{model: $model, prompt: ., stream: $stream}' | \
+        curl -sf "${OLLAMA_URL}/api/generate" --data-binary @-
+}
 
-    curl -sf "${OLLAMA_URL}/api/generate" \
-        -d "$(jq -n \
-            --arg model "$CERYDWYN_MODEL" \
-            --arg prompt "$prompt" \
-            '{model: $model, prompt: $prompt, stream: true}')" \
-        2>/dev/null | while IFS= read -r line; do
-            local token
-            token=$(echo "$line" | jq -r '.response // empty' 2>/dev/null)
-            if [[ -n "$token" ]]; then
-                printf '%s' "$token"
-            fi
-            # Check for completion
-            local done_flag
-            done_flag=$(echo "$line" | jq -r '.done // empty' 2>/dev/null)
-            if [[ "$done_flag" == "true" ]]; then
-                echo ""  # Final newline
-                break
-            fi
-        done
+no_answer() {
+    echo "[ERROR] No complete response from Ollama at ${OLLAMA_URL} (model ${CERYDWYN_MODEL})" >&2
+    return 1
+}
+
+query_ollama_stream() {
+    local line done_flag=""
+
+    while IFS= read -r line; do
+        printf '%s' "$line" | jq -rj '.response // empty' 2>/dev/null || true
+        done_flag=$(printf '%s' "$line" | jq -r '.done // empty' 2>/dev/null) || done_flag=""
+        [[ "$done_flag" == "true" ]] && break
+    done < <(ask_ollama "$1" true)
+    echo ""
+    [[ "$done_flag" == "true" ]] || no_answer
 }
 
 query_ollama_batch() {
-    local prompt="$1"
-
     local response
-    response=$(curl -sf "${OLLAMA_URL}/api/generate" \
-        -d "$(jq -n \
-            --arg model "$CERYDWYN_MODEL" \
-            --arg prompt "$prompt" \
-            '{model: $model, prompt: $prompt, stream: false}')" \
-        2>/dev/null)
-
+    response=$(ask_ollama "$1" false) || response=""
     if [[ -z "$response" ]]; then
-        echo "[ERROR] No response from Ollama at ${OLLAMA_URL}" >&2
+        no_answer
         return 1
     fi
 
-    echo "$response" | jq -r '.response // "No response generated"'
+    printf '%s' "$response" | jq -r '.response // "No response generated"'
 }
 
 # --- Logging ---

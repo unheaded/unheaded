@@ -94,6 +94,14 @@ parse_args() {
 
 # --- Collection Functions ---
 
+# Files under DIR named like PATTERN that git tracks, each ended by a NUL. The
+# package leaves this machine: what git ignores (keys, logins) stays here.
+tracked() {
+    git -C "$1" ls-files -z -- ":(glob)**/$2" | while IFS= read -r -d '' f; do
+        if [[ -f "$1/$f" ]]; then printf '%s\0' "$1/$f"; fi
+    done
+}
+
 # Copy files matching a pattern from source to dest, preserving structure
 collect() {
     local label="$1"
@@ -117,8 +125,8 @@ collect() {
             target_dir="${dest}/$(dirname "${rel_path}")"
             mkdir -p "${target_dir}"
             cp "${file}" "${target_dir}/"
-            ((count++))
-        done < <(find "${src}" -type f -name "${pattern}" -print0 2>/dev/null)
+            count=$((count + 1))
+        done < <(tracked "${src}" "${pattern}")
     done
 
     info "${label}: ${count} files collected"
@@ -136,6 +144,11 @@ main() {
     echo "  Output: ${OUTPUT_DIR}"
     echo "======================================"
     echo ""
+
+    if ! git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree &>/dev/null; then
+        echo "ERROR: ${REPO_ROOT} is not a git checkout; only tracked files are collected." >&2
+        exit 1
+    fi
 
     # --- Root-level docs ---
     info "Collecting root-level documentation..."
@@ -233,7 +246,7 @@ main() {
             target_dir="${OUTPUT_DIR}/configs/$(dirname "${rel_path}")"
             mkdir -p "${target_dir}"
             cp "${file}" "${target_dir}/"
-        done < <(find "${REPO_ROOT}/configs" -type f -name "*.${ext}" -print0 2>/dev/null)
+        done < <(tracked "${REPO_ROOT}/configs" "*.${ext}")
     done
     local config_count
     config_count=$(find "${OUTPUT_DIR}/configs" -type f 2>/dev/null | wc -l)

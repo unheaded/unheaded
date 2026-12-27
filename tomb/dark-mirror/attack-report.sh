@@ -58,18 +58,25 @@ epoch_since() { date -d "$SINCE" '+%s' 2>/dev/null || date -v-1H '+%s' 2>/dev/nu
 
 log_info() { echo "[$(timestamp)] [INFO] $*" >&2; }
 
+# or_else TEXT: stdin, or TEXT when stdin is empty.
+or_else() {
+    local out
+    out=$(cat)
+    printf '%s\n' "${out:-$1}"
+}
+
 prom_query() {
     local query="$1"
-    curl -sf --max-time 10 "${PROMETHEUS_URL}/api/v1/query" \
+    { curl -sf --max-time 10 "${PROMETHEUS_URL}/api/v1/query" \
         --data-urlencode "query=${query}" 2>/dev/null | \
-        jq -r '.data.result[] | "\(.metric | to_entries | map("\(.key)=\(.value)") | join(", ")): \(.value[1])"' 2>/dev/null || echo "  (no data)"
+        jq -r '.data.result[] | "\(.metric | to_entries | map("\(.key)=\(.value)") | join(", ")): \(.value[1])"' 2>/dev/null || true; } | or_else "  (no data)"
 }
 
 prom_query_value() {
     local query="$1"
-    curl -sf --max-time 10 "${PROMETHEUS_URL}/api/v1/query" \
+    { curl -sf --max-time 10 "${PROMETHEUS_URL}/api/v1/query" \
         --data-urlencode "query=${query}" 2>/dev/null | \
-        jq -r '.data.result[0].value[1] // "N/A"' 2>/dev/null || echo "N/A"
+        jq -r '.data.result[0].value[1] // "N/A"' 2>/dev/null || true; } | or_else "N/A"
 }
 
 loki_query() {
@@ -80,12 +87,12 @@ loki_query() {
     local end
     end=$(epoch_now)
 
-    curl -sf --max-time 10 "${LOKI_URL}/loki/api/v1/query_range" \
+    { curl -sf --max-time 10 "${LOKI_URL}/loki/api/v1/query_range" \
         --data-urlencode "query=${logql}" \
         --data-urlencode "start=${start}" \
         --data-urlencode "end=${end}" \
         --data-urlencode "limit=${limit}" 2>/dev/null | \
-        jq -r '.data.result[].values[][1]' 2>/dev/null | head -"${limit}" || echo "  (no logs)"
+        jq -r '.data.result[].values[][1]' 2>/dev/null | head -"${limit}" || true; } | or_else "  (no logs)"
 }
 
 # --- Report Generation ---
@@ -316,18 +323,14 @@ SECTION
     echo "Report: ${report_file}"
     echo "Directory: ${OUTPUT_DIR}"
 
-    # Create a summary JSON for machine parsing
-    cat > "${OUTPUT_DIR}/summary.json" <<EOF
-{
-  "timestamp": "$(timestamp)",
-  "campaign": "${CAMPAIGN:-all}",
-  "time_window": "${SINCE}",
-  "report_file": "${report_file}",
-  "services_total": $(prom_query_value 'count(up{job!="prometheus"})'),
-  "services_up": $(prom_query_value 'count(up{job!="prometheus"} == 1)'),
-  "services_down": $(prom_query_value 'count(up{job!="prometheus"} == 0)')
-}
-EOF
+    # Create a summary JSON for machine parsing; a count nobody answered is null
+    jq -n --arg timestamp "$(timestamp)" --arg campaign "${CAMPAIGN:-all}" --arg window "$SINCE" --arg file "$report_file" \
+        --arg total "$(prom_query_value 'count(up{job!="prometheus"})')" \
+        --arg up "$(prom_query_value 'count(up{job!="prometheus"} == 1)')" \
+        --arg down "$(prom_query_value 'count(up{job!="prometheus"} == 0)')" \
+        '{timestamp: $timestamp, campaign: $campaign, time_window: $window, report_file: $file,
+          services_total: ($total | tonumber? // null), services_up: ($up | tonumber? // null),
+          services_down: ($down | tonumber? // null)}' > "${OUTPUT_DIR}/summary.json"
 
     log_info "Summary JSON: ${OUTPUT_DIR}/summary.json"
 }
@@ -340,14 +343,20 @@ main() {
     echo ""
 
     # Verify Prometheus is reachable
+    local reachable=true
     if ! curl -sf --max-time 5 "${PROMETHEUS_URL}/-/ready" &>/dev/null; then
         echo "[WARN] Prometheus not reachable at ${PROMETHEUS_URL}" >&2
         echo "[WARN] Report will contain incomplete data" >&2
+        reachable=false
     fi
 
     generate_report
 
     echo ""
+    if [[ "$reachable" != "true" ]]; then
+        echo "[ERROR] The report has no metrics: Prometheus did not answer" >&2
+        exit 1
+    fi
     echo "Done. Review the report and share with the Kingdom."
 }
 

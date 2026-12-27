@@ -143,7 +143,7 @@ copy_kingdom_docs() {
     fi
 
     # Copy all docs preserving directory structure
-    cp -r "${source_dir}"/* "${GRIMOIRE_ROOT}/kingdom-docs/"
+    cp -r "${source_dir}"/* "${GRIMOIRE_ROOT}/kingdom-docs/" || return 1
 
     info "Copied ${doc_count} Kingdom documents to ${GRIMOIRE_ROOT}/kingdom-docs/"
 }
@@ -170,7 +170,7 @@ stage_mitre_data() {
         return 1
     fi
 
-    cp -r "${mitre_source}"/* "${GRIMOIRE_ROOT}/mitre-attck/"
+    cp -r "${mitre_source}"/* "${GRIMOIRE_ROOT}/mitre-attck/" || return 1
 
     info "Staged ${json_count} MITRE ATT&CK JSON files to ${GRIMOIRE_ROOT}/mitre-attck/"
 }
@@ -187,7 +187,7 @@ copy_threat_models() {
         return 1
     fi
 
-    cp -r "${threat_source}"/* "${GRIMOIRE_ROOT}/threat-models/"
+    cp -r "${threat_source}"/* "${GRIMOIRE_ROOT}/threat-models/" || return 1
 
     local model_count
     model_count=$(find "${threat_source}" -type f -name '*.md' | wc -l)
@@ -233,7 +233,8 @@ index_documents() {
 verify_installation() {
     info "Phase 7: Verifying Grimoire installation"
 
-    local errors=0
+    # The parts phases 2 to 4 could not copy are errors here
+    local errors="${NOT_STAGED:-0}"
 
     # Check directory structure
     for dir in kingdom-docs mitre-attck threat-models bin index; do
@@ -250,7 +251,9 @@ verify_installation() {
 
     # A search that answers proves the index and the binary together
     if [[ "${SKIP_INDEX}" == "false" ]]; then
-        if "${CODEINDEX}" --out "${INDEX_DIR}" --search "threat" --top-k 1 | grep -q '"source"'; then
+        local answer
+        answer=$("${CODEINDEX}" --out "${INDEX_DIR}" --search "threat" --top-k 1) || answer=""
+        if [[ "${answer}" == *'"source"'* ]]; then
             info "Corpus index: answers a search"
         else
             error "Corpus index: no answer to a search"
@@ -304,9 +307,12 @@ main() {
     echo ""
 
     create_directory_structure
-    copy_kingdom_docs
-    stage_mitre_data
-    copy_threat_models
+    # A missing part does not stop the rest: the search is installed over what is
+    # there, and the verification fails with the count of what is not.
+    NOT_STAGED=0
+    copy_kingdom_docs || NOT_STAGED=$((NOT_STAGED + 1))
+    stage_mitre_data || NOT_STAGED=$((NOT_STAGED + 1))
+    copy_threat_models || NOT_STAGED=$((NOT_STAGED + 1))
     install_codeindex
     index_documents
     verify_installation

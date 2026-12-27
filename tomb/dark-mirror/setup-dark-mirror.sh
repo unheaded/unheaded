@@ -72,13 +72,28 @@ check_docker() {
     log_ok "Docker is available and running"
 }
 
+# docker compose, or the older docker-compose where that is what is installed.
+compose() {
+    if docker compose version &>/dev/null; then
+        docker compose "$@"
+    else
+        docker-compose "$@"
+    fi
+}
+
 # --- Teardown ---
 teardown() {
     log_info "Tearing down Dark Mirror stack..."
     cd "${SCRIPT_DIR}" 2>/dev/null || cd "${DARK_MIRROR_ROOT}" 2>/dev/null || true
 
-    if [[ -f docker-compose.yml ]]; then
-        docker compose down -v 2>/dev/null || docker-compose down -v 2>/dev/null || true
+    if [[ ! -f docker-compose.yml ]]; then
+        log_error "No docker-compose.yml in ${SCRIPT_DIR} or ${DARK_MIRROR_ROOT}: nothing was torn down"
+        exit 1
+    fi
+    # The file refuses to be read without a password, also to stop the stack.
+    if ! GRAFANA_ADMIN_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-not-used-by-down}" compose down -v; then
+        log_error "docker compose down failed: the stack may still run"
+        exit 1
     fi
 
     log_ok "Dark Mirror stack stopped and removed"
@@ -122,7 +137,7 @@ load_images() {
         if [[ -f "$tarfile" ]]; then
             log_info "Loading: $(basename "$tarfile")..."
             docker load -i "$tarfile"
-            ((loaded++))
+            loaded=$((loaded + 1))
         fi
     done
 
@@ -156,7 +171,8 @@ deploy_configs() {
             cp "$src" "$dst"
             log_ok "Deployed: $(basename "$src") -> $dst"
         else
-            log_warn "Config not found: $src"
+            log_error "Config not found: $src"
+            exit 1
         fi
     done
 
@@ -212,7 +228,7 @@ start_stack() {
 
     cd "${DARK_MIRROR_ROOT}"
 
-    docker compose up -d 2>/dev/null || docker-compose up -d
+    compose up -d
 
     # Wait for services to be healthy
     log_info "Waiting for services to start (30s)..."
@@ -229,7 +245,7 @@ start_stack() {
         fi
         log_info "Waiting for Prometheus... ($retries attempts remaining)"
         sleep 5
-        ((retries--))
+        retries=$((retries - 1))
     done
 
     if [[ "$ready" != "true" ]]; then
@@ -258,7 +274,7 @@ verify() {
     echo ""
     echo "  Dark Mirror Stack Status:"
     echo "  ========================="
-    docker compose ps 2>/dev/null || docker-compose ps 2>/dev/null || true
+    compose ps || true
     echo ""
 
     echo "  Service Endpoints:"

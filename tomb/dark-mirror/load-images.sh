@@ -123,23 +123,17 @@ save_images() {
                 local size
                 size=$(du -h "$tarpath" | cut -f1)
                 log_ok "Saved: $filename ($size)"
-                ((saved++))
+                saved=$((saved + 1))
             else
                 log_error "Failed to save: $img"
-                ((failed++))
+                failed=$((failed + 1))
             fi
         else
             log_error "Failed to pull: $img"
-            ((failed++))
+            failed=$((failed + 1))
         fi
         echo ""
     done
-
-    # Generate checksum manifest
-    log_info "Generating checksum manifest..."
-    cd "$IMAGES_DIR"
-    sha256sum *.tar > checksums.sha256 2>/dev/null || true
-    cd - >/dev/null
 
     echo ""
     echo "========================================="
@@ -154,6 +148,12 @@ save_images() {
         log_error "$failed image(s) failed. Retry or download manually."
         exit 1
     fi
+
+    log_info "Generating checksum manifest..."
+    (
+        cd "$IMAGES_DIR"
+        for img in "${IMAGES[@]}"; do sha256sum "$(image_to_filename "$img")"; done > checksums.sha256
+    )
 
     # Show total size
     local total_size
@@ -192,6 +192,8 @@ load_images() {
             fi
         fi
         echo ""
+    else
+        log_error "No checksums.sha256 in $IMAGES_DIR: the images are not checked"
     fi
 
     # Check Docker is available
@@ -216,10 +218,10 @@ load_images() {
         log_info "Loading: $filename ($size) ..."
         if docker load -i "$tarfile" 2>&1; then
             log_ok "Loaded: $filename"
-            ((loaded++))
+            loaded=$((loaded + 1))
         else
             log_error "Failed to load: $filename"
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
 
@@ -244,7 +246,7 @@ load_images() {
             log_ok "Available: $img"
         else
             log_error "Missing: $img"
-            ((missing++))
+            missing=$((missing + 1))
         fi
     done
 
