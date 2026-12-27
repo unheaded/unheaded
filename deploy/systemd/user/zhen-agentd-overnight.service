@@ -24,7 +24,9 @@
 #   WELL_OPS_DSN=...             (llm_requests, as ops_writer)
 #   LLAMA_URL=http://127.0.0.1:8081
 #   WOTAN_ADDR=127.0.0.1:18000   (-audit-wotan: audit records on Wotan, and the
-#                                critical-alert hold on alerts.critical)
+#                                critical-alert hold on alerts.critical, read
+#                                over gRPC: port 18001 of the same host unless
+#                                WOTAN_GRPC_ADDR says otherwise)
 #   AUTH_KEY_FILE=...            (zhen-agentd's service key, readable by you;
 #                                default /etc/unheaded/keys/zhen-agentd.key)
 # The hold (ADR-147 D2 = B): no card starts while a critical alert fires, or
