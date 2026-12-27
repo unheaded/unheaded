@@ -2290,7 +2290,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "nix/yggdrasil/provisioners/05-cis-hardening.sh:109:sshd-kex",
+      "bom-ref": "nix/yggdrasil/provisioners/05-cis-hardening.sh:110:sshd-kex",
       "name": "sshd KexAlgorithms",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -2333,7 +2333,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "nix/yggdrasil/provisioners/05-cis-hardening.sh:109"
+          "value": "nix/yggdrasil/provisioners/05-cis-hardening.sh:110"
         },
         {
           "name": "unheaded:watch",
