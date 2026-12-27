@@ -75,6 +75,33 @@ func TestWellStore_LastUsed(t *testing.T) {
 	}
 }
 
+// A key is revoked from a host whose clock is behind the one that made it:
+// 036's CHECK wants revoked_at at or after created_at.
+func TestWellStore_RevokeWithTheClockBehind(t *testing.T) {
+	db := wellTestDB(t)
+	ctx := context.Background()
+	clk := newTestClock()
+	s, err := NewWellAPIKeyStore(ctx, db, WithAPIKeyClock(clk.Now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, rec, err := s.Create(ctx, "clockbehind", RoleService, clk.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(-time.Minute)
+	got, err := s.Revoke(ctx, rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RevokedAt == nil || !got.RevokedAt.Equal(rec.CreatedAt) {
+		t.Errorf("revoked_at = %v, want the time it was made, %v", got.RevokedAt, rec.CreatedAt)
+	}
+	if _, err := s.Authenticate(ctx, key); err == nil {
+		t.Error("a revoked key is accepted")
+	}
+}
+
 func TestWellStore_RefusesWithoutTable(t *testing.T) {
 	db := wellTestDB(t)
 	// One connection, so the search_path set on it applies to the probe.
