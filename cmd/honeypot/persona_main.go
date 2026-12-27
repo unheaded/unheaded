@@ -44,6 +44,8 @@ func personaArgs(cmd string, args []string, stdout, stderr io.Writer, extra func
 	return c, fs.Arg(0), 0, true
 }
 
+const needRoot = "honeypot: persona-net up and down need root"
+
 // runPersonaNet is `honeypot persona-net render|check|egress|up|down NAME`.
 func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -64,7 +66,22 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	var h hostNet
-	if c.PersonaNet.Mode == netSubnet && action != "down" {
+	if action == "down" {
+		// Before anything that asks what the persona is now: it may have been
+		// switched off, moved or taken out of the file since it came up.
+		down, err := renderDown(c, name, h)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "honeypot:", err)
+			return 2
+		}
+		if os.Geteuid() != 0 {
+			_, _ = fmt.Fprintln(stderr, needRoot)
+			return 1
+		}
+		_ = runSteps(down, stderr)
+		return 0
+	}
+	if c.PersonaNet.Mode == netSubnet {
 		var err error
 		if h, err = discoverHostNet(c.PersonaNet.Parent); err != nil {
 			_, _ = fmt.Fprintln(stderr, "honeypot:", err)
@@ -84,7 +101,11 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "check":
-		if err := c.PersonaNet.checkHost(hostPrefixes()); err != nil {
+		host, err := hostPrefixes()
+		if err == nil {
+			err = c.PersonaNet.checkHost(host)
+		}
+		if err != nil {
 			_, _ = fmt.Fprintln(stdout, "honeypot:", err)
 			return 2
 		}
@@ -99,12 +120,8 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if os.Geteuid() != 0 {
-		_, _ = fmt.Fprintln(stderr, "honeypot: persona-net up and down need root")
+		_, _ = fmt.Fprintln(stderr, needRoot)
 		return 1
-	}
-	if action == "down" {
-		_ = runSteps(down, stderr)
-		return 0
 	}
 	if err := runSteps(up, stderr); err != nil {
 		_, _ = fmt.Fprintln(stderr, "honeypot:", err, "(undoing)")
@@ -229,6 +246,10 @@ func (ps *persona) serve(ctx context.Context, metricsFile string) error {
 	}
 }
 
+// acceptPause is the wait after a failed accept, so a persona out of
+// descriptors does not spin.
+const acceptPause = 50 * time.Millisecond
+
 func (ps *persona) accept(g gated, port uint16) {
 	serveOne := map[uint16]func(net.Conn){22: ps.bastion, 23: ps.telnet, 80: ps.web}[port]
 	if ps.p.Kind == kindRouter && port == 80 {
@@ -240,6 +261,8 @@ func (ps *persona) accept(g gated, port uint16) {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			// Out of descriptors, or a connection gone before it was taken.
+			time.Sleep(acceptPause)
 			continue
 		}
 		go serveOne(c)

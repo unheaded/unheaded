@@ -92,7 +92,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch cmd {
 	case "check":
-		return check(c, stdout, hostPrefixes())
+		host, err := hostPrefixes()
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "honeypot: this host's own addresses:", err)
+			return 1
+		}
+		return check(c, stdout, host)
 	case "render-nft":
 		_, _ = io.WriteString(stdout, renderNft(c))
 		return 0
@@ -155,10 +160,10 @@ func check(c Config, w io.Writer, host []netip.Prefix) int {
 }
 
 // hostPrefixes lists this host's own addresses with their networks.
-func hostPrefixes() []netip.Prefix {
+func hostPrefixes() ([]netip.Prefix, error) {
 	as, err := net.InterfaceAddrs()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []netip.Prefix
 	for _, a := range as {
@@ -166,7 +171,7 @@ func hostPrefixes() []netip.Prefix {
 			out = append(out, p)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // serve runs the decoys and /metrics until ctx ends.

@@ -66,8 +66,8 @@ func TestNftRules(t *testing.T) {
 		t.Fatal("a disabled decoy left a rule")
 	}
 	c.Listen = nil
-	if s := renderNft(c); strings.Contains(s, "daddr") || !strings.Contains(s, "tcp dport 445 redirect to :42445") {
-		t.Fatalf("listen: [] redirects on every address:\n%s", s)
+	if s := renderNft(c); strings.Contains(s, "ip daddr") || strings.Contains(s, "ip6 daddr") || !strings.Contains(s, "\t\tfib daddr type local tcp dport 445 redirect to :42445") {
+		t.Fatalf("listen: [] redirects on every address of the host and nothing it forwards:\n%s", s)
 	}
 	// Nothing below 1024: no nat chain, and it must still be valid.
 	c.Decoys = []Decoy{{Name: "a", Kind: kindSilent, Port: 2323}}

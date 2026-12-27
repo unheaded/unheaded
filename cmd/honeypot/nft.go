@@ -58,8 +58,10 @@ func renderNft(c Config) string {
 	return b.String()
 }
 
-// matches gives one destination match per family for the listen addresses,
-// or one empty match when the decoys listen everywhere.
+// matches gives one destination match per family for the listen addresses. When
+// the decoys listen everywhere it is every address of this host, and only
+// those: the chain also sees what the host forwards, and a container's or a
+// guest's way to port 80 elsewhere is no touch of a decoy.
 func matches(listen []string) []string {
 	var v4, v6 []string
 	for _, s := range listen {
@@ -74,7 +76,7 @@ func matches(listen []string) []string {
 		}
 	}
 	if len(v4)+len(v6) == 0 {
-		return []string{""}
+		return []string{"fib daddr type local "}
 	}
 	var out []string
 	if len(v4) > 0 {
