@@ -410,9 +410,9 @@ func (w *WellStore) AppendEvent(ctx context.Context, e Event) error {
 // insertUser writes a checked user, its roles and its created event.
 func insertUser(ctx context.Context, tx *sql.Tx, nu NewUser, reason, source string) error {
 	var id int64
-	err := tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id, user_name, issuer)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, nullable(nu.ExternalID), nullable(nu.UserName), nullable(nu.Issuer)).Scan(&id)
+	err := tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id, user_name, issuer, status, disabled_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text, CASE WHEN $11::text = 'disabled' THEN now() END) RETURNING id`,
+		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, nullable(nu.ExternalID), nullable(nu.UserName), nullable(nu.Issuer), nu.status()).Scan(&id)
 	if err != nil {
 		return classify(err)
 	}
