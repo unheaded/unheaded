@@ -6,6 +6,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -42,6 +43,7 @@ func newKey(t *testing.T) string {
 // and audited, without the key, before any store is asked.
 func TestCanaryRefusedAndReported(t *testing.T) {
 	dir := t.TempDir()
+	svc := fmt.Sprint("canary-svc-", time.Now().UnixNano()) // a series of its own, also under -count=2
 	store := filepath.Join(dir, "apikeys.jsonl")
 	s, err := NewFileAPIKeyStore(store)
 	if err != nil {
@@ -54,7 +56,7 @@ func TestCanaryRefusedAndReported(t *testing.T) {
 	canary, unknown := newKey(t), newKey(t)
 	cf, audit := filepath.Join(dir, "canary.sha256"), filepath.Join(dir, "audit.log")
 	writeCanaries(t, cf, canary)
-	h, err := NewServiceHandler(okHandler(), ServiceAuthConfig{Enabled: true, ServiceName: "canary-svc", APIKeyStore: "file:" + store,
+	h, err := NewServiceHandler(okHandler(), ServiceAuthConfig{Enabled: true, ServiceName: svc, APIKeyStore: "file:" + store,
 		CanaryFile: cf, AuditLog: audit}, ServiceRoutes{})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +64,7 @@ func TestCanaryRefusedAndReported(t *testing.T) {
 	// There at 0 before any use: CanaryKeyUsed tells a second use after a
 	// restart from the first by it.
 	var series strings.Builder
-	if err := metrics.DefaultRegistry.Gather(&series); err != nil || !strings.Contains(series.String(), `unheaded_auth_canary_used_total{service="canary-svc"} 0`) {
+	if err := metrics.DefaultRegistry.Gather(&series); err != nil || !strings.Contains(series.String(), `unheaded_auth_canary_used_total{service="`+svc+`"} 0`) {
 		t.Errorf("no counter before the first use (%v)", err)
 	}
 	do := func(set func(*http.Request)) *httptest.ResponseRecorder {
@@ -73,7 +75,7 @@ func TestCanaryRefusedAndReported(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	before := canaryUsed.WithLabelValues("canary-svc").Value()
+	before := canaryUsed.WithLabelValues(svc).Value()
 	c := do(func(r *http.Request) { r.Header.Set("X-API-Key", canary) })
 	u := do(func(r *http.Request) { r.Header.Set("X-API-Key", unknown) })
 	if c.Code != http.StatusUnauthorized || c.Code != u.Code || c.Body.String() != u.Body.String() || len(c.Header()) != len(u.Header()) {
@@ -88,13 +90,13 @@ func TestCanaryRefusedAndReported(t *testing.T) {
 			t.Fatalf("canary elsewhere: %d", w.Code)
 		}
 	}
-	if got := canaryUsed.WithLabelValues("canary-svc").Value() - before; got != 4 {
+	if got := canaryUsed.WithLabelValues(svc).Value() - before; got != 4 {
 		t.Fatalf("canary uses counted %v, want 4", got)
 	}
 	if w := do(func(r *http.Request) { r.Header.Set("X-API-Key", real) }); w.Code != http.StatusOK {
 		t.Fatalf("a real key: %d", w.Code)
 	}
-	if got := canaryUsed.WithLabelValues("canary-svc").Value() - before; got != 4 {
+	if got := canaryUsed.WithLabelValues(svc).Value() - before; got != 4 {
 		t.Fatal("a real key counted as a canary")
 	}
 	log, err := os.ReadFile(audit)
@@ -243,6 +245,7 @@ func TestCanaryLive(t *testing.T) {
 // counted it: CanaryKeyUsed could not fire for them. Both paths guard now.
 func TestCanaryOnTheMiddlewarePath(t *testing.T) {
 	dir := t.TempDir()
+	svc := fmt.Sprint("canary-mw-", time.Now().UnixNano()) // a series of its own, also under -count=2
 	store := filepath.Join(dir, "apikeys.jsonl")
 	if _, err := NewFileAPIKeyStore(store); err != nil {
 		t.Fatal(err)
@@ -250,17 +253,17 @@ func TestCanaryOnTheMiddlewarePath(t *testing.T) {
 	canary := newKey(t)
 	cf := filepath.Join(dir, "canary.sha256")
 	writeCanaries(t, cf, canary)
-	mw, err := NewServiceMiddleware(ServiceAuthConfig{Enabled: true, ServiceName: "canary-mw", APIKeyStore: "file:" + store,
+	mw, err := NewServiceMiddleware(ServiceAuthConfig{Enabled: true, ServiceName: svc, APIKeyStore: "file:" + store,
 		CanaryFile: cf, AuditLog: filepath.Join(dir, "audit.log")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := mw(okHandler())
 	var series strings.Builder
-	if err := metrics.DefaultRegistry.Gather(&series); err != nil || !strings.Contains(series.String(), `unheaded_auth_canary_used_total{service="canary-mw"} 0`) {
+	if err := metrics.DefaultRegistry.Gather(&series); err != nil || !strings.Contains(series.String(), `unheaded_auth_canary_used_total{service="`+svc+`"} 0`) {
 		t.Errorf("no counter before the first use (%v)", err)
 	}
-	before := canaryUsed.WithLabelValues("canary-mw").Value()
+	before := canaryUsed.WithLabelValues(svc).Value()
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
 	r.Header.Set("X-API-Key", canary)
 	w := httptest.NewRecorder()
@@ -268,10 +271,10 @@ func TestCanaryOnTheMiddlewarePath(t *testing.T) {
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("canary: %d", w.Code)
 	}
-	if got := canaryUsed.WithLabelValues("canary-mw").Value() - before; got != 1 {
+	if got := canaryUsed.WithLabelValues(svc).Value() - before; got != 1 {
 		t.Fatalf("canary on the middleware path counted %v, want 1", got)
 	}
-	if v := authEnabled.WithLabelValues("canary-mw").Value(); v != 1 {
+	if v := authEnabled.WithLabelValues(svc).Value(); v != 1 {
 		t.Fatalf("unheaded_auth_enabled %v on the middleware path", v)
 	}
 	SetupMiddleware(ServiceAuthConfig{Enabled: false, ServiceName: "mw-off"})
