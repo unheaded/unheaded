@@ -63,11 +63,13 @@ type Outcome struct {
 // ErrStrictWithheld means strict mode withholds every T1 result.
 var ErrStrictWithheld = errors.New("withheld: kingdom ops data (privacy mode strict)")
 
+// mode is ModeStandard when unset; a name that is no mode withholds, so a
+// misspelt "strict" does not send ops data.
 func (f *Filter) mode() Mode {
-	if f.Mode == "" {
+	if f.Mode == "" || f.Mode == ModeStandard {
 		return ModeStandard
 	}
-	return f.Mode
+	return ModeStrict
 }
 
 // ToolResult filters one tool result. On error (T2, strict T1, a
