@@ -48,6 +48,11 @@ volumes:
 x-ground: &ground
   pids_limit: ${UNHEADED_PIDS_LIMIT:-512}
   cgroup_parent: ${UNHEADED_CGROUP_PARENT:-unheaded-env.slice}
+  # The log cap, here and not the host daemon's default (ADR-092): 3 x 10 MB,
+  # as the third-party images of the main file have.
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
 
 services:
   # One-shot: hands each named volume to its service's uid (pkg/uids). A

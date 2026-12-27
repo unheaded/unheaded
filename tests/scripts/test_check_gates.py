@@ -202,6 +202,39 @@ def test_log_caps_want_a_size(tree, size, want):
     assert rc == want, out
 
 
+CAPPED = "services:\n  a:\n    logging: {driver: json-file, options: {max-size: 10m}}\n"
+
+
+@pytest.mark.parametrize("path, text, want", [
+    ("monitoring/docker-compose.yml", "services: {b: {image: x}}\n", 1),
+    ("docker/docker-compose.lb.yml", "services: {b: {image: x}}\n", 1),
+    ("tomb/x/compose.yaml", CAPPED, 0),
+    ("tomb/x/compose.yaml", "services: {a: {image: x}}\n", 1),                      # a stack of its own, no overlay
+    ("docker/compose.over.yml", "services: {a: {environment: {X: y}}}\n", 0),       # the base has the cap
+    ("docker/compose.over.yml", "services: {b: {environment: {X: y}}}\n", 1),       # no base has b
+    ("docker/compose.over.yml", "services: {a: {logging: {driver: none}}}\n", 1),   # the overlay takes it away
+    ("docker/docker-compose.lb.yml", "services: {}\n", 2),
+    ("docker/docker-compose.lb.yml", "services: [\n", 2),
+    ("cmd/x/testdata/compose.yml", "services: {b: {image: x}}\n", 0),
+    ("runbooks/infra/docker-compose-stack.yaml", "kind: Runbook\n", 0),
+])
+def test_log_caps_reads_every_compose_file(tree, path, text, want):
+    tree.stub("docker", "exit 1\n")
+    tree.write("docker-compose.yml", CAPPED)
+    tree.write(path, text)
+    rc, out = tree.run("check-compose-log-caps.sh")
+    assert rc == want, out
+    assert want == 0 or path in out
+
+
+def test_log_caps_needs_a_file(tree):
+    tree.stub("docker", "exit 1\n")
+    assert tree.run("check-compose-log-caps.sh")[0] == 2
+    tree.write("docker-compose.yml", CAPPED)
+    no_git(tree)
+    assert tree.run("check-compose-log-caps.sh", add=False)[0] == 2
+
+
 @pytest.mark.parametrize("key", ["DB_PASS", "DB_PWD", "DB_PW", "PASS", "AWS_CREDENTIALS", "X_CREDENTIAL"])
 def test_compose_secrets_knows_the_short_names(tree, key):
     tree.write("docker-compose.yml", f"services:\n  a:\n    environment:\n      {key}: ${{{key}:?set it}}\n")
