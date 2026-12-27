@@ -222,7 +222,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if *metricsDir != "" {
-		if err := writeMetrics(*metricsDir, metricsText(r.now(), r.dryRun, results)); err != nil {
+		if err := writeMetrics(*metricsDir, metricsText(r.now(), r.dryRun, *only == "" && len(results) == len(classes), results)); err != nil {
 			fmt.Fprintf(stderr, "well-retention: metrics: %v\n", err)
 			failed++
 		}

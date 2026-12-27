@@ -14,10 +14,12 @@ import (
 // metricsText renders one run for node_exporter's textfile collector
 // (the restore drill's pattern): when it ran, what each class deleted,
 // which tables are due for partitions, which classes failed. Success is
-// reported only for a live run in which every class succeeded.
-func metricsText(now time.Time, dryRun bool, results []result) string {
+// reported only for a live run of every class of the file (whole) in which
+// every class succeeded: a -class run, or one stopped half way, has not
+// applied the policy.
+func metricsText(now time.Time, dryRun, whole bool, results []result) string {
 	var b strings.Builder
-	failed := false
+	failed := !whole
 	for _, r := range results {
 		if r.Err != "" {
 			failed = true
@@ -30,7 +32,7 @@ func metricsText(now time.Time, dryRun bool, results []result) string {
 	fmt.Fprintln(&b, "# TYPE unheaded_well_retention_dry_run gauge")
 	fmt.Fprintf(&b, "unheaded_well_retention_dry_run %d\n", b2i(dryRun))
 	if !dryRun && !failed {
-		fmt.Fprintln(&b, "# HELP unheaded_well_retention_last_success_timestamp_seconds Last live run in which every class succeeded.")
+		fmt.Fprintln(&b, "# HELP unheaded_well_retention_last_success_timestamp_seconds Last live run of every class in which all succeeded.")
 		fmt.Fprintln(&b, "# TYPE unheaded_well_retention_last_success_timestamp_seconds gauge")
 		fmt.Fprintf(&b, "unheaded_well_retention_last_success_timestamp_seconds %d\n", now.Unix())
 	}

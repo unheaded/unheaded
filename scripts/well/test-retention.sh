@@ -235,6 +235,16 @@ grep -q '^unheaded_well_retention_last_success_timestamp_seconds ' "$M" && grep 
 	grep -q 'rows_blanked{class="zhen-confirmations"} 2' "$M" &&
 	pass "metrics textfile written" || fail "metrics: $(cat "$M" 2>/dev/null | head -5)"
 
+# 6b. One class is not the policy: its run is no success.
+if job -classes "$TMP/ratified.yaml" -metrics-dir "$TMP/metrics" -class zhen-captures >"$TMP/one" 2>&1; then pass "one class exits 0"; else fail "one class"; fi
+if ! grep -q '^unheaded_well_retention_last_run_timestamp_seconds ' "$M"; then
+	fail "one class: no metrics written"
+elif grep -q '^unheaded_well_retention_last_success_timestamp_seconds ' "$M"; then
+	fail "one class is reported as the whole policy"
+else
+	pass "one class is not reported as a success"
+fi
+
 # 7. Idempotent.
 if job -classes "$TMP/ratified.yaml" >"$TMP/again" 2>&1; then pass "second live run exits 0"; else fail "second run"; fi
 grep -E 'action=(purge|purge-function|archive-purge) ' "$TMP/again" >"$TMP/purges" || true
