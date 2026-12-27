@@ -296,41 +296,41 @@ cmd/dashboard-backend/internal/websocket/server.go	SWEPT	TRIMMED	cc4de5be	mended
 cmd/dashboard-backend/internal/websocket/server_extended_test.go	PENDING			
 cmd/dashboard-backend/internal/websocket/server_test.go	PENDING			
 cmd/dashboard-backend/internal/websocket/stuck_test.go	PENDING			
-cmd/dashboard-backend/jstest/compliance.cjs	PENDING			
-cmd/dashboard-backend/jstest/crypto_tile.cjs	PENDING			
-cmd/dashboard-backend/jstest/ebpf_inactive.cjs	PENDING			
-cmd/dashboard-backend/jstest/ebpf_summary.cjs	PENDING			
-cmd/dashboard-backend/jstest/esc_attr.cjs	PENDING			
-cmd/dashboard-backend/jstest/flow_feel.cjs	PENDING			
-cmd/dashboard-backend/jstest/flow_layout.cjs	PENDING			
-cmd/dashboard-backend/jstest/flow_table.cjs	PENDING			
-cmd/dashboard-backend/jstest/freshness.cjs	PENDING			
-cmd/dashboard-backend/jstest/harness.cjs	PENDING			
-cmd/dashboard-backend/jstest/health.cjs	PENDING			
-cmd/dashboard-backend/jstest/hosts.cjs	PENDING			
+cmd/dashboard-backend/jstest/compliance.cjs	SWEPT	TRIMMED	387e1033	added: a failed framework and an answer out of order
+cmd/dashboard-backend/jstest/crypto_tile.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/ebpf_inactive.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/ebpf_summary.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/esc_attr.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/flow_feel.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/flow_layout.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/flow_table.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/freshness.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/harness.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/health.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/hosts.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/jstest_test.go	PENDING			
-cmd/dashboard-backend/jstest/latency.cjs	PENDING			
-cmd/dashboard-backend/jstest/llm_energy.cjs	PENDING			
-cmd/dashboard-backend/jstest/log_escape.cjs	PENDING			
-cmd/dashboard-backend/jstest/logged_out.cjs	PENDING			
-cmd/dashboard-backend/jstest/logs.cjs	PENDING			
-cmd/dashboard-backend/jstest/logs_stream.cjs	PENDING			
-cmd/dashboard-backend/jstest/overview.cjs	PENDING			
-cmd/dashboard-backend/jstest/verdicts_table.cjs	PENDING			
+cmd/dashboard-backend/jstest/latency.cjs	SWEPT	TRIMMED	387e1033	changed: a 503 shows dashes and the source is named
+cmd/dashboard-backend/jstest/llm_energy.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/log_escape.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/logged_out.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/logs.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/logs_stream.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/overview.cjs	SWEPT	CLEAN		
+cmd/dashboard-backend/jstest/verdicts_table.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/main.go	SWEPT	TRIMMED	cc4de5be	the help of -ws-allowed-origins said localhost; empty is the same origin
-cmd/dashboard-backend/static/compliance.html	PENDING			
-cmd/dashboard-backend/static/css/design-system.css	PENDING			
-cmd/dashboard-backend/static/dashboard.js	PENDING			
-cmd/dashboard-backend/static/executor.html	PENDING			
-cmd/dashboard-backend/static/index.html	PENDING			
-cmd/dashboard-backend/static/js/compliance.js	PENDING			
-cmd/dashboard-backend/static/js/executor.js	PENDING			
-cmd/dashboard-backend/static/js/log-viewer.js	PENDING			
-cmd/dashboard-backend/static/js/particles.js	PENDING			
-cmd/dashboard-backend/static/js/verdicts.js	PENDING			
-cmd/dashboard-backend/static/logs.html	PENDING			
-cmd/dashboard-backend/static/styles.css	PENDING			
-cmd/dashboard-backend/static/verdicts.html	PENDING			
+cmd/dashboard-backend/static/compliance.html	SWEPT	TRIMMED	387e1033	mended: labels. Open: text says no logins or RBAC yet, outdated
+cmd/dashboard-backend/static/css/design-system.css	SWEPT	FLAGGED		no page links it, and it says BUSL-1.1 in a GPL-3.0 repo. Proposal: remove
+cmd/dashboard-backend/static/dashboard.js	SWEPT	TRIMMED	387e1033	mended: rate and latency figures of before an outage stood as today's, HTTP latency was called eBPF, zeros before the first answer. Open: polls overlap without a timeout; an operation no longer sampled keeps its last p99
+cmd/dashboard-backend/static/executor.html	SWEPT	FLAGGED		no menu links it, only /static/executor.html. Proposal: link it or say it is retired
+cmd/dashboard-backend/static/index.html	SWEPT	TRIMMED	387e1033	mended: dashes before the first answer, labels
+cmd/dashboard-backend/static/js/compliance.js	SWEPT	TRIMMED	387e1033	mended: a failed framework left the former one's controls on show, reason never cleared, rows had no keyboard
+cmd/dashboard-backend/static/js/executor.js	SWEPT	TRIMMED	387e1033	mended: a revert whose answer was lost was said not to have happened
+cmd/dashboard-backend/static/js/log-viewer.js	SWEPT	CLEAN		
+cmd/dashboard-backend/static/js/particles.js	SWEPT	TRIMMED	387e1033	unused gradient removed. low: runs with reduced motion asked for
+cmd/dashboard-backend/static/js/verdicts.js	SWEPT	CLEAN		
+cmd/dashboard-backend/static/logs.html	SWEPT	TRIMMED	387e1033	mended: labels bound to their fields
+cmd/dashboard-backend/static/styles.css	SWEPT	FLAGGED		low: rules no page uses; a service card looks clickable and is not. Proposal: prune
+cmd/dashboard-backend/static/verdicts.html	SWEPT	CLEAN		
 cmd/dashboard-backend/static_assets_test.go	PENDING			
 cmd/dashboard-backend/topics_test.go	PENDING			
 cmd/dashboard-backend/wotan_absent_test.go	PENDING			
@@ -352,7 +352,7 @@ cmd/doom-loader/main_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/doom/main.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/doom/main_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/ebpf-collector/collector/build.rs	PENDING			
-cmd/ebpf-collector/collector/proto/topic.proto	PENDING			
+cmd/ebpf-collector/collector/proto/topic.proto	SWEPT	FLAGGED		copy of Wotan's without the signing fields; same wire for what it has, so the collector cannot sign. Proposal: build from Wotan's file
 cmd/ebpf-collector/collector/src/auth.rs	PENDING			
 cmd/ebpf-collector/collector/src/main.rs	PENDING			
 cmd/ebpf-collector/collector/tests/object_trust.rs	PENDING			
@@ -475,27 +475,27 @@ cmd/kanban-app/runbooks.go	SWEPT	TRIMMED	de47038a	mended: an event of a clock th
 cmd/kanban-app/runbooks_test.go	PENDING			
 cmd/kanban-app/sqlite_store_test.go	PENDING			
 cmd/kanban-app/sse_cap_test.go	PENDING			
-cmd/kanban-app/static/css/archive.css	PENDING			
-cmd/kanban-app/static/css/board.css	PENDING			
-cmd/kanban-app/static/css/cards.css	PENDING			
-cmd/kanban-app/static/css/main.css	PENDING			
-cmd/kanban-app/static/css/runbooks.css	PENDING			
-cmd/kanban-app/static/index.html	PENDING			
-cmd/kanban-app/static/js/api.js	PENDING			
-cmd/kanban-app/static/js/app.js	PENDING			
-cmd/kanban-app/static/js/archive.js	PENDING			
-cmd/kanban-app/static/js/board.js	PENDING			
-cmd/kanban-app/static/js/cards.js	PENDING			
-cmd/kanban-app/static/js/particles.js	PENDING			
-cmd/kanban-app/static/js/runbooks.js	PENDING			
-cmd/kanban-app/static/js/websocket.js	PENDING			
+cmd/kanban-app/static/css/archive.css	SWEPT	CLEAN		
+cmd/kanban-app/static/css/board.css	SWEPT	CLEAN		
+cmd/kanban-app/static/css/cards.css	SWEPT	TRIMMED	4902a551	mended: card buttons were invisible with the keyboard. Open: repeated blocks, one invalid colour
+cmd/kanban-app/static/css/main.css	SWEPT	CLEAN		
+cmd/kanban-app/static/css/runbooks.css	SWEPT	CLEAN		
+cmd/kanban-app/static/index.html	SWEPT	TRIMMED	4902a551	mended: labels, dashes before the first answer. Open: style attributes its own policy refuses; fixed list of owners
+cmd/kanban-app/static/js/api.js	SWEPT	TRIMMED	4902a551	mended: a create whose answer was lost was said to have failed
+cmd/kanban-app/static/js/app.js	SWEPT	TRIMMED	4902a551	mended: Hand to Zhen without an answer left a dead button; a server fault was called a missing right; reconnect loaded twice
+cmd/kanban-app/static/js/archive.js	SWEPT	TRIMMED	4902a551	mended: Restore could be sent twice, titles had no keyboard
+cmd/kanban-app/static/js/board.js	SWEPT	CLEAN		
+cmd/kanban-app/static/js/cards.js	SWEPT	TRIMMED	4902a551	mended: Enter on a card's own button opened the card, type and initials unescaped. Open: enableInlineEdit has no caller
+cmd/kanban-app/static/js/particles.js	SWEPT	TRIMMED	4902a551	unused gradient removed. low: runs with reduced motion asked for
+cmd/kanban-app/static/js/runbooks.js	SWEPT	TRIMMED	4902a551	mended: labels
+cmd/kanban-app/static/js/websocket.js	SWEPT	TRIMMED	4902a551	mended: Connected to a server that was gone, gave up for good after 10 tries. Open: /ws only streams SSE, so each load makes a failing handshake. Proposal: SSE alone
 cmd/kanban-app/store.go	SWEPT	CLEAN		
 cmd/kanban-app/store_test.go	PENDING			
 cmd/kanban-app/storeread_test.go	PENDING			
 cmd/kanban-app/stream_events_ui_test.go	PENDING			
 cmd/kanban-app/stream_lifetime_test.go	PENDING			
 cmd/kanban-app/sweep_test.go	PENDING			
-cmd/kanban-app/testdata/board_writers.cjs	PENDING			
+cmd/kanban-app/testdata/board_writers.cjs	SWEPT	TRIMMED	4902a551	added: lost create, keyboard, escaping
 cmd/kanban-app/testmain_test.go	PENDING			
 cmd/kanban-app/timeline.go	SWEPT	TRIMMED	d374b7e8	mended: a null phase or milestone ended the process
 cmd/kanban-app/timeline_refetch_test.go	PENDING			
@@ -702,10 +702,10 @@ cmd/tyrin/internal/verdict/model.go	SWEPT	CLEAN
 cmd/tyrin/internal/verdict/server.go	SWEPT	TRIMMED	62657a08	Server.Ready removed: nothing called it
 cmd/tyrin/internal/verdict/store.go	SWEPT	CLEAN		low: a failed write leaves a torn line, and the store then refuses to start
 cmd/tyrin/internal/verdict/verdict_test.go	PENDING			
-cmd/tyrin/internal/verdict/web/app.css	PENDING			
-cmd/tyrin/internal/verdict/web/app.js	PENDING			
-cmd/tyrin/internal/verdict/web/index.html	PENDING			
-cmd/tyrin/internal/verdict/webtest/item.cjs	PENDING			
+cmd/tyrin/internal/verdict/web/app.css	SWEPT	CLEAN		
+cmd/tyrin/internal/verdict/web/app.js	SWEPT	TRIMMED	8aa0b0c6	mended: a redraw took the note being typed; another person's verdict stayed hidden and was written over; Lost the connection stood after it was back
+cmd/tyrin/internal/verdict/web/index.html	SWEPT	FLAGGED		low: dated prose about open items in the page. Proposal: remove the prose
+cmd/tyrin/internal/verdict/webtest/item.cjs	SWEPT	CLEAN		
 cmd/tyrin/internal/verdict/webtest/web_test.go	PENDING			
 cmd/tyrin/internal/vex/vex.go	SWEPT	CLEAN		
 cmd/tyrin/internal/vex/vex_test.go	PENDING			
@@ -776,8 +776,8 @@ cmd/unheaded-auth/review_fixes_test.go	PENDING
 cmd/unheaded-auth/review_reset_test.go	PENDING			
 cmd/unheaded-auth/scim.go	SWEPT	TRIMMED	a906485b	mended: the paused gauge forgot a pause at a restart and kept it after a resume. Open: a disable whose sessions could not be ended is only logged
 cmd/unheaded-auth/scim_test.go	PENDING			
-cmd/unheaded-auth/static/login.css	PENDING			
-cmd/unheaded-auth/static/login.js	PENDING			
+cmd/unheaded-auth/static/login.css	SWEPT	CLEAN		
+cmd/unheaded-auth/static/login.js	SWEPT	CLEAN		
 cmd/unheaded-auth/testlog_test.go	PENDING			
 cmd/unheaded-auth/token.go	SWEPT	CLEAN		
 cmd/unheaded-auth/tty_linux.go	SWEPT	CLEAN		
@@ -1140,7 +1140,7 @@ cmd/zhen-app/internal/gate/log.go	SWEPT	CLEAN
 cmd/zhen-app/internal/gate/log_test.go	PENDING			
 cmd/zhen-app/internal/highlight/handler.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/highlight/handler_test.go	PENDING			
-cmd/zhen-app/internal/highlight/highlight.css	PENDING			
+cmd/zhen-app/internal/highlight/highlight.css	SWEPT	CLEAN		
 cmd/zhen-app/internal/highlight/highlight.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/highlight/highlight_test.go	PENDING			
 cmd/zhen-app/internal/highlight/languages.go	SWEPT	CLEAN		
@@ -1168,12 +1168,12 @@ cmd/zhen-app/internal/source/render.go	SWEPT	CLEAN
 cmd/zhen-app/internal/source/render_test.go	PENDING			
 cmd/zhen-app/internal/source/source.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/source/source_test.go	PENDING			
-cmd/zhen-app/internal/web/pages/chat.html	PENDING			
-cmd/zhen-app/internal/web/pages/source-view.html	PENDING			
-cmd/zhen-app/internal/web/static/chat.css	PENDING			
-cmd/zhen-app/internal/web/static/chat.js	PENDING			
-cmd/zhen-app/internal/web/static/source-view.css	PENDING			
-cmd/zhen-app/internal/web/static/source-view.js	PENDING			
+cmd/zhen-app/internal/web/pages/chat.html	SWEPT	FLAGGED		kept as it is: byte for byte the old Python chat's, which is kept until 12-31. Open: links to http://localhost:20000-20002, wrong from any other machine; no label on the question
+cmd/zhen-app/internal/web/pages/source-view.html	SWEPT	CLEAN		
+cmd/zhen-app/internal/web/static/chat.css	SWEPT	FLAGGED		kept as it is: byte for byte the old Python chat's, which is kept until 12-31. Open: low: --bg is not defined
+cmd/zhen-app/internal/web/static/chat.js	SWEPT	FLAGGED		kept as it is: byte for byte the old Python chat's, which is kept until 12-31. Open: each 401 moves the focus to the username field; another person's login keeps the chat on show; failures read as empty or unreachable; a question can be sent twice; a lost redeem runs forever
+cmd/zhen-app/internal/web/static/source-view.css	SWEPT	CLEAN		
+cmd/zhen-app/internal/web/static/source-view.js	SWEPT	FLAGGED		kept as it is: byte for byte the old Python chat's, which is kept until 12-31. Open: low: Source not found for any fault, a 503 too
 cmd/zhen-app/internal/web/web.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/web/web_test.go	PENDING			
 cmd/zhen-app/internal/well/caps_test.go	PENDING			
@@ -1392,7 +1392,7 @@ crates/zhend/build.rs	PENDING
 crates/zhend/flake.nix	PENDING			
 crates/zhend/nix/default.nix	PENDING			
 crates/zhend/nix/module.nix	PENDING			
-crates/zhend/proto/zhen.proto	PENDING			
+crates/zhend/proto/zhen.proto	SWEPT	FLAGGED		the daemon answers total_bytes and every gossip figure as 0, and nothing says they are not measured. Proposal: say so in the comments
 crates/zhend/src/api/grpc.rs	PENDING			
 crates/zhend/src/api/mod.rs	PENDING			
 crates/zhend/src/api/quic.rs	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -1432,10 +1432,10 @@ crates/zhend/tests/phase6_grpc.rs	PENDING
 crates/zhend/tests/phase8_quic.rs	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 crates/zhend/tests/proptest_codec_fuzz.rs	PENDING			
 crates/zhend/tests/proptest_lifecycle.rs	PENDING			
-dashboard/css/design-system.css	PENDING			
-dashboard/css/style.css	PENDING			
+dashboard/css/design-system.css	SWEPT	FLAGGED		served by nothing. says BUSL-1.1; searched for loads, not read line by line. Proposal: remove
+dashboard/css/style.css	SWEPT	FLAGGED		served by nothing. no page links it; searched for loads, not read line by line. Proposal: remove
 dashboard/doom.html	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-dashboard/index.html	PENDING			
+dashboard/index.html	SWEPT	FLAGGED		served by nothing. API text goes into markup unescaped. Proposal: remove
 dashboard/js/anomaly-heatmap.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/canary-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/chaos-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
@@ -1446,13 +1446,13 @@ dashboard/js/firewall-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G
 dashboard/js/int-heatmap.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/latency-chart.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/lb-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
-dashboard/js/log-viewer.js	PENDING			
+dashboard/js/log-viewer.js	SWEPT	FLAGGED		served by nothing. service goes into markup unescaped; reconnects can pile up. Proposal: remove
 dashboard/js/metrics.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/monad-decode.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/nfv-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/packet-flow-diagram.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
-dashboard/js/packet-flow.js	PENDING			
-dashboard/js/particles.js	PENDING			
+dashboard/js/packet-flow.js	SWEPT	FLAGGED		served by nothing. no page loads it; asks ports 8080 and 9091. Proposal: remove
+dashboard/js/particles.js	SWEPT	FLAGGED		served by nothing. Proposal: remove
 dashboard/js/pqc-algo-distribution.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/pqc-key-rotation.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/pqc-map-utilization.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
@@ -1462,11 +1462,11 @@ dashboard/js/qos-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/trace-search.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/trace-viewer.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/version-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
-dashboard/logs.html	PENDING			
-dashboard/panels/ai-inference.html	PENDING			
-dashboard/panels/infrastructure.html	PENDING			
-dashboard/panels/services.html	PENDING			
-dashboard/upc-console.html	PENDING			
+dashboard/logs.html	SWEPT	FLAGGED		served by nothing. Proposal: remove
+dashboard/panels/ai-inference.html	SWEPT	FLAGGED		served by nothing. no page includes it. Proposal: remove
+dashboard/panels/infrastructure.html	SWEPT	FLAGGED		served by nothing. no page includes it; says operational when nothing said so. Proposal: remove
+dashboard/panels/services.html	SWEPT	FLAGGED		served by nothing. no page includes it; dependency names unescaped. Proposal: remove
+dashboard/upc-console.html	SWEPT	TRIMMED	2320bc67	mended: a socket let go took the next one with it. Open: xterm from cdn.jsdelivr.net, no content policy; 0xDE is read as instance 0. Proposal: vendor xterm
 db/converge/2026-10-15-live-unheaded-app.sql	PENDING			
 db/init.sh	SWEPT	CLEAN		
 db/migrations/001_initial_schema.sql	PENDING			
@@ -1553,8 +1553,8 @@ demos/mbc/boot_demo/build.go	PENDING
 demos/mbc/fuzix_compat/build.go	PENDING			
 demos/mbc/minikernel/build.go	PENDING			
 demos/mbc/shell/build.go	PENDING			
-demos/unheaded-kingdom-topology.html	PENDING			
-demos/unheaded-topology-enterprise.html	PENDING			
+demos/unheaded-kingdom-topology.html	SWEPT	FLAGGED		a simulation titled Live; the other demo has this skin too. Proposal: remove
+demos/unheaded-topology-enterprise.html	SWEPT	FLAGGED		a simulation titled Live; ADR-076 names it. Proposal: keep, say simulated
 deploy/k8s/kind/bring-up.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 deploy/nftables/apply_script_test.go	PENDING			
 deploy/sophia-eye/sophia-gateway/main.go	SWEPT	TRIMMED	1511e579d	mended: a taken port left it up, serving nothing; an upstream error counted as success; temperature 0 dropped. Open: registers once only; stream, top_p, stop and tools are dropped
@@ -1736,12 +1736,12 @@ internal/doom/types.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 internal/doom/types_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 internal/ebpf/collector/grpc_client.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 internal/ebpf/collector/grpc_client_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-kanban/css/kanban.css	PENDING			
-kanban/index.html	PENDING			
-kanban/js/board-viz.js	PENDING			
-kanban/js/particles.js	PENDING			
-kanban/js/task-modal.js	PENDING			
-kanban/js/timeline-reader.js	PENDING			
+kanban/css/kanban.css	SWEPT	FLAGGED		served by nothing. no page links it; searched for loads, not read line by line. Proposal: remove
+kanban/index.html	SWEPT	FLAGGED		served by nothing. demo cards, a move is saved nowhere. Proposal: remove
+kanban/js/board-viz.js	SWEPT	FLAGGED		served by nothing. no page loads it; type and progress unescaped. Proposal: remove
+kanban/js/particles.js	SWEPT	FLAGGED		served by nothing. no page loads it. Proposal: remove
+kanban/js/task-modal.js	SWEPT	FLAGGED		served by nothing. no page loads it; says deleted when the server refused. Proposal: remove, with its line in check-gates-can-fail.sh
+kanban/js/timeline-reader.js	SWEPT	FLAGGED		served by nothing. no page loads it. Proposal: remove
 lxd/LAUNCH_EXAMPLES.sh	SWEPT	FLAGGED	33e95c91	mended: cleanup deleted every container on the host, now only its own; proposed for removal: lxd/ as a whole, superseded by Cuirass
 lxd/deploy.sh	SWEPT	FLAGGED	33e95c91	mended: failures swallowed, a name matched inside another; proposed for removal: lxd/ as a whole
 lxd/firewall/import-ipfire.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
@@ -2072,12 +2072,12 @@ pkg/bff/sessions/suite_test.go	PENDING
 pkg/bff/sessions/well.go	SWEPT	CLEAN		
 pkg/bff/sessions/well_silent_test.go	PENDING			
 pkg/bff/sessions/well_test.go	PENDING			
-pkg/bff/static/auth.js	PENDING			
-pkg/bff/static/nav.js	PENDING			
-pkg/bff/testdata/authjs_base.cjs	PENDING			
-pkg/bff/testdata/authjs_enrol.cjs	PENDING			
-pkg/bff/testdata/authjs_keys.cjs	PENDING			
-pkg/bff/testdata/authjs_return.cjs	PENDING			
+pkg/bff/static/auth.js	SWEPT	TRIMMED	fc0cc88d	mended: with login at the issuer, a session's end opened a password panel that could not work; login sent twice; network failure called a missing key
+pkg/bff/static/nav.js	SWEPT	CLEAN		
+pkg/bff/testdata/authjs_base.cjs	SWEPT	TRIMMED	cdcddd0e	waits for the page's first answer
+pkg/bff/testdata/authjs_enrol.cjs	SWEPT	CLEAN		
+pkg/bff/testdata/authjs_keys.cjs	SWEPT	CLEAN		
+pkg/bff/testdata/authjs_return.cjs	SWEPT	CLEAN		
 pkg/bff/tls_test.go	PENDING			
 pkg/cargotoml/cargotoml.go	SWEPT	TRIMMED	0548b4e6	mended: dependencies written as a key were missed without a warning
 pkg/cargotoml/cargotoml_test.go	PENDING			
@@ -3443,13 +3443,13 @@ pkg/zhenrag/zhenrag_test.go	PENDING
 pkg/zhenroute/zhenroute.go	SWEPT	TRIMMED	22f26780	mended: a cost past the day's cap was not recorded; Claude was told the wrong check path
 pkg/zhenroute/zhenroute_test.go	PENDING			
 pkg/zhentools/zhentools.go	SWEPT	CLEAN		
-proto/ebpf_telemetry.proto	PENDING			
+proto/ebpf_telemetry.proto	SWEPT	FLAGGED		no code is made from it and nothing serves it. Proposal: remove
 proto/unheaded/v1/doc.go	SWEPT	CLEAN		
 proto/unheaded/v1/protocol.pb.go	SKIPPED			generated
-proto/unheaded/v1/protocol.proto	PENDING			
+proto/unheaded/v1/protocol.proto	SWEPT	TRIMMED	634d8861	comments: addresses are not in the 20 bytes, the sequence keeps 16 bits. Open: today's unix milliseconds need 41 bits, protocol-api keeps 40 and drops the rest unsaid
 proto/unheaded/v1/protocol_grpc.pb.go	SKIPPED			generated
-raft/pages/chat.html	PENDING			
-raft/pages/source-view.html	PENDING			
+raft/pages/chat.html	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
+raft/pages/source-view.html	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
 raft/scripts/01_prepare_corpus.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/02_embeddings.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/04_integration_tests.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -3476,11 +3476,11 @@ raft/scripts/distill_qa.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/zhen_prompt_generated.py	PENDING			
 raft/scripts/zhen_rag.py	PENDING			
 raft/start-zhen.sh	SWEPT	FLAGGED	01c72bc3	mended: exit 1 when the app or front is not ready; proposed for removal: with the Python app, about 2026-12-31
-raft/static/chat.css	PENDING			
-raft/static/chat.js	PENDING			
+raft/static/chat.css	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
+raft/static/chat.js	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
 raft/static/index.html	SWEPT	DELETED	49c1c49e	moved to raft/static/chat.js
-raft/static/source-view.css	PENDING			
-raft/static/source-view.js	PENDING			
+raft/static/source-view.css	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
+raft/static/source-view.js	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
 raft/tests/__init__.py	PENDING			
 raft/tests/conftest.py	PENDING			
 raft/tests/test_action_manager.py	PENDING			
@@ -4259,15 +4259,15 @@ services/wotan/internal/wotan/wotan.go	SWEPT	CLEAN
 services/wotan/internal/wotan/wotan_drop_test.go	PENDING			
 services/wotan/internal/wotan/wotan_test.go	PENDING			
 services/wotan/proto/chat.pb.go	SKIPPED			generated
-services/wotan/proto/chat.proto	PENDING			
+services/wotan/proto/chat.proto	SWEPT	CLEAN		
 services/wotan/proto/chat_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/doc.go	SWEPT	CLEAN		
 services/wotan/proto/generate.sh	SWEPT	TRIMMED	fd7c8228	mended: worked from one directory only; @latest plugins; file mode lost
 services/wotan/proto/replication.pb.go	SKIPPED			generated
-services/wotan/proto/replication.proto	PENDING			
+services/wotan/proto/replication.proto	SWEPT	CLEAN		
 services/wotan/proto/replication_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/topic.pb.go	SKIPPED			generated
-services/wotan/proto/topic.proto	PENDING			
+services/wotan/proto/topic.proto	SWEPT	CLEAN		
 services/wotan/proto/topic_grpc.pb.go	SKIPPED			generated
 services/yaldabaoth/abort.go	SWEPT	TRIMMED	606a26b6	mended: an abort during the checks did not stop the start
 services/yaldabaoth/allowlist.go	SWEPT	TRIMMED	606a26b6	mended: a huge delay overflowed under max_delay; an alternation in a pattern was not anchored. Open: network_partition is 100% loss whatever max_loss_percent says
@@ -4305,7 +4305,7 @@ services/yaldabaoth/sweep_test.go	PENDING
 services/yaldabaoth/unimplemented_test.go	PENDING			
 services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	70af7729	mended: hook for the above
 services/yaldabaoth/yaldabaoth_test.go	PENDING			
-skills/marshal-eval-review.html	PENDING			
+skills/marshal-eval-review.html	SWEPT	FLAGGED		record of one review, February; loads Google Fonts and a script from cdn.sheetjs.com. Proposal: remove
 tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
 tests/doom-memwrite/doom_memwrite_integration_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/doom-memwrite/doom_memwrite_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
