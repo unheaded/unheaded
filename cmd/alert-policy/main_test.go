@@ -39,6 +39,18 @@ func tree(t *testing.T, policyEdit func(string) string, extraRule string) string
 	if err := os.WriteFile(filepath.Join(root, policyPath), []byte(policyEdit(string(p))), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for _, f := range []string{registryPath, "config/logging/sources.yaml"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", f)) // #nosec G304 -- repo file
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, f), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if extraRule != "" {
 		if err := os.WriteFile(filepath.Join(root, rulesDir, "extra.yml"), []byte(extraRule), 0o644); err != nil {
 			t.Fatal(err)
@@ -90,6 +102,51 @@ func addPromotion(t *testing.T, entry string) func(string) string {
 	}
 }
 
+func markRule(expr string) string {
+	return "groups:\n  - name: x\n    rules:\n      - alert: Stopped\n        expr: '" + expr + "'\n        labels:\n          urgency: none\n"
+}
+
+// The bound of a mark is the registry's planned_stop_max, for the SLOs and for
+// the hand-written rules alike.
+func TestPlannedStopMaxIsTheRegistrys(t *testing.T) {
+	root := tree(t, same, "")
+	copyHandRules(t, root)
+	reg := filepath.Join(root, registryPath)
+	b, err := os.ReadFile(reg) // #nosec G304 -- a copy
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Count(s, "planned_stop_max: 30d") != 1 {
+		t.Fatal("no planned_stop_max: 30d in the registry")
+	}
+	if err := os.WriteFile(reg, []byte(strings.Replace(s, "planned_stop_max: 30d", "planned_stop_max: 7d", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if errs := run(root, false); len(errs) == 0 || !strings.Contains(errs[0].Error(), "<= time() + 604800") {
+		t.Fatalf("hand-written rules with the old bound: %v", errs)
+	}
+	for _, f := range handRuleFiles(root) {
+		b, err := os.ReadFile(f) // #nosec G304 -- a copy
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(strings.ReplaceAll(string(b), "time() + 2592000", "time() + 604800")), 0o600); err != nil { // #nosec G703 -- a copy
+			t.Fatal(err)
+		}
+	}
+	if errs := run(root, false); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	slo, err := os.ReadFile(filepath.Join(root, sloRules)) // #nosec G304 -- a copy
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(slo), "<= time() + 604800) > bool time()") || strings.Contains(string(slo), "2592000") {
+		t.Error("slo.yml does not follow the registry")
+	}
+}
+
 func TestRefusals(t *testing.T) {
 	replace := func(old, new string) func(string) string {
 		return func(s string) string {
@@ -106,6 +163,9 @@ func TestRefusals(t *testing.T) {
 		wants string
 	}{
 		{"hand rule that pages", same, "groups:\n  - name: x\n    rules:\n      - alert: Loud\n        expr: vector(1)\n        labels:\n          urgency: page\n", "hand-written rules are urgency \"none\""},
+		{"hand rule under a mark of any length", same, markRule(`x == 0 unless (unheaded_planned_stop_until_timestamp_seconds{scope="all"} > time())`), "with no <= time() + 2592000 after it"},
+		{"hand rule with a bound of its own", same, markRule(`x == 0 unless (unheaded_planned_stop_until_timestamp_seconds <= time() + 25920000 > time())`), "with no <= time() + 2592000 after it"},
+		{"hand rule with one bound of two", same, markRule(`x unless (unheaded_planned_stop_until_timestamp_seconds <= time() + 2592000 > time()) unless (unheaded_planned_stop_until_timestamp_seconds > time())`), "reads unheaded_planned_stop_until_timestamp_seconds 1 time(s)"},
 		{"hand rule without urgency", same, "groups:\n  - name: x\n    rules:\n      - alert: Unlabelled\n        expr: vector(1)\n", "Unlabelled has urgency \"\""},
 		{"objective the fast tier can never reach", replace("objective: 99.5", "objective: 90"), "", "want 95 <= objective < 100"},
 		{"objective finer than the Well stores", replace("objective: 99.5", "objective: 99.555"), "", "at most two decimals"},
@@ -248,7 +308,7 @@ func renderedRules(t *testing.T, edit func(*Policy)) []rule {
 		t.Fatal(err)
 	}
 	edit(p)
-	out, err := renderRules(p)
+	out, err := renderRules(p, 30*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +322,7 @@ func renderedRules(t *testing.T, edit func(*Policy)) []rule {
 // ADR-147 decision 4: a minute under a planned-stop mark for the SLO, or
 // for all, counts as good.
 func TestGoodHonoursPlannedStop(t *testing.T) {
-	want := `clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)`
+	want := `clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)`
 	for _, r := range renderedRules(t, func(*Policy) {}) {
 		if r.Record == "slo:good" && r.Labels["slo"] == "wotan" {
 			if r.Expr != want {
@@ -707,7 +767,7 @@ func TestSLORunbookOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.SLOs[0].Runbook = "runbooks/observe/ci-red.yaml"
-	out, err := renderRules(p)
+	out, err := renderRules(p, 30*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

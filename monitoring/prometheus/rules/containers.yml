@@ -18,7 +18,9 @@
 # A stop on purpose is marked with scripts/monitoring/planned-stop.sh, which
 # writes unheaded_planned_stop_until_timestamp_seconds{scope} (also through
 # huginn): scope "all" or a container name keeps ContainerStopped quiet
-# until the mark's time. A container that has not run in the last 7 days
+# until the mark's time. A mark that ends later than 30 days from now is none
+# (2592000 s: planned_stop_max of config/monitoring/expectations.yaml, which
+# cmd/alert-policy holds this number to). A container that has not run in the last 7 days
 # (the exited one-shots, netbox, an old jenkins) never fires.
 
 groups:
@@ -31,8 +33,8 @@ groups:
             unheaded_container_running == 0
             and on (host, name) max_over_time(unheaded_container_running[7d]) == 1
           )
-          unless on (host, name) label_replace(unheaded_planned_stop_until_timestamp_seconds > time(), "name", "$1", "scope", "(.+)")
-          unless on (host) (max by (host) (unheaded_planned_stop_until_timestamp_seconds{scope="all"}) > time())
+          unless on (host, name) label_replace(unheaded_planned_stop_until_timestamp_seconds <= time() + 2592000 > time(), "name", "$1", "scope", "(.+)")
+          unless on (host) (max by (host) (unheaded_planned_stop_until_timestamp_seconds{scope="all"} <= time() + 2592000) > time())
         for: 2m
         labels:
           severity: critical

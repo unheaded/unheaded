@@ -9,7 +9,7 @@ groups:
       - record: slo:evaluated
         expr: vector(1)
       - record: slo:good
-        expr: clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: wotan
           slo: wotan
@@ -19,7 +19,7 @@ groups:
           service: wotan
           slo: wotan
       - record: slo:good
-        expr: clamp_max(((avg(up{job="dashboard-backend"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|dashboard"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max(((avg(up{job="dashboard-backend"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|dashboard"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: dashboard-backend
           slo: dashboard
@@ -29,7 +29,7 @@ groups:
           service: dashboard-backend
           slo: dashboard
       - record: slo:good
-        expr: clamp_max((((sum(rate(unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}[5m])) / (sum(rate(unheaded_http_request_duration_seconds_count{job="wotan"}[5m])) > 0)) or on() (sum(rate(unheaded_http_request_duration_seconds_count{job="wotan"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan-latency"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max((((sum(rate(unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}[5m])) / (sum(rate(unheaded_http_request_duration_seconds_count{job="wotan"}[5m])) > 0)) or on() (sum(rate(unheaded_http_request_duration_seconds_count{job="wotan"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan-latency"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: wotan
           slo: wotan-latency
@@ -39,7 +39,7 @@ groups:
           service: wotan
           slo: wotan-latency
       - record: slo:good
-        expr: clamp_max((((1 - (sum(rate(unheaded_http_requests_total{job="wotan",status=~"5.."}[5m])) or on() vector(0)) / (sum(rate(unheaded_http_requests_total{job="wotan"}[5m])) > 0)) or on() (sum(rate(unheaded_http_requests_total{job="wotan"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan-errors"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max((((1 - (sum(rate(unheaded_http_requests_total{job="wotan",status=~"5.."}[5m])) or on() vector(0)) / (sum(rate(unheaded_http_requests_total{job="wotan"}[5m])) > 0)) or on() (sum(rate(unheaded_http_requests_total{job="wotan"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan-errors"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: wotan
           slo: wotan-errors
@@ -49,7 +49,7 @@ groups:
           service: wotan
           slo: wotan-errors
       - record: slo:good
-        expr: clamp_max((((sum(rate(unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}[5m])) / (sum(rate(unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0)) or on() (sum(rate(unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|dashboard-latency"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max((((sum(rate(unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}[5m])) / (sum(rate(unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0)) or on() (sum(rate(unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|dashboard-latency"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: dashboard-backend
           slo: dashboard-latency
@@ -59,7 +59,7 @@ groups:
           service: dashboard-backend
           slo: dashboard-latency
       - record: slo:good
-        expr: clamp_max((((1 - (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status=~"5.."}[5m])) or on() vector(0)) / (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0)) or on() (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|dashboard-errors"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max((((1 - (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status=~"5.."}[5m])) or on() vector(0)) / (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0)) or on() (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) == bool 0)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|dashboard-errors"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: dashboard-backend
           slo: dashboard-errors
@@ -69,7 +69,7 @@ groups:
           service: dashboard-backend
           slo: dashboard-errors
       - record: slo:good
-        expr: clamp_max(((min(huginn_pg_up)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|well"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max(((min(huginn_pg_up)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|well"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: postgres
           slo: well
@@ -79,7 +79,7 @@ groups:
           service: postgres
           slo: well
       - record: slo:good
-        expr: clamp_max((((time() - max(unheaded_well_backup_last_success_timestamp_seconds) < bool 26 * 3600) * (time() - max(unheaded_well_offsite_last_success_timestamp_seconds) < bool 26 * 3600) * (time() - max(unheaded_well_drill_last_success_timestamp_seconds) < bool 8 * 86400)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|well-backups"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max((((time() - max(unheaded_well_backup_last_success_timestamp_seconds) < bool 26 * 3600) * (time() - max(unheaded_well_offsite_last_success_timestamp_seconds) < bool 26 * 3600) * (time() - max(unheaded_well_drill_last_success_timestamp_seconds) < bool 8 * 86400)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|well-backups"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: postgres
           slo: well-backups
@@ -89,7 +89,7 @@ groups:
           service: postgres
           slo: well-backups
       - record: slo:good
-        expr: clamp_max(((max(up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|overlay"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max(((max(up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|overlay"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: wireguard
           slo: overlay
@@ -99,7 +99,7 @@ groups:
           service: wireguard
           slo: overlay
       - record: slo:good
-        expr: clamp_max(((sum(increase(vector_component_sent_events_total{job="vector",component_id="clickhouse"}[30m])) > bool 0) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|log-shipping"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max(((sum(increase(vector_component_sent_events_total{job="vector",component_id="clickhouse"}[30m])) > bool 0) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|log-shipping"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: vector
           slo: log-shipping
@@ -109,7 +109,7 @@ groups:
           service: vector
           slo: log-shipping
       - record: slo:good
-        expr: clamp_max(((time() - max(unheaded_kev_last_success_timestamp_seconds) < bool 6 * 3600) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|kev-feed"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max(((time() - max(unheaded_kev_last_success_timestamp_seconds) < bool 6 * 3600) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|kev-feed"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: kev-poller
           slo: kev-feed
@@ -119,7 +119,7 @@ groups:
           service: kev-poller
           slo: kev-feed
       - record: slo:good
-        expr: clamp_max(((min(unheaded_ci_run_success) * (time() - max(unheaded_ci_run_checked_timestamp_seconds) < bool 7200)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|ci-develop"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max(((min(unheaded_ci_run_success) * (time() - max(unheaded_ci_run_checked_timestamp_seconds) < bool 7200)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|ci-develop"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: github-actions
           slo: ci-develop
@@ -129,7 +129,7 @@ groups:
           service: github-actions
           slo: ci-develop
       - record: slo:good
-        expr: clamp_max((((time() - max(unheaded_store_backup_last_success_timestamp_seconds{store="clickhouse"}) < bool 26 * 3600) * (time() - max(unheaded_store_backup_last_success_timestamp_seconds{store="victoria"}) < bool 26 * 3600) * (time() - max(unheaded_store_drill_last_success_timestamp_seconds{store="clickhouse"}) < bool 8 * 86400) * (time() - max(unheaded_store_drill_last_success_timestamp_seconds{store="victoria"}) < bool 8 * 86400)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|store-backups"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
+        expr: clamp_max((((time() - max(unheaded_store_backup_last_success_timestamp_seconds{store="clickhouse"}) < bool 26 * 3600) * (time() - max(unheaded_store_backup_last_success_timestamp_seconds{store="victoria"}) < bool 26 * 3600) * (time() - max(unheaded_store_drill_last_success_timestamp_seconds{store="clickhouse"}) < bool 8 * 86400) * (time() - max(unheaded_store_drill_last_success_timestamp_seconds{store="victoria"}) < bool 8 * 86400)) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|store-backups"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)
         labels:
           service: backups
           slo: store-backups
