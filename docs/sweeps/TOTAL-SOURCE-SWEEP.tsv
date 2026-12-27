@@ -304,7 +304,7 @@ cmd/dashboard-backend/jstest/crypto_tile.cjs	SWEPT	CLEAN
 cmd/dashboard-backend/jstest/ebpf_inactive.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/ebpf_summary.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/esc_attr.cjs	SWEPT	CLEAN		
-cmd/dashboard-backend/jstest/executor.cjs	PENDING			
+cmd/dashboard-backend/jstest/executor.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/flow_feel.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/flow_layout.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/flow_table.cjs	SWEPT	CLEAN		
@@ -320,7 +320,7 @@ cmd/dashboard-backend/jstest/logged_out.cjs	SWEPT	CLEAN
 cmd/dashboard-backend/jstest/logs.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/logs_stream.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/overview.cjs	SWEPT	CLEAN		
-cmd/dashboard-backend/jstest/unavailable.cjs	PENDING			
+cmd/dashboard-backend/jstest/unavailable.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/verdicts_table.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/main.go	SWEPT	TRIMMED	cc4de5be	the help of -ws-allowed-origins said localhost; empty is the same origin
 cmd/dashboard-backend/static/compliance.html	SWEPT	TRIMMED	387e1033	mended: labels. Open: text says no logins or RBAC yet, outdated
@@ -504,7 +504,7 @@ cmd/kanban-app/stream_events_ui_test.go	PENDING
 cmd/kanban-app/stream_lifetime_test.go	PENDING			
 cmd/kanban-app/sweep_test.go	PENDING			
 cmd/kanban-app/testdata/board_writers.cjs	SWEPT	TRIMMED	4902a551	added: lost create, keyboard, escaping
-cmd/kanban-app/testdata/stream.cjs	PENDING			
+cmd/kanban-app/testdata/stream.cjs	SWEPT	TRIMMED	bddf0433e	mended: a run that stalled half way ended with 0
 cmd/kanban-app/testmain_test.go	PENDING			
 cmd/kanban-app/timeline.go	SWEPT	TRIMMED	d374b7e8	mended: a null phase or milestone ended the process
 cmd/kanban-app/timeline_refetch_test.go	PENDING			
@@ -721,7 +721,7 @@ cmd/tyrin/internal/verdict/web/app.css	SWEPT	CLEAN
 cmd/tyrin/internal/verdict/web/app.js	SWEPT	TRIMMED	8aa0b0c6	mended: a redraw took the note being typed; another person's verdict stayed hidden and was written over; Lost the connection stood after it was back
 cmd/tyrin/internal/verdict/web/index.html	SWEPT	FLAGGED		low: dated prose about open items in the page. Proposal: remove the prose
 cmd/tyrin/internal/verdict/webtest/item.cjs	SWEPT	CLEAN		
-cmd/tyrin/internal/verdict/webtest/typing.cjs	PENDING			
+cmd/tyrin/internal/verdict/webtest/typing.cjs	SWEPT	TRIMMED	bddf0433e	mended: a run that stalled half way ended with 0
 cmd/tyrin/internal/verdict/webtest/web_test.go	PENDING			
 cmd/tyrin/internal/vex/vex.go	SWEPT	CLEAN		
 cmd/tyrin/internal/vex/vex_test.go	PENDING			
@@ -943,7 +943,7 @@ cmd/upc-tty-bridge/kbd_test.go	PENDING
 cmd/upc-tty-bridge/main.go	SWEPT	TRIMMED	c9f7b8ea4	mended: a console connection was not closed. Open: no ping; / serves a path relative to the working directory
 cmd/upc-tty-bridge/main_test.go	PENDING			
 cmd/upc-tty-bridge/sweep12_test.go	PENDING			
-cmd/upc-tty-bridge/testdata/console.cjs	PENDING			
+cmd/upc-tty-bridge/testdata/console.cjs	SWEPT	CLEAN		
 cmd/upc-tty-bridge/testdata/wsclient/main.go	PENDING			
 cmd/upc-tty-bridge/unix.go	SWEPT	TRIMMED	c9f7b8ea4	mended: removed a socket it could not reach, also a live one
 cmd/upc-tty-bridge/unix_test.go	PENDING			
@@ -1579,6 +1579,7 @@ db/migrations/075_config_tyrin_verdict_audit.sql	SWEPT	CLEAN
 db/migrations/076_app_bff_front_roles.sql	SWEPT	CLEAN		
 db/migrations/077_ops_expectation_findings.sql	SWEPT	CLEAN		
 db/migrations/078_ops_audit_chain_v2.sql	SWEPT	CLEAN		
+db/migrations/079_app_identity_revoke_clock.sql	SWEPT	CLEAN		
 db/migrations/LEDGER.sql	SWEPT	CLEAN		
 debian/rules	PENDING			
 demos/doom/index.html	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1819,6 +1820,7 @@ nix/packages/captain.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/packages/cuirass.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod. Needs a nixpkgs with Go 1.27
 nix/packages/dashboard-app.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod, the binary another name than the unit runs. Needs a nixpkgs with Go 1.27
 nix/packages/developer.nix	SWEPT	FLAGGED		nothing imports it; services/developer is gone. Proposal: delete
+nix/packages/go-service.nix	SWEPT	CLEAN		
 nix/packages/kanban-app.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod. Needs a nixpkgs with Go 1.27
 nix/packages/micromanager.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/packages/timeguru.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod and was the older main.go. Needs a nixpkgs with Go 1.27
@@ -1988,77 +1990,78 @@ pkg/auditstream/tap/tap.go	SWEPT	CLEAN
 pkg/auditstream/tap/tap_test.go	PENDING			
 pkg/auditstream/tap/well_integration_test.go	PENDING			
 pkg/auditstream/wire.go	SWEPT	CLEAN		
-pkg/auth/amr_test.go	PENDING			
+pkg/auth/amr_test.go	SWEPT	CLEAN		
 pkg/auth/apikey.go	SWEPT	CLEAN		
 pkg/auth/apikey_file.go	SWEPT	TRIMMED	ded217a1	a revoke keeps the store's mode, owner and group
 pkg/auth/apikey_file_other.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
 pkg/auth/apikey_file_unix.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
-pkg/auth/apikey_file_unix_test.go	PENDING			
+pkg/auth/apikey_file_unix_test.go	SWEPT	CLEAN		
 pkg/auth/apikey_store.go	SWEPT	CLEAN		
-pkg/auth/apikey_store_test.go	PENDING			
-pkg/auth/apikey_test.go	PENDING			
+pkg/auth/apikey_store_test.go	SWEPT	TRIMMED	0f7253a9d	mended: two processes that were one store
+pkg/auth/apikey_test.go	SWEPT	CLEAN		
 pkg/auth/apikey_well.go	SWEPT	CLEAN		
-pkg/auth/apikey_well_test.go	PENDING			
+pkg/auth/apikey_well_test.go	SWEPT	CLEAN		
 pkg/auth/audit.go	SWEPT	CLEAN		
-pkg/auth/audit_bench_test.go	PENDING			
+pkg/auth/audit_bench_test.go	SWEPT	CLEAN		
 pkg/auth/audit_encode.go	SWEPT	CLEAN		
-pkg/auth/audit_encode_test.go	PENDING			
-pkg/auth/audit_one_trail_test.go	PENDING			
+pkg/auth/audit_encode_test.go	SWEPT	CLEAN		
+pkg/auth/audit_one_trail_test.go	SWEPT	CLEAN		
 pkg/auth/audit_rotate.go	SWEPT	TRIMMED	f08797de	mended: after a write that stopped inside a line the next event was glued to it. Open: a half line from before a restart is not looked for
-pkg/auth/audit_rotate_root_test.go	PENDING			
-pkg/auth/audit_rotate_test.go	PENDING			
-pkg/auth/audit_sink_test.go	PENDING			
+pkg/auth/audit_rotate_root_test.go	SWEPT	CLEAN		
+pkg/auth/audit_rotate_test.go	SWEPT	CLEAN		
+pkg/auth/audit_sink_test.go	SWEPT	CLEAN		
 pkg/auth/audit_stream_other.go	SWEPT	CLEAN		
 pkg/auth/audit_stream_unix.go	SWEPT	CLEAN		
-pkg/auth/audit_test.go	PENDING			
-pkg/auth/audit_unix_test.go	PENDING			
+pkg/auth/audit_test.go	SWEPT	CLEAN		
+pkg/auth/audit_unix_test.go	SWEPT	TRIMMED	0f7253a9d	mended: 3 s limits
 pkg/auth/auth.go	SWEPT	TRIMMED	ded217a1	JWTValidator, a stub nothing used, removed; package comment names the credentials of ADR-103
-pkg/auth/auth_test.go	PENDING			
+pkg/auth/auth_test.go	SWEPT	TRIMMED	0f7253a9d	mended: two tests that asserted nothing of their name, any error taken for all failing
 pkg/auth/authtest/authtest.go	SWEPT	CLEAN		
-pkg/auth/authtest/isolate_test.go	PENDING			
-pkg/auth/bff_support_test.go	PENDING			
+pkg/auth/authtest/isolate_test.go	SWEPT	CLEAN		
+pkg/auth/bff_support_test.go	SWEPT	CLEAN		
 pkg/auth/canary.go	SWEPT	CLEAN		low: hashes every uhk_ word of a header under one lock
-pkg/auth/canary_test.go	PENDING			
-pkg/auth/enabled_metric_test.go	PENDING			
-pkg/auth/fuzz_test.go	PENDING			
+pkg/auth/canary_test.go	SWEPT	CLEAN		
+pkg/auth/enabled_metric_test.go	SWEPT	CLEAN		
+pkg/auth/fuzz_test.go	SWEPT	CLEAN		
 pkg/auth/internal/once/once.go	SWEPT	CLEAN		
 pkg/auth/jwks.go	SWEPT	CLEAN		
-pkg/auth/jwks_lifetime_test.go	PENDING			
-pkg/auth/jwks_test.go	PENDING			
-pkg/auth/jwks_tls_test.go	PENDING			
+pkg/auth/jwks_lifetime_test.go	SWEPT	CLEAN		
+pkg/auth/jwks_test.go	SWEPT	CLEAN		
+pkg/auth/jwks_tls_test.go	SWEPT	CLEAN		
 pkg/auth/jwt.go	SWEPT	CLEAN		
 pkg/auth/jwt_eddsa.go	SWEPT	CLEAN		
-pkg/auth/jwt_eddsa_test.go	PENDING			
-pkg/auth/jwt_test.go	PENDING			
+pkg/auth/jwt_eddsa_test.go	SWEPT	TRIMMED	0f7253a9d	mended: the walk for callers of AllowHS256ForTests skipped, or read nothing, silently
+pkg/auth/jwt_test.go	SWEPT	TRIMMED	0f7253a9d	mended: the clock tolerance never tested (now token_rules_test.go), algorithm refusals by any error
 pkg/auth/keys.go	SWEPT	CLEAN		
-pkg/auth/keys_test.go	PENDING			
-pkg/auth/main_test.go	PENDING			
+pkg/auth/keys_test.go	SWEPT	TRIMMED	0f7253a9d	mended: an overwrite test that did not look at the old key (now token_rules_test.go)
+pkg/auth/main_test.go	SWEPT	CLEAN		
 pkg/auth/middleware_grpc.go	SWEPT	CLEAN		
-pkg/auth/middleware_grpc_test.go	PENDING			
+pkg/auth/middleware_grpc_test.go	SWEPT	CLEAN		
 pkg/auth/once.go	SWEPT	CLEAN		
-pkg/auth/once_bench_test.go	PENDING			
-pkg/auth/once_review_test.go	PENDING			
-pkg/auth/once_test.go	PENDING			
-pkg/auth/race_off_test.go	PENDING			
-pkg/auth/race_on_test.go	PENDING			
+pkg/auth/once_bench_test.go	SWEPT	CLEAN		
+pkg/auth/once_review_test.go	SWEPT	TRIMMED	0f7253a9d	mended: a 20 s limit
+pkg/auth/once_test.go	SWEPT	TRIMMED	0f7253a9d	mended: unused symlinks, a 3 s limit
+pkg/auth/race_off_test.go	SWEPT	CLEAN		
+pkg/auth/race_on_test.go	SWEPT	CLEAN		
 pkg/auth/rbac.go	SWEPT	TRIMMED	ded217a1	a non-canonical path must satisfy the roles of the path as sent and as cleaned; RequireRole and RoleRegistry, used by tests only, removed
-pkg/auth/rbac_test.go	PENDING			
-pkg/auth/retired_identities_test.go	PENDING			
-pkg/auth/revocation_test.go	PENDING			
+pkg/auth/rbac_test.go	SWEPT	TRIMMED	0f7253a9d	mended: the audit event of an allowed request without its subject
+pkg/auth/retired_identities_test.go	SWEPT	CLEAN		
+pkg/auth/revocation_test.go	SWEPT	TRIMMED	0f7253a9d	mended: a 2 s limit
 pkg/auth/service_handler.go	SWEPT	CLEAN		
-pkg/auth/service_handler_test.go	PENDING			
+pkg/auth/service_handler_test.go	SWEPT	CLEAN		
 pkg/auth/service_token.go	SWEPT	CLEAN		
 pkg/auth/service_token_eddsa.go	SWEPT	TRIMMED	f08797de	mended: after the clock was set back, or a sleep, a cached token was refused by every receiver
-pkg/auth/service_token_eddsa_test.go	PENDING			
-pkg/auth/service_token_test.go	PENDING			
+pkg/auth/service_token_eddsa_test.go	SWEPT	CLEAN		
+pkg/auth/service_token_test.go	SWEPT	TRIMMED	0f7253a9d	mended: a rotation test that rotated nothing, dropped
 pkg/auth/setup.go	SWEPT	TRIMMED	ded217a1	AUTH_ENABLED that is neither true nor false is logged as an error; auth stays off
-pkg/auth/setup_eddsa_test.go	PENDING			
-pkg/auth/setup_test.go	PENDING			
-pkg/auth/skip_nil_test.go	PENDING			
-pkg/auth/sweep_linux_test.go	PENDING			
-pkg/auth/sweep_test.go	PENDING			
+pkg/auth/setup_eddsa_test.go	SWEPT	CLEAN		
+pkg/auth/setup_test.go	SWEPT	TRIMMED	0f7253a9d	mended: API keys of the setup never used; defaults read from the host environment
+pkg/auth/skip_nil_test.go	SWEPT	CLEAN		
+pkg/auth/sweep_linux_test.go	SWEPT	CLEAN		
+pkg/auth/sweep_test.go	SWEPT	CLEAN		
 pkg/auth/testutil.go	SWEPT	DELETED	79962a76	called by its own tests only
-pkg/auth/tokens_only_test.go	PENDING			
+pkg/auth/token_rules_test.go	PENDING			
+pkg/auth/tokens_only_test.go	SWEPT	CLEAN		
 pkg/baremetal/baremetal_extended_test.go	PENDING			
 pkg/baremetal/image/argv_test.go	PENDING			
 pkg/baremetal/image/image.go	PENDING			
@@ -2079,46 +2082,48 @@ pkg/baremetal/pxe/pxe_test.go	PENDING
 pkg/baremetal/pxe/tftp.go	PENDING			
 pkg/benchmark/benchmark.go	SWEPT	CLEAN		
 pkg/benchmark/benchmark_test.go	PENDING			
-pkg/bff/authjs_test.go	PENDING			
+pkg/bff/authjs_test.go	SWEPT	CLEAN		
 pkg/bff/bff.go	SWEPT	TRIMMED	c43744cb	mended: one address with 10,000 names filled the login limiter and nobody could log in
-pkg/bff/bff_test.go	PENDING			
+pkg/bff/bff_test.go	SWEPT	CLEAN		
 pkg/bff/bfftest/codeflow.go	SWEPT	CLEAN		
 pkg/bff/bfftest/fronts.go	SWEPT	CLEAN		
-pkg/bff/bfftest/fronts_test.go	PENDING			
+pkg/bff/bfftest/fronts_test.go	SWEPT	CLEAN		
 pkg/bff/bfftest/issuer.go	SWEPT	CLEAN		
 pkg/bff/codeflow.go	SWEPT	CLEAN		low: a new login leaves the session before it alive until it idles out
-pkg/bff/codeflow_fuzz_test.go	PENDING			
-pkg/bff/codeflow_test.go	PENDING			
+pkg/bff/codeflow_fuzz_test.go	SWEPT	CLEAN		
+pkg/bff/codeflow_test.go	SWEPT	CLEAN		
 pkg/bff/failures.go	SWEPT	CLEAN		
-pkg/bff/failures_test.go	PENDING			
+pkg/bff/failures_test.go	SWEPT	CLEAN		
 pkg/bff/forward.go	SWEPT	CLEAN		
-pkg/bff/forward_test.go	PENDING			
-pkg/bff/fuzz_test.go	PENDING			
+pkg/bff/forward_test.go	SWEPT	CLEAN		
+pkg/bff/front_rules_test.go	PENDING			
+pkg/bff/fuzz_test.go	SWEPT	CLEAN		
 pkg/bff/mfa.go	SWEPT	FLAGGED		an issuer that is only unreachable reads as a wrong second factor, and the try is charged
-pkg/bff/mfa_test.go	PENDING			
+pkg/bff/mfa_test.go	SWEPT	CLEAN		
 pkg/bff/nav.go	SWEPT	CLEAN		low: Grafana's port is in the code
-pkg/bff/nav_test.go	PENDING			
+pkg/bff/nav_test.go	SWEPT	CLEAN		
 pkg/bff/server_sessions.go	SWEPT	CLEAN		
-pkg/bff/server_sessions_test.go	PENDING			
+pkg/bff/server_sessions_test.go	SWEPT	CLEAN		
 pkg/bff/session.go	SWEPT	CLEAN		
 pkg/bff/sessions/gate.go	SWEPT	CLEAN		
-pkg/bff/sessions/gate_test.go	PENDING			
+pkg/bff/sessions/gate_test.go	SWEPT	TRIMMED	df249e8af	mended: a 5 s limit
 pkg/bff/sessions/mem.go	SWEPT	CLEAN		
-pkg/bff/sessions/mem_test.go	PENDING			
+pkg/bff/sessions/mem_test.go	SWEPT	CLEAN		
 pkg/bff/sessions/sessions.go	SWEPT	CLEAN		
-pkg/bff/sessions/suite_test.go	PENDING			
+pkg/bff/sessions/suite_test.go	SWEPT	CLEAN		
 pkg/bff/sessions/well.go	SWEPT	CLEAN		
-pkg/bff/sessions/well_silent_test.go	PENDING			
-pkg/bff/sessions/well_test.go	PENDING			
+pkg/bff/sessions/well_silent_test.go	SWEPT	CLEAN		
+pkg/bff/sessions/well_test.go	SWEPT	CLEAN		
 pkg/bff/static/auth.js	SWEPT	TRIMMED	fc0cc88d	mended: with login at the issuer, a session's end opened a password panel that could not work; login sent twice; network failure called a missing key
 pkg/bff/static/nav.js	SWEPT	CLEAN		
-pkg/bff/sweep_test.go	PENDING			
+pkg/bff/sweep_test.go	SWEPT	CLEAN		
+pkg/bff/tables_test.go	PENDING			
 pkg/bff/testdata/authjs_base.cjs	SWEPT	TRIMMED	cdcddd0e	waits for the page's first answer
-pkg/bff/testdata/authjs_ended.cjs	PENDING			
+pkg/bff/testdata/authjs_ended.cjs	SWEPT	TRIMMED	bddf0433e	mended: a run that stalled half way ended with 0
 pkg/bff/testdata/authjs_enrol.cjs	SWEPT	CLEAN		
 pkg/bff/testdata/authjs_keys.cjs	SWEPT	CLEAN		
 pkg/bff/testdata/authjs_return.cjs	SWEPT	CLEAN		
-pkg/bff/tls_test.go	PENDING			
+pkg/bff/tls_test.go	SWEPT	CLEAN		
 pkg/cargotoml/cargotoml.go	SWEPT	TRIMMED	0548b4e6	mended: dependencies written as a key were missed without a warning
 pkg/cargotoml/cargotoml_test.go	PENDING			
 pkg/cartridge/bench_linux_test.go	PENDING			
@@ -2770,6 +2775,7 @@ pkg/lichtools/lifecycle.go	SWEPT	FLAGGED		only tests call it. Proposal: remove o
 pkg/lichtools/lifecycle_test.go	PENDING			
 pkg/lichtools/localllm.go	SWEPT	CLEAN		low: the day's counter starts again if the clock goes back
 pkg/lichtools/localllm_test.go	PENDING			
+pkg/lichtools/pids_test.go	PENDING			
 pkg/lichtools/provider.go	SWEPT	CLEAN		low: the lich_file_finding schema leaves out campaign_id and repro_hex
 pkg/lichtools/provider_test.go	PENDING			
 pkg/lichtools/register_bridge_test.go	PENDING			
@@ -3230,6 +3236,8 @@ pkg/testing/mock.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/mock_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
+pkg/testport/testport.go	PENDING			
+pkg/testport/testport_test.go	PENDING			
 pkg/threatfeed/feedhttp/feedhttp.go	SWEPT	CLEAN		
 pkg/threatfeed/feedhttp/feedhttp_test.go	PENDING			
 pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced module was matched as the one it replaces
@@ -3523,11 +3531,11 @@ raft/scripts/17_subsample_wikipedia.py	SWEPT	DELETED	ba3bdbab	removed outside th
 raft/scripts/18_embed_wiki_subsample.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/19_context_benchmark.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/ab_test_checkpoint.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-raft/scripts/action_manager.py	PENDING			
+raft/scripts/action_manager.py	SWEPT	FLAGGED		revert marks an action completed and restores nothing. Goes after 2026-12-31
 raft/scripts/add-source.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/distill_qa.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-raft/scripts/zhen_prompt_generated.py	PENDING			
-raft/scripts/zhen_rag.py	PENDING			
+raft/scripts/zhen_prompt_generated.py	SWEPT	CLEAN		
+raft/scripts/zhen_rag.py	SWEPT	FLAGGED		_generate_via_agentd overwrites the goal: an uploaded file is lost when live state or history is there; the Go chat keeps all. Goes after 2026-12-31
 raft/start-zhen.sh	SWEPT	FLAGGED	01c72bc3	mended: exit 1 when the app or front is not ready; proposed for removal: with the Python app, about 2026-12-31
 raft/static/chat.css	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
 raft/static/chat.js	SWEPT	FLAGGED		old Python chat, kept until 12-31, nothing changed; same file as cmd/zhen-app's, findings there
@@ -3931,6 +3939,7 @@ scripts/well-reconcile-kanban.sh	SWEPT	FLAGGED		proposed for removal: one-shot o
 scripts/well/batch-apply.sh	SWEPT	CLEAN		
 scripts/well/batch-rollback.sh	SWEPT	TRIMMED	546881d8	mended: says which batch file is not there to read roles from
 scripts/well/index-drops-after-2026-11-15.sh	SWEPT	TRIMMED	546881d8	mended: a failed query was printed as no candidates
+scripts/well/lib/throwaway.sh	PENDING			
 scripts/well/make-tls.sh	SWEPT	TRIMMED	546881d8	mended: refuses a directory in the repo before making it, and through a link
 scripts/well/offsite-check.sh	SWEPT	TRIMMED	546881d8	mended: a listing cut short by an error fails and prunes nothing; east's copy to renew
 scripts/well/offsite-copy.sh	SWEPT	TRIMMED	546881d8	mended: LATEST on east names the set that was copied; installed copy to renew
@@ -4416,7 +4425,7 @@ tests/runbooks/test_run_progress.py	SWEPT	TRIMMED	3235223b	mended: could read th
 tests/runbooks/test_run_progress_auth.py	SWEPT	TRIMMED	3235223b	mended: a keygen that does not build was a skip
 tests/runbooks/test_run_progress_tls.py	SWEPT	CLEAN		
 tests/runbooks/test_runner_exit.py	SWEPT	CLEAN		
-tests/runbooks/test_runner_refuses.py	PENDING			
+tests/runbooks/test_runner_refuses.py	SWEPT	CLEAN		
 tests/runbooks/test_service_health_sweep.py	SWEPT	CLEAN		
 tests/runbooks/test_verification_section.py	SWEPT	CLEAN		
 tests/runbooks/test_well_restore_from_east.py	SWEPT	CLEAN		
@@ -4424,70 +4433,71 @@ tests/runbooks/test_wotan_oom_recovery.py	SWEPT	CLEAN
 tests/runbooks/test_wotan_pending_approval.py	SWEPT	CLEAN		
 tests/runbooks/test_zhen_overnight_abort.py	SWEPT	CLEAN		
 tests/s77/s77_verification_test.go	PENDING			
-tests/scripts/test_alert_mailer_wotan_compose.py	PENDING			
-tests/scripts/test_cerydwyn_answers.py	PENDING			
-tests/scripts/test_cerydwyn_url_scheme.py	PENDING			
-tests/scripts/test_check_argv_secrets.py	PENDING			
-tests/scripts/test_check_gates.py	PENDING			
-tests/scripts/test_check_module_binds.py	PENDING			
-tests/scripts/test_check_root_in_container_dirs.py	PENDING			
-tests/scripts/test_check_scrape_publish.py	PENDING			
-tests/scripts/test_compose_host_values.py	PENDING			
-tests/scripts/test_db_backup.py	PENDING			
-tests/scripts/test_deb_objects.py	PENDING			
-tests/scripts/test_doc_links.py	PENDING			
-tests/scripts/test_east_flake_urls.py	PENDING			
-tests/scripts/test_ebpf_host_ci.py	PENDING			
-tests/scripts/test_gen_dev_keys.py	PENDING			
-tests/scripts/test_go_root_ci.py	PENDING			
-tests/scripts/test_host_lab_scripts.py	PENDING			
-tests/scripts/test_host_scripts.py	PENDING			
-tests/scripts/test_image_digests.py	PENDING			
-tests/scripts/test_import_frameworks_hipaa.py	PENDING			
-tests/scripts/test_import_frameworks_xlsx.py	PENDING			
-tests/scripts/test_install_prerequisites.py	PENDING			
+tests/scripts/test_alert_mailer_wotan_compose.py	SWEPT	CLEAN		
+tests/scripts/test_cerydwyn_answers.py	SWEPT	CLEAN		
+tests/scripts/test_cerydwyn_url_scheme.py	SWEPT	CLEAN		
+tests/scripts/test_check_argv_secrets.py	SWEPT	TRIMMED	5b91f2cfc	mended: two tests always skipped, the list being empty
+tests/scripts/test_check_gates.py	SWEPT	CLEAN		
+tests/scripts/test_check_module_binds.py	SWEPT	CLEAN		
+tests/scripts/test_check_root_in_container_dirs.py	SWEPT	CLEAN		
+tests/scripts/test_check_scrape_publish.py	SWEPT	CLEAN		
+tests/scripts/test_compose_host_values.py	SWEPT	CLEAN		
+tests/scripts/test_db_backup.py	SWEPT	CLEAN		
+tests/scripts/test_deb_objects.py	SWEPT	TRIMMED	5b91f2cfc	mended: architecture-independent packages were not looked at
+tests/scripts/test_doc_links.py	SWEPT	CLEAN		
+tests/scripts/test_east_flake_urls.py	SWEPT	CLEAN		
+tests/scripts/test_ebpf_host_ci.py	SWEPT	CLEAN		
+tests/scripts/test_gen_dev_keys.py	SWEPT	CLEAN		
+tests/scripts/test_go_root_ci.py	SWEPT	CLEAN		
+tests/scripts/test_host_lab_scripts.py	SWEPT	TRIMMED	5b91f2cfc	mended: a refused login did not have to fail the script
+tests/scripts/test_host_scripts.py	SWEPT	TRIMMED	5b91f2cfc	mended: passed when load-ebpf ended before the mount
+tests/scripts/test_image_digests.py	SWEPT	TRIMMED	5b91f2cfc	mended: alpine without a digest in one of the two files passed
+tests/scripts/test_import_frameworks_hipaa.py	SWEPT	CLEAN		
+tests/scripts/test_import_frameworks_xlsx.py	SWEPT	TRIMMED	5b91f2cfc	mended: a sheet read as empty passed
+tests/scripts/test_install_prerequisites.py	SWEPT	CLEAN		
 tests/scripts/test_install_prerequisites.sh	SWEPT	CLEAN		
-tests/scripts/test_kingdom_scripts.py	PENDING			
-tests/scripts/test_loader_ci.py	PENDING			
-tests/scripts/test_logstore_reckon.py	PENDING			
-tests/scripts/test_module_fragments.py	PENDING			
-tests/scripts/test_module_fragments_script.py	PENDING			
-tests/scripts/test_module_listener_guard.py	PENDING			
-tests/scripts/test_module_manifest.py	PENDING			
-tests/scripts/test_nix_firewall.py	PENDING			
-tests/scripts/test_outside_scripts.py	PENDING			
-tests/scripts/test_person_run_scripts.py	PENDING			
-tests/scripts/test_platform_schedule.py	PENDING			
-tests/scripts/test_pqc_slow_ci.py	PENDING			
-tests/scripts/test_raft_ci.py	PENDING			
-tests/scripts/test_repo_scripts.py	PENDING			
-tests/scripts/test_rust_ci.py	PENDING			
-tests/scripts/test_sbom_trend.py	PENDING			
-tests/scripts/test_set_role_limits.py	PENDING			
-tests/scripts/test_store_backup_scripts.py	PENDING			
-tests/scripts/test_store_set.py	PENDING			
-tests/scripts/test_stress_cannon.py	PENDING			
-tests/scripts/test_sweep_ledger_step1.py	PENDING			
-tests/scripts/test_sweep_ledger_sync.py	PENDING			
-tests/scripts/test_timeline_mirrors.py	PENDING			
-tests/scripts/test_two_brains_ci.py	PENDING			
-tests/scripts/test_two_brains_scripts.py	PENDING			
-tests/scripts/test_upc_mbc_patch_opcode.py	PENDING			
-tests/scripts/test_well_lint_manifest.py	PENDING			
-tests/scripts/test_well_proofs.py	PENDING			
-tests/scripts/test_well_scripts.py	PENDING			
-tests/scripts/test_wotan_host_config.py	PENDING			
-tests/scripts/test_write_front_session_env.py	PENDING			
+tests/scripts/test_kingdom_scripts.py	SWEPT	TRIMMED	5b91f2cfc	mended: the dry run had nothing to stop or kill
+tests/scripts/test_loader_ci.py	SWEPT	CLEAN		
+tests/scripts/test_logstore_reckon.py	SWEPT	CLEAN		
+tests/scripts/test_module_fragments.py	SWEPT	TRIMMED	5b91f2cfc	mended: loops over lists that could be empty
+tests/scripts/test_module_fragments_script.py	SWEPT	TRIMMED	5b91f2cfc	mended: a time within 5 s
+tests/scripts/test_module_listener_guard.py	SWEPT	TRIMMED	5b91f2cfc	mended: a time within 5 s
+tests/scripts/test_module_manifest.py	SWEPT	TRIMMED	5b91f2cfc	mended: loops over lists that could be empty
+tests/scripts/test_nix_firewall.py	SWEPT	TRIMMED	5b91f2cfc	mended: a port list that was not read passed
+tests/scripts/test_nix_packages.py	SWEPT	CLEAN		
+tests/scripts/test_outside_scripts.py	SWEPT	CLEAN		
+tests/scripts/test_person_run_scripts.py	SWEPT	CLEAN		
+tests/scripts/test_platform_schedule.py	SWEPT	TRIMMED	5b91f2cfc	mended: times within 5 s
+tests/scripts/test_pqc_slow_ci.py	SWEPT	CLEAN		
+tests/scripts/test_raft_ci.py	SWEPT	CLEAN		
+tests/scripts/test_repo_scripts.py	SWEPT	TRIMMED	5b91f2cfc	mended: passed when cross-compile did nothing
+tests/scripts/test_rust_ci.py	SWEPT	CLEAN		
+tests/scripts/test_sbom_trend.py	SWEPT	CLEAN		
+tests/scripts/test_set_role_limits.py	SWEPT	CLEAN		
+tests/scripts/test_store_backup_scripts.py	SWEPT	CLEAN		
+tests/scripts/test_store_set.py	SWEPT	CLEAN		
+tests/scripts/test_stress_cannon.py	SWEPT	CLEAN		
+tests/scripts/test_sweep_ledger_step1.py	SWEPT	CLEAN		
+tests/scripts/test_sweep_ledger_sync.py	SWEPT	CLEAN		
+tests/scripts/test_timeline_mirrors.py	SWEPT	CLEAN		
+tests/scripts/test_two_brains_ci.py	SWEPT	CLEAN		
+tests/scripts/test_two_brains_scripts.py	SWEPT	CLEAN		
+tests/scripts/test_upc_mbc_patch_opcode.py	SWEPT	CLEAN		
+tests/scripts/test_well_lint_manifest.py	SWEPT	TRIMMED	5b91f2cfc	mended: a comment left behind under another test
+tests/scripts/test_well_proofs.py	SWEPT	CLEAN		
+tests/scripts/test_well_scripts.py	SWEPT	CLEAN		
+tests/scripts/test_wotan_host_config.py	SWEPT	CLEAN		
+tests/scripts/test_write_front_session_env.py	SWEPT	CLEAN		
 tests/scripts/test_write_front_session_env.sh	SWEPT	CLEAN		
-tests/scripts/test_write_zhen_app_env.py	PENDING			
+tests/scripts/test_write_zhen_app_env.py	SWEPT	CLEAN		
 tests/scripts/test_write_zhen_app_env.sh	SWEPT	TRIMMED	9628944c	mended: any failure counted as the refusal it looks for
-tests/scripts/test_yggdrasil_scripts.py	PENDING			
-tests/scripts/test_zhen_copy_rows.py	PENDING			
-tests/scripts/test_zhen_dev.py	PENDING			
+tests/scripts/test_yggdrasil_scripts.py	SWEPT	CLEAN		
+tests/scripts/test_zhen_copy_rows.py	SWEPT	CLEAN		
+tests/scripts/test_zhen_dev.py	SWEPT	CLEAN		
 tests/scripts/test_zhen_dev.sh	SWEPT	TRIMMED	9628944c	mended: printf | grep -q under pipefail could miss a fault in a long plan
-tests/scripts/test_zhen_lan_proof.py	PENDING			
+tests/scripts/test_zhen_lan_proof.py	SWEPT	CLEAN		
 tests/scripts/test_zhen_lan_proof.sh	SWEPT	TRIMMED	9628944c	mended: printf | grep -q under pipefail could miss a fault in a long plan
-tests/scripts/test_zhen_switch.py	PENDING			
+tests/scripts/test_zhen_switch.py	SWEPT	CLEAN		
 tests/sealed-cask/round_trip_test.sh	SWEPT	CLEAN		
 tests/security/doom/d1_rom_injection_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/security/doom/d2_framebuffer_exfil_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4535,10 +4545,3 @@ tomb/lich/lich-runner.sh	SWEPT	TRIMMED	7fe6e2c6	mended: a target that is gone or
 tomb/lich/seeds/auth/gen/main.go	PENDING			
 tomb/provision.sh	SWEPT	TRIMMED	557a62de	mended: air gap verified by any failure, root redirections as the user, scp port, verify always 0, a written Grafana password
 tools/mbc-asm/mbc_asm.py	SWEPT	FLAGGED		nothing runs it: crates/monad-mbc has its own mbc_asm; an immediate over 16 bits is cut silently, newer opcodes are missing. Proposal: delete
-db/migrations/079_app_identity_revoke_clock.sql	SWEPT	CLEAN		
-nix/packages/go-service.nix	SWEPT	CLEAN		
-pkg/lichtools/pids_test.go	PENDING			
-pkg/testport/testport.go	PENDING			
-pkg/testport/testport_test.go	PENDING			
-scripts/well/lib/throwaway.sh	PENDING			
-tests/scripts/test_nix_packages.py	SWEPT	CLEAN		
