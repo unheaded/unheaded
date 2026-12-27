@@ -160,10 +160,20 @@ def test_east_by_the_units_it_has(rig, which, verb, units, rc):
 
 @pytest.mark.parametrize("which", ["startup", "shutdown"])
 def test_a_dry_run_changes_nothing(rig, which):
+    # Something of every kind to act on: a container and a program that run
+    # (for the start, that do not), a unit, LXD's two.
     rig.stub("lxc", LXC % ":")
+    rig.stub("docker", 'case "$1" in ps) echo "abc unheaded-dev" ;; esac')
+    if which == "shutdown":
+        rig.stub("pgrep")
+        rig.stub("systemctl")
     p = rig.run(which, "--dry-run", "--east")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert not re.search(r"^(docker compose|docker stop|lxc st|pkill|ssh|sudo)", rig.logged(), re.MULTILINE)
+    acts = r"^(docker compose|docker stop|lxc st|pkill|ssh|sudo|systemctl st)"
+    assert not re.search(acts, rig.logged(), re.MULTILINE)
+    if which == "shutdown":
+        rig.run(which, "--east")
+        assert set(re.findall(acts, rig.logged(), re.MULTILINE)) == {"docker compose", "docker stop", "lxc st", "pkill", "ssh", "systemctl st"}
 
 
 @pytest.mark.parametrize("args,env,want", [

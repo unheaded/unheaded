@@ -78,6 +78,7 @@ def add_module(fx, name, files):
 
 
 def test_publish(fx):
+    before = int(time.time())
     r = call(fx, "publish", "zhen")
     assert r.returncode == 0, r.stderr
     z = fx["run"] / "zhen"
@@ -91,7 +92,7 @@ def test_publish(fx):
     assert (z.stat().st_mode & 0o777) == 0o755
     m = prom(fx)
     assert m['unheaded_module_enabled{module="zhen"}'] == 1
-    assert abs(m['unheaded_module_changed_timestamp_seconds{module="zhen"}'] - time.time()) <= 5
+    assert before <= m['unheaded_module_changed_timestamp_seconds{module="zhen"}'] <= time.time()
     no_temp(fx)
 
 

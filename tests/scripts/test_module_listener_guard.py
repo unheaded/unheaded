@@ -65,6 +65,7 @@ TOTAL = 'unheaded_module_listener_public_total{module="zhen"}'
     (["0.0.0.0:22"], 0, None),
 ])
 def test_guard(fx, listens, total, named):
+    before = int(time.time())
     r = run(fx, listens)
     assert r.returncode == 0, r.stderr
     m = read(fx)
@@ -75,7 +76,7 @@ def test_guard(fx, listens, total, named):
     else:
         port, addr = named
         assert per == [f'unheaded_module_listener_public{{module="zhen",port="{port}",addr="{addr}"}}']
-    assert abs(m["unheaded_module_listener_guard_last_run_timestamp_seconds"] - time.time()) <= 5
+    assert before <= m["unheaded_module_listener_guard_last_run_timestamp_seconds"] <= time.time()
     assert (fx["tf"] / "module_listeners.prom").stat().st_mode & 0o777 == 0o644
     assert not [p.name for p in fx["tf"].iterdir() if p.name.startswith(".")]
 
