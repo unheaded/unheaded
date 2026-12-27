@@ -33,7 +33,7 @@ var (
 
 	readerErrors = auto.NewCounterVec(prom.CounterOpts{
 		Name: "trace_reader_errors_total",
-		Help: "Total errors decoding ring buffer events or reading FLOW_STATS",
+		Help: "Total errors decoding ring buffer events or reading FLOW_STATS, and events dropped on a full queue",
 	}, []string{"operation"})
 )
 
@@ -90,7 +90,7 @@ func openPacketEvents(ctx context.Context, loader BPFLoader) (<-chan []byte, err
 
 // Run decodes events from ch, the PACKET_EVENTS ring buffer, until ctx ends
 // or ch closes.
-func (r *TraceReader) Run(ctx context.Context, ch <-chan []byte) {
+func (r *TraceReader) Run(ctx context.Context, ch <-chan []byte) error {
 	log.Info().
 		Int("batch_size", r.config.BatchSize).
 		Msg("trace reader started (PACKET_EVENTS ring buffer)")
@@ -98,11 +98,10 @@ func (r *TraceReader) Run(ctx context.Context, ch <-chan []byte) {
 		select {
 		case <-ctx.Done():
 			log.Info().Msg("trace reader shutting down")
-			return
+			return nil
 		case raw, ok := <-ch:
 			if !ok {
-				log.Warn().Msg("ringbuf channel closed, trace reader stopping")
-				return
+				return streamEnded(ctx, "PACKET_EVENTS")
 			}
 			// PACKET_EVENTS carries packet_marker's 48-byte PacketEvent, not
 			// the 68-byte TraceEntry this used to decode (every record failed).
@@ -119,6 +118,7 @@ func (r *TraceReader) Run(ctx context.Context, ch <-chan []byte) {
 			select {
 			case r.eventCh <- entry:
 			default:
+				readerErrors.WithLabelValues("dropped").Inc()
 			}
 		}
 	}

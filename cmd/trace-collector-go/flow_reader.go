@@ -311,7 +311,7 @@ var (
 
 	flowReaderEventsTotal = auto.NewCounterVec(prom.CounterOpts{
 		Name: "flow_reader_events_total",
-		Help: "Total flow events published to Wotan",
+		Help: "Total flow events found in the flow map (published on traces.flow by the trace publisher)",
 	}, []string{"event_type"})
 
 	flowReaderStaleExpired = auto.NewCounter(prom.CounterOpts{
@@ -327,7 +327,7 @@ var (
 
 	flowReaderErrors = auto.NewCounterVec(prom.CounterOpts{
 		Name: "flow_reader_errors_total",
-		Help: "Total errors during flow reading or publishing",
+		Help: "Total errors during flow reading or publishing, and events dropped on a full queue",
 	}, []string{"operation"})
 
 	flowMapEntries = auto.NewGauge(prom.GaugeOpts{
@@ -641,7 +641,7 @@ func (fr *FlowReader) pollOnce(ctx context.Context) {
 			select {
 			case fr.eventCh <- ev:
 			default:
-				// Channel full, skip
+				flowReaderErrors.WithLabelValues("dropped").Inc()
 			}
 		}
 	}

@@ -292,14 +292,15 @@ func (rl *RateLimiter) Allow() bool {
 	defer rl.mu.Unlock()
 
 	now := time.Now().UnixNano()
-	elapsed := now - rl.lastFill
-	if elapsed > 0 {
-		newTokens := (elapsed * rl.maxRate) / int64(time.Second)
-		rl.tokens += newTokens
-		if rl.tokens > rl.maxRate {
-			rl.tokens = rl.maxRate
-		}
-		rl.lastFill = now
+	if elapsed := now - rl.lastFill; elapsed >= int64(time.Second) || elapsed < 0 {
+		// A full bucket, and no product to overflow after a long quiet; the
+		// same when the clock was set back.
+		rl.tokens, rl.lastFill = rl.maxRate, now
+	} else if add := elapsed * rl.maxRate / int64(time.Second); add > 0 {
+		rl.tokens = min(rl.tokens+add, rl.maxRate)
+		// Only the time those tokens cost: moving to now lost the rest, and
+		// calls closer together than one token never refilled the bucket.
+		rl.lastFill += add * int64(time.Second) / rl.maxRate
 	}
 
 	if rl.tokens > 0 {
@@ -524,28 +525,6 @@ func (h *healthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, status)
 }
 
-// ── FlowReader / LatencyReader interfaces ───────────────────────────────
-// These interfaces define the contract for flow_reader.go and
-// latency_reader.go, which are being built by parallel agents.
-
-// FlowReaderI reads flow state from the flow_tracker BPF program.
-type FlowReaderI interface {
-	// Run starts the periodic flow state reading loop.
-	Run(ctx context.Context)
-
-	// Stats returns a snapshot of reader statistics.
-	FlowStats() map[string]uint64
-}
-
-// LatencyReaderI reads latency measurements from the latency_probe BPF program.
-type LatencyReaderI interface {
-	// Run starts the periodic latency reading loop.
-	Run(ctx context.Context)
-
-	// Stats returns a snapshot of reader statistics.
-	LatencyStats() map[string]uint64
-}
-
 // ── BPF object directory resolution ─────────────────────────────────────
 
 // resolveEBPFObjDir determines the directory containing compiled BPF ELF
@@ -592,6 +571,21 @@ func resolveEBPFObjDir() string {
 
 // ── Unified mode runner ─────────────────────────────────────────────────
 
+// newBPFLoader opens the loader of the unified mode; a test swaps it.
+var newBPFLoader = func(ctx context.Context, cfg NativeBPFLoaderConfig) (BPFLoader, error) {
+	return NewNativeBPFLoader(ctx, cfg)
+}
+
+// zeroProgramsLoaded gives every enabled program its gauge at 0, so one that
+// fails to load shows as 0 and not as a series that is not there.
+func zeroProgramsLoaded(programs []ProgramStatus) {
+	for _, p := range programs {
+		if p.Enabled {
+			programsLoaded.WithLabelValues(p.Name).Set(0)
+		}
+	}
+}
+
 // runUnifiedMode starts the unified trace collector that loads all three
 // BPF programs (packet_marker, flow_tracker, latency_probe) based on flags.
 // It returns an error, before anything runs, when packet_marker is enabled
@@ -633,17 +627,15 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	correlator := NewPacketCorrelator(corrConfig)
 	state.PacketCorrelator = correlator
 
-	// Create BPF loader — NativeBPFLoader bridges to pkg/ebpf.NativeLoader
-	var loader BPFLoader
+	// Create BPF loader — NativeBPFLoader bridges to pkg/ebpf.NativeLoader.
+	// Without it nothing here sees a packet. A mock used to stand in, and
+	// reported the programs loaded and attached.
 	loaderCfg := DefaultNativeBPFLoaderConfig()
 	loaderCfg.PinPath = *mapPinPath
 	loaderCfg.AllowUntrustedObjectPaths = *allowUntrustedObjs
-	nativeLoader, err := NewNativeBPFLoader(ctx, loaderCfg)
+	loader, err := newBPFLoader(ctx, loaderCfg)
 	if err != nil {
-		log.Warn().Err(err).Msg("native BPF loader unavailable, falling back to mock")
-		loader = NewMockBPFLoader()
-	} else {
-		loader = nativeLoader
+		return fmt.Errorf("BPF loader: %w", err)
 	}
 	defer func() {
 		if err := loader.Close(); err != nil {
@@ -657,6 +649,7 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 		{Name: "flow_tracker", Enabled: *enableFlowTracker},
 		{Name: "latency_probe", Enabled: *enableLatencyProbe},
 	}
+	zeroProgramsLoaded(programs)
 
 	// BPF ELF binary base path — compiled by Aya/Rust.
 	// Resolved from (in priority order):
@@ -753,7 +746,13 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 		traceReader := NewTraceReader(DefaultTraceReaderConfig())
 		state.TraceReader = traceReader
 
-		go traceReader.Run(ctx, packetEvents)
+		go func() {
+			// As at the start: without the ring there are no packet traces, so
+			// the run ends and the unit opens it again.
+			if err := traceReader.Run(ctx, packetEvents); err != nil {
+				ls.stop(err)
+			}
+		}()
 
 		// Feed trace events into correlator and publisher
 		go feedPackets(traceReader.Events(), state, func(entry *TraceEntry) bool {
@@ -942,7 +941,8 @@ func openListeners(list string, cfg auth.ServiceAuthConfig) (listeners, error) {
 	return listeners{bound: lns, pending: pending}, nil
 }
 
-// runFailure is why ctx ended, when a listener ended it and a signal did not.
+// runFailure is why ctx ended, when a listener or the packet ring ended it and
+// a signal did not.
 func runFailure(ctx context.Context) error {
 	if err := context.Cause(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return err
@@ -982,8 +982,9 @@ func serveOn(ctx context.Context, srv *http.Server, ls listeners) {
 
 // ── Legacy Anamnesis mode runner ────────────────────────────────────────
 
-// runAnamnesisMode starts the original Anamnesis-based trace collector.
-func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, transportCfg transport.Config, wc *wotanClient.Client, authCfg auth.ServiceAuthConfig, ls listeners) {
+// runAnamnesisMode starts the original Anamnesis-based trace collector. It
+// returns nil when ctx ends, and an error when the event stream ends first.
+func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, transportCfg transport.Config, wc *wotanClient.Client, authCfg auth.ServiceAuthConfig, ls listeners) error {
 	// Resolved addresses, not raw flags: this is the DEFAULT mode, and it
 	// read the flags directly, so WOTAN_GRPC_ADDR / WOTAN_ADDR were ignored
 	// entirely on the path that actually runs.
@@ -1065,13 +1066,7 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 
 	flushBatches := func() {
 		for topic, evs := range batches {
-			if len(evs) == 0 {
-				continue
-			}
-			if err := publisher.PublishBatch(ctx, topic, evs); err != nil {
-				log.Error().Err(err).Str("topic", topic).Int("count", len(evs)).Msg("publish failed")
-				healthSrv.SetGRPCStatus(false)
-			}
+			publishAnamnesis(ctx, publisher, healthSrv, topic, evs)
 			delete(batches, topic)
 		}
 	}
@@ -1117,13 +1112,12 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 				Uint64("decode_errors", stats.DecodeErrors).
 				Uint64("rate_limited", limiter.Dropped()).
 				Msg("final stats")
-			return
+			return nil
 
 		case ev, ok := <-events:
 			if !ok {
-				log.Info().Msg("event channel closed")
 				flushBatches()
-				return
+				return streamEnded(ctx, *ringPath)
 			}
 
 			// Rate limit
@@ -1151,10 +1145,7 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 			// Flush if batch full
 			for t, b := range batches {
 				if len(b) >= *batchSize {
-					if err := publisher.PublishBatch(ctx, t, b); err != nil {
-						log.Error().Err(err).Str("topic", t).Msg("publish failed")
-						healthSrv.SetGRPCStatus(false)
-					}
+					publishAnamnesis(ctx, publisher, healthSrv, t, b)
 					delete(batches, t)
 				}
 			}
@@ -1163,6 +1154,28 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 			flushBatches()
 		}
 	}
+}
+
+// publishAnamnesis sends one batch and tells the health server how it went,
+// good or bad: /health used to stay degraded after one failure until restart.
+func publishAnamnesis(ctx context.Context, wp *WotanPublisher, healthSrv *transport.HealthServer, topic string, evs []*ebpf.AnamnesisEvent) {
+	if len(evs) == 0 {
+		return
+	}
+	err := wp.PublishBatch(ctx, topic, evs)
+	if err != nil {
+		log.Error().Err(err).Str("topic", topic).Int("count", len(evs)).Msg("publish failed")
+	}
+	healthSrv.SetGRPCStatus(err == nil)
+}
+
+// streamEnded is what a closed event stream means: nothing once ctx has ended,
+// a failure before that, so the unit (Restart=on-failure) starts again.
+func streamEnded(ctx context.Context, what string) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return fmt.Errorf("%s: the event stream ended", what)
 }
 
 // ── Main ────────────────────────────────────────────────────────────────
@@ -1174,8 +1187,7 @@ var runCollector = func(ctx context.Context, healthSrv *transport.HealthServer, 
 	if *unifiedMode {
 		return runUnifiedMode(ctx, healthSrv, transportCfg, wc, authCfg, ls)
 	}
-	runAnamnesisMode(ctx, healthSrv, transportCfg, wc, authCfg, ls)
-	return nil
+	return runAnamnesisMode(ctx, healthSrv, transportCfg, wc, authCfg, ls)
 }
 
 func main() {
@@ -1277,6 +1289,6 @@ func main() {
 		log.Fatal().Err(err).Msg("refusing to start")
 	}
 	if err := runFailure(ctx); err != nil {
-		log.Fatal().Err(err).Msg("stopped by a listener failure")
+		log.Fatal().Err(err).Msg("stopped by a listener or reader failure")
 	}
 }

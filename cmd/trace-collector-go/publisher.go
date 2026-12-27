@@ -127,8 +127,7 @@ type TracePublisherStats struct {
 // ── TracePublisher ────────────────────────────────────────────────────────
 
 // TracePublisher routes trace events to the correct Wotan topics with
-// batching and configurable flush intervals. Uses gRPC-first transport
-// with HTTP fallback via TopicStreamClient.
+// batching and configurable flush intervals.
 type TracePublisher struct {
 	config    TracePublisherConfig
 	stats     TracePublisherStats
@@ -344,8 +343,8 @@ func (tp *TracePublisher) enqueue(topic string, payload json.RawMessage) {
 	}
 }
 
-// sendBatch publishes a batch of JSON messages to a Wotan topic via gRPC.
-// TopicStreamClient handles retry, circuit breaking, and HTTP fallback.
+// sendBatch publishes a batch of JSON messages to a Wotan topic through the
+// process's client.
 func (tp *TracePublisher) sendBatch(ctx context.Context, topic string, messages []json.RawMessage) error {
 	start := time.Now()
 	defer func() {
@@ -358,10 +357,8 @@ func (tp *TracePublisher) sendBatch(ctx context.Context, topic string, messages 
 		return fmt.Errorf("marshal batch: %w", err)
 	}
 
-	// Use gRPC client if connected, fall back to no-op if not yet connected
-	if tp.wc == nil {
-		log.Debug().Str("topic", topic).Msg("Wotan not connected, dropping batch")
-		return nil
+	if tp.wc == nil { // dropped, and counted as that
+		return fmt.Errorf("publish to %s: no Wotan client", topic)
 	}
 
 	if err := tp.wc.PublishPreferGRPC(ctx, topic, wotanName, payload); err != nil {
