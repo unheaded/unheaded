@@ -577,7 +577,7 @@ cmd/routing-health/main.go	SWEPT	TRIMMED	4714a300	mended: both counts read the w
 cmd/routing-health/main_extended_test.go	PENDING			
 cmd/routing-health/main_test.go	PENDING			
 cmd/shield/listen_test.go	PENDING			
-cmd/shield/main.go	PENDING			
+cmd/shield/main.go	SWEPT	TRIMMED	e7bc4f76	mended: plain HTTP whatever UNHEADED_TLS_ENABLED said; a bad SHIELD_PORT was passed over. Open: the Wotan client carries nothing
 cmd/shield/main_test.go	PENDING			
 cmd/sophia/main.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/sophia/main_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -683,41 +683,41 @@ cmd/trace-collector/src/websocket/protocol.rs	SWEPT	DELETED	485f1b9a	removed out
 cmd/trace-collector/src/websocket/server.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/trace-collector/tests/integration_test.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/tyrin/check_well_test.go	PENDING			
-cmd/tyrin/internal/advisory/advisory.go	PENDING			
+cmd/tyrin/internal/advisory/advisory.go	SWEPT	TRIMMED	bc1233fe	mended: an empty tree gave a clean report. Open: unpinned requirements are not named in it
 cmd/tyrin/internal/advisory/advisory_test.go	PENDING			
-cmd/tyrin/internal/collect/cargo.go	PENDING			
-cmd/tyrin/internal/collect/collect.go	PENDING			
+cmd/tyrin/internal/collect/cargo.go	SWEPT	CLEAN		
+cmd/tyrin/internal/collect/collect.go	SWEPT	CLEAN		
 cmd/tyrin/internal/collect/collect_test.go	PENDING			
-cmd/tyrin/internal/collect/docker.go	PENDING			
-cmd/tyrin/internal/collect/gate.go	PENDING			
+cmd/tyrin/internal/collect/docker.go	SWEPT	CLEAN		
+cmd/tyrin/internal/collect/gate.go	SWEPT	CLEAN		
 cmd/tyrin/internal/collect/gate_test.go	PENDING			
-cmd/tyrin/internal/collect/gomod.go	PENDING			
-cmd/tyrin/internal/collect/python.go	PENDING			
-cmd/tyrin/internal/collect/workflow.go	PENDING			
-cmd/tyrin/internal/signed/signed.go	PENDING			
+cmd/tyrin/internal/collect/gomod.go	SWEPT	TRIMMED	bc1233fe	mended: the module a replace brings in had no verdict asked. Open: any go.mod in the tree that declares a module name hides that module
+cmd/tyrin/internal/collect/python.go	SWEPT	CLEAN		low: names are not normalised, so "Requests" escapes a verdict on "requests"
+cmd/tyrin/internal/collect/workflow.go	SWEPT	CLEAN		low: composite actions and quoted or inline uses: keys are not read
+cmd/tyrin/internal/signed/signed.go	SWEPT	CLEAN		low: an old signed export verifies for ever; its age is only printed
 cmd/tyrin/internal/signed/signed_test.go	PENDING			
 cmd/tyrin/internal/verdict/audit_export_test.go	PENDING			
-cmd/tyrin/internal/verdict/export.go	PENDING			
-cmd/tyrin/internal/verdict/model.go	PENDING			
-cmd/tyrin/internal/verdict/server.go	PENDING			
-cmd/tyrin/internal/verdict/store.go	PENDING			
+cmd/tyrin/internal/verdict/export.go	SWEPT	CLEAN		
+cmd/tyrin/internal/verdict/model.go	SWEPT	CLEAN		
+cmd/tyrin/internal/verdict/server.go	SWEPT	TRIMMED	62657a08	Server.Ready removed: nothing called it
+cmd/tyrin/internal/verdict/store.go	SWEPT	CLEAN		low: a failed write leaves a torn line, and the store then refuses to start
 cmd/tyrin/internal/verdict/verdict_test.go	PENDING			
 cmd/tyrin/internal/verdict/web/app.css	PENDING			
 cmd/tyrin/internal/verdict/web/app.js	PENDING			
 cmd/tyrin/internal/verdict/web/index.html	PENDING			
 cmd/tyrin/internal/verdict/webtest/item.cjs	PENDING			
 cmd/tyrin/internal/verdict/webtest/web_test.go	PENDING			
-cmd/tyrin/internal/vex/vex.go	PENDING			
+cmd/tyrin/internal/vex/vex.go	SWEPT	CLEAN		
 cmd/tyrin/internal/vex/vex_test.go	PENDING			
-cmd/tyrin/internal/wellstore/open.go	PENDING			
-cmd/tyrin/internal/wellstore/wellstore.go	PENDING			
+cmd/tyrin/internal/wellstore/open.go	SWEPT	CLEAN		
+cmd/tyrin/internal/wellstore/wellstore.go	SWEPT	CLEAN		low: on a Well error Snapshot gives the last good set with no sign of it, and it can be signed as of now
 cmd/tyrin/internal/wellstore/wellstore_test.go	PENDING			
 cmd/tyrin/internal/wellstore/wellstore_well_test.go	PENDING			
 cmd/tyrin/login_test.go	PENDING			
 cmd/tyrin/login_well_test.go	PENDING			
-cmd/tyrin/main.go	PENDING			
+cmd/tyrin/main.go	SWEPT	TRIMMED	bc1233fe	mended: check passed on what it did not read; the report handlers wrote under their lock
 cmd/tyrin/main_test.go	PENDING			
-cmd/tyrin/source.go	PENDING			
+cmd/tyrin/source.go	SWEPT	CLEAN		
 cmd/tyrin/source_test.go	PENDING			
 cmd/tyrin/start_wait_test.go	PENDING			
 cmd/tyrin/testmain_test.go	PENDING			
@@ -789,11 +789,11 @@ cmd/unheaded-auth/usersseen.go	PENDING
 cmd/unheaded-auth/usersync.go	PENDING			
 cmd/unheaded-auth/usersync_test.go	PENDING			
 cmd/unheaded-auth/wiki_limits_test.go	PENDING			
-cmd/unheaded-baseline/enforce.go	PENDING			
+cmd/unheaded-baseline/enforce.go	SWEPT	CLEAN		
 cmd/unheaded-baseline/enforce_test.go	PENDING			
-cmd/unheaded-baseline/main.go	PENDING			
+cmd/unheaded-baseline/main.go	SWEPT	TRIMMED	74b8a9de	mended: the mode before an overlong line was kept; an unread check that a fix closes counted as clean in the soak. Open: days without a run count too
 cmd/unheaded-baseline/main_test.go	PENDING			
-cmd/unheaded-baseline/wotan.go	PENDING			
+cmd/unheaded-baseline/wotan.go	SWEPT	CLEAN		
 cmd/unheaded-baseline/wotan_test.go	PENDING			
 cmd/unheaded-cli/cmd/api.go	SWEPT	TRIMMED	f161261e	mended: a service's error text reached the terminal raw and without a limit
 cmd/unheaded-cli/cmd/apikey.go	SWEPT	CLEAN		
@@ -830,11 +830,11 @@ cmd/unheaded-cli/output/output.go	SWEPT	TRIMMED	f161261e	mended: service text co
 cmd/unheaded-cli/output/output_test.go	PENDING			
 cmd/unheaded-cli/output/printable_test.go	PENDING			
 cmd/unheaded-cli/output/table.go	SWEPT	TRIMMED	f161261e	helpers nothing called
-cmd/unheaded-crypto-facts/commands.go	PENDING			
-cmd/unheaded-crypto-facts/facts.go	PENDING			
+cmd/unheaded-crypto-facts/commands.go	SWEPT	CLEAN		
+cmd/unheaded-crypto-facts/facts.go	SWEPT	CLEAN		
 cmd/unheaded-crypto-facts/facts_test.go	PENDING			
-cmd/unheaded-crypto-facts/files.go	PENDING			
-cmd/unheaded-crypto-facts/main.go	PENDING			
+cmd/unheaded-crypto-facts/files.go	SWEPT	CLEAN		low: an unreadable or too deep directory is not reported
+cmd/unheaded-crypto-facts/main.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/auth_e2e_test.go	PENDING			
 cmd/unheaded-daemon/auth_wrap_test.go	PENDING			
 cmd/unheaded-daemon/backend_test.go	PENDING			
@@ -1892,7 +1892,7 @@ pkg/audit/logger/async.go	SWEPT	DELETED	db289c9a	S-REAL-STEEL Phase 1, E1 F1
 pkg/audit/logger/buffer.go	SWEPT	DELETED	db289c9a	S-REAL-STEEL Phase 1, E1 F1
 pkg/audit/logger/logger.go	SWEPT	DELETED	db289c9a	S-REAL-STEEL Phase 1, E1 F1
 pkg/audit/logger/logger_test.go	SWEPT	DELETED	db289c9a	S-REAL-STEEL Phase 1, E1 F1
-pkg/audit/pqc_events.go	PENDING			
+pkg/audit/pqc_events.go	SWEPT	FLAGGED		reached by shield code only tests run
 pkg/audit/pqc_events_test.go	PENDING			
 pkg/audit/query/query.go	SWEPT	DELETED	db289c9a	S-REAL-STEEL Phase 1, E1 F1
 pkg/audit/query/query_test.go	SWEPT	DELETED	db289c9a	S-REAL-STEEL Phase 1, E1 F1
@@ -2079,15 +2079,15 @@ pkg/bff/testdata/authjs_enrol.cjs	PENDING
 pkg/bff/testdata/authjs_keys.cjs	PENDING			
 pkg/bff/testdata/authjs_return.cjs	PENDING			
 pkg/bff/tls_test.go	PENDING			
-pkg/cargotoml/cargotoml.go	PENDING			
+pkg/cargotoml/cargotoml.go	SWEPT	TRIMMED	0548b4e6	mended: dependencies written as a key were missed without a warning
 pkg/cargotoml/cargotoml_test.go	PENDING			
 pkg/cartridge/bench_linux_test.go	PENDING			
-pkg/cartridge/budget.go	PENDING			
+pkg/cartridge/budget.go	SWEPT	CLEAN		
 pkg/cartridge/budget_test.go	PENDING			
-pkg/cartridge/cartridge.go	PENDING			
+pkg/cartridge/cartridge.go	SWEPT	CLEAN		
 pkg/cartridge/cartridge_test.go	PENDING			
 pkg/cartridge/differential_linux_test.go	PENDING			
-pkg/cartridge/loader_linux.go	PENDING			
+pkg/cartridge/loader_linux.go	SWEPT	CLEAN		
 pkg/cartridge/loader_linux_test.go	PENDING			
 pkg/cartridge/loader_trust_linux_test.go	PENDING			
 pkg/cartridge/plumbing_linux_test.go	PENDING			
@@ -2351,34 +2351,34 @@ pkg/critalert/critalert.go	PENDING
 pkg/critalert/critalert_test.go	PENDING			
 pkg/critalert/outsider.go	PENDING			
 pkg/critalert/outsider_test.go	PENDING			
-pkg/crypto/mlsig/metrics.go	PENDING			
+pkg/crypto/mlsig/metrics.go	SWEPT	CLEAN		
 pkg/crypto/mlsig/metrics_test.go	PENDING			
-pkg/crypto/mlsig/mlsig.go	PENDING			
+pkg/crypto/mlsig/mlsig.go	SWEPT	CLEAN		
 pkg/crypto/mlsig/mlsig_test.go	PENDING			
-pkg/crypto/mlsig/mlsigtest/mlsigtest.go	PENDING			
-pkg/crypto/pqc/dispatch.go	PENDING			
+pkg/crypto/mlsig/mlsigtest/mlsigtest.go	SWEPT	CLEAN		
+pkg/crypto/pqc/dispatch.go	SWEPT	CLEAN		
 pkg/crypto/pqc/dispatch_test.go	PENDING			
 pkg/crypto/pqc/fn_dsa.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
-pkg/crypto/pqc/hash_pfx.go	PENDING			
-pkg/crypto/pqc/hqc.go	PENDING			
-pkg/crypto/pqc/kem_tunnel.go	PENDING			
+pkg/crypto/pqc/hash_pfx.go	SWEPT	CLEAN		
+pkg/crypto/pqc/hqc.go	SWEPT	CLEAN		
+pkg/crypto/pqc/kem_tunnel.go	SWEPT	CLEAN		
 pkg/crypto/pqc/kem_tunnel_test.go	PENDING			
-pkg/crypto/pqc/ml_dsa.go	PENDING			
+pkg/crypto/pqc/ml_dsa.go	SWEPT	CLEAN		
 pkg/crypto/pqc/ml_dsa_fromkey_test.go	SWEPT	DELETED	a1dd3282	removed outside the sweep
-pkg/crypto/pqc/ml_kem.go	PENDING			
-pkg/crypto/pqc/packet.go	PENDING			
+pkg/crypto/pqc/ml_kem.go	SWEPT	CLEAN		
+pkg/crypto/pqc/packet.go	SWEPT	CLEAN		
 pkg/crypto/pqc/packet_test.go	PENDING			
 pkg/crypto/pqc/param_ids_test.go	PENDING			
-pkg/crypto/pqc/pqc.go	PENDING			
+pkg/crypto/pqc/pqc.go	SWEPT	CLEAN		
 pkg/crypto/pqc/pqc_bench_test.go	PENDING			
 pkg/crypto/pqc/pqc_test.go	PENDING			
-pkg/crypto/pqc/registry.go	PENDING			
-pkg/crypto/pqc/security.go	PENDING			
+pkg/crypto/pqc/registry.go	SWEPT	CLEAN		
+pkg/crypto/pqc/security.go	SWEPT	FLAGGED		only tests and shield code only tests run; AlgoConfusionGuard is unbounded
 pkg/crypto/pqc/security_test.go	PENDING			
-pkg/crypto/pqc/slh_dsa.go	PENDING			
+pkg/crypto/pqc/slh_dsa.go	SWEPT	CLEAN		
 pkg/crypto/pqc/slh_dsa_hedged_test.go	PENDING			
 pkg/crypto/pqc/withdrawn_test.go	PENDING			
-pkg/cryptopolicy/policy.go	PENDING			
+pkg/cryptopolicy/policy.go	SWEPT	CLEAN		
 pkg/cryptopolicy/policy_test.go	PENDING			
 pkg/database/bridge.go	SWEPT	TRIMMED	d0ed9c7c	mended: one report with a NUL, bad UTF-8, a cut rune or a time ahead was refused or stuck
 pkg/database/bridge_contract_test.go	PENDING			
@@ -2960,7 +2960,7 @@ pkg/oidcrp/oauthonly.go	PENDING
 pkg/oidcrp/oauthonly_fuzz_test.go	PENDING			
 pkg/oidcrp/oauthonly_test.go	PENDING			
 pkg/oidcrp/parse_test.go	PENDING			
-pkg/policy/verification.go	PENDING			
+pkg/policy/verification.go	SWEPT	FLAGGED		reached by shield code only tests run; an unknown tier falls back to NONE, pinned by a test
 pkg/policy/verification_test.go	PENDING			
 pkg/ports/names.go	PENDING			
 pkg/ports/names_test.go	PENDING			
@@ -3128,9 +3128,9 @@ pkg/service/service.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/service/service_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/sloguard/sloguard.go	PENDING			
 pkg/sloguard/sloguard_test.go	PENDING			
-pkg/sophia/pqc_control.go	PENDING			
+pkg/sophia/pqc_control.go	SWEPT	FLAGGED		only tests call it; CreatePQCMaps and PinMaps report success and do nothing in the kernel
 pkg/sophia/pqc_control_test.go	PENDING			
-pkg/sophia/pqc_maps.go	PENDING			
+pkg/sophia/pqc_maps.go	SWEPT	FLAGGED		only tests call it; key references pass MaxKeys and after 65536 loads overwrite a live key
 pkg/sophia/pqc_maps_test.go	PENDING			
 pkg/state/reconciler.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/state/state_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
@@ -3151,14 +3151,14 @@ pkg/storage/object/object.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
 pkg/storage/object/object_extended_test.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
 pkg/storage/object/object_test.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
 pkg/storage/object/s3.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
-pkg/storage/storage.go	PENDING			
+pkg/storage/storage.go	SWEPT	TRIMMED	70dc6925	interfaces, Config and errors removed: their backends went in f22cc267 and nothing used them
 pkg/storage/storage_test.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
 pkg/storage/wal/mode_test.go	PENDING			
-pkg/storage/wal/segment.go	PENDING			
+pkg/storage/wal/segment.go	SWEPT	TRIMMED	4f7e4078	mended: an entry written after a Read or Scan went over older ones; a torn last entry cost the whole segment
 pkg/storage/wal/segment_bounds_test.go	PENDING			
-pkg/storage/wal/wal.go	PENDING			
+pkg/storage/wal/wal.go	SWEPT	TRIMMED	4f7e4078	mended: full segments could not be read; numbering began again after an empty segment; a segment that does not open is an error. Open: nothing calls Checkpoint, so the log grows for ever
 pkg/storage/wal/wal_test.go	PENDING			
-pkg/syslog/parse.go	PENDING			
+pkg/syslog/parse.go	SWEPT	CLEAN		
 pkg/syslog/parse_fuzz_test.go	PENDING			
 pkg/syslog/parse_test.go	PENDING			
 pkg/telemetry/main.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
@@ -3178,51 +3178,51 @@ pkg/testing/mock.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/mock_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
-pkg/threatfeed/feedhttp/feedhttp.go	PENDING			
+pkg/threatfeed/feedhttp/feedhttp.go	SWEPT	CLEAN		
 pkg/threatfeed/feedhttp/feedhttp_test.go	PENDING			
-pkg/threatfeed/inventory/inventory.go	PENDING			
+pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced module was matched as the one it replaces
 pkg/threatfeed/inventory/inventory_test.go	PENDING			
-pkg/threatfeed/kev/fetch.go	PENDING			
+pkg/threatfeed/kev/fetch.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/fuzz_test.go	PENDING			
-pkg/threatfeed/kev/kev.go	PENDING			
+pkg/threatfeed/kev/kev.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/kev_test.go	PENDING			
-pkg/threatfeed/kev/poller.go	PENDING			
-pkg/threatfeed/kev/report.go	PENDING			
-pkg/threatfeed/kev/stack.go	PENDING			
+pkg/threatfeed/kev/poller.go	SWEPT	CLEAN		
+pkg/threatfeed/kev/report.go	SWEPT	CLEAN		
+pkg/threatfeed/kev/stack.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack_test.go	PENDING			
-pkg/threatfeed/kev/store.go	PENDING			
-pkg/threatfeed/match/match.go	PENDING			
-pkg/threatfeed/osv/osv.go	PENDING			
+pkg/threatfeed/kev/store.go	SWEPT	CLEAN		
+pkg/threatfeed/match/match.go	SWEPT	CLEAN		
+pkg/threatfeed/osv/osv.go	SWEPT	CLEAN		
 pkg/threatfeed/osv/osv_test.go	PENDING			
-pkg/threatfeed/osv/version.go	PENDING			
-pkg/threatfeed/osvfeed/osvfeed.go	PENDING			
+pkg/threatfeed/osv/version.go	SWEPT	CLEAN		
+pkg/threatfeed/osvfeed/osvfeed.go	SWEPT	CLEAN		low: a pull that is killed leaves its .all.zip file for good
 pkg/threatfeed/osvfeed/osvfeed_test.go	PENDING			
-pkg/tls/aes256/aes256.go	PENDING			
+pkg/tls/aes256/aes256.go	SWEPT	CLEAN		
 pkg/tls/aes256/aes256_test.go	PENDING			
 pkg/tls/aes256/export_test.go	PENDING			
 pkg/tls/aes256/policy_test.go	PENDING			
-pkg/tls/ca.go	PENDING			
+pkg/tls/ca.go	SWEPT	CLEAN		
 pkg/tls/ca_kinds_test.go	PENDING			
 pkg/tls/ca_test.go	PENDING			
-pkg/tls/client.go	PENDING			
+pkg/tls/client.go	SWEPT	CLEAN		
 pkg/tls/export_test.go	PENDING			
-pkg/tls/grpc.go	PENDING			
+pkg/tls/grpc.go	SWEPT	CLEAN		
 pkg/tls/kex_cnsa_test.go	PENDING			
-pkg/tls/listener.go	PENDING			
-pkg/tls/local_go127.go	PENDING			
-pkg/tls/mldsa_go127.go	PENDING			
-pkg/tls/observe.go	PENDING			
+pkg/tls/listener.go	SWEPT	CLEAN		
+pkg/tls/local_go127.go	SWEPT	CLEAN		
+pkg/tls/mldsa_go127.go	SWEPT	CLEAN		
+pkg/tls/observe.go	SWEPT	CLEAN		
 pkg/tls/observe_test.go	PENDING			
 pkg/tls/observed_policy_test.go	PENDING			
-pkg/tls/pq.go	PENDING			
+pkg/tls/pq.go	SWEPT	CLEAN		
 pkg/tls/pq_go127_test.go	PENDING			
 pkg/tls/pq_handshake_test.go	PENDING			
 pkg/tls/pq_test.go	PENDING			
-pkg/tls/pqtest/pqtest.go	PENDING			
+pkg/tls/pqtest/pqtest.go	SWEPT	CLEAN		
 pkg/tls/pqtest/pqtest_test.go	PENDING			
 pkg/tls/serve_test.go	PENDING			
-pkg/tls/server.go	PENDING			
-pkg/tls/setup.go	PENDING			
+pkg/tls/server.go	SWEPT	TRIMMED	62270e97	mended: client certificates required with an empty CA file served everybody
+pkg/tls/setup.go	SWEPT	CLEAN		low: UNHEADED_TLS_ENABLED other than "true" (1, TRUE) means plaintext, with a warning only off loopback
 pkg/tls/strict_server_test.go	PENDING			
 pkg/tls/suite_test.go	PENDING			
 pkg/trace/traceid.go	PENDING			
@@ -3239,7 +3239,7 @@ pkg/transport/health_test.go	PENDING
 pkg/transport/http.go	SWEPT	CLEAN		
 pkg/transport/mtls/init.go	SWEPT	FLAGGED		only tests call InitPKI
 pkg/transport/mtls/integration.go	SWEPT	TRIMMED	f9289852	ValidateCertificate removed: any file that was not empty was valid, and only its test called it. Open: SetupServiceTLS has test callers only
-pkg/transport/mtls/mtls.go	PENDING			
+pkg/transport/mtls/mtls.go	SWEPT	FLAGGED		only SetupServiceClientTLS has a caller, in cluster mode, which main refuses. CertRotator drops reload errors and keeps its CA pool; WritePKI writes keys in place
 pkg/transport/mtls/mtls_extended_test.go	PENDING			
 pkg/transport/mtls/mtls_test.go	PENDING			
 pkg/transport/mtls/pq_test.go	PENDING			
@@ -3398,7 +3398,7 @@ pkg/wotan-client/transport_tls.go	SWEPT	CLEAN
 pkg/wotan-client/wotanerr_test.go	PENDING			
 pkg/wotan-client/wotantest/wotantest.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest_test.go	PENDING			
-pkg/wotan/state.go	PENDING			
+pkg/wotan/state.go	SWEPT	FLAGGED		reached by shield code only tests run
 pkg/wotan/state_test.go	PENDING			
 pkg/wotanerr/doc.go	PENDING			
 pkg/wotanerr/wotanerr.go	PENDING			
@@ -4057,17 +4057,17 @@ services/sabatons/sabatons.go	PENDING
 services/sabatons/sabatons_test.go	PENDING			
 services/selfheal/selfheal.go	PENDING			
 services/selfheal/selfheal_test.go	PENDING			
-services/shield/kem_tunnel.go	PENDING			
-services/shield/layer2_policy.go	PENDING			
-services/shield/pqc_security.go	PENDING			
+services/shield/kem_tunnel.go	SWEPT	FLAGGED		only tests build it; tunnels are unbounded and a closed or expired one can be completed again
+services/shield/layer2_policy.go	SWEPT	FLAGGED		only tests build it; mode, allowed_algos, max_sig_age_sec and grace_sec are loaded and never enforced
+services/shield/pqc_security.go	SWEPT	FLAGGED		only tests build it; its maps are unbounded and Validate reads the packet flags as the algorithm
 services/shield/pqc_security_test.go	PENDING			
-services/shield/pqc_verify.go	PENDING			
+services/shield/pqc_verify.go	SWEPT	TRIMMED	7d369b33	mended: checkReplay never returned at sequence 65535. Open: only tests build the verifier; after 65535 the flow is refused for good
 services/shield/pqc_verify_test.go	PENDING			
-services/shield/shield.go	PENDING			
+services/shield/shield.go	SWEPT	TRIMMED	7d369b33	mended: a source_ip rule never matched in Middleware; equal priorities took turns; a rule it cannot judge is refused. Open: the default SQLi and XSS rules match nothing, challenge lets the request through, threats is unbounded
 services/shield/shield_test.go	PENDING			
-services/shield/sovereign_verify.go	PENDING			
+services/shield/sovereign_verify.go	SWEPT	TRIMMED	7d369b33	mended: the slot named the signature family itself. Open: no two slots can pass, they share one hash prefix, key and sequence; only tests call it
 services/shield/sovereign_verify_test.go	PENDING			
-services/shield/tier_verify.go	PENDING			
+services/shield/tier_verify.go	SWEPT	TRIMMED	7d369b33	mended: an unknown tier passed with nothing verified; counts were lost. Open: only tests build it
 services/shield/tier_verify_test.go	PENDING			
 services/sophia/hkdf_derive.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sophia/infer_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
