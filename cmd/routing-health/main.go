@@ -94,21 +94,23 @@ func checkWG0Real() bool {
 }
 
 func checkBGPReal() int {
-	return askVtysh("show bgp summary json", establishedBGP)
-}
-
-func checkOSPFReal() int {
-	return askVtysh("show ip ospf neighbor json", ospfNeighbors)
-}
-
-func askVtysh(command string, count func([]byte) int) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "vtysh", "-c", command).Output() // #nosec G204 -- one of the two constant commands above
+	output, err := exec.CommandContext(ctx, "vtysh", "-c", "show bgp summary json").Output()
 	if err != nil {
 		return unknown
 	}
-	return count(output)
+	return establishedBGP(output)
+}
+
+func checkOSPFReal() int {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "vtysh", "-c", "show ip ospf neighbor json").Output()
+	if err != nil {
+		return unknown
+	}
+	return ospfNeighbors(output)
 }
 
 // establishedBGP counts the peers of `show bgp summary json` whose session is
