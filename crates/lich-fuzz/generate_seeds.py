@@ -648,11 +648,11 @@ def main():
     print()
     print('Seed corpus generation complete!')
     print('Next steps:')
-    print('  1. Verify seeds: ls -lh ebpf/fuzz/seeds/*/seed_*.bin')
-    print('  2. Run LICH-007: cargo +nightly fuzz run lich_007_mbc ebpf/fuzz/seeds/lich_007_mbc')
-    print('  3. Run LICH-008: cargo +nightly fuzz run lich_008_wotan_cache ebpf/fuzz/seeds/lich_008_wotan_cache')
-    print('  4. Run LICH-009: cargo +nightly fuzz run lich_009_flow_collision ebpf/fuzz/seeds/lich_009_flow_collision')
-    print('  5. Run LICH-010: cargo +nightly fuzz run lich_010_wal_integrity ebpf/fuzz/seeds/lich_010_wal_integrity')
+    print('  1. Verify seeds: ls -lh crates/lich-fuzz/seeds/*/seed_*.bin')
+    print('  2. Run LICH-007: cargo +nightly fuzz run lich_007_mbc crates/lich-fuzz/seeds/lich_007_mbc')
+    print('  3. Run LICH-008: cargo +nightly fuzz run lich_008_wotan_cache crates/lich-fuzz/seeds/lich_008_wotan_cache')
+    print('  4. Run LICH-009: cargo +nightly fuzz run lich_009_flow_collision crates/lich-fuzz/seeds/lich_009_flow_collision')
+    print('  5. Run LICH-010: cargo +nightly fuzz run lich_010_wal_integrity crates/lich-fuzz/seeds/lich_010_wal_integrity')
 
 
 if __name__ == '__main__':
