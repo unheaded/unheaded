@@ -7,10 +7,14 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/sandbox"
 )
 
 // requireBareMetal skips a test unless LICH_BAREMETAL=1. These tests actually
@@ -46,7 +50,7 @@ func TestNetnsSandbox_ConfineArgv(t *testing.T) {
 	s := &netnsSandbox{unshareBin: "/usr/bin/unshare", prlimitBin: "/usr/bin/prlimit", shBin: "/bin/sh"}
 	lim := Limits{PidsMax: 128, MemBytes: 256 << 20, ASBytes: 256 << 20, WallTimeout: 30 * time.Second}
 	got := strings.Join(s.confineArgv(lim, []string{"echo", "hi"}), " ")
-	for _, want := range []string{"unshare", "-r", "-n", "-m", "--pid", "--mount-proc", "--fork", "/bin/sh -c", "remount,ro,bind /", "tmpfs /tmp", "prlimit", "--nproc=128", "--as=268435456", "echo hi"} {
+	for _, want := range []string{"unshare", "-r", "-n", "-m", "--pid", "--mount-proc", "--fork", "/bin/sh -c", "remount,bind,ro", "tmpfs /tmp", "prlimit", "--nproc=128", "--as=268435456", "echo hi"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("confined argv missing %q: %s", want, got)
 		}
@@ -54,13 +58,62 @@ func TestNetnsSandbox_ConfineArgv(t *testing.T) {
 }
 
 func TestNetnsSandbox_Prelude_WritableQuoted(t *testing.T) {
-	s := &netnsSandbox{writable: []string{"/repo/tomb/lich/results"}}
+	s := &netnsSandbox{writable: []string{"/repo/it's/results"}}
 	p := s.prelude()
-	if !strings.Contains(p, "remount,ro,bind /") {
-		t.Fatalf("prelude must lock root read-only: %s", p)
-	}
-	if !strings.Contains(p, "'/repo/tomb/lich/results'") {
+	if !strings.Contains(p, `mount -o remount,rw,bind '/repo/it'\''s/results'`) {
 		t.Fatalf("prelude must rebind the writable path (quoted): %s", p)
+	}
+}
+
+// The driver's command keeps the server's groups, and a network namespace does
+// not cover a socket that is a file: what hides docker's and LXD's is the
+// prelude, and what keeps them hidden is the second user namespace.
+func TestNetnsSandbox_HidesTheHost(t *testing.T) {
+	t.Setenv("HOME", "/srv/someone")
+	s := &netnsSandbox{unshareBin: "/usr/bin/unshare", shBin: "/bin/sh", readOnly: []string{"/home/x/repo/sub", "/home/x/repo"}}
+	p := s.prelude()
+	for _, h := range append([]string{"/run", "/home", "/root", "/srv/someone"}, sandbox.DefaultHidden...) {
+		if !strings.Contains(p, "cover '"+h+"'\n") {
+			t.Errorf("prelude does not cover %s", h)
+		}
+	}
+	if !strings.Contains(p, "keep 0 '/home/x/repo'\nkeep 1 '/home/x/repo/sub'\nkeep 2 '/run/current-system'\n") {
+		t.Errorf("prelude does not keep the read-only paths: %s", p)
+	}
+	argv := s.confineArgv(Limits{}, []string{"echo", "hi"})
+	want := []string{"sh", "/usr/bin/unshare", "-r", "-m", "--", "echo", "hi"}
+	if got := argv[len(argv)-len(want):]; !slices.Equal(got, want) {
+		t.Errorf("the command is not in a second user namespace: %q", got)
+	}
+}
+
+func TestNetnsSandbox_HomeSlashIsNotCovered(t *testing.T) {
+	for _, h := range []string{"", "/", "relative"} {
+		t.Setenv("HOME", h)
+		if p := (&netnsSandbox{}).prelude(); strings.Contains(p, "cover '"+h+"'\n") {
+			t.Errorf("HOME=%q is covered", h)
+		}
+	}
+}
+
+func TestNetnsSandbox_EnvironmentHasNoSecrets(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+	t.Setenv("GOTOOLCHAIN", "local")
+	// In place of unshare: a script that prints the environment it was given.
+	fake := filepath.Join(t.TempDir(), "unshare")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nenv\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := &netnsSandbox{unshareBin: fake, shBin: "/bin/sh"}
+	res, err := s.Exec(context.Background(), &Handle{}, []string{"true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Stdout, "GOTOOLCHAIN=local\n") || !strings.Contains(res.Stdout, "PATH=") {
+		t.Errorf("a harness cannot build with %q", res.Stdout)
+	}
+	if strings.Contains(res.Stdout, "not-a-real-key") {
+		t.Error("the server's API key reaches the confined command")
 	}
 }
 
@@ -68,7 +121,7 @@ func TestNewNetnsSandbox_AvailableHere(t *testing.T) {
 	// unshare is present in this environment (checked in preflight); construction
 	// should succeed. If this ever returns ErrNoConfinement, run_harness must
 	// fail closed — which is the correct safe behaviour.
-	if _, err := NewNetnsSandbox(1.2); err != nil && !errors.Is(err, ErrNoConfinement) {
+	if _, err := NewNetnsSandbox(1.2, nil); err != nil && !errors.Is(err, ErrNoConfinement) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -77,7 +130,7 @@ func TestNewNetnsSandbox_AvailableHere(t *testing.T) {
 
 func bareMetalSandbox(t *testing.T) Sandbox {
 	t.Helper()
-	s, err := NewNetnsSandbox(1.2)
+	s, err := NewNetnsSandbox(1.2, nil)
 	if err != nil {
 		t.Skipf("no confinement substrate: %v", err)
 	}
@@ -202,5 +255,105 @@ func TestNetnsSandbox_Teardown(t *testing.T) {
 	}
 	if !h.done {
 		t.Fatalf("handle should be marked done after Destroy")
+	}
+}
+
+// confined runs script in a sandbox and returns its output.
+func confined(t *testing.T, s Sandbox, script string) string {
+	t.Helper()
+	h, err := s.Spawn(context.Background(), Target{Kind: KindHarness, Name: "001"}, Limits{MemBytes: 64 << 20})
+	if err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+	defer func() { _ = s.Destroy(h) }()
+	res, err := s.Exec(context.Background(), h, []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatalf("Exec: %v (stderr %q)", err, res.Stderr)
+	}
+	if !strings.Contains(res.Stdout, "END") {
+		t.Fatalf("the script did not finish: out=%q err=%q", res.Stdout, res.Stderr)
+	}
+	return res.Stdout
+}
+
+// Access tests only: nothing is ever sent to a socket. A socket the test user
+// cannot open anyway proves nothing, so this says most on a host whose user is
+// in the docker or lxd group.
+const reachScript = `reach() {
+	for p in /run/docker.sock /var/run/docker.sock /var/snap/lxd/common/lxd/unix.socket /var/lib/lxd/unix.socket \
+		/var/lib/incus/unix.socket /run/dbus/system_bus_socket "/run/user/$SBX_UID/bus"; do
+		if [ -w "$p" ]; then echo "REACH $1 $p"; fi
+	done
+	for d in / /run /var/tmp /etc /home "$HOME"; do
+		if [ -w "$d" ]; then echo "REACH $1 writable $d"; fi
+	done
+	find /run -type s 2>/dev/null | sed "s/^/REACH $1 /"
+}
+`
+
+func TestNetnsSandbox_NoDaemonSocketInReach(t *testing.T) {
+	requireBareMetal(t)
+	s := bareMetalSandbox(t)
+	uid := "SBX_UID=" + strconv.Itoa(os.Getuid()) + "\n"
+	if out := confined(t, s, uid+reachScript+"reach plain; echo END"); strings.Contains(out, "REACH") {
+		t.Errorf("in reach of a confined command:\n%s", out)
+	}
+}
+
+// The command is root in its own user namespace, so it may mount and unmount;
+// it must not be able to take the confinement off again.
+func TestNetnsSandbox_ConfinementCannotBeUndone(t *testing.T) {
+	requireBareMetal(t)
+	s := bareMetalSandbox(t)
+	undo := `undo() {
+	for p in /run /home /root /var/snap/lxd /etc/unheaded; do umount "$p"; umount -l "$p"; done
+	mount -o remount,rw,bind /; mount -o remount,rw,bind /var; mount -o remount,rw /
+	mount --bind / /tmp && umount /tmp/run
+} 2>/dev/null
+`
+	uid := "SBX_UID=" + strconv.Itoa(os.Getuid()) + "\n"
+	script := uid + reachScript + undo + "undo; reach undone; export SBX_UID; unshare -r -m sh -c '" + reachScript + undo + "undo; reach nested'; echo END"
+	if out := confined(t, s, script); strings.Contains(out, "REACH") {
+		t.Errorf("a confined command undid its confinement:\n%s", out)
+	}
+}
+
+// A path kept from the hidden home is there and read-only, the writable one in
+// it is writable on the host, and the rest of the home is gone.
+func TestNetnsSandbox_KeepsOnlyWhatItIsGiven(t *testing.T) {
+	requireBareMetal(t)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	base, err := os.MkdirTemp(home, ".lich-sbx-test-")
+	if err != nil {
+		t.Skipf("no writable home: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	repo, results, other := filepath.Join(base, "re po"), filepath.Join(base, "re po", "results"), filepath.Join(base, "other")
+	for _, d := range []string{results, other} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := NewNetnsSandbox(1.2, []string{results, repo}, results, filepath.Join(base, "missing"))
+	if err != nil {
+		t.Skipf("no confinement substrate: %v", err)
+	}
+	out := confined(t, s, "cd "+shSingleQuote(repo)+` || exit 1
+if echo x > results/ok; then echo RESULTS-OK; fi
+if ( echo x > leak ) 2>/dev/null; then echo LEAK; fi
+if [ -e ../other ]; then echo OTHER; fi
+if echo x > /tmp/ok && echo x > /dev/shm/ok; then echo SCRATCH-OK; fi
+echo END`)
+	if !strings.Contains(out, "RESULTS-OK") || !strings.Contains(out, "SCRATCH-OK") || strings.Contains(out, "LEAK") || strings.Contains(out, "OTHER") {
+		t.Errorf("got %q", out)
+	}
+	if _, err := os.Stat(filepath.Join(results, "ok")); err != nil {
+		t.Errorf("the result did not reach the host: %v", err)
+	}
+	if _, err := os.Stat("/dev/shm/ok"); err == nil {
+		t.Error("/dev/shm is the host's")
 	}
 }

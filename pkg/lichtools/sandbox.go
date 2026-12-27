@@ -12,11 +12,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"unheaded/pkg/sandbox"
 )
 
 // Sandbox is the confined execution substrate. Nothing a driver asks for runs
@@ -42,8 +46,11 @@ var (
 )
 
 // roRootFailExit is the exit code the in-namespace bootstrap returns when it
-// cannot establish a read-only root — run_harness then fails closed.
-const roRootFailExit = 97
+// cannot establish the file system view — run_harness then fails closed.
+const roRootFailExit = "97"
+
+// goEnvTimeout bounds one GoDirs call.
+const goEnvTimeout = 30 * time.Second
 
 // ExecResult is one bounded command run. Output is capped; Truncated says so.
 type ExecResult struct {
@@ -76,8 +83,13 @@ const maxExecOutputBytes = 64 << 10
 //
 //   - no egress  : unshare -n gives an unconfigured network namespace with no
 //     route off the box (proven in preflight H8).
-//   - no host FS : the mount namespace remounts / read-only and gives a private
-//     tmpfs /tmp; only explicitly configured writable paths are rebound rw.
+//   - no host FS : every mount is read-only, /tmp and /dev/shm are private, and
+//     only the configured writable paths are rebound rw. /run, the homes and
+//     sandbox.DefaultHidden are empty: the command keeps this process's groups,
+//     and with docker's or LXD's a socket there is root on the host.
+//   - no way back: the command runs in a second user namespace. In the first it
+//     would be root over these mounts and could take them off again.
+//   - environment : sandboxEnv only.
 //   - pid isolation: unshare --pid --mount-proc --fork.
 //   - resources  : prlimit caps processes, address space, CPU seconds; a wall
 //     clock timeout kills the whole process group.
@@ -89,16 +101,18 @@ type netnsSandbox struct {
 	unshareBin string
 	prlimitBin string
 	shBin      string
+	readOnly   []string // host dirs kept visible, read-only, under a hidden one
 	writable   []string // host dirs re-bound read-write inside the sandbox
 	memAvailKB func() (int64, error)
 	safety     float64
 }
 
-// NewNetnsSandbox builds the unprivileged sandbox. writable lists host dirs the
-// confined command may write to (e.g. the results tree); everything else is
-// read-only. Returns ErrNoConfinement if unshare is unavailable, so a caller
+// NewNetnsSandbox builds the unprivileged sandbox. readOnly lists host dirs the
+// confined command needs although they lie under a hidden path (the repository
+// and the Go toolchain under a home). writable lists host dirs it may write to
+// (e.g. the results tree); everything else is read-only or hidden. Returns ErrNoConfinement if unshare is unavailable, so a caller
 // never silently runs unconfined.
-func NewNetnsSandbox(memFitSafety float64, writable ...string) (Sandbox, error) {
+func NewNetnsSandbox(memFitSafety float64, readOnly []string, writable ...string) (Sandbox, error) {
 	ub, err := exec.LookPath("unshare")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNoConfinement, err)
@@ -115,6 +129,7 @@ func NewNetnsSandbox(memFitSafety float64, writable ...string) (Sandbox, error) 
 		unshareBin: ub,
 		prlimitBin: pb,
 		shBin:      sh,
+		readOnly:   append([]string(nil), readOnly...),
 		writable:   append([]string(nil), writable...),
 		memAvailKB: readMemAvailableKB,
 		safety:     memFitSafety,
@@ -173,6 +188,7 @@ func (s *netnsSandbox) Exec(ctx context.Context, h *Handle, argv []string) (Exec
 	if h.WorkDir != "" {
 		cmd.Dir = h.WorkDir
 	}
+	cmd.Env = sandboxEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process != nil {
@@ -217,8 +233,8 @@ func (s *netnsSandbox) Exec(ctx context.Context, h *Handle, argv []string) (Exec
 		var ee *exec.ExitError
 		if errors.As(waitErr, &ee) {
 			res.ExitCode = ee.ExitCode()
-			if res.ExitCode == roRootFailExit {
-				return res, fmt.Errorf("lichtools: could not establish confinement (read-only root failed); refused to run")
+			if strconv.Itoa(res.ExitCode) == roRootFailExit {
+				return res, fmt.Errorf("lichtools: could not establish confinement; refused to run: %s", tailLines(res.Stderr, 1))
 			}
 			return res, nil
 		}
@@ -231,12 +247,13 @@ func (s *netnsSandbox) Exec(ctx context.Context, h *Handle, argv []string) (Exec
 // confineArgv wraps the caller argv in:
 //
 //	unshare -r -n -m --pid --mount-proc --fork -- sh -c '<prelude>; exec "$@"' sh \
-//	    [prlimit --nproc --as --cpu --] argv...
+//	    unshare -r -m -- [prlimit --nproc --as --cpu --] argv...
 //
-// The prelude (runs as mapped-root inside the namespaces) remounts / read-only,
-// gives a private tmpfs /tmp, and rebinds the configured writable paths rw.
+// The prelude (runs as mapped-root inside the namespaces) builds the file
+// system view; the second unshare locks it.
 func (s *netnsSandbox) confineArgv(lim Limits, argv []string) []string {
-	inner := make([]string, 0, len(argv)+6)
+	inner := make([]string, 0, len(argv)+10)
+	inner = append(inner, s.unshareBin, "-r", "-m", "--")
 	if s.prlimitBin != "" {
 		cpuSecs := int(lim.WallTimeout/time.Second) + 5 // CPU-seconds backstop beyond the wall timeout
 		if cpuSecs < 5 {
@@ -259,24 +276,121 @@ func (s *netnsSandbox) confineArgv(lim Limits, argv []string) []string {
 	inner = append(inner, argv...)
 
 	out := []string{s.unshareBin, "-r", "-n", "-m", "--pid", "--mount-proc", "--fork", "--",
-		s.shBin, "-c", s.prelude() + `; exec "$@"`, "sh"}
+		s.shBin, "-c", s.prelude() + `exec "$@"`, "sh"}
 	return append(out, inner...)
 }
 
+// preludeHead holds the prelude's functions and its private /tmp. Every step
+// that fails ends the run with roRootFailExit.
+//
+//	keep N DIR   sets a directory aside before what holds it is covered
+//	cover DIR    puts an empty tmpfs over it
+//	restore N DIR  puts the directory back in its place
+const preludeHead = `fail() { echo "lich-mcp: confinement: $1" >&2; exit ` + roRootFailExit + `; }
+keep() {
+	[ -d "$2" ] || return 0
+	mkdir "/tmp/.lich/$1" && mount --rbind "$2" "/tmp/.lich/$1" || fail "keep $2"
+}
+cover() {
+	[ -d "$1" ] || return 0
+	mount -t tmpfs -o mode=0755 tmpfs "$1" || fail "hide $1"
+}
+restore() {
+	[ -d "/tmp/.lich/$1" ] || return 0
+	mkdir -p "$2" && mount --move "/tmp/.lich/$1" "$2" || fail "restore $2"
+}
+mount --make-rprivate / || fail "private mounts"
+mount -t tmpfs -o mode=1777 tmpfs /tmp && mkdir /tmp/.lich || fail "private /tmp"
+`
+
+// preludeReadOnly makes every mount in reach read-only except the scratch
+// ones; a remount of / alone leaves /var, /run or /boot writable where they are
+// mounts of their own. The options are kept: a user namespace may not drop them.
+const preludeReadOnly = `mount -t tmpfs -o mode=1777 tmpfs /dev/shm || fail "private /dev/shm"
+cat /proc/self/mountinfo > /tmp/.lich/mounts || fail "read the mounts"
+while read -r _ _ _ _ mp opts _; do
+	mp=$(printf '%b' "$mp")
+	case "$mp" in /proc | /proc/* | /tmp | /tmp/* | /dev/shm) continue ;; esac
+	[ -e "$mp" ] || continue
+	case "$opts" in rw) opts= ;; rw,*) opts=",${opts#rw,}" ;; *) continue ;; esac
+	mount -o "remount,bind,ro$opts" "$mp" || fail "read-only $mp"
+done < /tmp/.lich/mounts
+rm -r /tmp/.lich || fail "clean up"
+`
+
 // prelude is the in-namespace bootstrap that establishes FS confinement. It is
 // fixed server-side text plus the server-configured (not model-controlled)
-// writable paths, shell-quoted.
+// paths, shell-quoted.
 func (s *netnsSandbox) prelude() string {
-	lines := []string{
-		`mount --make-rprivate / 2>/dev/null || true`,
-		`mount -t tmpfs tmpfs /tmp 2>/dev/null || true`,
-		`mount -o remount,ro,bind / 2>/dev/null || { echo "lich-mcp: read-only root could not be established" >&2; exit ` + strconv.Itoa(roRootFailExit) + `; }`,
+	hidden := []string{"/run", "/home", "/root"}
+	if home := filepath.Clean(os.Getenv("HOME")); filepath.IsAbs(home) && home != "/" {
+		hidden = append(hidden, home)
 	}
+	hidden = append(hidden, sandbox.DefaultHidden...)
+	// NixOS keeps its programs under /run. Sorted, a path comes back before what
+	// lies in it (the module cache holds toolchains), and writable ones last.
+	kept := append([]string{"/run/current-system"}, s.readOnly...)
+	slices.Sort(kept)
+	kept = append(kept, s.writable...)
+
+	var b strings.Builder
+	b.WriteString(preludeHead)
+	for i, k := range kept {
+		fmt.Fprintf(&b, "keep %d %s\n", i, shSingleQuote(k))
+	}
+	for _, h := range hidden {
+		fmt.Fprintf(&b, "cover %s\n", shSingleQuote(h))
+	}
+	for i, k := range kept {
+		fmt.Fprintf(&b, "restore %d %s\n", i, shSingleQuote(k))
+	}
+	b.WriteString(preludeReadOnly)
 	for _, w := range s.writable {
 		q := shSingleQuote(w)
-		lines = append(lines, `mount --bind `+q+` `+q+` 2>/dev/null && mount -o remount,rw,bind `+q+` 2>/dev/null || true`)
+		fmt.Fprintf(&b, "[ ! -d %s ] || mount -o remount,rw,bind %s || fail 'writable results'\n", q, q)
 	}
-	return strings.Join(lines, "; ")
+	return b.String()
+}
+
+// sandboxEnvKeys are the variables a confined command gets from this process.
+// The rest stays out: the server may hold an API key, and what the command
+// prints goes back to the driver.
+var sandboxEnvKeys = []string{"PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "GOROOT", "GOTOOLCHAIN"}
+
+func sandboxEnv() []string {
+	env := []string{"TMPDIR=/tmp"}
+	for _, k := range sandboxEnvKeys {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+// GoDirs returns the directories a Go build in dir reads outside it: the
+// installed toolchain, the one go.mod selects, and the module cache.
+func GoDirs(ctx context.Context, dir string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, goEnvTimeout)
+	defer cancel()
+	var dirs []string
+	for _, extra := range []string{"GOTOOLCHAIN=local", ""} {
+		cmd := exec.CommandContext(ctx, "go", "env", "GOROOT", "GOMODCACHE")
+		cmd.Dir = dir
+		cmd.Env = os.Environ()
+		if extra != "" {
+			cmd.Env = append(cmd.Env, extra)
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("lichtools: go env: %w", err)
+		}
+		for _, d := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if filepath.IsAbs(d) && !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	return dirs, nil
 }
 
 // shSingleQuote wraps s in single quotes, escaping any embedded single quote.

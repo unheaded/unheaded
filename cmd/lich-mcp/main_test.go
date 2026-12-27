@@ -103,6 +103,9 @@ func TestServer_RunHarnessSandbox(t *testing.T) {
 	if !strings.Contains(text, "confined no-egress sandbox") {
 		t.Fatalf("run_harness should report the confined run, got %q", text)
 	}
+	if strings.Contains(text, "Go is not installed") || strings.Contains(text, "Compilation failed") {
+		t.Fatalf("the harness did not build in the sandbox: %q", text)
+	}
 	if !strings.Contains(text, "compile") && !strings.Contains(text, "fuzz") && !strings.Contains(text, "LICH") {
 		t.Fatalf("run_harness output should contain lich-runner progress, got %q", text)
 	}

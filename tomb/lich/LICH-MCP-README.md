@@ -67,15 +67,24 @@ Each confined command runs as:
 
 ```
 unshare -r -n -m --pid --mount-proc --fork -- sh -c '<prelude>; exec "$@"' sh \
-    prlimit --nproc=N --as=BYTES --cpu=SECS -- <argv>
+    unshare -r -m -- prlimit --nproc=N --as=BYTES --cpu=SECS -- <argv>
 ```
 
 - **No-egress** (hard gate): `-n` gives a network namespace with no route off the box.
   Proven unprivileged in preflight H8 and again in the escape red-team below. If it
   cannot be proven, fuzzing does not run.
-- **No host filesystem**: the mount namespace remounts `/` **read-only**, gives a private
-  tmpfs `/tmp`, and rebinds only the configured writable paths (the results tree) rw. A
-  write anywhere else fails.
+- **No host filesystem**: every mount is **read-only**, `/tmp` and `/dev/shm` are private
+  tmpfs, and only the configured writable paths (the results tree) are rebound rw. A write
+  anywhere else fails.
+- **No daemon socket, no home**: a command keeps the server's groups, and `-n` does not
+  cover a socket that is a file; with the `docker` or `lxd` group one is root on the host.
+  `/run`, `/home`, `/root`, `$HOME` and `pkg/sandbox`'s `DefaultHidden` (`/etc/unheaded`,
+  LXD's directories, ...) are empty. The repository, the Go toolchain and the module cache
+  are put back read-only.
+- **No way back**: the command is root in its user namespace, which could unmount all of
+  that. The second `unshare` puts it in another one, where those mounts are locked.
+- **Environment**: `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TZ`, `GOROOT`, `GOTOOLCHAIN`.
+  The server's API key stays with the server.
 - **Resource envelope**: per-sandbox CPU-seconds / address-space / pids via `prlimit`,
   plus a wall-clock timeout that SIGKILLs the whole process group. A memory fit check runs
   before every spawn (free RAM ≥ `mem_bytes × mem_fit_safety`; **swap is never counted**).
@@ -105,9 +114,9 @@ Repro: run `unshare -r -n -m --pid --mount-proc --fork -- bash <probe>` where th
 applies the prelude above and attempts each escape.
 
 > **Known limitation of the unprivileged fallback**: FS confinement depends on
-> user-namespace mount support (proven available here). On a host where
-> `mount -o remount,ro,bind /` fails, the in-namespace bootstrap exits 97 and
-> `run_harness` fails closed rather than running with a writable root. The no-egress
+> user-namespace mount support (proven available here). On a host where any step
+> of the prelude fails, the in-namespace bootstrap exits 97 and `run_harness`
+> fails closed and names the step. The no-egress
 > property does not depend on the mount step.
 >
 > **TOCTOU note (for Phase 3)**: scope validates a harness file (incl. symlink
