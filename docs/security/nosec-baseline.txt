@@ -28,7 +28,6 @@ cmd/crypto-inventory/scan_go.go 1
 cmd/crypto-inventory/testdata/go/cmd/lich-security/probe.go 1
 cmd/dashboard-backend/internal/ebpf/anamnesis.go 1
 cmd/dashboard-backend/internal/ebpf/types.go 6
-cmd/dashboard-backend/internal/events/events.go 1
 cmd/dashboard-backend/internal/health/health.go 1
 cmd/dashboard-backend/internal/health/modules.go 1
 cmd/dashboard-backend/internal/server/allow_callers_test.go 2
