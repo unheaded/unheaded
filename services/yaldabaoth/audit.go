@@ -5,6 +5,7 @@ package yaldabaoth
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,8 +82,20 @@ func (at *AuditTrail) Record(entry AuditEntry) {
 		Str("action", entry.Action).
 		Str("user_id", entry.UserID).
 		Str("rule_id", entry.RuleID).
+		Str("rule_spec", cutSpec(entry.RuleSpec)).
 		Str("result", entry.Result).
 		Msg("audit entry recorded")
+}
+
+// maxLoggedSpec bounds what one entry puts into the log: a refused request's
+// parameters are the caller's own text.
+const maxLoggedSpec = 1024
+
+func cutSpec(s string) string {
+	if len(s) > maxLoggedSpec {
+		s = s[:maxLoggedSpec] + "..."
+	}
+	return strings.ToValidUTF8(s, "?")
 }
 
 // Query returns audit entries matching the given filter. All filter

@@ -294,6 +294,7 @@ type Service struct {
 	runs       map[string]*running
 	expCounter int64
 	stopped    bool
+	onAbort    func() // told of every abort (OnAbort)
 	abortGen   uint64 // aborts so far; StartExperiment starts nothing across one
 
 	journal  *journal

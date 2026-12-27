@@ -303,3 +303,18 @@ func TestPacketChaos_UsageErrors(t *testing.T) {
 		t.Fatal("a refused plan wrote the journal")
 	}
 }
+
+// The abort file was first looked at a second after the fault was in place.
+func TestPacketChaos_TheAbortFileRefusesTheStart(t *testing.T) {
+	be, dir := newRecBackend(), t.TempDir()
+	abort := filepath.Join(dir, "ABORT")
+	if err := os.WriteFile(abort, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	code := runPacketChaos(t.Context(), []string{"--iface", "steel0-h", "--flow-label", "0x5EE1", "--loss", "50",
+		"--duration", "10ms", "--state-dir", dir, "--abort-file", abort}, &out, be, noEnv)
+	if code == 0 || be.has("attach") || !strings.Contains(out.String(), "refused") {
+		t.Errorf("exit %d, attached %v: %s", code, be.has("attach"), out.String())
+	}
+}

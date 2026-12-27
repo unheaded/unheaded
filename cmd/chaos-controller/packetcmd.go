@@ -173,6 +173,11 @@ func runPacketChaos(ctx context.Context, args []string, out io.Writer, be packet
 		return 1
 	}
 
+	if abortFilePresent(c.abortFile) {
+		fmt.Fprintf(out, "packet-chaos: refused: %s exists: remove it to allow experiments\n", c.abortFile)
+		return 2
+	}
+
 	recipe, err := inj.Plan(ctx, c.target(), c.params())
 	if err != nil {
 		fmt.Fprintf(out, "packet-chaos: refused: %v\n", err)
@@ -206,7 +211,7 @@ loop:
 		case <-timer.C:
 			break loop
 		case <-tick.C:
-			if _, err := os.Stat(c.abortFile); err == nil {
+			if abortFilePresent(c.abortFile) {
 				why = "abort file " + c.abortFile
 				break loop
 			}
@@ -214,6 +219,16 @@ loop:
 	}
 	// The revert runs on its own context: a signal must not cut it short.
 	return finishPacket(context.WithoutCancel(ctx), out, inj, js, item, why)
+}
+
+// abortFilePresent is the controller's own reading of the file: anything but
+// "it is not there" is an abort.
+func abortFilePresent(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil || !errors.Is(err, os.ErrNotExist)
 }
 
 func finishPacket(ctx context.Context, out io.Writer, inj *packet.Injector, js packetJournalStore, item packetJournalItem, why string) int {

@@ -51,3 +51,33 @@ func TestNewLinuxBackend_OptOutComesFromTheEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// A pin that cannot be looked at is not a pin that is gone: the journal
+// entry of a fault still in place was closed on it.
+func TestLinuxBackend_WhatCannotBeReadCountsAsPinned(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	root := filepath.Join(t.TempDir(), "closed")
+	pins := filepath.Join(root, "0123456789abcdef")
+	if err := os.MkdirAll(pins, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b := &LinuxBackend{}
+	if !b.Pinned(pins) {
+		t.Error("the pin directory is there and Pinned says no")
+	}
+	if b.Linked(pins) {
+		t.Error("no link pin, and Linked says yes")
+	}
+	if err := os.Chmod(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) }) // #nosec G302 -- a test directory
+	if !b.Pinned(pins) || !b.Linked(pins) {
+		t.Errorf("unreadable: Pinned %v, Linked %v; want both true", b.Pinned(pins), b.Linked(pins))
+	}
+	if gone := filepath.Join(t.TempDir(), "0123456789abcdef"); b.Pinned(gone) || b.Linked(gone) {
+		t.Error("nothing there, and it counts as pinned")
+	}
+}

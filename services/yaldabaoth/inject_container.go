@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"unheaded/pkg/logger"
+	pqtls "unheaded/pkg/tls"
 )
 
 // The container-kill injector (S-REAL-STEEL Step 297). It drives Cuirass's
@@ -183,12 +184,18 @@ func NewContainerChaosClient(baseURL, apiKey string) (*ContainerChaosClient, err
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return nil, fmt.Errorf("container chaos client: bad URL %q", baseURL)
 	}
+	// As the resolver: https trusts the deployment CA, never through a proxy.
+	tr, err := pqtls.TransportFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("container chaos client: %w", err)
+	}
+	tr.Proxy = nil
 	return &ContainerChaosClient{
 		base: strings.TrimRight(baseURL, "/"),
 		key:  apiKey,
 		client: &http.Client{
 			Timeout:       10 * time.Second,
-			Transport:     &http.Transport{Proxy: nil},
+			Transport:     tr,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
@@ -244,7 +251,9 @@ func (c *ContainerChaosClient) Chaos(ctx context.Context, id, action, reason str
 }
 
 // Healthy reads /api/v1/state/actual and reports whether id is running and
-// healthy.
+// healthy. A state with no instance in it is a Cuirass that has not looked
+// yet (it answers that way from its start to its first poll), so it does not
+// say that id is gone.
 func (c *ContainerChaosClient) Healthy(ctx context.Context, id string) (bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/api/v1/state/actual", nil)
 	if err != nil {
@@ -256,6 +265,9 @@ func (c *ContainerChaosClient) Healthy(ctx context.Context, id string) (bool, er
 	}
 	if err := c.do(req, &actual); err != nil {
 		return false, err
+	}
+	if len(actual) == 0 {
+		return false, errors.New("cuirass lists no instance at all: it has not read its backend yet, or cannot")
 	}
 	s, ok := actual[id]
 	if !ok {

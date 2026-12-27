@@ -160,7 +160,27 @@ func (n *NetemInjector) Plan(ctx context.Context, t ResolvedTarget, p Params) (R
 	if _, err := netemArgs(n.mode, p); err != nil {
 		return nil, err
 	}
+	if err := n.rootIsFree(ctx, iface); err != nil {
+		return nil, err
+	}
 	return Recipe{"iface": iface, "handle": NetemHandle, "mode": string(n.mode)}, nil
+}
+
+// rootIsFree refuses an interface that carries somebody else's root qdisc (an
+// instance's bandwidth limit in LXD is one): the fault would replace it, and
+// the revert cannot put it back. The kernel's default has handle 0:.
+func (n *NetemInjector) rootIsFree(ctx context.Context, iface string) error {
+	qdiscs, err := n.qdiscs(ctx, iface)
+	if err != nil {
+		return fmt.Errorf("netem: cannot read what shapes %s now: %w", iface, err)
+	}
+	for _, q := range qdiscs {
+		ours := q.Kind == "netem" && q.Handle == NetemHandle
+		if q.Root && q.Handle != "0:" && !ours {
+			return fmt.Errorf("netem: %s has a root qdisc of its own (%s %s), which a revert could not put back", iface, q.Kind, q.Handle)
+		}
+	}
+	return nil
 }
 
 // Inject replaces the interface's root qdisc with our netem qdisc.
@@ -194,6 +214,21 @@ func (n *NetemInjector) Revert(ctx context.Context, r Recipe) error {
 type tcQdisc struct {
 	Kind   string `json:"kind"`
 	Handle string `json:"handle"`
+	Root   bool   `json:"root"`
+}
+
+func (n *NetemInjector) qdiscs(ctx context.Context, iface string) ([]tcQdisc, error) {
+	out, err := n.runner.Run(ctx, "tc", "-j", "qdisc", "show", "dev", iface)
+	if err != nil {
+		return nil, err
+	}
+	var qdiscs []tcQdisc
+	if len(out) > 0 {
+		if err := json.Unmarshal(out, &qdiscs); err != nil {
+			return nil, fmt.Errorf("parse qdisc show: %w", err)
+		}
+	}
+	return qdiscs, nil
 }
 
 // Reverted is true when no c4a0: netem qdisc is on the interface. A missing
@@ -204,18 +239,12 @@ func (n *NetemInjector) Reverted(ctx context.Context, r Recipe) (bool, error) {
 	if iface == "" {
 		return false, errors.New("netem: recipe has no interface")
 	}
-	out, err := n.runner.Run(ctx, "tc", "-j", "qdisc", "show", "dev", iface)
+	qdiscs, err := n.qdiscs(ctx, iface)
 	if err != nil {
 		if ifaceGone(err) {
 			return true, nil
 		}
 		return false, fmt.Errorf("netem: verify %s: %w", iface, err)
-	}
-	var qdiscs []tcQdisc
-	if len(out) > 0 {
-		if err := json.Unmarshal(out, &qdiscs); err != nil {
-			return false, fmt.Errorf("netem: parse qdisc show: %w", err)
-		}
 	}
 	for _, q := range qdiscs {
 		if q.Kind == "netem" && q.Handle == NetemHandle {
