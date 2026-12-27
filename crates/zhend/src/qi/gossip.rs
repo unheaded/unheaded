@@ -3,8 +3,8 @@
 //! SWIM-variant gossip engine for fragment propagation.
 //!
 //! Each gossip cycle:
-//! 1. Select random fragments from L1 (weighted by recency)
-//! 2. Select random peers (fanout)
+//! 1. Select `gossip_fanout` random fragments from L1
+//! 2. Take every live peer
 //! 3. Send fragment digests (BLAKE3 hashes only)
 //! 4. Peers respond with "want" for unknown hashes
 //! 5. Send full fragments for wanted hashes
@@ -13,11 +13,12 @@
 
 use rand::seq::SliceRandom;
 use rand::SeedableRng;
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
 
-use crate::pu::{codec, TieredStore};
+use crate::pu::{codec, FragmentId, Tier, TieredStore};
 use crate::ZhenConfig;
 
 #[cfg(feature = "pq")]
@@ -76,22 +77,27 @@ impl GossipEngine {
 
     /// Run the gossip loop. Blocks until shutdown signal.
     pub async fn run(&mut self) -> crate::ZhenResult<()> {
+        let seed_addrs = self
+            .config
+            .seed_peers
+            .iter()
+            .map(|s| {
+                s.parse().map_err(|e| {
+                    crate::ZhenError::Gossip(format!("seed peer {s:?} is not address:port: {e}"))
+                })
+            })
+            .collect::<crate::ZhenResult<Vec<SocketAddr>>>()?;
+
         // Bind UDP transport.
         let transport = Arc::new(UdpTransport::bind(&self.config.gossip_addr).await?);
 
         // Add seed peers.
         {
             let mut peers = self.peers.write().await;
-            let seed_addrs: Vec<SocketAddr> = self
-                .config
-                .seed_peers
-                .iter()
-                .filter_map(|s| s.parse().ok())
-                .collect();
             peers.add_seeds(&seed_addrs);
         }
 
-        let interval = tokio::time::Duration::from_millis(self.config.gossip_interval_ms);
+        let interval = tokio::time::Duration::from_millis(self.config.gossip_interval_ms.max(1));
 
         tracing::info!(
             fanout = self.config.gossip_fanout,
@@ -127,9 +133,14 @@ impl GossipEngine {
         // Allocate recv buffer outside the loop.
         let mut buf = vec![0u8; MAX_MSG_SIZE];
 
+        // One timer for the whole run: a sleep made in the select would start
+        // again at every datagram, and a busy peer would stop the cycle.
+        let mut tick = tokio::time::interval(interval);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
         loop {
             tokio::select! {
-                _ = tokio::time::sleep(interval) => {
+                _ = tick.tick() => {
                     if let Err(e) = Self::cycle_static(
                         &self.store,
                         &self.config,
@@ -262,13 +273,8 @@ impl GossipEngine {
                 }
 
                 // Check which fragments we don't have.
-                let mut wanted = Vec::new();
-                for digest in &digests {
-                    let id = crate::pu::FragmentId(*digest);
-                    if !store.contains(&id)? {
-                        wanted.push(*digest);
-                    }
-                }
+                let ids: Vec<FragmentId> = digests.iter().map(|d| FragmentId(*d)).collect();
+                let wanted: Vec<[u8; 32]> = store.missing(&ids)?.iter().map(|id| id.0).collect();
 
                 if !wanted.is_empty() {
                     tracing::debug!(
@@ -303,10 +309,23 @@ impl GossipEngine {
                 let mut fragments = Vec::new();
                 let mut total_bytes = 0usize;
 
-                for hash in &wanted {
-                    let id = crate::pu::FragmentId(*hash);
-                    if let Some(frag) = store.get(&id)? {
+                // Each hash once, and only what we hold: get() scans L3 for a miss.
+                let mut left: HashSet<FragmentId> = wanted.iter().map(|h| FragmentId(*h)).collect();
+                for id in store.missing(&left.iter().cloned().collect::<Vec<_>>())? {
+                    left.remove(&id);
+                }
+
+                for id in &left {
+                    if let Some(frag) = store.get(id)? {
                         let encoded = codec::encode_for_gossip(&frag)?;
+                        if encoded.len() > MAX_FRAGMENT_BATCH_BYTES {
+                            tracing::warn!(
+                                fragment_id = %id,
+                                bytes = encoded.len(),
+                                "fragment does not fit a datagram, not sent"
+                            );
+                            continue;
+                        }
                         total_bytes += encoded.len();
 
                         // Chunk: don't exceed max batch size.
@@ -391,8 +410,14 @@ impl GossipEngine {
                 for encoded in &fragments {
                     match codec::decode(encoded) {
                         Ok(mut frag) => {
-                            // Increment hop count.
                             frag.hop_count = frag.hop_count.saturating_add(1);
+                            // The rest describes this node, not the sender: a
+                            // future last_accessed would never leave L1.
+                            frag.first_seen = chrono::Utc::now();
+                            frag.last_accessed = frag.first_seen;
+                            frag.access_count = 0;
+                            frag.tier = Tier::Hot;
+                            frag.origin_peer = Some(from.to_string());
 
                             match store.ingest(frag) {
                                 Ok(true) => ingested += 1,
@@ -455,11 +480,9 @@ impl GossipEngine {
         transport: &Arc<UdpTransport>,
         #[cfg(feature = "pq")] local_identity: &Arc<Option<PeerIdentity>>,
     ) -> crate::ZhenResult<()> {
-        // 1. Get L1 fragment IDs.
+        // 1. Get L1 fragment IDs. With none there is still the ping: a new
+        // node has nothing to offer and must be heard of.
         let ids = store.l1_ids()?;
-        if ids.is_empty() {
-            return Ok(());
-        }
 
         // 2. Select random subset (up to gossip_fanout fragments).
         let mut rng = rand::rngs::StdRng::from_entropy();
@@ -500,7 +523,7 @@ impl GossipEngine {
         drop(peer_list); // release read lock before sending
 
         // 5. Send DigestBatch only to authenticated peers (or all, without PQ).
-        if !digest_targets.is_empty() {
+        if !digests.is_empty() && !digest_targets.is_empty() {
             let msg = GossipMessage::DigestBatch { digests };
 
             tracing::trace!(

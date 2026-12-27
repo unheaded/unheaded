@@ -16,11 +16,15 @@
 //! ```
 //!
 //! Reads require sequential scan. This is BY DESIGN.
-//! Fast lookup = index = root = burnable. Slow scan = pilgrimage = anti-fragile.
+//!
+//! A crash in an append leaves part of an entry at the end. `open` moves such
+//! a tail to `<archive>.torn-<offset>`, so that the next append starts on an
+//! entry boundary; a scan stops at one.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::pu::codec;
 use crate::pu::fragment::{Fragment, FragmentId, Tier};
@@ -29,6 +33,53 @@ use crate::{ZhenError, ZhenResult};
 /// Append-only archive for cold (Jing) fragments.
 pub struct Archive {
     path: PathBuf,
+    /// One append at a time.
+    append: Mutex<()>,
+}
+
+/// Largest entry: a longer length in the file is damage.
+const MAX_ENTRY_BYTES: usize = 64 * 1024 * 1024;
+
+/// The next entry's bytes; `None` at the end of the file or at a damaged tail.
+fn next_entry(reader: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
+    let mut len_buf = [0u8; 4];
+    match reader.read_exact(&mut len_buf) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let len = u32::from_le_bytes(len_buf) as usize;
+    if len > MAX_ENTRY_BYTES {
+        tracing::warn!(len, "Jing archive: entry length out of range, scan stops");
+        return Ok(None);
+    }
+    let mut entry = vec![0u8; len];
+    match reader.read_exact(&mut entry) {
+        Ok(()) => Ok(Some(entry)),
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+            tracing::warn!(len, "Jing archive: incomplete last entry, scan stops");
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Where the last whole entry ends.
+fn whole_entries_end(file: &mut File) -> io::Result<u64> {
+    let size = file.metadata()?.len();
+    let mut reader = BufReader::new(file);
+    let mut end = 0u64;
+    let mut len_buf = [0u8; 4];
+    while size - end >= 4 {
+        reader.read_exact(&mut len_buf)?;
+        let len = u32::from_le_bytes(len_buf) as u64;
+        if len > MAX_ENTRY_BYTES as u64 || len > size - end - 4 {
+            break;
+        }
+        reader.seek_relative(len as i64)?;
+        end += 4 + len;
+    }
+    Ok(end)
 }
 
 impl Archive {
@@ -40,14 +91,38 @@ impl Archive {
         }
 
         // Create file if it doesn't exist.
-        OpenOptions::new().create(true).append(true).open(path)?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .append(true)
+            .open(path)?;
+
+        let end = whole_entries_end(&mut file)?;
+        let size = file.metadata()?.len();
+        if end < size {
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".torn-{end}"));
+            file.seek(SeekFrom::Start(end))?;
+            let mut aside = File::create(&name)?;
+            io::copy(&mut file, &mut aside)?;
+            aside.sync_all()?;
+            file.set_len(end)?;
+            file.sync_all()?;
+            tracing::error!(
+                bytes = size - end,
+                moved_to = %Path::new(&name).display(),
+                "Jing archive ended in a damaged entry"
+            );
+        }
 
         Ok(Self {
             path: path.to_path_buf(),
+            append: Mutex::new(()),
         })
     }
 
-    /// Append a fragment to the archive. Marks it as Cold tier.
+    /// Append a fragment to the archive. Marks it as Cold tier. It is on disk
+    /// after [`Archive::sync`].
     pub fn append(&self, fragment: &mut Fragment) -> ZhenResult<()> {
         // ALL INPUTS HOSTILE.
         if !fragment.verify() {
@@ -58,14 +133,23 @@ impl Archive {
 
         fragment.tier = Tier::Cold;
         let encoded = codec::encode(fragment)?;
-        let len = encoded.len() as u32;
+        if encoded.len() > MAX_ENTRY_BYTES {
+            return Err(ZhenError::Serialization(format!(
+                "fragment of {} bytes is over the archive's entry limit",
+                encoded.len()
+            )));
+        }
+        let mut entry = (encoded.len() as u32).to_le_bytes().to_vec();
+        entry.extend_from_slice(&encoded);
 
-        let file = OpenOptions::new().append(true).open(&self.path)?;
-        let mut writer = BufWriter::new(file);
-
-        writer.write_all(&len.to_le_bytes())?;
-        writer.write_all(&encoded)?;
-        writer.flush()?;
+        let _one = self.append.lock().unwrap_or_else(|e| e.into_inner());
+        let mut file = OpenOptions::new().append(true).open(&self.path)?;
+        let start = file.metadata()?.len();
+        if let Err(e) = file.write_all(&entry) {
+            // A full disk: take the part back, or it hides every later entry.
+            file.set_len(start)?;
+            return Err(e.into());
+        }
 
         tracing::trace!(
             fragment_id = %fragment.id,
@@ -73,6 +157,12 @@ impl Archive {
             "fragment archived to Jing"
         );
 
+        Ok(())
+    }
+
+    /// Put every append so far on disk.
+    pub fn sync(&self) -> ZhenResult<()> {
+        File::open(&self.path)?.sync_all()?;
         Ok(())
     }
 
@@ -88,30 +178,8 @@ impl Archive {
         };
 
         let mut reader = BufReader::new(file);
-        let mut len_buf = [0u8; 4];
-
-        loop {
-            // Read entry length.
-            match reader.read_exact(&mut len_buf) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
-                Err(e) => return Err(e.into()),
-            }
-
-            let len = u32::from_le_bytes(len_buf) as usize;
-
-            // Guard against absurdly large entries (corrupt file).
-            if len > 64 * 1024 * 1024 {
-                return Err(ZhenError::Serialization(
-                    "archive entry exceeds 64MB — possible corruption".into(),
-                ));
-            }
-
-            let mut entry_buf = vec![0u8; len];
-            reader.read_exact(&mut entry_buf)?;
-
-            // Decode and check ID without full verification (performance).
-            // Full verify happens on return.
+        while let Some(entry_buf) = next_entry(&mut reader)? {
+            // decode verifies the hash.
             match codec::decode(&entry_buf) {
                 Ok(frag) if frag.id == *target => {
                     tracing::debug!(
@@ -141,24 +209,9 @@ impl Archive {
         };
 
         let mut reader = BufReader::new(file);
-        let mut len_buf = [0u8; 4];
         let mut ids = Vec::new();
 
-        loop {
-            match reader.read_exact(&mut len_buf) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
-                Err(e) => return Err(e.into()),
-            }
-
-            let len = u32::from_le_bytes(len_buf) as usize;
-            if len > 64 * 1024 * 1024 {
-                break; // corrupt — stop scanning
-            }
-
-            let mut entry_buf = vec![0u8; len];
-            reader.read_exact(&mut entry_buf)?;
-
+        while let Some(entry_buf) = next_entry(&mut reader)? {
             if let Ok(frag) = codec::decode(&entry_buf) {
                 ids.push(frag.id);
             }
@@ -236,6 +289,35 @@ mod tests {
         let ids = archive.scan_ids().unwrap();
         assert!(ids.is_empty());
         assert_eq!(archive.size_bytes().unwrap(), 0);
+    }
+
+    // A crash in an append: every length of the last entry that can be left.
+    #[test]
+    fn a_torn_tail_hides_nothing_before_or_after_it() {
+        let (archive, tmp) = test_archive();
+        let path = tmp.path().join("jing.archive");
+        let mut first = Fragment::new(b"first".to_vec(), vec![], None);
+        let mut torn = Fragment::new(b"torn".to_vec(), vec![], None);
+        archive.append(&mut first).unwrap();
+        let whole = archive.size_bytes().unwrap();
+        archive.append(&mut torn).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+
+        for cut in whole as usize + 1..bytes.len() {
+            std::fs::write(&path, &bytes[..cut]).unwrap();
+            // A scan by a process that has it open.
+            assert_eq!(archive.scan_ids().unwrap(), [first.id.clone()], "{cut}");
+            assert!(archive.pilgrimage(&torn.id).unwrap().is_none(), "{cut}");
+
+            let again = Archive::open(&path).unwrap();
+            assert_eq!(again.size_bytes().unwrap(), whole, "{cut}");
+            let aside = tmp.path().join(format!("jing.archive.torn-{whole}"));
+            assert_eq!(std::fs::read(aside).unwrap(), &bytes[whole as usize..cut]);
+            let mut next = Fragment::new(b"next".to_vec(), vec![], None);
+            again.append(&mut next).unwrap();
+            assert!(again.pilgrimage(&first.id).unwrap().is_some(), "{cut}");
+            assert!(again.pilgrimage(&next.id).unwrap().is_some(), "{cut}");
+        }
     }
 
     #[test]

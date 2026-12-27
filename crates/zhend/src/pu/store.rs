@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! # Tiered Store — Geological Memory
 //!
-//! L1 (Hot)  — In-memory HashMap, mmap-backed. Sub-millisecond.
+//! L1 (Hot)  — In-memory HashMap; on disk only in the snapshot that a clean
+//!              stop writes. A crash loses what is in L1 alone.
 //! L2 (Warm) — sled embedded KV. Single-digit milliseconds.
 //! L3 (Cold) — Append-only archive files. Seconds to minutes (Jing).
 //!
@@ -9,6 +10,7 @@
 //! Any access resets to Hot. Fragments NEVER die.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -19,8 +21,7 @@ use crate::{ZhenError, ZhenResult};
 
 /// The three-tier storage engine for Zhen fragments.
 pub struct TieredStore {
-    /// L1 — hot fragments in memory. Fast. Volatile between restarts
-    /// unless backed by mmap (future optimization).
+    /// L1 — hot fragments in memory.
     l1: RwLock<HashMap<FragmentId, Fragment>>,
 
     /// L2 — warm fragments in sled. Persistent. Crash-safe.
@@ -60,7 +61,10 @@ impl TieredStore {
                 tracing::info!(restored = n, "L1 snapshot restored from disk");
             }
             Err(e) => {
-                tracing::warn!(error = %e, "L1 snapshot restore failed — starting with empty L1");
+                // Aside, or the next snapshot replaces it.
+                let kept = store.snapshot_path.with_extension("bin.corrupt");
+                std::fs::rename(&store.snapshot_path, &kept)?;
+                tracing::error!(error = %e, kept = %kept.display(), "L1 snapshot unreadable — starting with empty L1");
             }
         }
 
@@ -119,8 +123,8 @@ impl TieredStore {
                 .map_err(|e| ZhenError::Storage(sled::Error::Unsupported(e.to_string())))?;
             l1.insert(id.clone(), frag.clone());
 
-            // Remove from L2 (it's hot now).
-            self.l2.remove(id.0)?;
+            // L2 keeps its copy: L1 is lost in a crash. The next sediment
+            // overwrites it.
 
             return Ok(Some(frag));
         }
@@ -169,10 +173,30 @@ impl TieredStore {
         Ok(false)
     }
 
+    /// Which of `ids` no tier holds, each once, in one scan of L3 at most.
+    /// For lists a peer chooses.
+    pub fn missing(&self, ids: &[FragmentId]) -> ZhenResult<Vec<FragmentId>> {
+        let mut seen = std::collections::HashSet::new();
+        let mut absent = Vec::new();
+        for id in ids {
+            if !seen.insert(id) {
+                continue;
+            }
+            if !self.l1_holds(id)? && !self.l2.contains_key(id.0)? {
+                absent.push(id.clone());
+            }
+        }
+        if !absent.is_empty() {
+            let cold: std::collections::HashSet<_> = self.l3.scan_ids()?.into_iter().collect();
+            absent.retain(|id| !cold.contains(id));
+        }
+        Ok(absent)
+    }
+
     /// Migrate cold fragments from L1 → L2 based on last_accessed threshold.
     pub fn sediment(&self, l1_to_l2_secs: u64) -> ZhenResult<u64> {
         let now = chrono::Utc::now();
-        let threshold = chrono::Duration::seconds(l1_to_l2_secs as i64);
+        let threshold = std::time::Duration::from_secs(l1_to_l2_secs);
         let mut migrated = 0u64;
 
         let mut to_migrate = Vec::new();
@@ -185,7 +209,7 @@ impl TieredStore {
                 .map_err(|e| ZhenError::Storage(sled::Error::Unsupported(e.to_string())))?;
             for (id, frag) in l1.iter() {
                 if let Ok(age) = now.signed_duration_since(frag.last_accessed).to_std() {
-                    if age > threshold.to_std().unwrap_or_default() {
+                    if age > threshold {
                         to_migrate.push(id.clone());
                     }
                 }
@@ -198,10 +222,11 @@ impl TieredStore {
             .write()
             .map_err(|e| ZhenError::Storage(sled::Error::Unsupported(e.to_string())))?;
         for id in to_migrate {
-            if let Some(mut frag) = l1.remove(&id) {
-                frag.tier = Tier::Warm;
-                let encoded = codec::encode(&frag)?;
-                self.l2.insert(id.0, encoded)?;
+            if let Some(frag) = l1.get(&id) {
+                let mut warm = frag.clone();
+                warm.tier = Tier::Warm;
+                self.l2.insert(id.0, codec::encode(&warm)?)?;
+                l1.remove(&id);
                 migrated += 1;
             }
         }
@@ -283,17 +308,18 @@ impl TieredStore {
     /// from L2 to avoid duplication across tiers.
     pub fn deep_sediment(&self, l2_to_l3_secs: u64) -> ZhenResult<u64> {
         let now = chrono::Utc::now();
-        let threshold = chrono::Duration::seconds(l2_to_l3_secs as i64);
-        let mut migrated = 0u64;
+        let threshold = std::time::Duration::from_secs(l2_to_l3_secs);
 
         // Scan L2 for candidates.
         let mut to_archive = Vec::new();
         for entry in self.l2.iter() {
             let (key, value) = entry?;
             match codec::decode(&value) {
+                // In use: L2 holds an older copy.
+                Ok(frag) if self.l1_holds(&frag.id)? => {}
                 Ok(frag) => {
                     if let Ok(age) = now.signed_duration_since(frag.last_accessed).to_std() {
-                        if age > threshold.to_std().unwrap_or_default() {
+                        if age > threshold {
                             to_archive.push((key, frag));
                         }
                     }
@@ -304,19 +330,30 @@ impl TieredStore {
             }
         }
 
-        // Archive to L3 and remove from L2.
-        for (key, mut frag) in to_archive {
-            self.l3.append(&mut frag)?;
-            self.l2.remove(key)?;
-            migrated += 1;
+        // On disk in L3 before anything leaves L2.
+        let migrated = to_archive.len() as u64;
+        for (_, frag) in &mut to_archive {
+            self.l3.append(frag)?;
         }
 
         if migrated > 0 {
+            self.l3.sync()?;
+            for (key, _) in &to_archive {
+                self.l2.remove(key)?;
+            }
             self.l2.flush()?;
             tracing::info!(migrated, "deep sedimentation cycle complete: L2 → L3");
         }
 
         Ok(migrated)
+    }
+
+    fn l1_holds(&self, id: &FragmentId) -> ZhenResult<bool> {
+        Ok(self
+            .l1
+            .read()
+            .map_err(|e| ZhenError::Storage(sled::Error::Unsupported(e.to_string())))?
+            .contains_key(id))
     }
 
     /// Snapshot L1 to disk. Call on graceful shutdown to persist hot fragments.
@@ -334,10 +371,15 @@ impl TieredStore {
         let encoded = bincode::serde::encode_to_vec(&fragments, bincode::config::standard())
             .map_err(|e| ZhenError::Serialization(e.to_string()))?;
 
-        // Write atomically: write to tmp, then rename.
+        // Write to tmp, on disk, then rename.
         let tmp_path = self.snapshot_path.with_extension("bin.tmp");
-        std::fs::write(&tmp_path, &encoded)?;
+        let mut tmp = std::fs::File::create(&tmp_path)?;
+        tmp.write_all(&encoded)?;
+        tmp.sync_all()?;
         std::fs::rename(&tmp_path, &self.snapshot_path)?;
+        if let Some(dir) = self.snapshot_path.parent() {
+            std::fs::File::open(dir)?.sync_all()?;
+        }
 
         tracing::info!(fragments = count, "L1 snapshot written to disk");
         Ok(count)
@@ -374,13 +416,13 @@ impl TieredStore {
             }
         }
 
-        // Remove snapshot after successful restore (avoid stale data on next restart).
-        let _ = std::fs::remove_file(&self.snapshot_path);
+        // The file stays until the next snapshot replaces it: after a crash it
+        // is the only copy of these fragments, and an old copy is a duplicate.
 
         Ok(restored)
     }
 
-    /// L2 fragment count (warm/sled).
+    /// L2 fragment count (warm/sled). A promoted fragment counts here and in L1.
     pub fn l2_count(&self) -> usize {
         self.l2.len()
     }
@@ -568,6 +610,89 @@ mod tests {
             let frag = store.get(&id).unwrap().expect("fragment survives restart");
             assert_eq!(frag.payload, b"survive restart");
         }
+    }
+
+    // A crash is a store dropped without a snapshot.
+    #[test]
+    fn reading_a_warm_fragment_does_not_make_it_volatile() {
+        let tmp = TempDir::new().unwrap();
+        let id = FragmentId::from_payload(b"durable");
+        {
+            let store = TieredStore::open(tmp.path()).unwrap();
+            store
+                .ingest(Fragment::new(b"durable".to_vec(), vec![], None))
+                .unwrap();
+            store.sediment(0).unwrap();
+            store.get(&id).unwrap().expect("in L2");
+            // In use, so not archived under the reader.
+            assert_eq!(store.deep_sediment(0).unwrap(), 0);
+        }
+        let store = TieredStore::open(tmp.path()).unwrap();
+        assert!(store.get(&id).unwrap().is_some(), "lost by a read");
+    }
+
+    #[test]
+    fn a_crash_after_a_restore_keeps_the_snapshot() {
+        let tmp = TempDir::new().unwrap();
+        let id = FragmentId::from_payload(b"twice");
+        {
+            let store = TieredStore::open(tmp.path()).unwrap();
+            store
+                .ingest(Fragment::new(b"twice".to_vec(), vec![], None))
+                .unwrap();
+            store.snapshot().unwrap();
+        }
+        drop(TieredStore::open(tmp.path()).unwrap());
+        let store = TieredStore::open(tmp.path()).unwrap();
+        assert!(store.get(&id).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_unreadable_snapshot_is_kept_aside() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("l1_snapshot.bin"), [0xFF; 9]).unwrap();
+        let store = TieredStore::open(tmp.path()).unwrap();
+        store.snapshot().unwrap();
+        assert_eq!(
+            std::fs::read(tmp.path().join("l1_snapshot.bin.corrupt")).unwrap(),
+            [0xFF; 9]
+        );
+    }
+
+    #[test]
+    fn missing_answers_each_absent_id_once_across_tiers() {
+        let (store, _tmp) = test_store();
+        for p in [b"cold", b"warm", b"hot!"] {
+            store
+                .ingest(Fragment::new(p.to_vec(), vec![], None))
+                .unwrap();
+            if p != b"hot!" {
+                store.sediment(0).unwrap();
+            }
+            if p == b"cold" {
+                store.deep_sediment(0).unwrap();
+            }
+        }
+        let id = |p: &[u8]| FragmentId::from_payload(p);
+        let ask = [
+            id(b"cold"),
+            id(b"new"),
+            id(b"warm"),
+            id(b"hot!"),
+            id(b"new"),
+        ];
+        assert_eq!(store.missing(&ask).unwrap(), [id(b"new")]);
+    }
+
+    #[test]
+    fn a_huge_threshold_means_never() {
+        let (store, _tmp) = test_store();
+        store
+            .ingest(Fragment::new(b"kept".to_vec(), vec![], None))
+            .unwrap();
+        assert_eq!(store.sediment(u64::MAX).unwrap(), 0);
+        assert_eq!(store.sediment(u64::MAX / 2).unwrap(), 0);
+        assert_eq!(store.deep_sediment(u64::MAX / 2).unwrap(), 0);
     }
 
     #[test]

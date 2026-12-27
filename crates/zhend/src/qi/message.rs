@@ -2,7 +2,7 @@
 //! Gossip protocol messages exchanged between zhend peers.
 //!
 //! All messages are bincode-serialized for compact wire representation.
-//! ALL INPUTS HOSTILE — every deserialized message is validated before use.
+//! ALL INPUTS HOSTILE — decode bounds the size, `gossip` checks the contents.
 
 use super::transport::MAX_MSG_SIZE;
 use crate::{ZhenError, ZhenResult};
