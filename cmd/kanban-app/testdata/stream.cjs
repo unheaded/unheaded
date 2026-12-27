@@ -15,7 +15,7 @@ let timers = new Map(), ids = 0, now = 0;
 const win = {};
 const ctx = vm.createContext({
     window: win, URL, document: { baseURI: 'https://board.test/' }, console: { log() {}, warn() {}, error() {} },
-    setTimeout: (f, ms) => { timers.set(++ids, { f, at: now + (ms || 0) }); return ids; },
+    setTimeout: (f, ms) => { timers.set(++ids, { f, ms, at: now + (ms || 0) }); return ids; },
     clearTimeout: id => timers.delete(id), setInterval: () => 0, clearInterval() {},
     WebSocket: class { static OPEN = 1; static CONNECTING = 0; constructor(url) { this.url = url; this.readyState = 0; sockets.push(this); } close() { this.readyState = 3; } },
     EventSource: class { static CONNECTING = 0; static OPEN = 1; static CLOSED = 2; constructor() { this.readyState = 0; streams.push(this); } addEventListener() {} close() { this.readyState = 2; } }
@@ -52,6 +52,9 @@ const stream = async (state, event) => { const s = streams.at(-1); s.readyState 
         await advance(30e3);
         assert.ok(sockets.length - opened <= 1, `${sockets.length - opened} tries at once`);
         if (sockets.length > opened) { await noSocket(); await stream(2, 'onerror'); }
+        // 5 s and 10 s are the two connection timeouts; the rest is a try.
+        const waiting = [...timers.values()].filter(t => t.ms !== 5000 && t.ms !== 10000).length;
+        assert.ok(waiting <= 1, `${waiting} tries waiting`);
     }
     assert.notEqual(client.getState(), 'error', 'gave up');
     const opened = sockets.length;

@@ -93,7 +93,6 @@
         }
 
         draw(ctx) {
-            const color = this.isGold ? CONFIG.colors.particle : CONFIG.colors.particleSecondary;
 
             // Draw glow
             ctx.beginPath();
