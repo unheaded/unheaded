@@ -112,6 +112,8 @@ func (t *pendingTable) take(id string, kind pendingKind, client string, now time
 type sessionFactors struct {
 	amr      []string
 	authTime string
+	since    time.Time // when this session logged in
+	ends     time.Time // when it runs out unless used again, as last seen
 }
 
 // authTimeOf is the login time of a session's identity, 0 when unknown.
@@ -126,7 +128,8 @@ func authTimeOf(id *auth.Identity) int64 {
 // factorTable holds each server-side session's factors: the Well's session
 // row has no column for them and this plan adds none. A restart forgets
 // them, and the session then reads as password-only with no login time,
-// which is the side that fails closed.
+// which is the side that fails closed. At its bound the ended sessions go
+// first, then the one that logged in longest ago.
 type factorTable struct {
 	mu sync.Mutex
 	m  map[string]sessionFactors
@@ -138,16 +141,52 @@ func (f *factorTable) set(key string, v sessionFactors) {
 	if f.m == nil {
 		f.m = map[string]sessionFactors{}
 	}
-	if len(f.m) >= maxLimiterKeys {
-		f.m = map[string]sessionFactors{} // bounded: drop all rather than grow
+	if _, held := f.m[key]; !held && len(f.m) >= maxLimiterKeys {
+		f.evictLocked(v.since)
+		for len(f.m) >= maxLimiterKeys {
+			oldest := ""
+			for k, e := range f.m {
+				if oldest == "" || e.since.Before(f.m[oldest].since) {
+					oldest = k
+				}
+			}
+			delete(f.m, oldest)
+		}
 	}
 	f.m[key] = v
 }
 
-func (f *factorTable) get(key string) sessionFactors {
+// get returns a live session's factors and notes when it now ends.
+func (f *factorTable) get(key string, ends time.Time) sessionFactors {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.m[key]
+	v, ok := f.m[key]
+	if ok && ends.After(v.ends) {
+		v.ends = ends
+		f.m[key] = v
+	}
+	return v
+}
+
+// drop forgets a session that has ended.
+func (f *factorTable) drop(key string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.m, key)
+}
+
+func (f *factorTable) evict(now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.evictLocked(now)
+}
+
+func (f *factorTable) evictLocked(now time.Time) {
+	for k, v := range f.m {
+		if !now.Before(v.ends) {
+			delete(f.m, k)
+		}
+	}
 }
 
 func (b *BFF) pendingCookieName() string { return b.cfg.CookieName + "-mfa" }
@@ -514,4 +553,6 @@ func (b *BFF) relayRefusal(w http.ResponseWriter, client, user string, status in
 }
 
 // sessionAMR is a server-side session's factors.
-func (b *BFF) sessionAMR(s sessions.Session) []string { return b.factors.get(s.KeyHash).amr }
+func (b *BFF) sessionAMR(s sessions.Session) []string {
+	return b.factors.get(s.KeyHash, s.ExpiresAt).amr
+}

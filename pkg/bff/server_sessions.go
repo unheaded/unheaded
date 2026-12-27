@@ -429,6 +429,8 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 		old := storeKey(c.Value)
 		if err := b.sess.store.Revoke(ctx, old, now, sessions.ByLogin); err != nil {
 			b.logStoreError(err, "cannot end the session presented at login")
+		} else {
+			b.factors.drop(old)
 		}
 		b.sess.known.drop(old)
 	}
@@ -466,7 +468,7 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 		return
 	}
 	b.sess.known.add(s.KeyHash, now)
-	b.factors.set(s.KeyHash, sessionFactors{amr: splitAMR(id.Extra["amr"]), authTime: id.Extra["auth_time"]})
+	b.factors.set(s.KeyHash, sessionFactors{amr: splitAMR(id.Extra["amr"]), authTime: id.Extra["auth_time"], since: now, ends: s.ExpiresAt})
 	// No Max-Age and no Expires: the server ends the session, and the
 	// browser is not asked to keep the id past its own session.
 	b.setSessionCookie(w, sid, 0)
@@ -514,6 +516,7 @@ func (b *BFF) serverSession(r *http.Request) (sessions.Session, error) {
 	}
 	if !ok {
 		b.sess.known.drop(key)
+		b.factors.drop(key)
 		b.chargeMiss(client)
 		return none("no session")
 	}
@@ -528,6 +531,7 @@ func (b *BFF) serverSession(r *http.Request) (sessions.Session, error) {
 	}
 	ended := func() (sessions.Session, error) {
 		b.sess.known.drop(key)
+		b.factors.drop(key)
 		b.chargeMiss(client)
 		return none("session ended")
 	}
@@ -573,7 +577,7 @@ func (b *BFF) authenticateServerSide(r *http.Request) (*auth.Identity, sessions.
 		return nil, sessions.Session{}, err
 	}
 	extra := map[string]string{"auth_method": "session"}
-	f := b.factors.get(s.KeyHash)
+	f := b.factors.get(s.KeyHash, s.ExpiresAt)
 	if len(f.amr) > 0 {
 		extra["amr"] = strings.Join(f.amr, ",")
 	}
@@ -603,6 +607,7 @@ func (b *BFF) logoutServerSide(r *http.Request) error {
 		return err
 	}
 	b.sess.known.drop(key)
+	b.factors.drop(key)
 	log.Info().Str("service", b.cfg.ServiceName).Str("session", key[:16]).Msg("bff: logout")
 	return nil
 }
@@ -611,6 +616,7 @@ func (b *BFF) logoutServerSide(r *http.Request) error {
 // retention ago, at most sweepBatch a call.
 func (b *BFF) sweepServerSide(ctx context.Context) int {
 	b.sess.known.evict(b.now())
+	b.factors.evict(b.now())
 	n, err := b.sess.store.Sweep(ctx, b.now().Add(-b.sess.retention), sweepBatch)
 	if err != nil {
 		if !errors.Is(err, sessions.ErrUnavailable) {

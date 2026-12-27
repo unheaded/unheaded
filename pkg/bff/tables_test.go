@@ -6,9 +6,12 @@ package bff
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/bff/sessions"
 )
 
@@ -138,13 +141,33 @@ func TestPendingAndLoginStates_Bound(t *testing.T) {
 	}
 }
 
-func TestFactorTable_Bound(t *testing.T) {
+// Dropping a live session's factors turns a key login into a password one, so
+// at its bound the table lets go of ended sessions first, then of the oldest.
+func TestFactorTable_AtItsBoundTheEndedGoFirstThenTheOldest(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
 	var f factorTable
-	for i := range maxLimiterKeys + 1 {
-		f.set(fmt.Sprint(i), sessionFactors{amr: []string{"pwd"}})
+	add := func(k string, since, ends time.Time) {
+		f.set(k, sessionFactors{amr: []string{"pwd", "hwk"}, since: since, ends: ends})
 	}
-	if len(f.m) > maxLimiterKeys {
-		t.Fatalf("%d held, bound %d", len(f.m), maxLimiterKeys)
+	held := func(k string) bool { return f.get(k, time.Time{}).amr != nil }
+	for i := range maxLimiterKeys - 2 {
+		add(fmt.Sprint(i), now.Add(time.Duration(i)*time.Millisecond), now.Add(time.Hour))
+	}
+	add("ended", now.Add(time.Minute), now.Add(2*time.Minute))
+	add("used", now.Add(time.Minute), now.Add(2*time.Minute))
+	f.get("used", now.Add(time.Hour)) // used since: it ends later
+	now = now.Add(2 * time.Minute)
+	add("new", now, now.Add(time.Hour))
+	if held("ended") || !held("0") || !held("used") || !held("new") || len(f.m) != maxLimiterKeys {
+		t.Fatalf("a full table with one ended session: ended %v, oldest %v, used %v, new %v, %d held", held("ended"), held("0"), held("used"), held("new"), len(f.m))
+	}
+	add("new", now, now.Add(time.Hour)) // held already: nobody has to go
+	if !held("0") {
+		t.Fatal("the oldest went for a session that has its place")
+	}
+	add("newer", now, now.Add(time.Hour))
+	if held("0") || !held("1") || !held("newer") || len(f.m) != maxLimiterKeys {
+		t.Fatalf("a full table of live sessions: oldest %v, next %v, new %v, %d held", held("0"), held("1"), held("newer"), len(f.m))
 	}
 }
 
@@ -162,10 +185,15 @@ func TestServerSessions_EvictForgetsAndCloseClosesWhatItOpened(t *testing.T) {
 	b := tableBFF(c)
 	st := &closing{}
 	b.sess = &serverSessions{store: st, known: &knownSessions{m: map[string]time.Time{"k": c.t}, ttl: time.Minute}}
+	b.factors.set("ended", sessionFactors{ends: c.t.Add(time.Minute)})
+	b.factors.set("live", sessionFactors{ends: c.t.Add(time.Hour)})
 	c.t = c.t.Add(time.Minute)
 	b.Evict(context.Background())
 	if len(b.sess.known.m) != 0 {
 		t.Error("Evict kept a session id past its time")
+	}
+	if _, live := b.factors.m["live"]; !live || len(b.factors.m) != 1 {
+		t.Errorf("Evict: live session's factors held %v, %d held", live, len(b.factors.m))
 	}
 	b.sess.close()
 	if st.closed != 0 {
@@ -174,5 +202,60 @@ func TestServerSessions_EvictForgetsAndCloseClosesWhatItOpened(t *testing.T) {
 	b.sess.owned = true
 	if b.sess.close(); st.closed != 1 {
 		t.Error("a store it opened was not closed")
+	}
+}
+
+// A session that ends leaves no factors behind, however it ended.
+func TestServerSessions_AnEndedSessionsFactorsGo(t *testing.T) {
+	for _, end := range []string{"logout", "revoked", "swept", "idle", "login again"} {
+		c := &ticking{time.Unix(1_800_000_000, 0)}
+		b := tableBFF(c)
+		mem := sessions.NewMem()
+		b.sess = &serverSessions{store: mem.Front("tyrin"), known: &knownSessions{m: map[string]time.Time{}, ttl: time.Minute},
+			idle: time.Hour, maxAge: 2 * time.Hour, touchEvery: time.Minute, maxLive: 10, maxPerUser: 10, missBudget: 10}
+		b.cfg.CookieName = "s"
+		login := func(ck *http.Cookie) *http.Cookie {
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			if ck != nil {
+				r.AddCookie(ck)
+			}
+			rec := httptest.NewRecorder()
+			b.loginServerSide(rec, r, &auth.Identity{Subject: "u", Extra: map[string]string{"amr": "pwd,hwk"}}, "a", false)
+			if rec.Code != http.StatusOK || len(rec.Result().Cookies()) != 1 {
+				t.Fatalf("login: %d %s", rec.Code, rec.Body)
+			}
+			return rec.Result().Cookies()[0]
+		}
+		ck := login(nil)
+		key := storeKey(ck.Value)
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.AddCookie(ck)
+		if id, _, err := b.authenticateServerSide(r); err != nil || id.Extra["amr"] != "pwd,hwk" {
+			t.Fatalf("the live session: %v, %v", id, err)
+		}
+		switch end {
+		case "logout":
+			if err := b.logoutServerSide(r); err != nil {
+				t.Fatal(err)
+			}
+		case "login again":
+			login(ck)
+		case "revoked":
+			if _, err := mem.Revoke(t.Context(), key, c.t, sessions.CLIActor("t")); err != nil {
+				t.Fatal(err)
+			}
+		case "swept":
+			b.sess.store = sessions.NewMem().Front("tyrin")
+		case "idle":
+			c.t = c.t.Add(time.Hour)
+		}
+		if end != "logout" && end != "login again" {
+			if _, _, err := b.authenticateServerSide(r); err == nil {
+				t.Fatalf("%s: still a session", end)
+			}
+		}
+		if _, held := b.factors.m[key]; held {
+			t.Errorf("%s: the ended session's factors are held", end)
+		}
 	}
 }
