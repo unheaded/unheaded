@@ -6,22 +6,23 @@
 //!
 //! ## What this crate IS
 //!
-//! A Rust workspace shim that locates the pre-built `upc-bootstub.mbc`
-//! artifact (compiled from `src/start.c` via the same RV32I → MBC translator
-//! pipeline xv6 uses). cmd/upc-bootctl will consume this path the same way
-//! it consumes `xv6-mbc::image_path()` today.
+//! The addresses of the boot stub, as constants, beside its C source
+//! (`src/start.c`, translated with the RV32I → MBC pipeline xv6 uses). No
+//! program links this crate: `cmd/upc-bootctl` has its own copy in
+//! `geometry.rs` (`BOOTSTUB_ROM_BASE`, `BOOTSTUB_KERNEL_ROM_BASE`).
 //!
 //! ## What this crate IS NOT
 //!
 //! Not a Rust implementation of the boot stub. The boot stub itself is C
 //! (start.c), translated to MBC bytecode at build time, run inside the
-//! eBPF UPC interpreter at boot. This crate is the workspace-integration
-//! layer; the actual logic lives in the C source under `src/`.
+//! eBPF UPC interpreter at boot. The logic lives in the C source under `src/`.
 //!
 //! ## Phase 2 contract
 //!
-//! When `cmd/upc-bootctl boot --kernel uclinux.mbc --initramfs rootfs.cpio.gz`
-//! runs, the loader:
+//! The design. `upc-bootctl boot --bootstub` does steps 1 to 3 and 6 today: it
+//! starts the CPU at 0, not at the stub, and loads no initramfs.
+//!
+//! The loader:
 //!
 //! 1. Writes BootParamsV2 at byte 0x0100 (per UPC_BOOT_PROTOCOL_V2.md).
 //! 2. Loads `upc-bootstub.mbc` into ROM_MAP starting at byte 0x10000
@@ -122,9 +123,8 @@ mod tests {
     #[allow(clippy::assertions_on_constants)] // layout guard — see note above
     #[test]
     fn initramfs_addr_does_not_collide_with_rom() {
-        // ROM_MAP is 64 KB max addressable as bytes (16384 word slots).
-        // Initramfs must live in RAM_MAP, not ROM_MAP.
-        assert!(INITRAMFS_LOAD_ADDR > 0x0010_0000); // RAM_MAP base per Wotan model
+        // Images are linked below 0x100000 (kernel-mbc.ld: RAM starts there).
+        assert!(INITRAMFS_LOAD_ADDR > 0x0010_0000);
     }
 
     #[test]
