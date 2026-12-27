@@ -382,7 +382,7 @@ func (b *BFF) loginMFA(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", retry)
 		}
 		log.Warn().Str("service", b.cfg.ServiceName).Str("source", p.client).Int("status", status).Msg("bff: security key step refused")
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		refuseKeyStep(w, reply)
 		return
 	}
 	b.failures.success(p.client, p.user)
@@ -467,7 +467,7 @@ func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		refuseKeyStep(w, reply)
 		return
 	}
 	// The names went to the page with the touch it has just made.
@@ -533,6 +533,17 @@ func (b *BFF) refundUnanswered(p pending, reply issuerReply) {
 	if reply.unanswered {
 		b.failures.refund(p.client, p.user)
 	}
+}
+
+// refuseKeyStep answers a key step that did not succeed. A 5xx of the issuer,
+// or no answer from it, is said as the password step says it: the key was
+// not at fault.
+func refuseKeyStep(w http.ResponseWriter, reply issuerReply) {
+	if reply.unanswered {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "issuer_unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
 }
 
 // relayRefusal answers a refused issuer call, keeping or refunding the

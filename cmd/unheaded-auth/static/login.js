@@ -115,7 +115,8 @@
           window.location.assign(body.redirect);
           return;
         }
-        say('The key was not accepted. Go back to the application and sign in again.');
+        say(resp.status >= 500 ? 'The sign-in service is unavailable. Go back to the application and sign in again later.' :
+          'The key was not accepted. Go back to the application and sign in again.');
       });
     }).catch(function () {
       if (!sent) {

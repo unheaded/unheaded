@@ -72,3 +72,12 @@ func TestAuthJSEnded(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// TestAuthJSUnavailable runs testdata/authjs_unavailable.cjs under node: a
+// key step the issuer could not answer is not shown as a key it refused.
+func TestAuthJSUnavailable(t *testing.T) {
+	node := needNode(t)
+	if out, err := exec.Command(node, "testdata/authjs_unavailable.cjs", "static/auth.js").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
