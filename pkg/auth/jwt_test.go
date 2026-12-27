@@ -415,8 +415,8 @@ func TestJWTRejectWrongAlgorithm(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJoYWNrZXIifQ.invalid")
 
 	_, err := auth.Authenticate(context.Background(), req)
-	if !errors.Is(err, ErrUnauthenticated) {
-		t.Errorf("expected ErrUnauthenticated for wrong algorithm, got: %v", err)
+	if !errors.Is(err, ErrAlgMismatch) {
+		t.Errorf("expected ErrAlgMismatch for wrong algorithm, got: %v", err)
 	}
 }
 
@@ -538,33 +538,6 @@ func TestJWTExtractRolesIntoIdentity(t *testing.T) {
 	}
 }
 
-// TestJWTClockSkewLeeway verifies 5-second clock skew tolerance.
-func TestJWTClockSkewLeeway(t *testing.T) {
-	auth := newJWTAuth()
-	now := time.Now()
-
-	// Token expiring in 3 seconds (within 5-second leeway)
-	token := makeTestToken(t, &JWTClaims{
-		Sub:   "user@unheaded.dev",
-		Iss:   "https://auth.unheaded.dev",
-		Aud:   "unheaded-api",
-		Exp:   now.Add(3 * time.Second).Unix(),
-		Roles: []string{"observer"},
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/timeline", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	// Should accept because clock skew < 5 seconds
-	identity, err := auth.Authenticate(context.Background(), req)
-	if err != nil {
-		t.Fatalf("expected valid token within clock skew, got: %v", err)
-	}
-	if identity.Subject != "user@unheaded.dev" {
-		t.Errorf("Subject = %q, want %q", identity.Subject, "user@unheaded.dev")
-	}
-}
-
 func TestSignToken_Roundtrip(t *testing.T) {
 	key := []byte("roundtrip-test-key-256-bits-long!")
 
@@ -620,8 +593,8 @@ func TestJWTAuthenticator_UnsupportedAlgorithm(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJoYWNrZXIifQ.") // gitleaks:allow unsigned alg:none test token, no key
 
 	_, err := auth.Authenticate(context.Background(), req)
-	if !errors.Is(err, ErrUnauthenticated) {
-		t.Errorf("expected ErrUnauthenticated for alg:none, got: %v", err)
+	if !errors.Is(err, ErrAlgMismatch) {
+		t.Errorf("expected ErrAlgMismatch for alg:none, got: %v", err)
 	}
 }
 

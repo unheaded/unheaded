@@ -31,9 +31,8 @@ func productionTopicService() *TopicService {
 }
 
 // ADR-043 hard condition #2 says config.* publishes require a valid ML-DSA-65
-// signature. PublishTopic only verifies when s.topicVerifier != nil, and the
-// production constructor never sets it — so on the shipping path any non-empty
-// signature and public key are accepted without being checked.
+// signature. The production constructor once set no verifier, and any
+// non-empty signature and public key were accepted without being checked.
 func TestPublishTopic_ConfigTopicSignatureIsActuallyVerified(t *testing.T) {
 	svc := productionTopicService()
 

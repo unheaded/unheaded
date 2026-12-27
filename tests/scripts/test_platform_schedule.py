@@ -59,6 +59,7 @@ def no_temp_left(fx):
 
 
 def test_success(env):
+    before = int(time.time())
     r = run(env)
     assert r.returncode == 0, r.stderr
     f = env["dir"] / "schedule_ioc-audit.prom"
@@ -66,12 +67,13 @@ def test_success(env):
     assert set(s) == {RUN, CODE, OK}
     assert s[CODE] == 0
     assert s[RUN] == s[OK]
-    assert abs(s[RUN] - time.time()) <= 5
+    assert before <= s[RUN] <= time.time()
     assert (f.stat().st_mode & 0o777) == 0o644
     no_temp_left(env)
 
 
 def test_later_failure_keeps_the_old_success(env):
+    before = int(time.time())
     assert run(env).returncode == 0
     f = env["dir"] / "schedule_ioc-audit.prom"
     f.write_text(re.sub(r"(last_success_timestamp_seconds\{[^}]*\}) \S+", r"\1 1000", f.read_text()))
@@ -80,7 +82,7 @@ def test_later_failure_keeps_the_old_success(env):
     s = samples(f)
     assert s[CODE] == 1
     assert s[OK] == 1000
-    assert abs(s[RUN] - time.time()) <= 5
+    assert before <= s[RUN] <= time.time()
     no_temp_left(env)
 
 

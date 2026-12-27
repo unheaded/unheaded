@@ -5,7 +5,9 @@ package receive
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"net/textproto"
 	"path"
@@ -270,5 +272,233 @@ func TestSweep_OneAddressIsRefused(t *testing.T) {
 				t.Errorf("%v: the mail says %q", c.no, after)
 			}
 		}
+	}
+}
+
+// There are places for so many strangers, whatever their addresses, and each
+// gives back its own.
+func TestSweep_PlacesForStrangers(t *testing.T) {
+	s := &Server{slots: make(chan struct{}, 2), from: map[string]int{}}
+	from := func(ip string) net.Addr { return &net.TCPAddr{IP: net.ParseIP(ip), Port: 1} }
+	release, ok := s.enter(from("192.0.2.1"))
+	if !ok {
+		t.Fatal("the first is refused")
+	}
+	if _, ok := s.enter(from("192.0.2.2")); !ok {
+		t.Fatal("the second is refused")
+	}
+	if _, ok := s.enter(from("192.0.2.3")); ok || len(s.from) != 2 {
+		t.Errorf("a third let in: %v, addresses %v", ok, s.from)
+	}
+	release()
+	release()
+	if len(s.slots) != 1 || len(s.from) != 1 {
+		t.Errorf("one left: %d places taken, addresses %v", len(s.slots), s.from)
+	}
+	if _, ok := s.enter(from("192.0.2.3")); !ok {
+		t.Error("refused, and there is a place")
+	}
+}
+
+// A file that is over and was not closed, since the receiver died in between,
+// is closed by the next start.
+func TestSweep_AStartClosesWhatIsOver(t *testing.T) {
+	data, state := memdisk.New(), memdisk.New()
+	s, _ := testStore(t, data, state)
+	s.maxFile = 1 // each batch its own file
+	h := auditstream.Head{Life: auditstream.NewLife()}
+	for range 3 {
+		var ls [][]byte
+		ls, h = lines(t, h, 1)
+		if _, _, err := s.append(ls); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := data.Files()
+	if len(files) != 3 {
+		t.Fatalf("files %v", files)
+	}
+	copied := memdisk.New() // the same files, none of them closed
+	if err := copied.MkdirAll("west/full"); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		w, err := copied.Append(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data.Read(f)); err != nil {
+			t.Fatal(err)
+		}
+		_ = w.Close()
+	}
+	s, _ = testStore(t, copied, state)
+	if err := s.load(); err != nil || s.kept.Head != h {
+		t.Fatalf("load: %v, at %+v, want %+v", err, s.kept.Head, h)
+	}
+	for i, f := range files {
+		if last := i == len(files)-1; copied.Sealed(f) == last {
+			t.Errorf("%s closed: %v", f, !last)
+		}
+	}
+}
+
+func sweepServer(t *testing.T, data, state disk.FS) *Server {
+	t.Helper()
+	keyPEM, certPEM, err := auditstream.NewKey("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := auditstream.ParseKey(keyPEM, certPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Options{Name: "box", Data: data, State: state, Key: k, Limits: DefaultLimits(), Senders: []Sender{{"west", k.Cert(), []string{"west/full"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A receiver that stops writes down where each stream ends, so that lines cut
+// from its files while it is down are an alarm at the next start.
+func TestSweep_AStopKeepsTheEnd(t *testing.T) {
+	data, state := memdisk.New(), memdisk.New()
+	s := sweepServer(t, data, state)
+	ls, _ := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 3)
+	if h, no := s.append(s.streams["west/full"], ls); h.N != 3 || no != "" {
+		t.Fatal(h, no)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.Serve(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+
+	file := path.Join("west/full", s.streams["west/full"].st.kept.File)
+	b := data.Read(file)
+	data.Write(file, b[:len(b)-len(ls[2])-1])
+	st, said := testStore(t, data, state)
+	if err := st.load(); err != nil || len(*said) != 1 || (*said)[0].Kind != KindCut {
+		t.Errorf("a line cut while the receiver was down: %v, alarms %+v", err, *said)
+	}
+}
+
+// Only a beat that did not wait in a spool tells the sender's clock.
+func TestSweep_ALateBeatTellsNoClock(t *testing.T) {
+	s := sweepServer(t, memdisk.New(), memdisk.New())
+	st := s.streams["west/full"]
+	beat := func(backlog int64) []byte {
+		own := auditstream.Own{Kind: auditstream.KindBeat, Backlog: backlog}
+		at := time.Now().Add(-48 * time.Hour)
+		b, _, err := auditstream.Head{Life: auditstream.NewLife()}.Next("west/full", at, own.Record(at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if s.clock(st, beat(100)); st.clockSaid {
+		t.Error("a beat that waited two days behind a backlog is an alarm of the clock")
+	}
+	if s.clock(st, beat(0)); !st.clockSaid {
+		t.Error("a clock two days behind is no alarm")
+	}
+}
+
+type noAppend struct{ disk.FS }
+
+func (noAppend) Append(string) (disk.File, error) {
+	return nil, &fs.PathError{Op: "openat", Path: "/srv/audit/x", Err: syscall.EROFS}
+}
+
+// The alarm of a disk that fails says why, and not where the files are.
+func TestSweep_AnAlarmNamesNoPath(t *testing.T) {
+	s := sweepServer(t, noAppend{memdisk.New()}, memdisk.New())
+	var said []string
+	s.alarms.send = func(m Message) error { said = append(said, m.Body); return nil }
+	ls, _ := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 1)
+	if _, no := s.append(s.streams["west/full"], ls); no != auditstream.NoFull {
+		t.Fatalf("a line on a disk that takes none: %q", no)
+	}
+	_ = s.alarms.deliver()
+	all := strings.Join(said, "\n")
+	if !strings.Contains(all, syscall.EROFS.Error()) || strings.Contains(all, "/srv/audit") {
+		t.Errorf("mails: %q", said)
+	}
+}
+
+// Mails that cannot go out do not pile up for ever: what is over the bound is
+// counted, and the next one says so.
+func TestSweep_MailsThatWaitAreBounded(t *testing.T) {
+	a, _ := newTestAlarms(nil)
+	a.aDay = 10 * maxQueue
+	for range maxQueue + 7 {
+		a.queue(Message{Subject: "s"})
+	}
+	if len(a.q.Queue) != maxQueue || a.q.Held != 7 {
+		t.Fatalf("%d mails wait, %d held back", len(a.q.Queue), a.q.Held)
+	}
+	a.q.Queue = nil
+	if a.queue(Message{Subject: "s"}); a.q.Held != 0 || !strings.Contains(a.q.Queue[0].Body, "7 alarms before this one") {
+		t.Errorf("held %d, %q", a.q.Held, a.q.Queue[0].Body)
+	}
+}
+
+// A closed file that is not as it was written is an alarm at a start that reads
+// it, both one before the newest and the newest itself.
+func TestSweep_AClosedFileThatWasChanged(t *testing.T) {
+	for i, which := range []string{"an older file", "the newest file"} {
+		data := memdisk.New()
+		s, _ := testStore(t, data, memdisk.New())
+		s.maxFile = 1 // each batch its own file
+		h := auditstream.Head{Life: auditstream.NewLife()}
+		for range 2 {
+			var ls [][]byte
+			ls, h = lines(t, h, 1)
+			if _, _, err := s.append(ls); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.close()
+		file := data.Files()[i]
+		if err := data.Seal(file); err != nil {
+			t.Fatal(err)
+		}
+		data.Write(file, append(data.Read(file), "more"...))
+		s, said := testStore(t, data, memdisk.New())
+		if err := s.load(); err != nil {
+			t.Fatalf("%s: %v", which, err)
+		}
+		found := false
+		for _, a := range *said {
+			found = found || a.Kind == KindReceiver && strings.Contains(a.Text, "is not as it was written")
+		}
+		if !found {
+			t.Errorf("%s: alarms %+v", which, *said)
+		}
+	}
+}
+
+// Another receiver that was told two hashes of one line is a break, though one
+// of them is the line here.
+func TestSweep_ToldTwoHashesOfALine(t *testing.T) {
+	data := memdisk.New()
+	s, _ := testStore(t, data, memdisk.New())
+	ls, end := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 2)
+	if _, _, err := s.append(ls); err != nil {
+		t.Fatal(err)
+	}
+	other := end
+	other.Hash = strings.Repeat("a", len(end.Hash))
+	rep, err := Verify(data, "west/full", []auditstream.Named{{Stream: "west/full", Head: other}, {Stream: "west/full", Head: end}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Breaks) != 1 || !strings.Contains(rep.Breaks[0], "two hashes of line 2") {
+		t.Errorf("breaks %q", rep.Breaks)
 	}
 }

@@ -233,10 +233,12 @@ func TestPublish_OnlyAServiceKeyStamps(t *testing.T) {
 	if len(rooms) != 1 {
 		t.Fatalf("rooms = %d", len(rooms))
 	}
-	for _, msg := range rooms[0].GetMessages() {
-		if msg.VerifiedSender != "" {
-			t.Fatalf("verified_sender = %q for a caller with no service key", msg.VerifiedSender)
-		}
+	msgs := rooms[0].GetMessages()
+	if len(msgs) != 1 {
+		t.Fatalf("%d messages held, want the one published", len(msgs))
+	}
+	if msgs[0].VerifiedSender != "" {
+		t.Fatalf("verified_sender = %q for a caller with no service key", msgs[0].VerifiedSender)
 	}
 }
 

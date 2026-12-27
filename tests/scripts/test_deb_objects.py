@@ -87,8 +87,8 @@ def built(tree):
     return out, log
 
 
-def contents(out, pkg):
-    deb = out / f"{pkg}_{VERSION}_amd64.deb"
+def contents(out, pkg, arch="amd64"):
+    deb = out / f"{pkg}_{VERSION}_{arch}.deb"
     listing = subprocess.run(["dpkg-deb", "-c", str(deb)], capture_output=True, text=True, timeout=60, check=True).stdout
     rows = {}
     for line in listing.splitlines():
@@ -114,10 +114,10 @@ def test_every_directory_above_an_object_is_root_owned_and_closed(built, pkg):
 
 
 def test_no_other_package_ships_an_object(built):
-    for deb in built[0].glob("*.deb"):
-        pkg = deb.name.split("_")[0]
-        if pkg not in SHIPPED and not deb.name.endswith("_all.deb"):
-            assert not [n for n in contents(built[0], pkg) if n.startswith(OBJECT_DIR)], pkg
+    others = [d for d in built[0].glob("*.deb") if d.name.split("_")[0] not in SHIPPED]
+    assert others
+    for deb in others:
+        assert not [n for n in contents(built[0], *deb.name.removesuffix(".deb").split("_")[::2]) if n.startswith(OBJECT_DIR)], deb.name
 
 
 def test_the_zhen_apps_package_alone_ships_its_socket_directorys_line(built):

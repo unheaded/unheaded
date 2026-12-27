@@ -36,8 +36,11 @@ import (
 // everything in it reads what a stranger may send: it stays small.
 func TestDependencies(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", "unheaded/cmd/audit-receiver").Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		t.Skip("no go tool")
+	}
 	if err != nil {
-		t.Skipf("go list: %v", err)
+		t.Fatalf("go list: %v", err)
 	}
 	may := []string{"unheaded/cmd/audit-receiver", "unheaded/pkg/audit", "unheaded/pkg/audit/chain", "unheaded/pkg/auditstream", "unheaded/pkg/auditstream/disk", "unheaded/pkg/auditstream/receive", "unheaded/pkg/cmdline", "unheaded/pkg/tls/aes256"}
 	for p := range strings.FieldsSeq(string(out)) {

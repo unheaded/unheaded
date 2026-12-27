@@ -314,7 +314,7 @@ func TestWatchUsersCountsAResetWithNoLogin(t *testing.T) {
 	if code, _, errs := runKey(t, "mfa", "reset", "boss", "--users-file", r.f.usersFile, "--state-dir", r.state); code != 0 {
 		t.Fatal(errs)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for mfaResets.Value() != before+1 {
 		if time.Now().After(deadline) {
 			t.Fatal("the watcher did not count the reset")

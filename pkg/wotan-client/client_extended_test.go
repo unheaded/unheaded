@@ -6,10 +6,12 @@ package wotanClient
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"unheaded/pkg/testport"
 	chatpb "unheaded/services/wotan/proto"
 )
 
@@ -804,8 +807,14 @@ func TestNewGRPCClientWithTLS_NilCreds(t *testing.T) {
 // ============================================================================
 
 func TestPublishDeadLetter_ToSubscribedDLTopic(t *testing.T) {
+	var sent struct {
+		Payload string `json:"payload"`
+	}
 	_, c := newTestServer(t, map[string]http.HandlerFunc{
 		"/api/v1/topics/dead_letter.my-topic/publish": func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
 			w.WriteHeader(http.StatusCreated)
 		},
 	})
@@ -824,6 +833,16 @@ func TestPublishDeadLetter_ToSubscribedDLTopic(t *testing.T) {
 
 	if c.DeadLetterCount() != 1 {
 		t.Errorf("DeadLetterCount = %d, want 1", c.DeadLetterCount())
+	}
+	var dl DeadLetterMessage
+	if err := json.Unmarshal([]byte(sent.Payload), &dl); err != nil {
+		t.Fatalf("the server got %q: %v", sent.Payload, err)
+	}
+	if dl.OriginalTopic != "my-topic" || string(dl.Payload) != "payload" || dl.Error != "connection refused" || dl.Attempts != 3 {
+		t.Errorf("dead letter %+v, want my-topic, payload, connection refused, 3 attempts", dl)
+	}
+	if n := c.FallbackQueueLen(); n != 0 {
+		t.Errorf("%d messages queued, want 0: it was delivered", n)
 	}
 }
 
@@ -886,18 +905,21 @@ func TestPublishDeadLetter_DLTopicAppError(t *testing.T) {
 // ============================================================================
 
 func TestNewClientWithGRPC_ValidAddrs(t *testing.T) {
-	// gRPC probe will "succeed" because grpc.NewClient uses lazy connections.
-	c, err := NewClientWithGRPC("localhost:18000", "localhost:18001")
+	httpAddr, grpcAddr := testport.Unheard(t), testport.Unheard(t)
+	c, err := NewClientWithGRPC(httpAddr, grpcAddr)
 	if err != nil {
 		t.Fatalf("NewClientWithGRPC: %v", err)
 	}
 	defer c.Close()
 
-	if c.baseURL != "http://localhost:18000/api/v1" {
-		t.Errorf("baseURL = %q, want http://localhost:18000/api/v1", c.baseURL)
+	if want := "http://" + httpAddr + "/api/v1"; c.baseURL != want {
+		t.Errorf("baseURL = %q, want %s", c.baseURL, want)
 	}
-	if c.grpcAddr != "localhost:18001" {
-		t.Errorf("grpcAddr = %q, want localhost:18001", c.grpcAddr)
+	if c.grpcAddr != grpcAddr {
+		t.Errorf("grpcAddr = %q, want %s", c.grpcAddr, grpcAddr)
+	}
+	if c.Transport() != TransportHTTP {
+		t.Errorf("Transport() = %v with nothing listening, want HTTP", c.Transport())
 	}
 }
 
@@ -1273,8 +1295,17 @@ func TestGRPCClient_Publish_ServerError(t *testing.T) {
 // ============================================================================
 
 func TestFlushFallbackQueue_ConcurrentSafe(t *testing.T) {
+	var mu sync.Mutex
+	var sent []string
 	_, c := newTestServer(t, map[string]http.HandlerFunc{
 		"/api/v1/topics/concurrent-flush/publish": func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Payload string `json:"payload"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			sent = append(sent, body.Payload)
+			mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
 		},
 	})
@@ -1306,6 +1337,17 @@ func TestFlushFallbackQueue_ConcurrentSafe(t *testing.T) {
 	// Queue should be empty after flush.
 	if c.FallbackQueueLen() != 0 {
 		t.Errorf("FallbackQueueLen = %d, want 0 after concurrent flush", c.FallbackQueueLen())
+	}
+
+	// Each once, and in the order they were queued.
+	mu.Lock()
+	defer mu.Unlock()
+	var want []string
+	for i := range 20 {
+		want = append(want, fmt.Sprintf("msg-%d", i))
+	}
+	if !slices.Equal(sent, want) {
+		t.Errorf("sent %v, want %v", sent, want)
 	}
 }
 

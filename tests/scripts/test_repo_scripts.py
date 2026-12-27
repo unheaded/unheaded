@@ -67,7 +67,8 @@ def test_cross_compile_leaves_an_elf_it_did_not_make(tree):  # noqa: F811
     tree.stub("riscv64-unknown-elf-size", "exit 0\n")
     tree.write("target/release/rv32i-to-mbc", '#!/bin/bash\nfor a in "$@"; do case $a in *.mbc) echo mbc >"$a";; esac; done\n')
     (tree.root / "target/release/rv32i-to-mbc").chmod(0o755)
-    run(tree, "cross-compile.sh", "demo/a.c", "demo/a.mbc")
+    rc, out = run(tree, "cross-compile.sh", "demo/a.c", "demo/a.mbc")
+    assert rc == 0 and (tree.root / "demo/a.mbc").read_text() == "mbc\n", out
     assert (tree.root / "demo/a.elf").read_text() == "mine"
 
 

@@ -148,6 +148,13 @@ func TestReplayAndStale(t *testing.T) {
 	if err := tv.Verify("config.baseline", "n1", []byte("v0"), old); err != ErrStale {
 		t.Fatalf("stale: want ErrStale, got %v", err)
 	}
+	ahead, err := ts.SignAt("config.baseline", "n1", []byte("v0"), time.Now().Add(MaxSkew+time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tv.Verify("config.baseline", "n1", []byte("v0"), ahead); err != ErrStale {
+		t.Fatalf("signed for later: want ErrStale, got %v", err)
+	}
 	old.SignedAtUnixMs = time.Now().UnixMilli() // freshen the time, keep the old signature
 	if err := tv.Verify("config.baseline", "n1", []byte("v0"), old); err != ErrInvalidSignature {
 		t.Fatalf("re-dated stale message: want ErrInvalidSignature, got %v", err)

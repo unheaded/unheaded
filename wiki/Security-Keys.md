@@ -20,7 +20,7 @@ To switch the second step off: `AUTH_MFA_ROLES=none` and recreate the issuer. Em
 2. The browser asks for the key (`auth.js`), and the front posts the assertions to the issuer's `/login/mfa`.
 3. The token carries `amr` (`pwd`, then `hwk`) and `auth_time`. `/auth/me` shows `amr`.
 
-A failed key step costs what a wrong password costs: the password step's charge stays until the key step succeeds (front budgets and the issuer's lockout, [Service-Auth](Service-Auth)).
+A failed key step costs what a wrong password costs: the password step's charge stays until the key step succeeds (front budgets and the issuer's lockout, [Service-Auth](Service-Auth)). If the issuer does not answer the key step, or answers with an error of its own (5xx), the front gives its charge back.
 
 A user who needs a key and has fewer than `AUTH_MFA_MIN_KEYS` gets a token with no role and `extra.mfa: enrol`: good for enrolling a key and nothing else.
 
@@ -39,6 +39,8 @@ The window names the keys already enrolled only after the password is typed: the
   sudo docker exec unheaded-auth /app/unheaded-auth user key enrol-code <user> --users-file /etc/unheaded/auth/dev-users.json
   ```
 - **A later key**: a touch of a key already enrolled, within the last five minutes (the token's `auth_time`).
+
+The person must stay logged in on that page until the key is enrolled. If they log out, or their session ends or is revoked, on the way, the window says that the key was not enrolled: log in again and start over. The same holds while the session store cannot be asked.
 
 Either way the login must be later than the last change of the person's password or keys. The window logs in again for each key, so a person adding two keys notices nothing.
 

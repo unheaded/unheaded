@@ -34,13 +34,18 @@ func TestLiveStreamsSkipHistory(t *testing.T) {
 			}
 			t.Cleanup(func() { c.Close() })
 			c.subscribers["traces.flow"] = &Subscriber{SubscriberID: "s", DisplayName: "dashboard-backend", Status: "approved"}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			ch, err := c.StreamMessages(ctx, "traces.flow")
 			if err != nil {
 				t.Fatal(err)
 			}
-			time.Sleep(1200 * time.Millisecond) // the stream (or first poll) is in place
+			for !w.reading("traces.flow", grpcUp) {
+				if ctx.Err() != nil {
+					t.Fatal("the stream never reached Wotan")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
 			w.publish("traces.flow", 4)
 			select {
 			case m := <-ch:

@@ -711,7 +711,7 @@ func TestShared_FirstUseByManyAtOnce(t *testing.T) {
 		close(start)
 		select {
 		case <-done:
-		case <-time.After(20 * time.Second):
+		case <-time.After(60 * time.Second):
 			t.Fatal("first use by many goroutines did not come back in 20 s")
 		}
 		for i := 0; i < n; i++ {

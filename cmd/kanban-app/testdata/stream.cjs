@@ -6,6 +6,7 @@
 // node stream.cjs <static/js directory>.
 'use strict';
 const assert = require('node:assert/strict');
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -66,4 +67,5 @@ const stream = async (state, event) => { const s = streams.at(-1); s.readyState 
     client.disconnect();
     await advance(3600e3);
     assert.equal(sockets.length, opened + 1, 'closed means closed');
+    process.exitCode = 0;
 })().catch(e => { console.error(e); process.exit(1); });

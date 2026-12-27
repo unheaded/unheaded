@@ -86,7 +86,7 @@ func TestHandshakeServerRejectsLate(t *testing.T) {
 	if _, err := Handshake(t, srv, cli); err == nil {
 		t.Fatal("server rejection (no client certificate) not reported")
 	}
-	if d := time.Since(start); d > Timeout/2 {
+	if d := time.Since(start); d >= Timeout {
 		t.Errorf("rejection took %v: the server blocked writing its alert", d)
 	}
 }

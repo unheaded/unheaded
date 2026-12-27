@@ -22,7 +22,9 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestLoadServiceAuthConfig_Defaults(t *testing.T) {
-	// No env vars set — everything should be at default values.
+	for _, k := range []string{"AUTH_ENABLED", "AUTH_JWT_KEY", "AUTH_API_KEYS", "AUTH_API_KEY_FILE", "AUTH_JWT_ISSUER", "AUTH_JWT_AUDIENCE"} {
+		t.Setenv(k, "") // not the host's
+	}
 	cfg := LoadServiceAuthConfig("test-svc")
 
 	if cfg.Enabled {
@@ -173,6 +175,7 @@ func TestSetupMiddleware_EnabledWithAPIKeys(t *testing.T) {
 	if mw == nil {
 		t.Fatal("expected non-nil middleware when API keys are provided")
 	}
+	assertAPIKeyDecides(t, mw, "my-test-api-key-12345")
 }
 
 func TestSetupMiddleware_EnabledNoKeys(t *testing.T) {
@@ -236,6 +239,21 @@ func TestSetupMiddleware_EnabledWithAPIKeyFile(t *testing.T) {
 	mw := SetupMiddleware(cfg)
 	if mw == nil {
 		t.Fatal("expected non-nil middleware when API key file is provided")
+	}
+	assertAPIKeyDecides(t, mw, "file-api-key-def")
+}
+
+// assertAPIKeyDecides checks that key opens an API read and no other key does.
+func assertAPIKeyDecides(t *testing.T, mw func(http.Handler) http.Handler, key string) {
+	t.Helper()
+	for k, want := range map[string]int{key: http.StatusOK, key + "x": http.StatusUnauthorized, "": http.StatusUnauthorized} {
+		r := httptest.NewRequest("GET", "/api/v1/data", nil)
+		if k != "" {
+			r.Header.Set("X-API-Key", k)
+		}
+		if got := codeOf(mw(okHandler()), r); got != want {
+			t.Errorf("X-API-Key %q = %d, want %d", k, got, want)
+		}
 	}
 }
 

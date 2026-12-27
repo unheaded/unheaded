@@ -600,8 +600,16 @@ func TestClientTLSConfigToCredentials(t *testing.T) {
 	}
 }
 
+// offInEnv is a host that says nothing about TLS, whatever this one says.
+func offInEnv(t *testing.T) {
+	t.Helper()
+	for _, v := range []string{EnvEnabled, EnvMTLS} {
+		t.Setenv(v, "")
+	}
+}
+
 func TestLoadServiceTLSConfig_Disabled(t *testing.T) {
-	// Without env vars, TLS should be disabled
+	offInEnv(t)
 	cfg := LoadServiceTLSConfig()
 	if cfg.Enabled {
 		t.Error("expected Enabled=false when env not set")
@@ -612,6 +620,7 @@ func TestLoadServiceTLSConfig_Disabled(t *testing.T) {
 }
 
 func TestMaybeWrapServer_Disabled(t *testing.T) {
+	offInEnv(t)
 	srv, tlsEnabled, err := MaybeWrapServer(":0", nil)
 	if err != nil {
 		t.Fatalf("MaybeWrapServer: %v", err)
@@ -625,6 +634,7 @@ func TestMaybeWrapServer_Disabled(t *testing.T) {
 }
 
 func TestMaybeCreateClient_Disabled(t *testing.T) {
+	offInEnv(t)
 	client, err := MaybeCreateClient()
 	if err != nil {
 		t.Fatalf("MaybeCreateClient: %v", err)

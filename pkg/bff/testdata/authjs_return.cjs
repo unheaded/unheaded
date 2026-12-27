@@ -6,6 +6,7 @@
 // fragment of plain characters, so a link to one item (/#item=<id>) still
 // opens it after the login. node authjs_return.cjs <auth.js>
 'use strict';
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
@@ -61,4 +62,5 @@ async function returnFor(page, hash) {
     '#item=a/b', '#x/../auth/logout', '#//evil.example', '#item=50%', '#item=%2', '#item=%zz', '#<x>#item=1', '#item=1#<x>']) {
     assert.strictEqual(await returnFor('https://h:20003/x?y=1', hash), '/x?y=1', JSON.stringify(hash));
   }
+  process.exitCode = 0;
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -44,7 +44,9 @@ def test_shield_opens_no_port():
 
 def test_the_hosts_open_no_port_for_shield():
     for host in HOSTS:
-        assert "50055" not in opened(code(host)), host
+        ports = opened(code(host))
+        assert "22" in ports, f"{host}: its list was not read"
+        assert "50055" not in ports, host
 
 
 def test_sophia_eye_opens_no_port_for_the_gateway():

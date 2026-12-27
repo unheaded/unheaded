@@ -35,7 +35,9 @@ import (
 // sessions keep none), then relays the issuer's enrolment calls; an account
 // that already has a key answers that login with a key step, so a later key
 // needs a touch of an enrolled one (POST /auth/keys/touch). Listing and
-// removing keys are host commands (ADR-157 section 2), not front routes;
+// removing keys are host commands (ADR-157 section 2), not front routes.
+// Each of the three enrolment calls needs the live session of the user it
+// was begun for: a logout or a revocation on the way ends the enrolment.
 // /auth/keys/begin passes on the names of the user's keys when the issuer
 // says them, for the page's "Add a security key" window.
 
@@ -110,6 +112,8 @@ func (t *pendingTable) take(id string, kind pendingKind, client string, now time
 type sessionFactors struct {
 	amr      []string
 	authTime string
+	since    time.Time // when this session logged in
+	ends     time.Time // when it runs out unless used again, as last seen
 }
 
 // authTimeOf is the login time of a session's identity, 0 when unknown.
@@ -124,7 +128,8 @@ func authTimeOf(id *auth.Identity) int64 {
 // factorTable holds each server-side session's factors: the Well's session
 // row has no column for them and this plan adds none. A restart forgets
 // them, and the session then reads as password-only with no login time,
-// which is the side that fails closed.
+// which is the side that fails closed. At its bound the ended sessions go
+// first, then the one that logged in longest ago.
 type factorTable struct {
 	mu sync.Mutex
 	m  map[string]sessionFactors
@@ -136,16 +141,52 @@ func (f *factorTable) set(key string, v sessionFactors) {
 	if f.m == nil {
 		f.m = map[string]sessionFactors{}
 	}
-	if len(f.m) >= maxLimiterKeys {
-		f.m = map[string]sessionFactors{} // bounded: drop all rather than grow
+	if _, held := f.m[key]; !held && len(f.m) >= maxLimiterKeys {
+		f.evictLocked(v.since)
+		for len(f.m) >= maxLimiterKeys {
+			oldest := ""
+			for k, e := range f.m {
+				if oldest == "" || e.since.Before(f.m[oldest].since) {
+					oldest = k
+				}
+			}
+			delete(f.m, oldest)
+		}
 	}
 	f.m[key] = v
 }
 
-func (f *factorTable) get(key string) sessionFactors {
+// get returns a live session's factors and notes when it now ends.
+func (f *factorTable) get(key string, ends time.Time) sessionFactors {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.m[key]
+	v, ok := f.m[key]
+	if ok && ends.After(v.ends) {
+		v.ends = ends
+		f.m[key] = v
+	}
+	return v
+}
+
+// drop forgets a session that has ended.
+func (f *factorTable) drop(key string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.m, key)
+}
+
+func (f *factorTable) evict(now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.evictLocked(now)
+}
+
+func (f *factorTable) evictLocked(now time.Time) {
+	for k, v := range f.m {
+		if !now.Before(v.ends) {
+			delete(f.m, k)
+		}
+	}
 }
 
 func (b *BFF) pendingCookieName() string { return b.cfg.CookieName + "-mfa" }
@@ -193,6 +234,9 @@ type issuerReply struct {
 	// BelowFloor: the password just taken is shorter than the issuer asks
 	// for now. The login stands; the page may say so.
 	BelowFloor bool `json:"password_below_floor"`
+
+	// unanswered: the issuer gave no answer, or a 5xx. Set by issuerPost.
+	unanswered bool
 }
 
 // Bounds on the key names a front passes on: the issuer's own (a user has
@@ -253,7 +297,7 @@ func (b *BFF) issuerPost(ctx context.Context, path, bearer string, body any) (is
 	resp, err := b.client.Do(hr)
 	if err != nil {
 		log.Warn().Err(err).Str("service", b.cfg.ServiceName).Str("issuer", b.issuer).Msg("bff: issuer unreachable")
-		return issuerReply{}, http.StatusBadGateway, ""
+		return issuerReply{unanswered: true}, http.StatusBadGateway, ""
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -263,7 +307,7 @@ func (b *BFF) issuerPost(ctx context.Context, path, bearer string, body any) (is
 	case http.StatusTooManyRequests:
 		return issuerReply{}, resp.StatusCode, resp.Header.Get("Retry-After")
 	default:
-		return issuerReply{}, http.StatusBadGateway, ""
+		return issuerReply{unanswered: resp.StatusCode >= http.StatusInternalServerError}, http.StatusBadGateway, ""
 	}
 	var out issuerReply
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxIssuerReply)).Decode(&out); err != nil {
@@ -329,9 +373,11 @@ func (b *BFF) loginMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The password step's charge stays until this one succeeds: a failed
-	// key step costs what a wrong password costs.
+	// key step costs what a wrong password costs. Only a step the issuer
+	// did not answer gives it back.
 	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login/mfa", "", map[string]any{"ticket": p.ticket, "assertions": req.Assertions})
 	if status != http.StatusOK || reply.AccessToken == "" {
+		b.refundUnanswered(p, reply)
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
@@ -382,6 +428,20 @@ func (b *BFF) keysBegin(w http.ResponseWriter, r *http.Request) {
 	b.enrolBeginWith(w, r, client, id.Subject, reply.AccessToken, req.Password, req.Code, reply.KeyNames)
 }
 
+// stillLoggedIn answers 401 unless the request carries a live session of the
+// user the enrolment was begun for. A session that cannot be checked is not
+// live. The step is spent either way: the person begins again.
+func (b *BFF) stillLoggedIn(w http.ResponseWriter, r *http.Request, p pending) bool {
+	id, err := b.Authenticator().Authenticate(r.Context(), r)
+	if err == nil && id.Subject == p.user {
+		return true
+	}
+	log.Warn().Err(err).Str("service", b.cfg.ServiceName).Str("user", p.user).Str("source", p.client).
+		Msg("bff: enrolment of a security key refused: no live session of the user who began it")
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
+	return false
+}
+
 // keysTouch is POST <base>/auth/keys/touch {assertions, password}: the touch
 // of an enrolled key a later key needs.
 func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
@@ -393,6 +453,9 @@ func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
 		return
 	}
+	if !b.stillLoggedIn(w, r, p) {
+		return
+	}
 	var req assertionBody
 	if !decodeRelay(w, r, &req) || len(req.Assertions) == 0 || req.Password == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
@@ -400,6 +463,7 @@ func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login/mfa", "", map[string]any{"ticket": p.ticket, "assertions": req.Assertions})
 	if status != http.StatusOK || reply.AccessToken == "" {
+		b.refundUnanswered(p, reply)
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
@@ -443,6 +507,9 @@ func (b *BFF) keysFinish(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
 		return
 	}
+	if !b.stillLoggedIn(w, r, p) {
+		return
+	}
 	var req finishBody
 	if !decodeRelay(w, r, &req) || req.Name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
@@ -456,6 +523,16 @@ func (b *BFF) keysFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Info().Str("service", b.cfg.ServiceName).Str("user", p.user).Str("key", reply.Enrolled).Msg("bff: security key enrolled")
 	writeJSON(w, http.StatusOK, map[string]string{"enrolled": reply.Enrolled})
+}
+
+// refundUnanswered gives back the charge of a key step the issuer did not
+// answer: a 5xx, or no answer at all. Whatever the issuer refused stays
+// charged, a request it calls malformed included, since the browser writes
+// that. The step was one use, so one charge comes back at most once.
+func (b *BFF) refundUnanswered(p pending, reply issuerReply) {
+	if reply.unanswered {
+		b.failures.refund(p.client, p.user)
+	}
 }
 
 // relayRefusal answers a refused issuer call, keeping or refunding the
@@ -476,4 +553,6 @@ func (b *BFF) relayRefusal(w http.ResponseWriter, client, user string, status in
 }
 
 // sessionAMR is a server-side session's factors.
-func (b *BFF) sessionAMR(s sessions.Session) []string { return b.factors.get(s.KeyHash).amr }
+func (b *BFF) sessionAMR(s sessions.Session) []string {
+	return b.factors.get(s.KeyHash, s.ExpiresAt).amr
+}

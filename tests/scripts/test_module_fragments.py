@@ -54,19 +54,22 @@ def test_code_lines_skips_only_those_two(tmp_path):
 
 def test_every_fragment_exists():
     manifest = yaml.safe_load((MODULE / "module.yaml").read_text(encoding="utf-8"))
+    assert manifest["fragments"]
     for rel in manifest["fragments"]:
         assert (MODULE / rel).is_file(), rel
 
 
 def test_scrape_fragments_shape():
     # Prometheus's scrape_config_files: a file with only scrape_configs:.
-    for f in sorted(MODULE.glob("prometheus/scrape/*.yml")):
+    prom, victoria = (sorted(MODULE.glob(f"{d}/scrape/*.yml")) for d in ("prometheus", "victoria"))
+    assert prom and victoria
+    for f in prom:
         doc = yaml.safe_load(f.read_text(encoding="utf-8"))
         assert set(doc) == {"scrape_configs"}, f
         jobs = doc["scrape_configs"]
         assert jobs and all(j["job_name"].startswith("zhen") for j in jobs), f
     # VictoriaMetrics's scrape_config_files: a bare list of scrape configs.
-    for f in sorted(MODULE.glob("victoria/scrape/*.yml")):
+    for f in victoria:
         jobs = yaml.safe_load(f.read_text(encoding="utf-8"))
         assert isinstance(jobs, list) and jobs, f
         assert all(j["job_name"].startswith("zhen") for j in jobs), f

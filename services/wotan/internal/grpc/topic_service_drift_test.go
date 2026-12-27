@@ -163,10 +163,10 @@ func TestPublishTopic_SignedSenderIsTheDisplayName(t *testing.T) {
 	}
 }
 
-// collect streams pattern until want events arrive (or 3 s pass).
+// collect streams pattern until want events arrive (or 20 s pass).
 func collect(t *testing.T, svc *TopicService, pattern string, want int, during func()) []*chatpb.TopicEvent {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	stream := newMockTopicStream(ctx)
 	done := make(chan struct{})

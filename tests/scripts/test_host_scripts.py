@@ -173,6 +173,11 @@ def test_a_mounted_bpffs_is_not_mounted_over(rig, name, tail):
     rig.stub("bpftool", "exit 1")
     rig.run(name, tail=tail)
     assert "mount -t bpf" not in rig.logged()
+    # Without one it is mounted: the run above did come that far.
+    rig.stub("mount")
+    rig.stub("findmnt", "exit 1")
+    rig.run(name, tail=tail)
+    assert "mount -t bpf" in rig.logged()
 
 
 def test_unload_leaves_what_is_not_ours(rig):

@@ -26,6 +26,12 @@ def directive(text, name):
     return found
 
 
+def test_the_manifest_lists_something_of_each():
+    m = manifest()
+    assert m["units"] and m["ports"] and m["timers"] and m["bind_allow"]
+    assert sorted(REPO.glob("modules/zhen/hosts/*/*.service.d/bind-allow.conf"))
+
+
 def test_units_exist():
     for u in manifest()["units"]:
         assert (UNITS / u["unit"]).is_file(), u["unit"]
@@ -68,7 +74,7 @@ def test_units_belong_to_the_switch():
 def test_bind_allow_is_private_and_matches_the_dropins():
     import ipaddress
 
-    allow = manifest().get("bind_allow") or {}
+    allow = manifest()["bind_allow"]
     for host, prefixes in allow.items():
         for p in prefixes:
             net = ipaddress.ip_network(p, strict=False)
@@ -105,7 +111,7 @@ def test_user_units_running_zhen_skip_while_the_switch_is_off():
 
 
 def test_timers_belong_to_the_switch():
-    for name in manifest().get("timers") or []:
+    for name in manifest()["timers"]:
         timer = UNITS / name
         assert timer.is_file(), name
         lines = timer.read_text(encoding="utf-8").splitlines()

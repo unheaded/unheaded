@@ -7,6 +7,7 @@
 // typed text, leaves only when the person says so.
 // node authjs_ended.cjs <auth.js>
 'use strict';
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
@@ -95,4 +96,5 @@ async function open(me) {
   p.noKey();
   await settle();
   assert.strictEqual(submit.disabled, false, 'no second try after a missing key');
+  process.exitCode = 0;
 })().catch((e) => { console.error(e); process.exit(1); });

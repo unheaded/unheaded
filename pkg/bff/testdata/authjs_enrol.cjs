@@ -7,6 +7,7 @@
 // said them, which is after the password; and what the server says reaches
 // the page as text. node authjs_enrol.cjs <auth.js>
 'use strict';
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
@@ -172,4 +173,5 @@ async function open(me, answers) {
     assert.strictEqual(w.inputs[0].value, '', 'the password stayed in its field');
   }
   console.log('auth.js enrolment window ok');
+  process.exitCode = 0;
 })().catch((e) => { console.error(e); process.exit(1); });

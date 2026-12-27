@@ -38,8 +38,7 @@ def workbook(sheet_xml):
 
 def test_parses_a_small_workbook(imp):
     sheet = f'<worksheet xmlns="{M}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>AC-1</t></is></c></row></sheetData></worksheet>'
-    out = imp.xlsx_sheets(workbook(sheet))
-    assert "S" in out
+    assert imp.xlsx_sheets(workbook(sheet)) == {"S": [{"A": "AC-1"}]}
 
 
 def test_refuses_a_member_over_the_cap(imp, monkeypatch):

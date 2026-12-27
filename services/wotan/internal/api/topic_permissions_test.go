@@ -148,6 +148,10 @@ func TestPermissions_UnlistedAllowAndAudit(t *testing.T) {
 	if ok, _ := open.Permit(serviceIdentity("timeguru"), PermitSubscribe, "#"); ok {
 		t.Error("unlisted: allow widened a listed identity")
 	}
+	user := &auth.Identity{Subject: "alice", Roles: []string{auth.RoleAdmin}, Extra: map[string]string{"auth_method": "jwks"}}
+	if ok, _ := open.Permit(user, PermitSubscribe, "#"); ok {
+		t.Error("unlisted: allow let a user token in: it is for services")
+	}
 	audit := loadYAML(t, "topics:\n  permissions:\n    mode: audit\n    services:\n      timeguru: {subscribe: [x]}\n")
 	if ok, reason := audit.Permit(serviceIdentity("timeguru"), PermitSubscribe, "#"); !ok || reason != "" {
 		t.Errorf("audit mode: refused (%v, %q); it must let the call through", ok, reason)

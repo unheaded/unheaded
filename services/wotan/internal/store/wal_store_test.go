@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -53,6 +54,50 @@ func TestWALStore_ReopenReadsBack(t *testing.T) {
 		}
 		if m.Content != want || m.Signed == nil || m.Signed.Sender != "heimdall" {
 			t.Errorf("read back %q signed %+v, want %q", m.Content, m.Signed, want)
+		}
+	}
+}
+
+// Only the newest messages stay in memory whole; the others are read back. A
+// store that is closed takes and gives nothing.
+func TestWALStore_BoundAndClosed(t *testing.T) {
+	ctx := context.Background()
+	s, err := NewWALStore(t.TempDir(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first *Message
+	for i := range 5 {
+		m := newTestMessage("logs.x", string(rune('a'+i)))
+		if i == 0 {
+			first = m
+		}
+		if _, _, err := s.Push(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.hot) != 2 {
+		t.Errorf("%d messages in memory, want 2", len(s.hot))
+	}
+	if n, err := s.Count(ctx); n != 5 || err != nil {
+		t.Errorf("Count = %d, %v, want 5", n, err)
+	}
+	if m, err := s.Get(ctx, first.ID); err != nil || m.Content != "a" {
+		t.Errorf("the first message: %+v, %v", m, err)
+	}
+	if _, err := s.Get(ctx, uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown id: %v, want ErrNotFound", err)
+	}
+
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, perr := s.Push(ctx, newTestMessage("logs.x", "late"))
+	_, gerr := s.Get(ctx, first.ID)
+	_, cerr := s.Count(ctx)
+	for what, err := range map[string]error{"Push": perr, "Get": gerr, "Count": cerr, "Close": s.Close()} {
+		if !errors.Is(err, ErrStoreClosed) {
+			t.Errorf("%s after Close: %v, want ErrStoreClosed", what, err)
 		}
 	}
 }

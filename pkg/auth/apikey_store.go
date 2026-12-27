@@ -53,6 +53,7 @@ var (
 	ErrAPIKeyAmbiguous        = errors.New("auth: API key prefix matches more than one key; revoke by id")
 	ErrAPIKeyInvalid          = errors.New("auth: invalid API key request")
 	ErrAPIKeyStorePermissions = errors.New("auth: API key store is group- or world-writable, or world-readable")
+	ErrAPIKeyStoreOwner       = errors.New("auth: API key store is owned by another user")
 )
 
 // APIKeyRoles are the roles a key can carry: the RBAC roles a caller can
@@ -98,6 +99,13 @@ type APIKeyStoreOption func(*apiKeyStore)
 // WithAPIKeyClock sets the clock a store checks expiry with (tests).
 func WithAPIKeyClock(now func() time.Time) APIKeyStoreOption {
 	return func(s *apiKeyStore) { s.now = now }
+}
+
+// WithAnyAPIKeyFileOwner is for a tool that keeps a store for a service: it
+// runs as root or a person, and the file is the service's. The service itself
+// never sets it.
+func WithAnyAPIKeyFileOwner() APIKeyStoreOption {
+	return func(s *apiKeyStore) { s.anyOwner = true }
 }
 
 // NewAPIKey returns a fresh uhk_ key.
@@ -196,8 +204,9 @@ type apiKeyBackend interface {
 }
 
 type apiKeyStore struct {
-	b   apiKeyBackend
-	now func() time.Time
+	b        apiKeyBackend
+	now      func() time.Time
+	anyOwner bool // the file store only: WithAnyAPIKeyFileOwner
 }
 
 func newAPIKeyStore(b apiKeyBackend, opts []APIKeyStoreOption) *apiKeyStore {

@@ -235,6 +235,30 @@ func TestSpool_FullDisk(t *testing.T) {
 	}
 }
 
+// Lines whose sync failed were not taken: the next ones do not stand behind
+// them, here or after a new start.
+func TestSpool_ASyncThatFails(t *testing.T) {
+	for before := range 8 { // also where a new file begins
+		for fails := 1; fails <= 4; fails++ {
+			fs := memdisk.New()
+			s := open(t, fs, small())
+			appendN(t, s, 1, before)
+			fs.FailSync(fails)
+			for range fails {
+				if err := s.Append(false, rec(99)); err == nil {
+					t.Fatalf("after %d lines, sync %d failed and the line was taken", before, fails)
+				}
+			}
+			appendN(t, s, before+1, before+4)
+			for _, s := range []*Spool{s, open(t, fs, small())} {
+				if got := events(all(t, s)); !slices.Equal(got, upTo(before+4)) {
+					t.Fatalf("after %d lines and %d failed syncs: %v", before, fails, got)
+				}
+			}
+		}
+	}
+}
+
 func TestSpool_Bounds(t *testing.T) {
 	opt := small()
 	opt.Max, opt.Reserve = 6000, 2000
@@ -291,6 +315,38 @@ func TestSpool_KeepAndHold(t *testing.T) {
 	}
 	if got := all(t, s); got[0].N != st.Oldest {
 		t.Errorf("the oldest is %d, not %d", got[0].N, st.Oldest)
+	}
+}
+
+// An older acknowledgement that comes late takes nothing back.
+func TestSpool_AckNeverGoesBack(t *testing.T) {
+	s := open(t, memdisk.New(), small())
+	appendN(t, s, 1, 6)
+	for _, n := range []int64{5, 3} {
+		if err := s.Ack(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := s.State(); st.Acked != 5 {
+		t.Errorf("acknowledged to %d, want 5", st.Acked)
+	}
+}
+
+// A line meant for one place in the stream, as a signed goodbye is, is put at
+// no other.
+func TestSpool_AppendAfter(t *testing.T) {
+	s := open(t, memdisk.New(), small())
+	h := s.State().Head
+	appendN(t, s, 1, 1)
+	now := s.State().Head
+	if err := s.AppendAfter(h, rec(2)); !errors.Is(err, ErrMoved) || s.State().Head != now {
+		t.Errorf("after a line that is not the last: %v, the end %+v", err, s.State().Head)
+	}
+	if err := s.AppendAfter(now, rec(2)); err != nil {
+		t.Error(err)
+	}
+	if got := events(all(t, s)); !slices.Equal(got, upTo(2)) {
+		t.Errorf("the stream has %v", got)
 	}
 }
 

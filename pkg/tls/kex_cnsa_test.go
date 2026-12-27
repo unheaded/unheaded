@@ -63,6 +63,7 @@ func dialGroups(addr string, cert tls.Certificate, groups ...tls.CurveID) (tls.C
 
 func withPolicy(t *testing.T, doc string) {
 	t.Helper()
+	pqtls.ObserveProcess() // once a process: not under this policy
 	f := t.TempDir() + "/policy.yaml"
 	if err := os.WriteFile(f, []byte("version: 1\nprofile: cnsa2\n"+doc), 0o600); err != nil {
 		t.Fatal(err)
