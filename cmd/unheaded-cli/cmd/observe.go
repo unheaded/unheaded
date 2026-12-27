@@ -8,9 +8,13 @@ package cmd
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 
 	"unheaded/pkg/observability"
+	"unheaded/pkg/ports"
 )
 
 // NewObserveCommand creates the observe command.
@@ -77,7 +81,10 @@ func newObserveConfigCommand() *Command {
 			case observability.BackendJaeger:
 				config = observability.JaegerCollectorConfig(*host)
 			case observability.BackendNagios:
-				port := servicePort(*service)
+				port, err := servicePort(*service)
+				if err != nil {
+					return err
+				}
 				config = observability.NagiosServiceDefinition(*service, port)
 			default:
 				return fmt.Errorf("config generation not supported for backend %q", *backend)
@@ -140,16 +147,20 @@ func backendInfo(b observability.Backend) (status, signals string) {
 	}
 }
 
-func servicePort(name string) int {
-	ports := map[string]int{
-		"wotan":             18000,
-		"timeguru":          19000,
-		"dashboard-backend": 20000,
-		"kanban-app":        20001,
-		"unheaded-daemon":   17000,
+// observePorts are the services a Nagios definition can be written for.
+var observePorts = map[string]int{
+	"wotan":             ports.WotanHTTP,
+	"timeguru":          ports.Timeguru,
+	"dashboard-backend": ports.DashboardBackend,
+	"kanban-app":        ports.KanbanApp,
+	"unheaded-daemon":   ports.DaemonHTTP,
+}
+
+// servicePort refuses a service it does not know: a made-up port is a check
+// of something else, or of nothing.
+func servicePort(name string) (int, error) {
+	if p, ok := observePorts[name]; ok {
+		return p, nil
 	}
-	if p, ok := ports[name]; ok {
-		return p
-	}
-	return 8080
+	return 0, fmt.Errorf("no port known for service %q (known: %s)", name, strings.Join(slices.Sorted(maps.Keys(observePorts)), ", "))
 }
