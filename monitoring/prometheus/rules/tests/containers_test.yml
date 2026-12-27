@@ -39,7 +39,7 @@ tests:
       - series: 'unheaded_container_running{job="huginn",host="west",name="unheaded-timeguru",project="unheaded-dev",service="timeguru"}'
         values: '1x10 0x10'
       - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="unheaded-timeguru"}'
-        values: '1e10x20'
+        values: '2592000x20'
     alert_rule_test:
       - eval_time: 14m
         alertname: ContainerStopped
@@ -51,7 +51,7 @@ tests:
       - series: 'unheaded_container_running{job="huginn",host="west",name="unheaded-timeguru",project="unheaded-dev",service="timeguru"}'
         values: '1x10 0x10'
       - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
-        values: '1e10x20'
+        values: '2592000x20'
     alert_rule_test:
       - eval_time: 14m
         alertname: ContainerStopped
@@ -68,6 +68,42 @@ tests:
       - eval_time: 9m
         alertname: ContainerStopped
         exp_alerts: []
+      - eval_time: 14m
+        alertname: ContainerStopped
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, host: west, name: unheaded-timeguru, project: unheaded-dev, service: timeguru}
+            exp_annotations:
+              summary: "Container unheaded-timeguru on west is stopped; nothing restarts it"
+              description: "It ran in the last 7 days. Restart policy is no (ADR-147 decision 1). Why: unheaded_container_exit_code and unheaded_container_oom_killed for this name; docker logs --tail 50 unheaded-timeguru."
+              runbook_url: "runbooks/observe/container-stopped.yaml"
+
+  # 5a. A mark for that container that ends later than any may (2593000 s is over
+  # 30 days from 14m) excuses nothing.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_container_running{job="huginn",host="west",name="unheaded-timeguru",project="unheaded-dev",service="timeguru"}'
+        values: '1x10 0x10'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="unheaded-timeguru"}'
+        values: '2593000x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ContainerStopped
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, host: west, name: unheaded-timeguru, project: unheaded-dev, service: timeguru}
+            exp_annotations:
+              summary: "Container unheaded-timeguru on west is stopped; nothing restarts it"
+              description: "It ran in the last 7 days. Restart policy is no (ADR-147 decision 1). Why: unheaded_container_exit_code and unheaded_container_oom_killed for this name; docker logs --tail 50 unheaded-timeguru."
+              runbook_url: "runbooks/observe/container-stopped.yaml"
+
+  # 5b. A mark for everything that ends later than any may (2593000 s is over
+  # 30 days from 14m) excuses nothing.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_container_running{job="huginn",host="west",name="unheaded-timeguru",project="unheaded-dev",service="timeguru"}'
+        values: '1x10 0x10'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '2593000x20'
+    alert_rule_test:
       - eval_time: 14m
         alertname: ContainerStopped
         exp_alerts:

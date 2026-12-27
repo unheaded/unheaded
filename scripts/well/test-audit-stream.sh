@@ -15,25 +15,14 @@ set -euo pipefail
 
 IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
-DOCKER=(docker); docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
-N="qa-audit-stream-$$"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-audit-stream
 VPW="verifier-$RANDOM$RANDOM"
 APW="adder-$RANDOM$RANDOM"
-trap '"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true' EXIT
 
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-e AUDIT_VERIFIER_PASSWORD="$VPW" -e AUDIT_WRITER_PASSWORD="$APW" \
-	-v "$R/db/migrations:/migrations:ro" -v "$R/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
-	sleep 1
-done
-((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
-PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
+well_start -e AUDIT_VERIFIER_PASSWORD="$VPW" -e AUDIT_WRITER_PASSWORD="$APW"
+well_wait
 
 export WELL_TEST_CHAIN_ADDER="host=127.0.0.1 port=$PORT user=audit_writer password=$APW dbname=unheaded_ops sslmode=disable"
 export WELL_TEST_CHAIN_READER="host=127.0.0.1 port=$PORT user=audit_verifier password=$VPW dbname=unheaded_ops sslmode=disable"

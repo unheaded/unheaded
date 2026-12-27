@@ -28,6 +28,7 @@ import (
 	"unheaded/pkg/auditstream/send"
 	"unheaded/pkg/auditstream/spool"
 	"unheaded/pkg/auditstream/tap"
+	"unheaded/pkg/testport"
 )
 
 // Both programs together, over loopback, each on a disk in memory.
@@ -58,6 +59,7 @@ type box struct {
 	data, state *memdisk.Disk
 	limits      receive.Limits
 	streams     []string
+	port        *testport.Port // of addr
 	addr        string
 	stop        func()
 
@@ -72,12 +74,8 @@ func newBox(t *testing.T, sender *auditstream.Cert, streams ...string) *box {
 	b.limits.Silent = receive.Duration(time.Hour)
 	b.limits.Idle = receive.Duration(30 * time.Minute)
 	b.limits.MinFree = 0
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.addr = l.Addr().String()
-	_ = l.Close()
+	b.port = testport.Hold(t)
+	b.addr = b.port.Addr
 	t.Cleanup(func() { b.down() })
 	return b
 }
@@ -95,14 +93,7 @@ func (b *box) up() {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	l, err := net.Listen("tcp", b.addr)
-	for range 200 { // the sender's own connections may have taken the port for a moment
-		if err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-		l, err = net.Listen("tcp", b.addr)
-	}
+	l, err := b.port.Listen()
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -914,7 +905,7 @@ func TestReceiver_TwoSenders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := net.Listen("tcp", b.addr)
+	l, err := b.port.Listen()
 	if err != nil {
 		t.Fatal(err)
 	}

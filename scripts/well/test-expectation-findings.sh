@@ -53,43 +53,24 @@ if [[ "${1:-}" == --sql-only ]]; then GO=0; shift; fi
 IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
-DOCKER=(timeout 60 docker)
-timeout 20 docker info >/dev/null 2>&1 || DOCKER=(timeout 60 sudo -n docker)
-N="qa-expectation-findings-$$"
-TMP="$(mktemp -d)"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-expectation-findings 60
 REC_PW="rec-$RANDOM$RANDOM"
 RD_PW="rd-$RANDOM$RANDOM"
-cleanup() {
-	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
-	rm -rf -- "$TMP"
-}
-trap cleanup EXIT
 FILE=077_ops_expectation_findings.sql
 
-mkdir -p "$TMP/db"
-cp -a "$SRC" "$TMP/db/migrations"
-cp "$R/db/init.sh" "$TMP/db/init.sh"
+well_tree
 # The role's password goes in as db/init.sh takes it, from the environment.
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-e EXPECTATION_RECORDER_PASSWORD="$REC_PW" \
-	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	# pg_isready answers during init too; the ledger row for 077 is the last
-	# thing the bootstrap writes to unheaded_ops, and the passwords come
-	# after the migrations: wait for a login of the role itself.
-	if "${DOCKER[@]}" exec -e PGPASSWORD="$REC_PW" "$N" psql -X -q -At -h 127.0.0.1 -U expectation_recorder -d unheaded_ops \
-		-c "SELECT 1" 2>/dev/null | grep -q 1; then
-		ready=1
-		break
-	fi
-	sleep 1
-done
-((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready with 077 applied and expectation_recorder able to log in"; exit 1; }
-PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
+well_start -e EXPECTATION_RECORDER_PASSWORD="$REC_PW"
+# pg_isready answers during init too; the ledger row for 077 is the last thing
+# the bootstrap writes to unheaded_ops, and the passwords come after the
+# migrations: wait for a login of the role itself.
+recorder_logs_in() {
+	"${DOCKER[@]}" exec -e PGPASSWORD="$REC_PW" "$N" psql -X -q -At -h 127.0.0.1 -U expectation_recorder -d unheaded_ops \
+		-c "SELECT 1" 2>/dev/null | grep -q 1
+}
+well_wait recorder_logs_in
 
 sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops -c "$1"; }
 # login ROLE PASSWORD SQL [DATABASE]: a real login over TCP, not SET ROLE.
@@ -98,22 +79,6 @@ login() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$2" "$N" psql -X -q -At -v ON_ER
 sq "ALTER ROLE ops_writer PASSWORD '$RD_PW'; ALTER ROLE ops_reader PASSWORD '$RD_PW'; ALTER ROLE retention_runner PASSWORD '$RD_PW'; ALTER ROLE config_reader PASSWORD '$RD_PW';" >/dev/null
 w() { login expectation_recorder "$REC_PW" "$1"; }
 
-fails=0
-pass() { echo "[PASS] $*"; }
-fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
-ok() { # label cmd... : must succeed
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
-}
-# What a refusal by the server reads like. A dead container, a login that
-# failed or a statement that is wrong in itself also fail, and prove nothing.
-REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
-refused() { # label cmd... : must fail
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
-	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
-	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
-}
 denied() { # label cmd...: refused for want of the privilege, not by a constraint or a trigger
 	local label=$1; shift
 	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"

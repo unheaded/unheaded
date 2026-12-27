@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
+	"unheaded/pkg/testport"
 	chatpb "unheaded/services/wotan/proto"
 )
 
@@ -32,6 +32,7 @@ type switchWotan struct {
 	chatpb.UnimplementedTopicStreamServer
 
 	t        *testing.T
+	port     *testport.Port // of grpcAddr
 	grpcAddr string
 	httpAddr string
 
@@ -47,7 +48,8 @@ type switchWotan struct {
 
 func newSwitchWotan(t *testing.T) *switchWotan {
 	t.Helper()
-	w := &switchWotan{t: t, grpcAddr: refusedAddr(t), wake: make(chan struct{}), polls: map[string]int{}}
+	port := testport.Hold(t)
+	w := &switchWotan{t: t, port: port, grpcAddr: port.Addr, wake: make(chan struct{}), polls: map[string]int{}}
 	hs := httptest.NewServer(http.HandlerFunc(w.serveHTTP))
 	t.Cleanup(hs.Close)
 	w.httpAddr = strings.TrimPrefix(hs.URL, "http://")
@@ -59,14 +61,7 @@ func newSwitchWotan(t *testing.T) *switchWotan {
 // accept starts gRPC (topic streams and grpc.health.v1) on grpcAddr.
 func (w *switchWotan) accept() {
 	w.t.Helper()
-	var lis net.Listener
-	var err error
-	for i := 0; i < 50; i++ { // the port may linger a moment after refuse
-		if lis, err = net.Listen("tcp", w.grpcAddr); err == nil {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	lis, err := w.port.Listen()
 	if err != nil {
 		w.t.Fatalf("listen %s: %v", w.grpcAddr, err)
 	}

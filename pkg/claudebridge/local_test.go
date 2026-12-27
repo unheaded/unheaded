@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"unheaded/pkg/localllm"
+	"unheaded/pkg/testport"
 )
 
 func fakeLlama(t *testing.T, status int, body string, delay time.Duration) (*httptest.Server, *[]map[string]any) {
@@ -55,13 +55,7 @@ func chatBody(content, finish string) string {
 
 func closedURL(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := "http://" + ln.Addr().String()
-	_ = ln.Close()
-	return u
+	return "http://" + testport.Unheard(t)
 }
 
 func TestLocalComplete(t *testing.T) {

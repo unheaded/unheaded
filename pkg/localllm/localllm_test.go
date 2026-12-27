@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/testport"
 )
 
 func server(t *testing.T, status int, body string, seen *map[string]any) *httptest.Server {
@@ -77,9 +79,7 @@ func TestChat_Errors(t *testing.T) {
 	if _, err := (&Client{BaseURL: "ftp://x"}).Chat(context.Background(), Request{}); err == nil {
 		t.Error("non-http URL accepted")
 	}
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
-	if _, err := (&Client{BaseURL: dead.URL}).Chat(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "unavailable") {
+	if _, err := (&Client{BaseURL: "http://" + testport.Unheard(t)}).Chat(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "unavailable") {
 		t.Errorf("down server: %v", err)
 	}
 }

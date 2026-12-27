@@ -121,6 +121,10 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 
 ## Testing
 
+`pkg/testport` gives a test an address where nobody listens (`Unheard`), or where a server comes up later (`Hold`, `Server`), and holds the port until the test ends; a port that is only freed is soon some other test's server.
+
+`scripts/well/lib/throwaway.sh` starts, awaits and removes the throwaway PostgreSQL of most `scripts/well/test-*.sh`; its header says how to use it.
+
 Tests first. 80%+ coverage, 100% on core packages; `go test -race`; fuzz parsers (LICH harnesses, [[LICH-Campaigns]]). Claims of training "descent" need a held-out eval set.
 
 ## Docs

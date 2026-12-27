@@ -309,13 +309,27 @@ tests:
       - series: 'up{job="wotan",instance="west"}'
         values: '0x40'
       - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
-        values: '1e10x40'
+        values: '2592000x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan"}
         eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan",service="wotan"}'
             value: 1
+  # A mark that ends later than any may (30 days, planned_stop_max of the
+  # registry) counts for nothing; one at the limit does (above).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="wotan",instance="west"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
+        values: '2594000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="wotan"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="wotan",service="wotan"}'
+            value: 0
   - interval: 1m
     input_series:
       - series: 'up{job="wotan",instance="west"}'

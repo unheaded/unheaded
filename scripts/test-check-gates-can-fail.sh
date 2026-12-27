@@ -63,6 +63,40 @@ ok "a gate that passes while violated fails the meta-gate" [ $? -ne 0 ]
 ok "and its row says FAIL" grep -q 'FAIL — PASSED WHILE VIOLATED' "$T/fail.out"
 row_diagnosed FAIL 'fixture: passes regardless' "$T/fail.out"
 
+# BROKE: exit 2 says "could not run", and so does a command that is not there. A
+# gate that only broke has not found the violation (it read as caught until
+# 2026-12-27). A row that is there to prove the refusal is declared.
+stub_gate() { # stub_gate RC: green on a clean tree, RC on a changed one
+	git_clone reset -q --hard "$BASE"
+	printf '#!/bin/sh\n# exit 2 in a comment is no exit code\ngit diff --quiet && exit 0\necho "fixture: ends with %s"\n%s\n' "$1" "$2" >"$C/scripts/check-unit-flags.sh"
+	[ -z "${3:-}" ] || sed -i "s/^EXPECTS_BROKEN=\"\$/&\n$3|fixture/" "$C/scripts/check-gates-can-fail.sh"
+	git_clone commit -qam "a gate that ends with $1"
+	rc=0
+	GATE_LOG_DIR="$T/broke-logs-$1${3:+-declared}" "$C/scripts/check-gates-can-fail.sh" --only check-unit-flags >"$T/broke.out" 2>&1 || rc=$?
+}
+git_clone reset -q --hard HEAD~1
+BASE="$(git_clone rev-parse HEAD)"
+FN="$(sed -n 's/^check-unit-flags|\([a-z_]*\)|.*/\1/p' "$C/scripts/check-gates-can-fail.sh" | head -n 1)"
+ok "check-unit-flags has a provocation to declare" [ -n "$FN" ]
+stub_gate 2 'exit 2'
+ok "a provoked gate that exits 2 fails the meta-gate" [ "$rc" -eq 1 ]
+ok "and its row says BROKE" grep -q 'check-unit-flags .*BROKE — .*(exit 2)' "$T/broke.out"
+row_diagnosed BROKE 'fixture: ends with 2' "$T/broke.out"
+ok "and it is not listed as having no exit code for it" [ "$(grep -c '^    check-unit-flags$' "$T/broke.out")" -eq 0 ]
+stub_gate 127 '/nonexistent/tool'
+ok "a provoked gate whose tool is missing fails the meta-gate" [ "$rc" -eq 1 ]
+ok "and its row says BROKE too" grep -q 'check-unit-flags .*BROKE — .*(exit 127)' "$T/broke.out"
+stub_gate 1 'exit 1'
+ok "a provoked gate that exits 1 has bitten" [ "$rc" -eq 0 ]
+ok "and is listed when nothing in it exits 2, comments aside" grep -q '^    check-unit-flags$' "$T/broke.out"
+stub_gate 2 'exit 2' "$FN"
+ok "a declared refusal passes with exit 2" [ "$rc" -eq 0 ]
+stub_gate 1 'exit 1' "$FN"
+ok "and fails with any other" [ "$rc" -eq 1 ]
+ok "and says what it must do" grep -q 'must say that it could not run (exit 2), exits 1' "$T/broke.out"
+git_clone reset -q --hard "$BASE"
+git_clone commit -q --allow-empty -m "nothing"
+
 # A provocation that fails half way leaves nothing for the row after it. In
 # every collation another check-unit-ceilings row follows the broken one.
 git_clone reset -q --hard HEAD~1

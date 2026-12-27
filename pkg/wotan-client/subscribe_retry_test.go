@@ -7,13 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"unheaded/pkg/testport"
 )
 
 // lateWotan reserves an address with nothing listening and returns it with a
@@ -21,17 +22,12 @@ import (
 // joins and serves one message on every topic.
 func lateWotan(t *testing.T) (addr string, start func(), joins *atomic.Int64) {
 	t.Helper()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr = lis.Addr().String()
-	_ = lis.Close() // nothing listening until start
+	port := testport.Hold(t) // nothing listening until start
 	joins = &atomic.Int64{}
 	start = func() {
-		l, err := net.Listen("tcp", addr)
+		l, err := port.Listen()
 		if err != nil {
-			t.Fatalf("relisten %s: %v", addr, err)
+			t.Fatalf("listen %s: %v", port.Addr, err)
 		}
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
@@ -53,7 +49,7 @@ func lateWotan(t *testing.T) (addr string, start func(), joins *atomic.Int64) {
 		srv.Start()
 		t.Cleanup(srv.Close)
 	}
-	return addr, start, joins
+	return port.Addr, start, joins
 }
 
 func fastRetries(t *testing.T) {

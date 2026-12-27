@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // writeRule writes a one-alert rule file under root.
@@ -31,7 +32,7 @@ func TestCheckHandRules_ReadsModuleRules(t *testing.T) {
 	root := t.TempDir()
 	writeRule(t, root, rulesDir+"/a.yml", "A", "none", "")
 	writeRule(t, root, "modules/zhen/prometheus/rules/z.yml", "Z", "ticket", "")
-	errs := checkHandRules(root, &Policy{})
+	errs := checkHandRules(root, &Policy{}, 30*24*time.Hour)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "modules/zhen/prometheus/rules/z.yml") {
 		t.Fatalf("errs = %v, want one naming the module's file", errs)
 	}
@@ -42,10 +43,10 @@ func TestCheckHandRules_PromotesAModuleAlert(t *testing.T) {
 	root := t.TempDir()
 	writeRule(t, root, rulesDir+"/a.yml", "A", "none", "")
 	writeRule(t, root, "modules/zhen/prometheus/rules/z.yml", "Z", "none", "")
-	if errs := checkHandRules(root, &Policy{Promote: []Promotion{{Alert: "Z"}}}); len(errs) != 0 {
+	if errs := checkHandRules(root, &Policy{Promote: []Promotion{{Alert: "Z"}}}, 30*24*time.Hour); len(errs) != 0 {
 		t.Fatalf("promoting a module alert: %v", errs)
 	}
-	errs := checkHandRules(root, &Policy{Promote: []Promotion{{Alert: "Q"}}})
+	errs := checkHandRules(root, &Policy{Promote: []Promotion{{Alert: "Q"}}}, 30*24*time.Hour)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "modules/*/prometheus/rules") {
 		t.Fatalf("errs = %v, want one promote error naming both directories", errs)
 	}

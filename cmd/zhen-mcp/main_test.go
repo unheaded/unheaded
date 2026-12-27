@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +20,7 @@ import (
 
 	"unheaded/pkg/codeindex"
 	"unheaded/pkg/mcpserver"
+	"unheaded/pkg/testport"
 )
 
 var readOnlyTools = []string{"code_callers", "code_definition", "corpus_search", "file_read", "local_llm", "runbook_list", "runbook_show", "service_health"}
@@ -52,13 +52,7 @@ func testRoot(t *testing.T) string {
 // deadURL is an http URL nothing listens on.
 func deadURL(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := "http://" + ln.Addr().String()
-	_ = ln.Close()
-	return u
+	return "http://" + testport.Unheard(t)
 }
 
 func testConfig(t *testing.T, root string, env map[string]string) config {

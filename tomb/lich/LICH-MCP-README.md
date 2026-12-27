@@ -86,7 +86,9 @@ unshare -r -n -m --pid --mount-proc --fork -- sh -c '<prelude>; exec "$@"' sh \
 - **Environment**: `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TZ`, `GOROOT`, `GOTOOLCHAIN`.
   The server's API key stays with the server.
 - **Resource envelope**: per-sandbox CPU-seconds / address-space / pids via `prlimit`,
-  plus a wall-clock timeout that SIGKILLs the whole process group. A memory fit check runs
+  plus a wall-clock timeout that SIGKILLs the whole process group. The process limit is
+  `limits.pids` in `configs/lich-mcp.yaml` (default 1024; it counts threads too, and a cold
+  Go build needs more than 256). A memory fit check runs
   before every spawn (free RAM ≥ `mem_bytes × mem_fit_safety`; **swap is never counted**).
   A host-wide semaphore (`max_live_sandboxes`) bounds concurrency so a driver cannot
   fork-bomb the host with run requests (`ErrAtCapacity`).

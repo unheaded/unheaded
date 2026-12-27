@@ -40,6 +40,9 @@ services:
   prometheus:
     image: prom/prometheus:v2.50.1
     container_name: dark-mirror-prometheus
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     restart: unless-stopped
     ports:
       - "9090:9090"
@@ -76,6 +79,9 @@ services:
   grafana:
     image: grafana/grafana:10.3.3
     container_name: dark-mirror-grafana
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -121,6 +127,9 @@ services:
   loki:
     image: grafana/loki:2.9.17
     container_name: dark-mirror-loki
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     restart: unless-stopped
     ports:
       - "3100:3100"
@@ -149,6 +158,9 @@ services:
   promtail:
     image: grafana/promtail:2.9.17
     container_name: dark-mirror-promtail
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     restart: unless-stopped
     ports:
       - "9080:9080"

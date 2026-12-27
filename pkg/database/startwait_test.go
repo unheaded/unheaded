@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+
+	"unheaded/pkg/testport"
 )
 
 var errAway = fmt.Errorf("database ping: %w", &net.OpError{Op: "dial", Err: errors.New("x")})
@@ -74,7 +76,7 @@ func TestAtStartEndsWithItsContext(t *testing.T) {
 
 func TestNotThereYet(t *testing.T) {
 	// A real refused connection, through Connect as the programs make it.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := testport.Hold(t).Listen()
 	if err != nil {
 		t.Fatal(err)
 	}

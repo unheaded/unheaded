@@ -7,6 +7,7 @@ or overwrites what it did not make. Each case runs a copy in a small git tree
 docker, lxc, systemctl, curl, birdc, qemu) is a stub before the script starts."""
 import json
 import os
+import re
 import subprocess
 
 import pytest
@@ -46,6 +47,15 @@ def recording(tree, name, body="exit 0\n"):  # noqa: F811
 # --- tomb/lich ---------------------------------------------------------------
 
 RUNNER = "tomb/lich/lich-runner.sh"
+
+
+def test_lich_runner_lists_every_fuzz_function_there_is():
+    listed = sorted(re.findall(r'^    "(\d{3}):(Fuzz\w+):', (REPO / RUNNER).read_text(), re.MULTILINE))
+    there = sorted((f.name.split("_")[1], fn) for f in (REPO / "tomb/lich/harnesses").glob("lich_*_test.go")
+                   for fn in re.findall(r"^func (Fuzz\w+)", f.read_text(), re.MULTILINE))
+    assert there and listed == there
+
+
 GO = """case "$*" in
 version) echo "go version go1.27.5 linux/amd64"; exit 0 ;;
 "test -c"*) exit 0 ;;
@@ -278,6 +288,91 @@ def test_setup_cerydwyn_counts_every_failure(tree):  # noqa: F811
     tree.write("s.sh", text)
     p = subprocess.run(["bash", str(tree.root / "s.sh"), "--skip-model"], env=tree.env, check=False, capture_output=True, text=True, timeout=60)
     assert p.returncode == 5 and "completed with 5 error(s)" in p.stdout, p.stdout
+
+
+def test_setup_cerydwyn_installs_only_what_the_caller_wrote(tree):  # noqa: F811
+    script = "tomb/cerydwyn/setup-cerydwyn.sh"
+    text = (REPO / script).read_text().replace('main "$@"\n', 'take "$OLLAMA_SRC" "$HOME/out-o"; take "$MODEL_SRC" "$HOME/out-m"; echo taken\n')
+    tree.write("s.sh", text)
+    home = tree.root.parent
+    ollama, model = tree.root / "o", tree.root / "m"
+
+    def setup(*args):
+        env = {**tree.env, "HOME": str(home)}
+        env.pop("SUDO_UID", None)
+        p = subprocess.run(["bash", str(tree.root / "s.sh"), "--ollama", str(ollama), "--model", str(model), *args], env=env, check=False,
+                           capture_output=True, text=True, timeout=60)
+        return p.returncode, p.stdout + p.stderr
+
+    ollama.write_text("O")
+    model.write_text("M")
+    ollama.chmod(0o755)
+    model.chmod(0o644)
+    rc, out = setup()
+    assert rc == 0 and "taken" in out and (home / "out-o").read_text() == "O" and (home / "out-m").read_text() == "M", out
+    for mode in (0o664, 0o646):
+        model.chmod(mode)
+        rc, out = setup()
+        assert rc == 1 and "not installed" in out, out
+    model.chmod(0o644)
+    # Somebody else's file under the expected name.
+    tree.stub("stat", 'case "$*" in *%u*) echo 4711 ;; *) echo 644 ;; esac\n')
+    rc, out = setup()
+    assert rc == 1 and "uid 4711" in out, out
+    (tree.bin / "stat").unlink()
+    ollama.unlink()
+    ollama.symlink_to(model)
+    rc, out = setup()
+    assert rc == 1 and "not a plain file" in out, out
+    rc, out = setup("--model")
+    assert rc == 1 and "needs a file" in out, out
+
+
+# --- tomb/ansible, tomb/Makefile ------------------------------------------------------
+
+def test_tomb_playbooks_copy_files_that_exist():
+    books = sorted((REPO / "tomb/ansible").glob("playbook-*.yml"))
+    named = [(b.name, src) for b in books for src in re.findall(r'src: "?((?:files|templates)/[^"\s]+)', b.read_text())]
+    assert len(named) >= 5, named
+    assert [n for n in named if not (REPO / "tomb/ansible" / n[1]).is_file()] == []
+
+
+def test_tomb_grafana_has_no_password_of_the_repo():
+    ini = (REPO / "tomb/ansible/templates/grafana.ini.j2").read_text()
+    assert re.findall(r"^admin_password = (.*)$", ini, re.MULTILINE) == ["$__file{ {{- mirror_root }}/grafana/admin-password}"]
+    assert "/grafana/admin-password" in (REPO / "tomb/ansible/playbook-dark-mirror.yml").read_text()
+
+
+def make(tree, target, **env):  # noqa: F811
+    p = subprocess.run(["make", "-f", str(REPO / "tomb/Makefile"), target], cwd=tree.root, env={**tree.env, **env}, check=False,
+                       capture_output=True, text=True, timeout=60)
+    return p.returncode, p.stdout + p.stderr
+
+
+def test_tomb_make_airgap_is_only_intact_when_the_tomb_says_so(tree):  # noqa: F811
+    tree.stub("ssh", SSH)
+    tree.stub("ping", PING)
+    rc, out = make(tree, "test-airgap")
+    assert rc == 0 and "[PASS] Air-gap intact" in out, out
+    rc, out = make(tree, "test-airgap", NET="0")
+    assert rc != 0 and "AIR-GAP VIOLATION" in out and "8.8.8.8" in out and "1.1.1.1" in out and "[PASS]" not in out, out
+    rc, out = make(tree, "test-airgap", LOOP="2")
+    assert rc != 0 and "not verified" in out and "[PASS]" not in out, out
+    tree.stub("ssh", "exit 255\n")
+    rc, out = make(tree, "test-airgap")
+    assert rc != 0 and "not verified" in out and "[PASS]" not in out, out
+
+
+@pytest.mark.parametrize("target", ["test-connectivity", "test-layers", "test-services"])
+def test_tomb_make_tests_fail_when_a_line_says_fail(tree, target):  # noqa: F811
+    good = 'systemctl() { :; }; curl() { :; }; ping() { :; }; test() { [ "$1" != -d ] && [ "$1" != -f ] && builtin test "$@" || [ "$#" -eq 2 ]; }; sudo() { echo DROP; }; '
+    tree.stub("ssh", f"""exec bash -c '{good}'"${{@: -1}}"\n""")
+    rc, out = make(tree, target)
+    assert rc == 0 and "[FAIL]" not in out and "[PASS]" in out, out
+    for broken in ("systemctl() { return 3; }; curl() { return 7; }; ping() { return 1; }; sudo() { :; }; ", None):
+        tree.stub("ssh", f"""exec bash -c '{good}{broken}'"${{@: -1}}"\n""" if broken else "exit 255\n")
+        rc, out = make(tree, target)
+        assert rc != 0 and "[FAIL]" in out, out
 
 
 # --- tomb/provision.sh ----------------------------------------------------------------

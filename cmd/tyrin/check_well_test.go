@@ -28,6 +28,7 @@ import (
 
 	"unheaded/cmd/tyrin/internal/verdict"
 	"unheaded/cmd/tyrin/internal/wellstore"
+	"unheaded/pkg/testport"
 )
 
 func randHex(t *testing.T, n int) string {
@@ -154,12 +155,7 @@ func TestCheckAgainstARealWell(t *testing.T) {
 	}
 
 	// Nothing listens there: the seed, said so.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, closed, _ := net.SplitHostPort(l.Addr().String())
-	_ = l.Close()
+	_, closed, _ := net.SplitHostPort(testport.Unheard(t))
 	t.Setenv("TYRIN_WELL_PASSWORD", pass)
 	t.Setenv("WELL_PORT", closed)
 	code, out, errs = check(t, "-root", dir)

@@ -244,8 +244,10 @@ findings:
       2026-12-26: the pins are gone (51de7b952, c6e1ff243: no requirements file or SBOM names torch) and the verify line
       passes (check-python-audit.sh: 4 pinned requirements files, 0 known vulnerabilities; the accepted list has no
       torch line). It does not look at the other half of the title: torch 2.6.0+rocm6.1 is still in
-      /usr/local/lib/python3.13/dist-packages and 2.6.0+cpu in ~/tmp/gemma4-venv. What is left is to remove or
-      replace those two installs
+      /usr/local/lib/python3.13/dist-packages and 2.6.0+cpu in ~/tmp/gemma4-venv.
+      2026-12-27: there is a third, and an older one: the virtual environment ~/.venv/zhen-rocm on west holds torch
+      2.5.1+rocm6.2. The repo no longer installs it, and removing the installer did not remove what it had installed.
+      What is left is to remove or replace those three installs
     decision: when to take the GPU stack to a current torch (a ROCm upgrade and a training run, not a pin edit)
 
 

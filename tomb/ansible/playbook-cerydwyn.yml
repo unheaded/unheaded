@@ -2,8 +2,10 @@
 # Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 # tomb/ansible/playbook-cerydwyn.yml -- Deploy Cerydwyn LLM (Layer 4)
 #
-# Installs Ollama, transfers Mistral-7B model, deploys RAG pipeline
-# scripts, configures systemd services for ollama and cerydwyn-daemon.
+# Installs Ollama, transfers Mistral-7B model, writes the RAG configuration,
+# configures systemd services for ollama and cerydwyn-daemon. The scripts
+# (rag-cerydwyn.py, cerydwyn-daemon.py) are written by
+# `provision.sh --phase deploy-cerydwyn`, not from here.
 # All binaries and model files pre-staged -- no internet access.
 ---
 - name: "Tomb of Knowledge -- Layer 4: The Cerydwyn"
@@ -68,24 +70,6 @@
         owner: root
         group: root
         mode: "0640"
-
-    - name: "Deploy rag-cerydwyn.py"
-      ansible.builtin.copy:
-        src: "files/rag-cerydwyn.py"
-        dest: "{{ cerydwyn_root }}/rag-cerydwyn.py"
-        owner: root
-        group: root
-        mode: "0755"
-      failed_when: false
-
-    - name: "Deploy cerydwyn-daemon.py"
-      ansible.builtin.copy:
-        src: "files/cerydwyn-daemon.py"
-        dest: "{{ cerydwyn_root }}/cerydwyn-daemon.py"
-        owner: root
-        group: root
-        mode: "0755"
-      failed_when: false
 
     - name: "Deploy Ollama systemd service"
       ansible.builtin.copy:

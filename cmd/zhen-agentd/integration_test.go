@@ -23,6 +23,7 @@ import (
 	"unheaded/pkg/champion"
 	"unheaded/pkg/codeindex"
 	"unheaded/pkg/metrics/prom"
+	"unheaded/pkg/testport"
 )
 
 // --- helpers shared by all daemon-side integration tests ---
@@ -788,9 +789,7 @@ func TestRetrieve_CorpusIndexJoinsWhenSet(t *testing.T) {
 	if _, err := codeindex.BuildCorpus(context.Background(), root, dir); err != nil {
 		t.Fatal(err)
 	}
-	dead := httptest.NewServer(http.NotFoundHandler())
-	url, client := dead.URL, dead.Client()
-	dead.Close()
+	url, client := "http://"+testport.Unheard(t), &http.Client{}
 	oks := metricValue(t, retrievalSeries("grimoire", "ok"))
 
 	refs, contents, err := newRetriever(client, url, "", dir, 2*time.Second).Retrieve(context.Background(), "quartzmoth", 5)
@@ -811,9 +810,7 @@ func TestRetrieve_CorpusIndexJoinsWhenSet(t *testing.T) {
 // Unset, the corpus is not asked: what runs today keeps its two backends.
 func TestRetrieve_CorpusIndexUnsetIsNotAsked(t *testing.T) {
 	oks := metricValue(t, retrievalSeries("grimoire", "ok"))
-	dead := httptest.NewServer(http.NotFoundHandler())
-	url, client := dead.URL, dead.Client()
-	dead.Close()
+	url, client := "http://"+testport.Unheard(t), &http.Client{}
 	if _, _, err := newRetriever(client, url, codeIndexFixture(t), "", 2*time.Second).Retrieve(context.Background(), "unlock", 5); err != nil {
 		t.Fatal(err)
 	}
@@ -823,9 +820,7 @@ func TestRetrieve_CorpusIndexUnsetIsNotAsked(t *testing.T) {
 }
 
 func TestRetrieve_DeadVor(t *testing.T) {
-	dead := httptest.NewServer(http.NotFoundHandler())
-	url, client := dead.URL, dead.Client()
-	dead.Close()
+	url, client := "http://"+testport.Unheard(t), &http.Client{}
 	errs := metricValue(t, retrievalSeries("vor", "error"))
 
 	refs, contents, err := newRetriever(client, url, codeIndexFixture(t), "", 2*time.Second).Retrieve(context.Background(), "unlock", 5)
