@@ -149,29 +149,39 @@ func (s *CanaryStrategy) Execute(ctx context.Context, params *ExecuteParams) (*R
 	}
 	// rollBack puts traffic on stable and deletes the canary instances.
 	// It runs on a context the deployment's cancellation cannot stop.
+	// RolledBack is reported only when all of it worked: a caller that reads
+	// it stops looking, and a canary that still serves is not rolled back.
 	rollBack := func(msg string, err error) (*Result, error) {
 		cctx := context.WithoutCancel(ctx)
-		if serr := cb.OnTrafficShift(cctx, &TrafficShiftParams{
-			OldVersion: params.TargetVersion,
-			NewVersion: params.CurrentVersion,
-			Weight:     100,
-		}); serr != nil {
-			msg += fmt.Sprintf("; traffic back to stable failed: %v", serr)
-		} else {
-			res.Metrics.TrafficShifts++
+		undone := true
+		if len(params.Instances) > 0 { // a first deployment has no stable side to go back to
+			if serr := cb.OnTrafficShift(cctx, &TrafficShiftParams{
+				OldVersion: params.TargetVersion,
+				NewVersion: params.CurrentVersion,
+				Weight:     100,
+			}); serr != nil {
+				undone = false
+				msg += fmt.Sprintf("; traffic back to stable failed: %v", serr)
+			} else {
+				res.Metrics.TrafficShifts++
+			}
 		}
 		if failed := deleteAll(cctx, cb, deployment.canaryInstances, res.Metrics, "canary"); failed > 0 {
+			undone = false
 			msg += fmt.Sprintf("; %d canary instances could not be deleted", failed)
 		}
 		s.mu.Lock()
 		deployment.currentWeight = 0
 		s.mu.Unlock()
 		res.Success = false
-		res.RolledBack = true
+		res.RolledBack = undone
 		res.Message = msg
 		res.Duration = time.Since(startTime)
 		res.Instances = deployment.stableInstances
 		deployment.progress.Phase = "rolled_back"
+		if !undone {
+			deployment.progress.Phase = "rollback_incomplete"
+		}
 		return res, err
 	}
 
@@ -337,6 +347,12 @@ func (s *CanaryStrategy) Rollback(ctx context.Context, params *RollbackParams) e
 			deployment.cancel()
 		}
 		<-deployment.done
+		if deployment.result.Success {
+			return fmt.Errorf("%w: %s was promoted before it could be cancelled", ErrRollbackRequired, params.DeploymentID)
+		}
+		if !deployment.result.RolledBack {
+			return fmt.Errorf("rollback incomplete: %s", deployment.result.Message)
+		}
 		return nil
 	}
 	return NewRollingStrategy().Rollback(ctx, params)
