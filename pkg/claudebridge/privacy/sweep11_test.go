@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A short password is no secret to the scanner, which goes by shape and
@@ -18,7 +19,7 @@ func TestRedact_ASecretNamedInJSONYAMLOrAnEnvironment(t *testing.T) {
 	if err := os.WriteFile(scanner, []byte("#!/bin/sh\ncat >/dev/null\necho '[]'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewRedactor(RedactorConfig{Scanner: scanner})
+	r, err := NewRedactor(RedactorConfig{Scanner: scanner, Timeout: 30 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

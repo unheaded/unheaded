@@ -43,8 +43,10 @@ func TestHopScansOverPadding(t *testing.T) {
 			f := frame(t, 0, nil)
 			in := append(bytes.Clone(f[:option]), tt.before...)
 			in = append(in, f[option:]...)
-			in[hbhLen] += byte(len(tt.before) / 8)                                                             // #nosec G115 -- 0 or 1
-			binary.BigEndian.PutUint16(in[ipLen:], binary.BigEndian.Uint16(in[ipLen:])+uint16(len(tt.before))) // #nosec G115 -- 0 or 8
+			if len(tt.before) == 8 {
+				in[hbhLen]++ // counted in eights
+				binary.BigEndian.PutUint16(in[ipLen:], binary.BigEndian.Uint16(in[ipLen:])+8)
+			}
 			out := make([]byte, len(in))
 			verdict, err := l.coll.Programs["hop_xdp"].Run(&ebpf.RunOptions{Data: in, DataOut: out})
 			if err != nil || verdict != xdpPass {
