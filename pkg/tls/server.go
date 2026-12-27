@@ -47,7 +47,11 @@ func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
 
 	ApplyBrowser(tlsCfg) // ADR-159: browsers and scrapers reach this; no classical-only client
 
-	if cfg.RequireClientCert && len(cfg.CAPEM) > 0 {
+	if cfg.RequireClientCert {
+		// An empty CA file must not read as "ask no client for a certificate".
+		if len(cfg.CAPEM) == 0 {
+			return nil, errors.New("tls: client certificates are required but there is no CA certificate to verify them with")
+		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(cfg.CAPEM) {
 			return nil, errors.New("tls: failed to parse CA certificate")
