@@ -73,7 +73,7 @@ One job, `well-retention` (`cmd/well-retention`, package `unheaded-well-retentio
 - **Password**: root's 0400 `/etc/unheaded/well/retention.password`, handed to the unit as the credential `well-password`; same value as `RETENTION_RUNNER_PASSWORD` in `.env`.
 - **PII**: archived rows pass the shared redactor (`pkg/zhencapture/redact_patterns.json`, emails included) first; the Zhen web UI redacts conversation rows the same way before they are written. The job logs counts, never contents.
 - **Legal hold**: `hold: true` on a class stops its deletes or blanks (recorded as `held`).
-- **Metrics**: `/var/lib/unheaded/textfile/well_retention.prom` (`unheaded_well_retention_last_success_timestamp_seconds`, `_rows_deleted`, `_rows_blanked`, `_partition_due`, `_class_failed`). The time of the last success moves only after a whole run: a run of one class (`-class`), or one that was stopped, leaves it.
+- **Metrics**: `/var/lib/unheaded/textfile/well_retention.prom` (`unheaded_well_retention_last_success_timestamp_seconds`, `_rows_deleted`, `_rows_blanked`, `_partition_due`, `_class_failed`). The time of the last success is written only by a whole live run: a run of one class (`-class`), or one that was stopped, leaves it out. The alert looks back 14 days.
 - **Blanked is not erased at once**: the old text stays in the dead tuple until vacuum, and in backups until they age out. The job is weekly, so text can live up to 14 days after its decision. A pending confirmation nobody decides keeps its text: nothing moves it to expired.
 - First live run (counted read-only 2026-10-27): 126 of 226 conversations are past 90 days; `service_health_transitions` is due for partitions under 90 d.
 
