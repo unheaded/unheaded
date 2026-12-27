@@ -5,6 +5,8 @@ package healthreport
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -45,6 +47,28 @@ func TestStartWithJoinsThenReports(t *testing.T) {
 	}
 	if _, r := j.last(t); r.Reporter != "kanban@west" {
 		t.Fatalf("reporter %q", r.Reporter)
+	}
+}
+
+// What a service calls: its display name joins, its ballot name votes, from
+// this host, on the answer of its own /health.
+func TestStartServiceReportsItsOwnHealth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	j := &fakeJoiner{fakePub: newFakePub()}
+	StartService(ctx, j, "kanban-app", srv.URL+"/health")
+	wait(t, j.fakePub)
+	if _, r := j.last(t); r.Service != "kanban" || r.Host != HostName() || r.Healthy || r.Error == "" {
+		t.Fatalf("report %+v, want kanban on %s failing", r, HostName())
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if len(j.joined) != 1 || j.joined[0] != Topic+" as kanban-app" {
+		t.Fatalf("joined %v", j.joined)
 	}
 }
 

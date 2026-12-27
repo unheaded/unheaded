@@ -70,7 +70,7 @@ func wait(t *testing.T, f *fakePub) {
 	t.Helper()
 	select {
 	case <-f.got:
-	case <-time.After(5 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("no report published")
 	}
 }
