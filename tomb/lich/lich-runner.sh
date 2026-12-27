@@ -89,6 +89,10 @@ while [[ $# -gt 0 ]]; do
             echo "  LICH-008  Wotan ring buffer/cache operations"
             echo "  LICH-009  Flow ID collision detection"
             echo "  LICH-010  WAL integrity verification"
+            echo "  LICH-011  Sophia dictionary"
+            echo "  LICH-012  PQC signatures"
+            echo "  LICH-013  HTTP APIs"
+            echo "  LICH-014  Cross-service flows"
             exit 0
             ;;
         *)
@@ -137,6 +141,10 @@ declare -a HARNESSES=(
     "008:FuzzCacheRingBufferQuery:Ring buffer query"
     "008:FuzzCacheRingBufferInterleaved:Ring buffer interleaved ops"
     "008:FuzzCacheRingBufferCapacityBoundary:Ring buffer capacity boundary"
+    "008:FuzzRealRingBufferPushInvariants:Wotan's own ring buffer, push"
+    "008:FuzzRealRingBufferQueryInvariants:Wotan's own ring buffer, query"
+    "008:FuzzRealRingBufferQueryLimit:Wotan's own ring buffer, query limit"
+    "008:FuzzRealRingBufferSearchUTF8:Wotan's own ring buffer, text search"
     "009:FuzzFlowIDCollision:Flow ID collision detection"
     "009:FuzzIPv6FlowLabelRoundtrip:IPv6 flow label roundtrip"
     "009:FuzzFlowLabelHashDistribution:Flow label hash distribution"
@@ -146,6 +154,22 @@ declare -a HARNESSES=(
     "010:FuzzWALSequenceGaps:WAL sequence gap detection"
     "010:FuzzWALCRC32Collision:WAL CRC-32 collision"
     "010:FuzzWALEntryChain:WAL entry chain parsing"
+    "010:FuzzRealStorageWALScanCorrupt:Wotan's own WAL scan, corrupt file"
+    "011:FuzzSophiaDictionarySwap:Sophia dictionary swap"
+    "011:FuzzSophiaEpochRollover:Sophia epoch rollover"
+    "011:FuzzSophiaConcurrentLookup:Sophia concurrent lookup"
+    "011:FuzzRealSophiaDeltaVersioning:Sophia's own delta versioning"
+    "011:FuzzRealSophiaDeltaSignature:Sophia's own delta signature"
+    "012:FuzzPQCSignatureValidation:PQC signature validation"
+    "012:FuzzPQCKeyDerivation:PQC key derivation"
+    "012:FuzzPQCAlgorithmIDMismatch:PQC algorithm ID mismatch"
+    "013:FuzzHTTPAPIKanbanTasks:HTTP API, Kanban tasks"
+    "013:FuzzHTTPAPIMonadEncode:HTTP API, Monad encode"
+    "013:FuzzHTTPAPIWotanWrite:HTTP API, Wotan write"
+    "013:FuzzHTTPAPIHeaderInjection:HTTP API, header injection"
+    "014:FuzzCrossServiceWotanToSophia:Wotan to Sophia"
+    "014:FuzzCrossServiceSophiaToMonad:Sophia to Monad"
+    "014:FuzzCrossServiceChainedCorruption:Chained corruption"
 )
 
 # ============================================================================

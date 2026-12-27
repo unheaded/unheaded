@@ -5,15 +5,17 @@
 # setup-cerydwyn.sh — Install Ollama + model setup inside the air-gapped Tomb VM
 #
 # Prerequisites:
-#   - Ollama binary pre-transferred to /tmp/ollama-binary
-#   - Model GGUF file pre-transferred to /tmp/Mistral-7B-Instruct-v0.1.Q4_K_M.gguf
+#   - Ollama binary and model GGUF file pre-transferred; say where with --ollama
+#     and --model (default: the two names in /tmp below). Each must belong to
+#     root or to who runs this, and nobody else may be able to write to it: in
+#     /tmp anybody can put a file under a name before you do.
 #   - Python 3.8+ available
 #   - Run as root or with sudo
 #
 # The Grimoire's search is its own layer: setup-grimoire.sh installs zhen-codeindex
 # and builds the index. Cerydwyn needs only the path to each.
 #
-# Usage: sudo ./setup-cerydwyn.sh [--skip-model] [--skip-rag]
+# Usage: sudo ./setup-cerydwyn.sh [--ollama FILE] [--model FILE] [--skip-model] [--skip-rag]
 
 set -euo pipefail
 
@@ -33,13 +35,20 @@ SKIP_MODEL=false
 SKIP_RAG=false
 
 # --- Argument Parsing ---
-for arg in "$@"; do
+while [[ $# -gt 0 ]]; do
+    arg="$1"; shift
     case "$arg" in
+        --ollama|--model)
+            [[ -n "${1:-}" ]] || { echo "[ERROR] $arg needs a file"; exit 1; }
+            if [[ "$arg" == --ollama ]]; then OLLAMA_SRC="$1"; else MODEL_SRC="$1"; fi
+            shift ;;
         --skip-model) SKIP_MODEL=true ;;
         --skip-rag)   SKIP_RAG=true ;;
         --help|-h)
-            echo "Usage: sudo $0 [--skip-model] [--skip-rag]"
+            echo "Usage: sudo $0 [--ollama FILE] [--model FILE] [--skip-model] [--skip-rag]"
             echo ""
+            echo "  --ollama FILE  The Ollama binary (default: ${OLLAMA_SRC})"
+            echo "  --model FILE   The model weights (default: ${MODEL_SRC})"
             echo "  --skip-model   Skip Ollama binary and model weight installation"
             echo "  --skip-rag     Skip writing the RAG configuration"
             exit 0
@@ -59,6 +68,23 @@ check_root() {
         log_error "This script must be run as root (or with sudo)."
         exit 1
     fi
+}
+
+# take SRC DEST: copies a pre-transferred file that only root or the caller can
+# have written. In a sticky directory nobody else can then put another in its place.
+take() {
+    local src="$1" dest="$2" owner mode
+    if [[ -L "$src" || ! -f "$src" ]]; then
+        log_error "$src is not a plain file"
+        exit 1
+    fi
+    owner="$(stat -c %u "$src")"
+    mode="$(stat -c %a "$src")"
+    if [[ "$owner" != 0 && "$owner" != "${SUDO_UID:-$EUID}" ]] || (( 0$mode & 022 )); then
+        log_error "$src belongs to uid $owner with mode $mode: not root's or yours alone, so not installed"
+        exit 1
+    fi
+    cp "$src" "$dest"
 }
 
 # --- Phase 1: Directory Structure ---
@@ -87,7 +113,7 @@ install_ollama() {
         exit 1
     fi
 
-    cp "$OLLAMA_SRC" "${OLLAMA_BIN_DIR}/ollama"
+    take "$OLLAMA_SRC" "${OLLAMA_BIN_DIR}/ollama"
     chmod +x "${OLLAMA_BIN_DIR}/ollama"
 
     # Create ollama user if it does not exist
@@ -186,7 +212,7 @@ install_model() {
         exit 1
     fi
 
-    cp "$MODEL_SRC" "${OLLAMA_MODELS_DIR}/Mistral-7B-Instruct-v0.1.Q4_K_M.gguf"
+    take "$MODEL_SRC" "${OLLAMA_MODELS_DIR}/Mistral-7B-Instruct-v0.1.Q4_K_M.gguf"
     chown "${OLLAMA_USER}:${OLLAMA_USER}" "${OLLAMA_MODELS_DIR}/Mistral-7B-Instruct-v0.1.Q4_K_M.gguf"
     chmod 644 "${OLLAMA_MODELS_DIR}/Mistral-7B-Instruct-v0.1.Q4_K_M.gguf"
 
