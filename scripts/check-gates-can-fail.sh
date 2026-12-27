@@ -43,6 +43,16 @@
 # precisely the bug, one level up. A new gate is a build failure until someone
 # writes the provocation that proves it bites.
 #
+# "COULD NOT RUN" IS NOT "FOUND SOMETHING"
+#
+# A gate in this repo exits 1 when it found something and 2 when it could not
+# look: a missing tool, an unreadable file. A provocation that only breaks its
+# gate proves nothing about what the gate looks for, so a provoked exit of 2 is
+# a failing row (BROKE), and so is 124 or more (timed out, not found, killed).
+# The few rows whose contract IS that a gate which cannot look says so stand in
+# EXPECTS_BROKEN, and must exit 2. A gate that has no such exit code cannot be
+# told apart; those are named at the end of every run.
+#
 # WHAT THIS DOES NOT COVER, deliberately
 #
 # CI also gates on direct tool invocations that are not scripts:
@@ -2127,6 +2137,10 @@ wireguard/setup-wireguard|deploys the WireGuard IPv6 overlay on west and east ov
 wireguard/verify-wireguard|checks the live overlay (handshakes, latency, routes) over ssh; needs both hosts
 "
 
+# provoke_* function|why its gate must answer 2 ("could not run"), not 1.
+EXPECTS_BROKEN="
+"
+
 list_lookup() {
     printf '%s\n' "$2" | awk -F'|' -v k="$1" '$1==k {print $2; exit}'
 }
@@ -2242,6 +2256,15 @@ row_output() {
     tail -n 20 "${1}" | sed 's/^/      | /'
 }
 
+# says_broken NAME: the script's own text can exit 2. Comments do not count.
+says_broken() {
+    local f="scripts/${1}.sh"
+    [ -f "${f}" ] || f="${1}.sh"
+    awk '/^[[:space:]]*#/ {next}
+        /(^|[^[:alnum:]_$-])((exit|return)[[:space:]]+2|sys\.exit\(2\)|rc=2)([^[:alnum:]]|$)/ {found = 1}
+        END {exit !found}' "${f}"
+}
+
 # check-ebpf-insns refuses (exit 2) on any kernel but the baseline's, by design:
 # counts from another verifier are not comparable. A CI runner is never on that
 # kernel, and what it can prove is the gate's logic, so there the gate runs on
@@ -2352,13 +2375,22 @@ while IFS= read -r entry <&3; do
     # Phase 4 — restore before judging, so a verdict never leaves debris.
     restore_touched
 
-    if [ "${rc}" -ne 0 ]; then
-        echo "OK — bites when provoked (exit ${rc}${ROW_NOTE})"
-        rm -f "${log}.clean.log" "${log}.provoke.log" "${log}.provoked.log"
-    else
+    broken_ok="$(list_lookup "${fn}" "${EXPECTS_BROKEN}")"
+    if [ "${rc}" -eq 0 ]; then
         echo "FAIL — PASSED WHILE VIOLATED"
         row_output "${log}.provoked.log"
         FAILURES=$((FAILURES + 1))
+    elif [ -z "${broken_ok}" ] && { [ "${rc}" -eq 2 ] || [ "${rc}" -ge 124 ]; }; then
+        echo "BROKE — the provoked gate could not run, so it found nothing (exit ${rc})"
+        row_output "${log}.provoked.log"
+        FAILURES=$((FAILURES + 1))
+    elif [ -n "${broken_ok}" ] && [ "${rc}" -ne 2 ]; then
+        echo "FAIL — must say that it could not run (exit 2), exits ${rc}"
+        row_output "${log}.provoked.log"
+        FAILURES=$((FAILURES + 1))
+    else
+        echo "OK — bites when provoked (exit ${rc}${ROW_NOTE})"
+        rm -f "${log}.clean.log" "${log}.provoke.log" "${log}.provoked.log"
     fi
 done 3< <(gate_rows)
 
@@ -2368,10 +2400,21 @@ echo
 echo "  Not provable here (needs sudo / live XDP / real hardware):"
 printf '%s\n' "${NEEDS_HARDWARE}" | awk -F'|' 'NF>=2 {printf "    %-26s %s\n", $1, $2}'
 
+NO_BROKEN_CODE="$(gate_rows | cut -d'|' -f1 | sort -u | while IFS= read -r name; do
+    [ -z "${ONLY}" ] || [ "${name}" = "${ONLY}" ] || continue
+    says_broken "${name}" || echo "${name}"
+done)"
+if [ -n "${NO_BROKEN_CODE}" ]; then
+    echo
+    echo "  No exit code of their own for \"could not run\" (judged by their text), so a"
+    echo "  provocation that only breaks them may read as caught:"
+    printf '%s\n' "${NO_BROKEN_CODE}" | sed 's/^/    /'
+fi
+
 echo
 if [ "${FAILURES}" -gt 0 ]; then
     echo "============================================================"
-    echo "  FAIL: ${FAILURES} gate(s) did not bite"
+    echo "  FAIL: ${FAILURES} gate(s) not proven to bite"
     echo "============================================================"
     echo
     echo "  A gate that stays green while its own contract is violated is"
