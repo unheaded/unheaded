@@ -69,7 +69,8 @@ func decodeJSON(p *Pack, name string, v any) error {
 }
 
 type trivyReport struct {
-	Results []struct {
+	SchemaVersion int `json:"SchemaVersion"`
+	Results       []struct {
 		Vulnerabilities []struct {
 			VulnerabilityID string `json:"VulnerabilityID"`
 			Severity        string `json:"Severity"`
@@ -157,16 +158,41 @@ func checkGates(p *Pack, now time.Time) []error {
 	return errs
 }
 
+// namesID reports whether text holds id whole: CVE-2026-1234 is not named by
+// CVE-2026-12345.
+func namesID(text, id string) bool {
+	alnum := func(c byte) bool {
+		return '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+	}
+	for from := 0; id != ""; {
+		i := strings.Index(text[from:], id)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(id)
+		if (start == 0 || !alnum(text[start-1])) && (end == len(text) || !alnum(text[end])) {
+			return true
+		}
+		from = start + 1
+	}
+	return false
+}
+
 func checkCVEScan(p *Pack, m *Manifest, now time.Time) []error {
 	var rep trivyReport
 	if err := decodeJSON(p, fileCVEScan, &rep); err != nil {
 		return []error{err}
 	}
+	// Trivy leaves Results out when it found nothing, but never its schema
+	// version: {} or another scanner's report is not "no findings".
+	if rep.SchemaVersion < 1 {
+		return []error{fmt.Errorf("%s is not a Trivy JSON report (no SchemaVersion)", fileCVEScan)}
+	}
 	var errs []error
 	today := now.UTC().Format("2006-01-02")
 	logged := func(id string) bool {
 		for _, e := range m.ChainOfCustody {
-			if strings.Contains(e.Action, id) {
+			if namesID(e.Action, id) {
 				return true
 			}
 		}

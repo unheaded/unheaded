@@ -33,6 +33,7 @@ import (
 	"os"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/mcpclient"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -43,7 +44,26 @@ const (
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], forTerminal(os.Stdout), forTerminal(os.Stderr)))
+}
+
+// forTerminal is f, or on a terminal a writer that takes the control and
+// invisible characters out: what is printed comes from the pack, also from
+// one whose seal does not verify.
+func forTerminal(f *os.File) io.Writer {
+	if fi, err := f.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return f
+	}
+	return cleanWriter{f}
+}
+
+type cleanWriter struct{ w io.Writer }
+
+func (c cleanWriter) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(c.w, mcpclient.SanitizeText(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // run is main without os.Exit, so every subcommand is testable in-process.
