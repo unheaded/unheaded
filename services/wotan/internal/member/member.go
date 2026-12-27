@@ -35,7 +35,15 @@ type Member struct {
 	PublicKey   string     `json:"public_key,omitempty"` // For future mTLS
 }
 
-// Manager handles member lifecycle and approval workflow
+// Bounds on what a join request may leave in memory: a pending member is held
+// until it is approved or expires, and up to SetMaxMembers of them exist.
+const (
+	MaxNameLen      = 255
+	MaxPublicKeyLen = 4096 // an ML-DSA-87 key is 3456 characters in base64
+)
+
+// Manager handles member lifecycle and approval workflow. The members it
+// returns are copies: Approve changes its own while a caller still reads one.
 type Manager struct {
 	mu      sync.RWMutex
 	members map[uuid.UUID]*Member  // member ID -> member
@@ -118,7 +126,7 @@ func (m *Manager) EnsureApproved(roomID, name, approvedBy string) (*Member, erro
 	key := autoKey{roomID, name}
 	if id, ok := m.auto[key]; ok {
 		if member, ok := m.members[id]; ok && member.Status == StatusApproved {
-			return member, nil
+			return member.copy(), nil
 		}
 	}
 	if m.full() {
@@ -137,11 +145,22 @@ func (m *Manager) EnsureApproved(roomID, name, approvedBy string) (*Member, erro
 	m.members[member.ID] = member
 	m.byRoom[roomID] = append(m.byRoom[roomID], member.ID)
 	m.auto[key] = member.ID
-	return member, nil
+	return member.copy(), nil
 }
 
-// RequestJoin creates a new pending member request
+// copy is what callers get instead of the manager's own member. The times it
+// points at are set once and never written through.
+func (m *Member) copy() *Member {
+	c := *m
+	return &c
+}
+
+// RequestJoin creates a new pending member request. A name or key too long
+// to hold is ErrTooLong.
 func (m *Manager) RequestJoin(roomID, name, publicKey string, timeout time.Duration) (*Member, error) {
+	if len(name) > MaxNameLen || len(publicKey) > MaxPublicKeyLen {
+		return nil, ErrTooLong
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -165,7 +184,7 @@ func (m *Manager) RequestJoin(roomID, name, publicKey string, timeout time.Durat
 	m.members[member.ID] = member
 	m.byRoom[roomID] = append(m.byRoom[roomID], member.ID)
 
-	return member, nil
+	return member.copy(), nil
 }
 
 // Approve approves a pending member
@@ -209,27 +228,6 @@ func (m *Manager) Deny(memberID uuid.UUID) error {
 	return nil
 }
 
-// ApproveAll approves all pending members and makes no rooms: the admin route
-// approves one at a time, through a member's room, for that reason.
-func (m *Manager) ApproveAll(approvedBy string) int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	now := time.Now()
-	count := 0
-
-	for _, member := range m.members {
-		if member.Status == StatusPending {
-			member.Status = StatusApproved
-			member.ApprovedAt = &now
-			member.ApprovedBy = approvedBy
-			count++
-		}
-	}
-
-	return count
-}
-
 // Get retrieves a member by ID
 func (m *Manager) Get(memberID uuid.UUID) (*Member, error) {
 	m.mu.RLock()
@@ -240,7 +238,7 @@ func (m *Manager) Get(memberID uuid.UUID) (*Member, error) {
 		return nil, ErrMemberNotFound
 	}
 
-	return member, nil
+	return member.copy(), nil
 }
 
 // GetByRoom retrieves all members in a room
@@ -254,7 +252,7 @@ func (m *Manager) GetByRoom(roomID string, status Status) []*Member {
 	for _, id := range memberIDs {
 		member := m.members[id]
 		if status == "" || member.Status == status {
-			result = append(result, member)
+			result = append(result, member.copy())
 		}
 	}
 
@@ -269,7 +267,7 @@ func (m *Manager) GetAllPending() []*Member {
 	var result []*Member
 	for _, member := range m.members {
 		if member.Status == StatusPending {
-			result = append(result, member)
+			result = append(result, member.copy())
 		}
 	}
 
@@ -309,26 +307,6 @@ func (m *Manager) Count() int {
 	return len(m.members)
 }
 
-// CountByRoom returns the number of members in a room
-func (m *Manager) CountByRoom(roomID string, status Status) int {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	memberIDs := m.byRoom[roomID]
-	if status == "" {
-		return len(memberIDs)
-	}
-
-	count := 0
-	for _, id := range memberIDs {
-		if m.members[id].Status == status {
-			count++
-		}
-	}
-
-	return count
-}
-
 // CleanupExpiredPending removes pending members whose approval timeout has expired
 func (m *Manager) CleanupExpiredPending() int {
 	m.mu.Lock()
@@ -358,6 +336,8 @@ var (
 	ErrInvalidStatus  = &MemberError{msg: "invalid member status for this operation"}
 	// ErrTooManyMembers: creating the member would pass SetMaxMembers.
 	ErrTooManyMembers = &MemberError{msg: "too many members"}
+	// ErrTooLong: the name or public key passes MaxNameLen or MaxPublicKeyLen.
+	ErrTooLong = &MemberError{msg: "name or public key too long"}
 )
 
 type MemberError struct {

@@ -6,6 +6,7 @@ package grpc
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"unheaded/pkg/auth"
 	"unheaded/pkg/wotanerr"
@@ -82,6 +84,14 @@ type TopicService struct {
 	// so a replayed signed message no longer verifies: it fails closed.
 	Store store.MessageStore
 }
+
+// MaxMessageBytes is the most one gRPC message carries, in or out
+// (cmd/wotan sets both server limits from it; it is grpc-go's client default).
+const MaxMessageBytes = 4 << 20
+
+// eventOverhead is room for what a TopicEvent adds to the publish it came
+// from: ids, seq, times, the node and the verified sender.
+const eventOverhead = 2048
 
 // persistTimeout bounds one background store write for a published
 // message (the HTTP path uses the same bound).
@@ -229,7 +239,11 @@ func (s *TopicService) StreamTopics(
 	newMember, err := s.memberManager.RequestJoin(subscriptionTopic, memberName, "", 24*time.Hour)
 	if err != nil {
 		logger.FromContext(ctx).Warn().Err(err).Str("topic_pattern", req.TopicPattern).Msg("subscriber_refused")
-		return status.Error(codes.ResourceExhausted, err.Error())
+		code := codes.ResourceExhausted
+		if errors.Is(err, member.ErrTooLong) {
+			code = codes.InvalidArgument
+		}
+		return status.Error(code, err.Error())
 	}
 	if err := s.memberManager.Approve(newMember.ID, "topic-auto-approve"); err != nil {
 		logger.FromContext(ctx).Error().
@@ -606,6 +620,12 @@ func (s *TopicService) PublishTopic(
 			Str("topic", req.Topic).
 			Msg("payload_required")
 		return nil, status.Error(codes.InvalidArgument, "payload is required")
+	}
+	// Once taken, a message no event can carry breaks every subscriber's
+	// stream, and breaks it again on the replay after each reconnect.
+	if n := proto.Size(req); n > MaxMessageBytes-eventOverhead {
+		logger.FromContext(ctx).Warn().Str("topic", req.Topic).Int("bytes", n).Msg("publish_too_large")
+		return nil, status.Errorf(codes.InvalidArgument, "message too large: at most %d bytes", MaxMessageBytes-eventOverhead)
 	}
 
 	identity, err := s.callerIdentity(ctx)

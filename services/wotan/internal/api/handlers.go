@@ -144,7 +144,7 @@ func (s *Server) JoinRoom(w http.ResponseWriter, r *http.Request) {
 	// Create pending member with timeout. Its room comes with its approval.
 	newMember, err := s.MemberManager.RequestJoin(req.RoomID, req.Name, req.PublicKey, s.PendingApprovalTimeout)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		writeError(w, joinErrStatus(err), err.Error())
 		return
 	}
 
@@ -550,6 +550,15 @@ func (s *Server) Health(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions
+
+// joinErrStatus answers a refused member: too long is the request's fault, a
+// full Wotan is not.
+func joinErrStatus(err error) int {
+	if errors.Is(err, member.ErrTooLong) {
+		return http.StatusBadRequest
+	}
+	return http.StatusServiceUnavailable
+}
 
 // memberErrStatus maps an Approve/Deny error to its status. Every error was
 // 400 before, so an unknown member read as a malformed request.
