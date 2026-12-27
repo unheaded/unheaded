@@ -39,7 +39,6 @@ var (
 	ErrMarshalFailed     = errors.New("failed to marshal task")
 	ErrPublishFailed     = errors.New("failed to publish to wotan")
 	ErrSubscribeFailed   = errors.New("failed to subscribe to wotan")
-	ErrStreamFailed      = errors.New("failed to stream from wotan")
 	ErrTaskNotFound      = errors.New("task not found")
 	ErrEmptyTaskID       = errors.New("task ID cannot be empty")
 	ErrTaskAlreadyExists = errors.New("task with ID already exists")

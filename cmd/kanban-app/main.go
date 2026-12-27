@@ -234,27 +234,28 @@ func newServerOnGate(cfg Config, g *wellGate) *Server {
 // task store. When the TaskManager does not start (Wotan late) it returns
 // the standalone server and the error.
 func serverWithWotan(cfg Config, busClient WotanClient, gate *wellGate, initTimeout time.Duration) (*Server, error) {
-	var server *Server
+	// The streams start in Initialize, before there is a server; no page is
+	// open then either.
+	var started atomic.Pointer[Server]
 	broadcast := func(eventType string, data interface{}) {
-		if server != nil {
-			server.broadcastUpdate(eventType, data)
+		if s := started.Load(); s != nil {
+			s.broadcastUpdate(eventType, data)
 		}
 	}
 	var kanbanStore TaskStore = gate
 	taskManager, err := NewTaskManager(busClient, broadcast, kanbanStore)
 	if err != nil {
-		server = newServerOnGate(cfg, gate)
-		return server, err
+		return newServerOnGate(cfg, gate), err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), initTimeout)
 	defer cancel()
 	if err := taskManager.Initialize(ctx); err != nil {
 		taskManager.streamCancel() // not Close: that closes the process's one Wotan client
-		server = newServerOnGate(cfg, gate)
-		return server, err
+		return newServerOnGate(cfg, gate), err
 	}
-	server = NewServerWithTaskManager(cfg, taskManager, kanbanStore)
+	server := NewServerWithTaskManager(cfg, taskManager, kanbanStore)
 	server.well = gate
+	started.Store(server)
 	return server, nil
 }
 
@@ -891,6 +892,11 @@ func validateTaskInput(task *Task) error {
 		}
 	}
 
+	switch task.ID {
+	case "deleted", "archived", "completed": // lists under /api/v1/tasks/ (handleTaskByID)
+		return fmt.Errorf("task.id %q is the name of a list", task.ID)
+	}
+
 	// Validate title length
 	if len(task.Title) > 200 {
 		return errors.New("task.title too long (max 200 characters)")
@@ -904,12 +910,12 @@ func validateTaskInput(task *Task) error {
 	return nil
 }
 
-// handleSSE handles Server-Sent Events for real-time updates
 // maxSSEClients bounds open /api/v1/stream connections. Each holds a
 // goroutine and a channel until the client hangs up, and the rate limit
 // (120/min per address) does not bound how many stay open.
 const maxSSEClients = 256
 
+// handleSSE handles Server-Sent Events for real-time updates
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// Check if client supports SSE
 	flusher, ok := w.(http.Flusher)
@@ -1034,7 +1040,6 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleHealth returns health status
 // kanbanCrit is the process's critical-alert tracker (ADR-147 Phase 8),
 // set at startup and read by /health.
 var kanbanCrit atomic.Pointer[critalert.Tracker]
@@ -1048,6 +1053,7 @@ func kanbanCritHealth() any {
 	return nil
 }
 
+// handleHealth returns health status
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 

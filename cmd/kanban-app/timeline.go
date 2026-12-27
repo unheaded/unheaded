@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -162,6 +163,9 @@ func (tm *TimelineManager) UpdateTimeline(timeline *Timeline) error {
 	if timeline == nil {
 		return ErrNilTimeline
 	}
+	// A null in either list says nothing, and it has no fields to read.
+	timeline.Phases = slices.DeleteFunc(timeline.Phases, func(p *Phase) bool { return p == nil })
+	timeline.Milestones = slices.DeleteFunc(timeline.Milestones, func(m *Milestone) bool { return m == nil })
 
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
@@ -253,12 +257,6 @@ func (tm *TimelineManager) GetTimeline() *Timeline {
 func (tm *TimelineManager) convertMilestonesToTasks(timeline *Timeline) map[string]*Task {
 	tasks := make(map[string]*Task)
 	now := time.Now()
-
-	// Create a phase map for quick lookup
-	phaseMap := make(map[string]*Phase)
-	for _, phase := range timeline.Phases {
-		phaseMap[phase.ID] = phase
-	}
 
 	// Convert each milestone to a task
 	for _, m := range timeline.Milestones {
