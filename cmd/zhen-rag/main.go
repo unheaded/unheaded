@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/mcpclient"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 	"unheaded/pkg/vorclient"
 	"unheaded/pkg/vorquery"
@@ -192,8 +193,8 @@ func main() {
 			if t.SourceLabel != "" {
 				label = " (source: " + t.SourceLabel + ")"
 			}
-			fmt.Fprintf(os.Stderr, "  • [%s] %s/%s — %s%s\n",
-				trust, t.Category, t.Name, t.Title, label)
+			fmt.Fprintln(os.Stderr, forOutput(os.Stderr, fmt.Sprintf("  • [%s] %s/%s — %s%s",
+				trust, t.Category, t.Name, t.Title, label)))
 		}
 		fmt.Fprintln(os.Stderr, "────────────────────────────")
 	}
@@ -253,8 +254,14 @@ func main() {
 	if err != nil {
 		fatal("llama chat: %v", err)
 	}
-	fmt.Println(answer)
+	fmt.Println(forOutput(os.Stdout, answer))
 }
+
+// maxLlamaBody bounds a completion and maxLlamaError the text of a refusal.
+const (
+	maxLlamaBody  = 4 << 20
+	maxLlamaError = 4 << 10
+)
 
 // llamaChat POSTs /v1/chat/completions and returns the assistant's reply.
 func llamaChat(ctx context.Context, c *http.Client, base string, req chatRequest) (string, error) {
@@ -275,11 +282,11 @@ func llamaChat(ctx context.Context, c *http.Client, base string, req chatRequest
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		b, _ := io.ReadAll(resp.Body)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxLlamaError))
 		return "", fmt.Errorf("status %d: %s", resp.StatusCode, b)
 	}
 	var cr chatResponse
-	if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxLlamaBody)).Decode(&cr); err != nil {
 		return "", fmt.Errorf("decode: %w", err)
 	}
 	if len(cr.Choices) == 0 {
@@ -335,7 +342,27 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+// toTerminal reports whether w is a terminal; tests replace it.
+var toTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// forOutput is text from the model or a topic for w. Others wrote it, so on a
+// terminal it loses its control and invisible characters; a file or a pipe
+// gets it as it is.
+func forOutput(w io.Writer, s string) string {
+	if !toTerminal(w) {
+		return s
+	}
+	return mcpclient.SanitizeText(s)
+}
+
 func fatal(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "zhen-rag: "+format+"\n", args...)
+	fmt.Fprintln(os.Stderr, forOutput(os.Stderr, fmt.Sprintf("zhen-rag: "+format, args...)))
 	os.Exit(1)
 }

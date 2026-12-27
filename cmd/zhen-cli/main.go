@@ -55,6 +55,7 @@ import (
 	"time"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/mcpclient"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 	"unheaded/pkg/vorclient"
 	"unheaded/pkg/vorquery"
@@ -421,7 +422,7 @@ func (s *session) handleSource(args []string) {
 		trust = "canonical"
 	}
 	s.dim(fmt.Sprintf("[%s] %s/%s — %s", trust, t.Category, t.Name, t.Title))
-	fmt.Fprintln(s.w(), clipContent(t.Content, s.maxChars))
+	fmt.Fprintln(s.w(), forOutput(s.w(), clipContent(t.Content, s.maxChars)))
 }
 
 // handleTeach: /teach <title> | <text> queues a teach_write through
@@ -451,12 +452,12 @@ func (s *session) printToolExecResponse(tool string, resp *toolExecResponse) {
 		// fall back to JSON otherwise. Keep it compact.
 		switch v := resp.Result.(type) {
 		case string:
-			fmt.Fprintln(s.w(), v)
+			fmt.Fprintln(s.w(), forOutput(s.w(), v))
 		case nil:
 			s.ok(fmt.Sprintf("%s: ok (no result body)", tool))
 		default:
 			b, _ := json.MarshalIndent(v, "", "  ")
-			fmt.Fprintln(s.w(), string(b))
+			fmt.Fprintln(s.w(), forOutput(s.w(), string(b)))
 		}
 	case "pending_confirmation":
 		s.warn(fmt.Sprintf("%s: requires confirmation — Champion gate Rule 2.", tool))
@@ -480,7 +481,7 @@ func (s *session) printToolExecResponse(tool string, resp *toolExecResponse) {
 	default:
 		s.warn(fmt.Sprintf("%s: unhandled status %q", tool, resp.Status))
 		b, _ := json.MarshalIndent(resp, "", "  ")
-		fmt.Fprintln(s.w(), string(b))
+		fmt.Fprintln(s.w(), forOutput(s.w(), string(b)))
 	}
 }
 
@@ -594,7 +595,7 @@ func (s *session) answerOne(q string) {
 	if err != nil {
 		fatal("%v", err)
 	}
-	fmt.Fprintln(s.w(), answer)
+	fmt.Fprintln(s.w(), forOutput(s.w(), answer))
 }
 
 // chatTurn runs one user → assistant exchange in the REPL: retrieves,
@@ -610,9 +611,9 @@ func (s *session) chatTurn(q string) {
 	}
 
 	if s.color {
-		fmt.Fprintf(s.w(), "%s%szhen:%s %s\n", clrBold, clrCyan, clrReset, answer)
+		fmt.Fprintf(s.w(), "%s%szhen:%s %s\n", clrBold, clrCyan, clrReset, forOutput(s.w(), answer))
 	} else {
-		fmt.Fprintln(s.w(), answer)
+		fmt.Fprintln(s.w(), forOutput(s.w(), answer))
 	}
 
 	if len(refs) > 0 {
@@ -740,6 +741,12 @@ func (s *session) vorClient() (*vorclient.Client, error) {
 	return s.vor, nil
 }
 
+// maxLlamaBody bounds a completion and maxLlamaError the text of a refusal.
+const (
+	maxLlamaBody  = 4 << 20
+	maxLlamaError = 4 << 10
+)
+
 func (s *session) llamaChat(ctx context.Context, req chatRequest) (string, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -754,11 +761,11 @@ func (s *session) llamaChat(ctx context.Context, req chatRequest) (string, error
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		b, _ := io.ReadAll(resp.Body)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxLlamaError))
 		return "", fmt.Errorf("status %d: %s", resp.StatusCode, b)
 	}
 	var cr chatResponse
-	if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxLlamaBody)).Decode(&cr); err != nil {
 		return "", fmt.Errorf("decode: %w", err)
 	}
 	if len(cr.Choices) == 0 {
@@ -794,7 +801,24 @@ func isTTY(f *os.File) bool {
 	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
+// toTerminal reports whether w is a terminal; tests replace it.
+var toTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && isTTY(f)
+}
+
+// forOutput is text from a model, a topic, a memory or a daemon for w. Others
+// wrote it, so on a terminal it loses its control and invisible characters; a
+// file or a pipe gets it as it is.
+func forOutput(w io.Writer, s string) string {
+	if !toTerminal(w) {
+		return s
+	}
+	return mcpclient.SanitizeText(s)
+}
+
 func (s *session) dim(msg string) {
+	msg = forOutput(s.w(), msg)
 	if s.color {
 		fmt.Fprintln(s.w(), clrDim+msg+clrReset)
 	} else {
@@ -803,6 +827,7 @@ func (s *session) dim(msg string) {
 }
 
 func (s *session) ok(msg string) {
+	msg = forOutput(s.w(), msg)
 	if s.color {
 		fmt.Fprintln(s.w(), clrGreen+msg+clrReset)
 	} else {
@@ -811,6 +836,7 @@ func (s *session) ok(msg string) {
 }
 
 func (s *session) warn(msg string) {
+	msg = forOutput(s.w(), msg)
 	if s.color {
 		fmt.Fprintln(s.w(), clrYel+msg+clrReset)
 	} else {
@@ -819,7 +845,7 @@ func (s *session) warn(msg string) {
 }
 
 func (s *session) errf(format string, args ...any) {
-	msg := fmt.Sprintf("zhen-cli: "+format, args...)
+	msg := forOutput(s.ew(), fmt.Sprintf("zhen-cli: "+format, args...))
 	if s.color {
 		fmt.Fprintln(s.ew(), clrRed+msg+clrReset)
 	} else {
@@ -828,7 +854,7 @@ func (s *session) errf(format string, args ...any) {
 }
 
 func fatal(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "zhen-cli: "+format+"\n", args...)
+	fmt.Fprintln(os.Stderr, forOutput(os.Stderr, fmt.Sprintf("zhen-cli: "+format, args...)))
 	os.Exit(1)
 }
 

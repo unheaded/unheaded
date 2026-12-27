@@ -141,7 +141,7 @@ func (s *session) handleRecall(q string) {
 		}
 		meta = append(meta, fmt.Sprintf("score %.2f", m.Score))
 		s.dim(fmt.Sprintf("#%d [%s] %s", m.ID, strings.Join(meta, " · "), m.Question))
-		fmt.Fprintln(s.w(), clipContent(m.Answer, s.maxChars))
+		fmt.Fprintln(s.w(), forOutput(s.w(), clipContent(m.Answer, s.maxChars)))
 	}
 }
 
@@ -288,7 +288,7 @@ func (s *session) handleModel(args []string) {
 			} else if !m.Pinned {
 				note = "  (no sha256 pin: refused)"
 			}
-			fmt.Fprintf(s.w(), "%s %-16s %-36s ~%.0fs%s\n", mark, m.Key, m.Name, m.LoadSeconds, note)
+			fmt.Fprintf(s.w(), "%s %-16s %-36s ~%.0fs%s\n", mark, forOutput(s.w(), m.Key), forOutput(s.w(), m.Name), m.LoadSeconds, note)
 		}
 		return
 	}
