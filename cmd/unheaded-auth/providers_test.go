@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,6 +118,10 @@ func TestProvidersRefused(t *testing.T) {
 	entra := func(tenant, extra string) string {
 		return "providers:\n  - id: ms\n    issuer: https://login.microsoftonline.com/" + tenant + "/v2.0\n    client_id: kingdom\n    client_secret_file: SECRET\n" + extra
 	}
+	var seventeen strings.Builder
+	for i := range maxProviders + 1 {
+		fmt.Fprintf(&seventeen, "  - id: p%d\n    issuer: https://p%d.example.com\n    client_id: k\n    client_secret_file: SECRET\n", i, i)
+	}
 	cases := map[string]string{
 		"an inline secret":             one("    client_secret: s3cret\n"),
 		"an unknown key":               one("    colour: blue\n"),
@@ -151,7 +156,16 @@ func TestProvidersRefused(t *testing.T) {
 		"a public provider's scopes":   "public_signin: true\n" + one("    scopes: [profile, email, groups]\n    admit:\n      public: true\n"),
 		"two documents":                one("") + "---\nproviders: []\n",
 		"jit with no admit block":      one("    jit: true\n    default_role: operator\n"),
+		"jit, nobody named":            one("    jit: true\n"),
+		"an empty tenant":              one("    jit: true\n    admit:\n      tenants: [\"\"]\n"),
 		"anyone, operator by default":  one("    jit: true\n    admit:\n      anyone: true\n    default_role: operator\n"),
+		"Google, jit for anyone":       google + "    jit: true\n    admit:\n      anyone: true\n",
+		"an e-mail rule and anyone":    one("    jit: true\n    admit:\n      anyone: true\n      email_domains: [example.org]\n"),
+		"a label too long":             one("    label: " + strings.Repeat("l", 65) + "\n"),
+		"a pinned CA that is none":     one("    pinned_ca: SECRET\n"),
+		"seventeen providers":          "providers:\n" + seventeen.String(),
+		"no room for the public":       "public_signin: true\npublic:\n  max_users_total: -1\n" + one(""),
+		"another id_path":              "public_signin: true\nproviders:\n  - id: gh\n    kind: github\n    client_id: k\n    client_secret_file: SECRET\n    id_path: login\n    admit:\n      public: true\n",
 		"anyone with a mapping":        one("    jit: true\n    admit:\n      anyone: true\n    roles:\n      g: viewer\n"),
 	}
 	for name, body := range cases {

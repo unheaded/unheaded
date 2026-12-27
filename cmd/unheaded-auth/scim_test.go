@@ -414,7 +414,8 @@ func TestSCIMGroups(t *testing.T) {
 	if u, _ := r.mem.Lookup(ctx, "fake", "g1"); strings.Join(u.Roles, ",") != "operator" {
 		t.Fatalf("roles after g-ops: %v", u.Roles)
 	}
-	if p := r.do(t, "PATCH", "/Groups/g-admins", r.token, add); p.status != 200 && p.status != 204 {
+	// A replace gives the role to those it names, as an add does.
+	if p := r.do(t, "PATCH", "/Groups/g-admins", r.token, strings.Replace(add, `"add"`, `"replace"`, 1)); p.status != 200 && p.status != 204 {
 		t.Fatalf("add to g-admins = %d", p.status)
 	}
 	if u, _ := r.mem.Lookup(ctx, "fake", "g1"); strings.Join(u.Roles, ",") != "admin,operator" {

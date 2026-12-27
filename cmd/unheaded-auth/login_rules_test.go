@@ -4,16 +4,23 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/identity"
+	"unheaded/pkg/oidcrp/fakeidp"
 )
 
 // Rules of the login steps that nothing held: each of these passed over when
@@ -455,5 +462,204 @@ func TestStartRefusesBadKeySettings(t *testing.T) {
 		if _, err := newIssuer(cfg); err == nil {
 			t.Errorf("%s: started", name)
 		}
+	}
+}
+
+// A flood of addresses does not grow the lockout's memory without end, and
+// what has expired makes room before a count that still holds.
+func TestTheLockoutTableIsBounded(t *testing.T) {
+	clk := &fakeClock{now: time.Unix(1_800_000_000, 0)}
+	l := newLockout(clk.Now, lockoutLimits{PerPair: 3, PerSource: 5, Window: time.Hour})
+	for i := range maxTrackedKeys - 3 {
+		l.fail[fmt.Sprint(i)] = []time.Time{clk.Now()}
+	}
+	clk.Add(30 * time.Minute)
+	for range 3 {
+		l.begin("boss", "192.0.2.1") // the pair is locked
+	}
+	l.fail["the last place"] = []time.Time{clk.Now().Add(-30 * time.Minute)}
+	clk.Add(31 * time.Minute)
+	l.begin("dev", "192.0.2.2")
+	if len(l.fail) != 4 {
+		t.Errorf("%d counts kept, want the four that have not expired", len(l.fail))
+	}
+	if locked, _ := l.begin("boss", "192.0.2.1"); !locked {
+		t.Error("room was made with a lockout that still held")
+	}
+	for i := range 3 * maxTrackedKeys {
+		l.begin("boss", fmt.Sprintf("2001:db8::%x", i))
+	}
+	if n := len(l.fail); n > maxTrackedKeys+2 {
+		t.Errorf("%d counts kept, the bound is %d", n, maxTrackedKeys)
+	}
+}
+
+// Provider logins under way are kept in a table of a fixed size and end with
+// their time.
+func TestProviderLoginsUnderWayAreBounded(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	f := &fedStarts{m: map[string]fedStart{}}
+	for i := range maxFedStarts {
+		f.m[fmt.Sprint(i)] = fedStart{expires: now.Add(time.Second)}
+	}
+	if f.put("one more", fedStart{expires: now.Add(time.Hour)}, now) {
+		t.Error("a login past the bound was started")
+	}
+	later := now.Add(2 * time.Second)
+	if !f.put("later", fedStart{req: "r", expires: later.Add(time.Minute)}, later) || len(f.m) != 1 {
+		t.Errorf("%d logins under way after the rest expired, want 1", len(f.m))
+	}
+	if _, ok := f.take("later", later.Add(2*time.Minute)); ok {
+		t.Error("an expired login was finished")
+	}
+	f.put("again", fedStart{req: "r", expires: later.Add(time.Minute)}, later)
+	if st, ok := f.take("again", later); !ok || st.req != "r" {
+		t.Errorf("an open login: %+v, %v", st, ok)
+	}
+	if _, ok := f.take("again", later); ok {
+		t.Error("a login was finished twice")
+	}
+}
+
+// A users file with two rows of one name, or a hash whose salt or key is cut
+// short, is refused: the second row would win unseen, and a short key is met
+// by chance.
+func TestUsersFileRefusals(t *testing.T) {
+	h, err := hashPassword("pw", argonParams{Memory: minArgonMemoryKiB, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := strings.Split(h, "$")
+	with := func(i int, v string) string { q := slices.Clone(p); q[i] = v; return strings.Join(q, "$") }
+	raw := func(us ...userRecord) string {
+		b, err := json.Marshal(usersFile{Users: us})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	dev := userRecord{Username: "dev", Hash: h, Roles: []string{"viewer"}}
+	if _, err := parseUsers([]byte(raw(dev))); err != nil {
+		t.Fatalf("the file before the change: %v", err)
+	}
+	hashed := func(h string) string { return raw(userRecord{Username: "dev", Hash: h, Roles: dev.Roles}) }
+	for name, body := range map[string]string{
+		"a name twice":              raw(dev, dev),
+		"a name of another's shape": raw(userRecord{Username: "acme:dev", Hash: h, Roles: dev.Roles}),
+		"two objects":               raw(dev) + raw(dev),
+		"an empty key":              hashed(with(5, "")),
+		"a key of 8 bytes":          hashed(with(5, p[5][:11-1])),
+		"an empty salt":             hashed(with(4, "")),
+		"a parameter too many":      hashed(with(3, p[3]+",x=1")),
+		"too many users":            raw(make([]userRecord, maxUsers+1)...),
+	} {
+		if _, err := parseUsers([]byte(body)); err == nil {
+			t.Errorf("%s: taken", name)
+		}
+	}
+	dir := t.TempDir()
+	if _, err := readPrivateFile(dir, 10); err == nil {
+		t.Error("a directory was read as a file")
+	}
+	f := filepath.Join(dir, "f")
+	if err := os.WriteFile(f, []byte("0123456789x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPrivateFile(f, 10); err == nil || !strings.Contains(err.Error(), "larger") {
+		t.Errorf("a file over its limit: %v", err)
+	}
+}
+
+// A person disabled here enrols no key with the token they still hold.
+func TestADisabledProviderUserEnrolsNothing(t *testing.T) {
+	r := newFedRig(t)
+	u := r.add(t, "fake", "gone", "operator")
+	tok, err := r.iss.signToken("fake:gone", "unheaded", nil, []string{"fed"}, nil, r.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.iss.keyUser("fake:gone"); !ok {
+		t.Fatal("an active user is not found")
+	}
+	if err := r.mem.Disable(context.Background(), u.ID, r.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.iss.keyUser("fake:gone"); ok {
+		t.Error("a disabled user still has a key step")
+	}
+	if code, out := r.post(t, "/mfa/enrol/begin", tok, map[string]any{}); code != 401 {
+		t.Errorf("enrolment: %d %v, want 401", code, out)
+	}
+}
+
+// Public sign-in keeps to the groups the provider's admit rule names.
+func TestPublicSignInKeepsToTheAdmitRule(t *testing.T) {
+	r, _ := newPublicRig(t, publicTop, "    admit:\n      public: true\n      groups: [g-demo]\n")
+	if pg, _ := r.signIn(t, fakeidp.Person{Sub: "out", Groups: []string{"g-other"}}); pg.status != http.StatusForbidden || r.exists("out") {
+		t.Errorf("a person outside the group: %d, an account: %v", pg.status, r.exists("out"))
+	}
+	if _, tok := r.signIn(t, fakeidp.Person{Sub: "in", Groups: []string{"g-demo"}}); tok == nil {
+		t.Error("a person in the group was refused")
+	}
+}
+
+// Strangers have a budget per source and the provider one of its own,
+// whatever source it writes from: neither stands in for the other.
+func TestSCIMBudgets(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	h := r.iss.Handler()
+	from := func(ip, token string) int {
+		req := httptest.NewRequest("GET", "/scim/v2/fake/Users", nil)
+		req.RemoteAddr = ip + ":4444"
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+	for i := range scimPerSecond + 1 {
+		want := http.StatusUnauthorized
+		if i == scimPerSecond {
+			want = http.StatusTooManyRequests
+		}
+		if got := from("198.51.100.1", "nope"); got != want {
+			t.Errorf("a stranger's request %d: %d, want %d", i+1, got, want)
+		}
+	}
+	for i := range scimPerSecond + 1 {
+		want := http.StatusOK
+		if i == scimPerSecond {
+			want = http.StatusTooManyRequests
+		}
+		if got := from(fmt.Sprintf("192.0.2.%d", i+1), r.token); got != want {
+			t.Errorf("the provider's request %d, each from another source: %d, want %d", i+1, got, want)
+		}
+	}
+}
+
+// The limiter's table is bounded: full of live sources it refuses a new one,
+// and a second later it has room.
+func TestTheLimiterIsBounded(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	l := &scimLimiter{w: map[string]*window{}}
+	for i := range maxLimiterKeys {
+		l.w[fmt.Sprint(i)] = &window{start: now, n: 1}
+	}
+	if l.allow("one more", now) {
+		t.Error("a source past the bound was let in")
+	}
+	if !l.allow("one more", now.Add(time.Second)) || len(l.w) != 1 {
+		t.Errorf("%d sources kept a second later, want 1", len(l.w))
+	}
+}
+
+// A person the provider creates as inactive is not let in here.
+func TestSCIMCreatesAnInactivePersonDisabled(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	c := r.do(t, "POST", "/Users", r.token, strings.Replace(userBody("left", "left@acme.example"), `"active":true`, `"active":false`, 1))
+	if c.status != http.StatusCreated || c.body["active"] != false {
+		t.Fatalf("%d %s", c.status, c.raw)
+	}
+	if u, err := r.mem.Lookup(context.Background(), "fake", "left"); err != nil || u.Status != identity.StatusDisabled {
+		t.Errorf("stored: %q, %v; want disabled", u.Status, err)
 	}
 }
