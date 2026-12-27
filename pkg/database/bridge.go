@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -51,6 +52,9 @@ type HealthReport struct {
 	Timestamp time.Time     `json:"timestamp"`
 }
 
+// maxReportError bounds the error text one report stores, in bytes.
+const maxReportError = 4096
+
 // ErrBadReport is returned for a payload the bridge will not store.
 var ErrBadReport = errors.New("health report rejected")
 
@@ -58,7 +62,9 @@ var ErrBadReport = errors.New("health report rejected")
 // each reporter's view of a service is its own row. A report no newer than
 // the stored one changes nothing, so a replayed or out-of-order message
 // (or a second dashboard instance) cannot move the state backwards or
-// record a transition twice. A status change adds a transition row at the
+// record a transition twice. A stored time that is over 5 minutes ahead of the
+// Well's clock counts as older: a reporter whose clock ran ahead would else
+// keep its row unchanged until that time comes. A status change adds a transition row at the
 // report's own time.
 //
 // last_check is up to 5 minutes old for a service whose status has not
@@ -79,11 +85,12 @@ func (b *WotanBridge) HandleHealthReport(ctx context.Context, payload json.RawMe
 	if r.Healthy {
 		status = "healthy"
 	}
+	r.Error = clipText(r.Error, maxReportError)
 	details := []byte("{}")
 	if r.Error != "" {
 		details, _ = json.Marshal(map[string]string{"error": r.Error})
 	}
-	ms := int(r.Latency / time.Millisecond)
+	ms := int32(min(max(r.Latency.Milliseconds(), 0), math.MaxInt32)) // the column is INTEGER
 
 	gate := b.gate // NewWotanBridge sets it
 	decision := gate.decide(r.Service, r.Reporter, status)
@@ -117,7 +124,8 @@ func (b *WotanBridge) HandleHealthReport(ctx context.Context, payload json.RawMe
 		    response_time_ms = EXCLUDED.response_time_ms,
 		    details = EXCLUDED.details,
 		    last_check = EXCLUDED.last_check
-		 WHERE service_health_current.last_check < EXCLUDED.last_check`,
+		 WHERE service_health_current.last_check < EXCLUDED.last_check
+		    OR service_health_current.last_check > now() + interval '5 minutes'`,
 		r.Service, r.Reporter, status, ms, string(details), r.Timestamp)
 	if err != nil {
 		return err

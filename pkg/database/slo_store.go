@@ -176,9 +176,7 @@ func (s *SLOStore) Sync(ctx context.Context, defs []SLODefinition, reason string
 		seen[d.Name] = true
 		names = append(names, d.Name)
 	}
-	if len(reason) > 512 {
-		reason = reason[:512]
-	}
+	reason = clipText(reason, 512)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

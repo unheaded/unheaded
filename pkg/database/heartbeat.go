@@ -96,13 +96,6 @@ func (g *heartbeatGate) record(service, reporter, status string) {
 	g.last[k] = heartbeatEntry{status: status, at: g.now()}
 }
 
-// rows is how many rows the gate remembers.
-func (g *heartbeatGate) rows() int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return len(g.last)
-}
-
 // writePrelude is what a write's transaction runs first: a heartbeat-only
 // write commits without waiting for the WAL flush (a crash may lose the
 // last few hundred milliseconds of last_check, never a transition).

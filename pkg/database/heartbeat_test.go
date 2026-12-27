@@ -94,7 +94,7 @@ func TestHeartbeatBounded(t *testing.T) {
 	if got := heartbeatRowsFull.Value() - before; got != 3 {
 		t.Errorf("rows-full counter rose %v, want 3", got)
 	}
-	if n := g.rows(); n != heartbeatMaxRows {
+	if n := len(g.last); n != heartbeatMaxRows {
 		t.Errorf("gate holds %d rows, want the cap %d", n, heartbeatMaxRows)
 	}
 }
