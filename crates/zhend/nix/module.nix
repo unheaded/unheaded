@@ -126,6 +126,11 @@ in
 
     users.groups.${cfg.group} = {};
 
+    # The unit's ReadWritePaths needs the directory before the unit starts.
+    systemd.tmpfiles.rules = [
+      "d ${cfg.dataDir} 0700 ${cfg.user} ${cfg.group} -"
+    ];
+
     # Systemd service — hardened.
     systemd.services.zhend = {
       description = "zhend — Zhen Layer 0 Anti-Fragile Knowledge Substrate";
@@ -177,9 +182,6 @@ in
         SystemCallArchitectures = "native";
         ReadWritePaths = [ cfg.dataDir ];
 
-        # Watchdog.
-        WatchdogSec = "60s";
-
         # Resource limits.
         LimitNOFILE = 65536;
         LimitNPROC = 64;
@@ -195,6 +197,6 @@ in
     # Firewall rules — open gossip port if firewall is enabled.
     networking.firewall.allowedUDPPorts =
       lib.mkIf config.networking.firewall.enable
-        [ 7302 ];  # gossip UDP
+        [ (lib.toInt (lib.last (lib.splitString ":" cfg.gossipAddr))) ];
   };
 }

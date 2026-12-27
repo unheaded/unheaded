@@ -27,10 +27,10 @@ in {
       description = "VictoriaMetrics remote_write address";
     };
     
-    grafanaAdminPassword = lib.mkOption {
+    grafanaAdminPasswordFile = lib.mkOption {
       type = lib.types.str;
-      default = "changeme-in-secrets";
-      description = "Grafana admin password — override with sops/agenix in production";
+      default = "/etc/unheaded/grafana/admin-password";
+      description = "File holding Grafana's admin password, readable by grafana alone. A path, not the password: what is written here ends in the world-readable Nix store.";
     };
   };
 
@@ -58,7 +58,7 @@ in {
         };
         security = {
           admin_user = "admin";
-          admin_password = cfg.grafanaAdminPassword;
+          admin_password = "$__file{${cfg.grafanaAdminPasswordFile}}";
         };
         "auth.anonymous" = {
           enabled = false;

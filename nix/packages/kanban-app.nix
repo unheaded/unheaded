@@ -1,18 +1,8 @@
-{ buildGoModule }:
+{ lib, buildGo127Module }:
 
-buildGoModule rec {
+import ./go-service.nix { inherit lib buildGo127Module; } {
   pname = "kanban-app";
   version = "0.1.0";
-
-  src = ../../cmd/kanban-app;
-
-  vendorHash = null;
-
-  subPackages = [ "." ];
-
-  ldflags = [ "-s" "-w" "-X main.version=${version}" ];
-
-  meta = {
-    description = "Kanban board app for Unheaded meta moment";
-  };
+  command = "cmd/kanban-app";
+  description = "Kanban board app for Unheaded meta moment";
 }

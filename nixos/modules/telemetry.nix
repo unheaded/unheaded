@@ -36,10 +36,16 @@ in {
       description = "VictoriaMetrics retention in days (primary only)";
     };
     
-    grafanaAdminPassword = mkOption {
+    grafanaAdminPasswordFile = mkOption {
       type = types.str;
-      default = "changeme-in-production";
-      description = "Grafana admin password";
+      default = "/etc/unheaded/grafana/admin-password";
+      description = "File holding Grafana's admin password, readable by grafana alone. A path, not the password: what is written here ends in the world-readable Nix store.";
+    };
+    
+    grafanaSecretKeyFile = mkOption {
+      type = types.str;
+      default = "/etc/unheaded/grafana/secret-key";
+      description = "File holding the key Grafana encrypts its stored credentials with, readable by grafana alone.";
     };
     
     lokiRetentionHours = mkOption {
@@ -234,8 +240,8 @@ in {
         };
         security = {
           admin_user = "admin";
-          admin_password = cfg.grafanaAdminPassword;
-          secret_key = "unheaded-secret-key-change-me";
+          admin_password = "$__file{${cfg.grafanaAdminPasswordFile}}";
+          secret_key = "$__file{${cfg.grafanaSecretKeyFile}}";
         };
         "auth.anonymous" = {
           enabled = false;

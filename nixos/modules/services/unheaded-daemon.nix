@@ -39,15 +39,16 @@ in {
         CPUQuota = "300%";
         
         # Security hardening
-        NoNewPrivileges = false;
+        NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectSystem = "strict";
         ProtectHome = true;
-        ReadWritePaths = [ "/var/lib/unheaded/daemon" "/var/log/unheaded" "/sys/kernel/debug" ];
+        ReadWritePaths = [ "/var/lib/unheaded/daemon" "/var/log/unheaded" ];
         
-        # Capabilities for eBPF program loading
-        AmbientCapabilities = [ "CAP_BPF" "CAP_NET_ADMIN" "CAP_SYS_ADMIN" "CAP_SYS_RESOURCE" ];
-        CapabilityBoundingSet = [ "CAP_BPF" "CAP_NET_ADMIN" "CAP_SYS_ADMIN" "CAP_SYS_RESOURCE" ];
+        # None: it loads no eBPF (as deploy/systemd/unheaded-daemon.service).
+        # One empty string, not an empty list, which would write no line at all.
+        AmbientCapabilities = [ "" ];
+        CapabilityBoundingSet = [ "" ];
       };
       
       environment = {

@@ -1,18 +1,8 @@
-{ buildGoModule }:
+{ lib, buildGo127Module }:
 
-buildGoModule rec {
+import ./go-service.nix { inherit lib buildGo127Module; } {
   pname = "dashboard-app";
   version = "0.1.0";
-
-  src = ../../cmd/dashboard-backend;
-
-  vendorHash = null;
-
-  subPackages = [ "." ];
-
-  ldflags = [ "-s" "-w" "-X main.version=${version}" ];
-
-  meta = {
-    description = "Dashboard app for eBPF trace visualization";
-  };
+  command = "cmd/dashboard-backend";
+  description = "Dashboard app for eBPF trace visualization";
 }
