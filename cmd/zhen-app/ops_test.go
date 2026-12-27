@@ -140,7 +140,7 @@ func TestTheStateEndsAtTheProbesSetting(t *testing.T) {
 	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-hold }))
 	t.Cleanup(slow.Close)
 	t.Cleanup(func() { close(hold) })
-	cfg := mustLoad(t, (&services{}).env(slow.URL, map[string]string{"ZHEN_PROBE_TIMEOUT": "500ms"}))
+	cfg := mustLoad(t, (&services{}).env(slow.URL, map[string]string{"ZHEN_PROBE_TIMEOUT": "2s"}))
 	h, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.Nop())
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestTheStateEndsAtTheProbesSetting(t *testing.T) {
 	began := time.Now()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, asTheFront(http.MethodGet, "http://localhost/api/v1/system/state", ""))
-	if took := time.Since(began); w.Code != http.StatusOK || took < 500*time.Millisecond || took > 950*time.Millisecond { // two in a row would be 1 s
+	if took := time.Since(began); w.Code != http.StatusOK || took < 2*time.Second || took > 3900*time.Millisecond { // two in a row would be 4 s
 		t.Errorf("%d after %s", w.Code, took)
 	}
 }
