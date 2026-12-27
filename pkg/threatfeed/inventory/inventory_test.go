@@ -36,6 +36,34 @@ func TestReadGoMod(t *testing.T) {
 	}
 }
 
+// The build takes what a replace names, and a replace of one version leaves
+// the others alone.
+func TestReadGoMod_Replace(t *testing.T) {
+	got, err := ReadGoMod(strings.NewReader(`module m
+require (
+	example.test/a v1.0.0
+	example.test/b v1.0.0
+	example.test/c v1.0.0
+	example.test/d v1.0.0
+)
+replace example.test/a => example.test/fork v1.5.0
+replace example.test/b v1.0.0 => example.test/b v1.0.1
+replace example.test/c v0.9.0 => ./c
+replace example.test/d => ./d
+`), "go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Component{
+		{"Go", "example.test/fork", "1.5.0", "go.mod"},
+		{"Go", "example.test/b", "1.0.1", "go.mod"},
+		{"Go", "example.test/c", "1.0.0", "go.mod"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestReadCargoLock(t *testing.T) {
 	got, err := ReadCargoLock(open(t, "fixture.cargo-lock"), "Cargo.lock")
 	if err != nil {
