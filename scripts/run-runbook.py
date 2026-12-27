@@ -14,6 +14,9 @@ Reads a runbook YAML file and executes steps sequentially with:
 - Steps with `host:` run only on that host (exit 2 elsewhere)
 - Exit 3 when the step that failed exited 2: it could not see, and found nothing
   either way. Any other failure is 1
+- A runbook with nothing to run, or with an entry it would have to pass over
+  (an unknown action, a check or command left empty), is refused before
+  anything runs: exit 1
 - --require-approved (or RUNBOOK_REQUIRE_APPROVED=1): a live run only of a
   runbook its author approved (off unless asked for)
 
@@ -29,6 +32,7 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import socket
 import ssl
 import subprocess
@@ -327,6 +331,52 @@ def expand_env(s, env):
     return result
 
 
+def _descendants(pid):
+    """Every living descendant of pid, from /proc (none where there is no /proc)."""
+    children = {}
+    for entry in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", encoding="utf-8", errors="replace") as f:
+                ppid = int(f.read().rpartition(")")[2].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue  # gone meanwhile
+        children.setdefault(ppid, []).append(int(entry))
+    found, todo = [], [pid]
+    while todo:
+        kids = children.get(todo.pop(), [])
+        found += kids
+        todo += kids
+    return found
+
+
+def _kill_tree(proc):
+    """Kill proc and everything it started; returns the pids it may not kill
+    (a sudo child is root's). Killing bash alone left its command running, and
+    the rollback then ran beside it. A process group would do it too, but takes
+    the terminal from a step that asks for a password."""
+    seen, refused = set(), []
+    while True:  # stopped first, so none of them forks while we look
+        new = [p for p in [proc.pid, *_descendants(proc.pid)] if p not in seen]
+        if not new:
+            break
+        for p in new:
+            seen.add(p)
+            try:
+                os.kill(p, signal.SIGSTOP)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                refused.append(p)
+    for p in seen:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    return refused
+
+
 def run_command(cmd, timeout=120, env=None, dry_run=False):
     """Run a shell command and return (exit_code, stdout, stderr)."""
     cmd = expand_env(cmd, env or {})
@@ -357,13 +407,24 @@ def run_command(cmd, timeout=120, env=None, dry_run=False):
         # the runbooks are bash (`source`, `[[ ]]`, brace expansion, process
         # substitution). Under dash those are syntax errors, and `cmd &> f`
         # parses as `cmd &` then `> f`: backgrounded, output file truncated.
-        result = subprocess.run(  # nosec B602 - see comment above
-            cmd, shell=True, executable="/bin/bash", capture_output=True, text=True,
-            timeout=timeout, env={**os.environ, **(env or {})}, check=False
+        # errors="replace": a byte that is not UTF-8 in the output failed the
+        # step, and rolled back, after its command had succeeded.
+        proc = subprocess.Popen(  # nosec B602 - see comment above
+            cmd, shell=True, executable="/bin/bash", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            encoding="utf-8", errors="replace", env={**os.environ, **(env or {})}
         )
-        return result.returncode, result.stdout.strip(), result.stderr.strip()
-    except subprocess.TimeoutExpired:
-        return 1, "", f"TIMEOUT after {timeout}s"
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            refused = _kill_tree(proc)
+            proc.wait()
+            left = f"; STILL RUNNING, not ours to kill: pid {', '.join(map(str, refused))}" if refused else ""
+            return 1, "", f"TIMEOUT after {timeout}s{left}"
+        except BaseException:  # Ctrl-C, or a timeout that is no number
+            _kill_tree(proc)
+            proc.wait()
+            raise
+        return proc.returncode, out.strip(), err.strip()
     except Exception as e:
         return 1, "", str(e)
 
@@ -400,6 +461,40 @@ def find_unset_params(runbook, env):
                         continue
                     unset.setdefault(var, []).append(step.get("name", "?"))
     return unset
+
+
+def passed_over(runbook):
+    """What this program would pass over in silence and still call done: a
+    section that is no list, a step whose action it does not know, a check
+    with nothing to run. Returned as lines; asked before anything runs."""
+    out = []
+    steps = runbook.get("steps")
+    if not isinstance(steps, list) or not steps:
+        out.append("steps: no list of steps")
+    rollback = runbook.get("rollback")
+    if isinstance(rollback, dict):
+        rollback = rollback.get("steps")
+    for section, entries, fields in (("preconditions", runbook.get("preconditions"), ("check",)),
+                                     ("steps", steps, ("command", "verify")),
+                                     ("rollback", rollback, ("command",)),
+                                     ("verification", runbook.get("verification"), ("command", "check"))):
+        if not entries:
+            continue
+        if not isinstance(entries, list):
+            out.append(f"{section}: not a list")
+            continue
+        for i, e in enumerate(entries):
+            if not isinstance(e, dict):
+                out.append(f"{section}[{i}]: not a mapping")
+                continue
+            action = e.get("action", "shell")
+            if section != "preconditions" and action not in ("shell", "manual"):
+                out.append(f"{section}[{i}]: action {action!r} is neither shell nor manual")
+            elif section != "preconditions" and action == "manual":
+                continue
+            elif not any(isinstance(e.get(f), str) and e[f].strip() for f in fields):
+                out.append(f"{section}[{i}]: nothing to run (no {' or '.join(fields)})")
+    return out
 
 
 def check_preconditions(runbook, env, dry_run):
@@ -603,18 +698,14 @@ class Progress:
             if self.subscriber is None:
                 self.join()
             self.post("/publish", {"subscriber_id": self.subscriber, "payload": json.dumps(event)})
-        except (OSError, ValueError) as e:  # URLError and HTTPError are OSErrors
-            self.off(str(e)[:200])
+        except Exception as e:  # an answer that is no HTTP, or JSON of another shape, included
+            self.off(f"{type(e).__name__}: {e}"[:200])
 
 
 def execute_steps(runbook, env, dry_run=False, start_step=0, progress=None):
     """Execute runbook steps sequentially. Returns (the failed step's name or
     None, the exit code for it)."""
-    steps = runbook.get("steps", [])
-    if not steps:
-        print("No steps defined.")
-        return True, 1
-
+    steps = runbook["steps"]  # a list with something in it: passed_over
     print(f"\n=== Executing {len(steps)} Steps ===\n")
     failed_step, exit_code = None, 1
     emit = progress.emit if progress is not None else (lambda *_a, **_k: None)
@@ -852,6 +943,18 @@ def main():
             sys.exit(1)
     else:
         runbook = load_runbook(args.runbook)
+    if not isinstance(runbook, dict):
+        print(f"ERROR: {args.runbook} is not a runbook (no YAML mapping)")
+        sys.exit(1)
+    skipped = passed_over(runbook)
+    if skipped:
+        print(f"REFUSED: {args.runbook}: nothing was run, since this would be passed over:")
+        for line in skipped:
+            print(f"  {line}")
+        sys.exit(1)
+    if not 0 <= args.step < len(runbook["steps"]):
+        print(f"ERROR: --step {args.step}: this runbook has steps 0 to {len(runbook['steps']) - 1}")
+        sys.exit(2)
     meta = runbook.get("metadata", {})
     env_vars = runbook.get("env", {})
 
