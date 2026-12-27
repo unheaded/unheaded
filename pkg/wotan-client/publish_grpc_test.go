@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"unheaded/pkg/testport"
 	chatpb "unheaded/services/wotan/proto"
 )
 
@@ -42,7 +43,8 @@ func (p *pubWotan) counts() (grpcN, joins, httpN int) {
 func newPubWotan(t *testing.T) *pubWotan {
 	t.Helper()
 	p := &pubWotan{}
-	w := &switchWotan{t: t, grpcAddr: refusedAddr(t), wake: make(chan struct{}), polls: map[string]int{}}
+	port := testport.Hold(t)
+	w := &switchWotan{t: t, port: port, grpcAddr: port.Addr, wake: make(chan struct{}), polls: map[string]int{}}
 	p.switchWotan = w
 	w.server = p
 	hs := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {

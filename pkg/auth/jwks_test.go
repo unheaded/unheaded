@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"unheaded/pkg/testport"
 )
 
 // fakeIssuer is an OIDC issuer on loopback with Ed25519 keys generated at
@@ -67,7 +69,8 @@ func newFakeIssuer(t *testing.T) *fakeIssuer {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	})
-	fi.srv = httptest.NewServer(mux)
+	fi.srv = testport.Server(t, mux)
+	fi.srv.Start()
 	t.Cleanup(fi.srv.Close)
 	return fi
 }

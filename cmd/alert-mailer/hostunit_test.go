@@ -85,13 +85,20 @@ func newGreeter(t *testing.T) *greeter {
 	return g
 }
 
-// freeAddr is a loopback address nothing listens on now.
+// freeAddr is a loopback address nothing listens on now, for the program under
+// test to listen there. Where nobody shall listen: testport.Unheard.
 func freeAddr(t *testing.T) string {
 	t.Helper()
 	given.Lock()
 	defer given.Unlock()
 	for range 50 {
-		if a := refusing(t); !given.addrs[a] {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := l.Addr().String()
+		_ = l.Close()
+		if !given.addrs[a] {
 			given.addrs[a] = true
 			return a
 		}

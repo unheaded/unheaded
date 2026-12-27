@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"unheaded/pkg/testport"
 	utls "unheaded/pkg/tls"
 	"unheaded/pkg/tls/pqtest"
 )
@@ -37,7 +37,7 @@ func newSite(t *testing.T, cert *tls.Certificate) *site {
 	s := &site{}
 	s.status.Store(200)
 	s.body.Store("")
-	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	s.Server = testport.Server(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		s.hits.Add(1)
 		s.seen.Store(r.Header.Clone())
 		if s.handler != nil {
@@ -65,13 +65,7 @@ func (s *site) answer(status int, body string) {
 // closedPort is an address of this host where nothing listens.
 func closedPort(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return "http://" + addr
+	return "http://" + testport.Unheard(t)
 }
 
 func readyRow(name, url, rest string) string {

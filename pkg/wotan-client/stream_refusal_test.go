@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"unheaded/pkg/testport"
 	chatpb "unheaded/services/wotan/proto"
 )
 
@@ -49,7 +50,8 @@ func (d *deniedWotan) attempts() int {
 // polling and back on every re-probe.
 func TestTopicRefusalDoesNotDegradeTransport(t *testing.T) {
 	const ok, denied = "test.allowed", "test.denied"
-	w := &switchWotan{t: t, grpcAddr: refusedAddr(t), wake: make(chan struct{}), polls: map[string]int{}}
+	port := testport.Hold(t)
+	w := &switchWotan{t: t, port: port, grpcAddr: port.Addr, wake: make(chan struct{}), polls: map[string]int{}}
 	d := &deniedWotan{switchWotan: w, denied: denied}
 	w.server = d
 	hs := httptest.NewServer(http.HandlerFunc(w.serveHTTP))

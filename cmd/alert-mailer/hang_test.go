@@ -18,6 +18,7 @@ import (
 	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/metrics"
+	"unheaded/pkg/testport"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -58,18 +59,6 @@ func blackHole(t *testing.T) string {
 	return l.Addr().String()
 }
 
-// refusing is an address nothing listens on.
-func refusing(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	_ = l.Close()
-	return addr
-}
-
 // hungEnv gives the mailer a bus and an Alertmanager at the two addresses, as
 // the compose entry does, with real keys so that a publish is tried.
 func hungEnv(t *testing.T, wotanHTTP, wotanGRPC, alertmanager string) {
@@ -99,7 +88,7 @@ func TestNothingServedWaitsForWotan(t *testing.T) {
 		addr func(*testing.T) string
 	}{
 		{"a bus that accepts and never answers", blackHole},
-		{"a bus that refuses", refusing},
+		{"a bus that refuses", func(t *testing.T) string { return testport.Unheard(t) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hungEnv(t, tc.addr(t), tc.addr(t), tc.addr(t))

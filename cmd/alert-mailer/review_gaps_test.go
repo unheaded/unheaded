@@ -31,6 +31,7 @@ import (
 	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/expectations"
 	"unheaded/pkg/metrics"
+	"unheaded/pkg/testport"
 	pqtls "unheaded/pkg/tls"
 )
 
@@ -89,7 +90,7 @@ func TestNoAnswerIsNotARefusal(t *testing.T) {
 	if err := send(refuses); err == nil || errors.Is(err, errUnconfirmed) {
 		t.Errorf("a relay that answers 451: %v, want a refusal", err)
 	}
-	if err := send(refusing(t)); err == nil || errors.Is(err, errUnconfirmed) {
+	if err := send(testport.Unheard(t)); err == nil || errors.Is(err, errUnconfirmed) {
 		t.Errorf("no relay at all: %v, want an error that is not errUnconfirmed", err)
 	}
 }

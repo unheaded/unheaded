@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"unheaded/pkg/health"
+	"unheaded/pkg/testport"
 )
 
 // fakePub records every publish.
@@ -216,7 +216,7 @@ func TestDefaultInterval(t *testing.T) {
 func TestHTTPProbe(t *testing.T) {
 	var mu sync.Mutex
 	status := http.StatusOK
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := testport.Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/health" {
 			t.Errorf("probe hit %s", r.URL.Path)
 		}
@@ -224,6 +224,7 @@ func TestHTTPProbe(t *testing.T) {
 		defer mu.Unlock()
 		w.WriteHeader(status)
 	}))
+	srv.Start()
 	defer srv.Close()
 	probe := HTTPProbe(srv.URL + "/health")
 	if err := probe(context.Background()); err != nil {
