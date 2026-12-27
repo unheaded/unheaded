@@ -21,10 +21,9 @@
 // AUTH_ENABLED=true; with it, every route but /health, /ready and /metrics
 // needs a credential.
 //
-// Wotan integration: rule mutations + threat events publish to topic
-// "shield.events" (configurable via Service.Config.WotanTopic). When the
-// daemon can't reach Wotan, it logs a warning and continues without
-// distributed rule sync — the local rule set still enforces.
+// The Wotan client is connected and carries nothing yet: rules and threat
+// events stay in this process. An unreachable Wotan is logged and does not
+// stop the daemon.
 package main
 
 import (
@@ -35,6 +34,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -44,6 +44,7 @@ import (
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 	"unheaded/pkg/ports"
+	utls "unheaded/pkg/tls"
 	wotanClient "unheaded/pkg/wotan-client"
 	"unheaded/services/shield"
 )
@@ -62,14 +63,11 @@ func main() {
 	})
 	wotanClient.InitServiceIdentity("shield") // ADR-103 §6: every Wotan call carries shield's service token
 
-	if env := os.Getenv("SHIELD_PORT"); env != "" {
-		var p int
-		if _, err := fmt.Sscanf(env, "%d", &p); err == nil && p > 0 && p < 65536 {
-			*port = p
-		}
-	}
-
 	log := logger.New(os.Stdout)
+	if err := portFromEnv(port); err != nil {
+		log.Error().Err(err).Msg("refusing to start")
+		os.Exit(1)
+	}
 	log.Info().Int("port", *port).Str("wotan", *wotanAddr).Msg("shield daemon starting")
 
 	// Wotan is non-fatal: shield runs in degraded mode without distributed
@@ -100,16 +98,15 @@ func main() {
 		log.Error().Err(err).Msg("refusing to start")
 		os.Exit(1)
 	}
-	httpSrv := &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		MaxHeaderBytes:    1 << 20, // CLAUDE.md hardening baseline
+	httpSrv, tlsOn, err := newServer(addr, handler)
+	if err != nil {
+		log.Error().Err(err).Msg("refusing to start")
+		os.Exit(1)
 	}
 
 	go func() {
-		log.Info().Str("addr", addr).Msg("shield http listening")
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Info().Str("addr", addr).Bool("tls", tlsOn).Msg("shield http listening")
+		if err := utls.ListenAndServe(httpSrv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error().Err(err).Msg("http server crashed")
 			os.Exit(1)
 		}
@@ -205,6 +202,33 @@ func listenAddr(listen string, port int) string {
 		return listen
 	}
 	return ports.LoopbackAddr(port)
+}
+
+// portFromEnv sets port from SHIELD_PORT when that is set.
+func portFromEnv(port *int) error {
+	env := os.Getenv("SHIELD_PORT")
+	if env == "" {
+		return nil
+	}
+	p, err := strconv.ParseUint(env, 10, 16)
+	if err != nil || p == 0 {
+		return fmt.Errorf("SHIELD_PORT %q: want a port, 1 to 65535", env)
+	}
+	*port = int(p)
+	return nil
+}
+
+// newServer is the daemon's HTTP server, with TLS when UNHEADED_TLS_ENABLED
+// says so (pkg/tls).
+func newServer(addr string, h http.Handler) (*http.Server, bool, error) {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    1 << 20, // CLAUDE.md hardening baseline
+	}
+	tlsOn, err := utls.ConfigureServer(srv)
+	return srv, tlsOn, err
 }
 
 // newHandler puts h behind pkg/auth (with AUTH_ENABLED=true: a token for
