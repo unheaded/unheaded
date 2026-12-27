@@ -514,9 +514,10 @@ func (b *BFF) allowLogin(client, user string) bool {
 		w.n++
 		return w.n <= max
 	}
-	okClient := hit("c|"+client, ClientLoginAttemptsPerMinute)
-	okUser := hit("u|"+client+"|"+user, LoginAttemptsPerMinute)
-	return okClient && okUser
+	// A client past its own budget gets no place in the table for one more
+	// name: with a new name each time it would fill it, and then nobody could
+	// log in, from any address.
+	return hit("c|"+client, ClientLoginAttemptsPerMinute) && hit("u|"+client+"|"+user, LoginAttemptsPerMinute)
 }
 
 type loginRequest struct {
