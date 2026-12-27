@@ -73,8 +73,10 @@ plan() {
     done <"$routes"
 }
 
+the_plan="$(plan)"
+[ -n "$the_plan" ] || { echo "zhen-lan-proof: no route in $routes" >&2; exit 2; }
 if [ "$dry_run" = 1 ]; then
-    plan
+    printf '%s\n' "$the_plan"
     exit 0
 fi
 
@@ -121,7 +123,7 @@ while read -r method path who expect; do
             *) failures+=("$method $path ($who): answered $code, want 401 or 403") ;;
         esac
     fi
-done < <(plan)
+done <<<"$the_plan"
 
 health="$("${curl_base[@]}" "$base/health" || true)"
 total=$((total + 1))
