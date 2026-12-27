@@ -2020,7 +2020,7 @@ pkg/auth/authtest/authtest.go	SWEPT	CLEAN
 pkg/auth/authtest/isolate_test.go	SWEPT	CLEAN		
 pkg/auth/bff_support_test.go	SWEPT	CLEAN		
 pkg/auth/canary.go	SWEPT	CLEAN		low: hashes every uhk_ word of a header under one lock
-pkg/auth/canary_test.go	SWEPT	CLEAN		
+pkg/auth/canary_test.go	SWEPT	TRIMMED	dde0a4d0c	mended: two tests that held only on the first run in a process
 pkg/auth/enabled_metric_test.go	SWEPT	CLEAN		
 pkg/auth/fuzz_test.go	SWEPT	CLEAN		
 pkg/auth/internal/once/once.go	SWEPT	CLEAN		
