@@ -89,3 +89,13 @@ def test_zhends_data_directory_exists_before_its_unit():
     unit = code(REPO / "crates/zhend/nix/module.nix")
     assert "ReadWritePaths = [ cfg.dataDir ]" in unit
     assert re.search(r'"d \$\{cfg\.dataDir\} 0700 ', unit)
+
+
+def test_the_units_that_make_keys_keep_them_to_themselves():
+    """openssl writes the CA's key before its chmod, and the request and the
+    extensions have fixed names in /tmp."""
+    text = code(REPO / "nix/modules/tls.nix")
+    for unit in ("unheaded-ca-init", "unheaded-cert-generate"):
+        config = re.search(rf'systemd\.services\."{unit}" = \{{.*?serviceConfig = \{{(.*?)\}};', text, re.DOTALL)[1]
+        assert 'UMask = "0077";' in config, unit
+        assert "PrivateTmp = true;" in config, unit
