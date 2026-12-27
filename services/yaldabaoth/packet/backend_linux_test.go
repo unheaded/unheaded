@@ -73,7 +73,7 @@ func TestLinuxBackend_WhatCannotBeReadCountsAsPinned(t *testing.T) {
 	if err := os.Chmod(root, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(root, 0o700) }) // #nosec G302 -- a test directory
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
 	if !b.Pinned(pins) || !b.Linked(pins) {
 		t.Errorf("unreadable: Pinned %v, Linked %v; want both true", b.Pinned(pins), b.Linked(pins))
 	}

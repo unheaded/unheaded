@@ -352,7 +352,7 @@ func TestGenerate_FollowsNoLinkAndNarrowsAKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := filepath.Join(out, "auth", "auth-key.pem")
-	if err := os.Chmod(key, 0o644); err != nil { // #nosec G302 -- the fault under test
+	if err := os.Chmod(key, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.Stat(key)
