@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -98,6 +100,26 @@ func TestATokenIsMintedForItsTarget(t *testing.T) {
 }
 
 // What a failure means: only silence is silence.
+// unheard is an address that refuses every connection until the test ends: its
+// port is bound and nothing listens. A port that was only freed is soon some
+// other test's server.
+func unheard(t *testing.T) string {
+	t.Helper()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	sa, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(sa.(*syscall.SockaddrInet4).Port))
+}
+
 func TestWhatAFailureMeans(t *testing.T) {
 	f := authtest.New(t, "warden-west")
 	ca := newCA(t)
@@ -136,12 +158,7 @@ func TestWhatAFailureMeans(t *testing.T) {
 			_ = (<-held).Close()
 		}
 	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := ln.Addr().String()
-	_ = ln.Close()
+	closed := unheard(t)
 	c := newClient(t, f, ca.CertPool(), 400*time.Millisecond)
 	for name, tc := range map[string]struct {
 		addr string
