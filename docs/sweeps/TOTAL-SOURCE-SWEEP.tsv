@@ -189,22 +189,22 @@ cmd/crypto-inventory/testdata/rust/crates/tonicy/src/main.rs	PENDING
 cmd/crypto-inventory/tree.go	PENDING			
 cmd/crypto-inventory/tree_test.go	PENDING			
 cmd/dashboard-backend/flow_names_test.go	PENDING			
-cmd/dashboard-backend/internal/ebpf/anamnesis.go	PENDING			
+cmd/dashboard-backend/internal/ebpf/anamnesis.go	SWEPT	FLAGGED		proposed for removal: AnamnesisIngestor and FlowBuilder are used by tests only; a null in an event array would end the process
 cmd/dashboard-backend/internal/ebpf/anamnesis_test.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/e2e_bpf_dashboard_test.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/ebpf_test.go	PENDING			
-cmd/dashboard-backend/internal/ebpf/flows.go	PENDING			
-cmd/dashboard-backend/internal/ebpf/ingestor.go	PENDING			
+cmd/dashboard-backend/internal/ebpf/flows.go	SWEPT	TRIMMED	cc4de5be	mended: at the cap the newest flow was dropped; flow events passed it. Open: each eviction scans the whole map
+cmd/dashboard-backend/internal/ebpf/ingestor.go	SWEPT	TRIMMED	cc4de5be	mended: a dashboard started before Wotan read no eBPF topic until its restart
 cmd/dashboard-backend/internal/ebpf/ingestor_traces_test.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/latency.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/types.go	PENDING			
 cmd/dashboard-backend/internal/events/absent_test.go	PENDING			
-cmd/dashboard-backend/internal/events/events.go	PENDING			
+cmd/dashboard-backend/internal/events/events.go	SWEPT	TRIMMED	cc4de5be	mended: one message that is no JSON failed every answer listing it; a refused topic was not asked for again
 cmd/dashboard-backend/internal/events/events_test.go	PENDING			
 cmd/dashboard-backend/internal/health/bounds_test.go	PENDING			
-cmd/dashboard-backend/internal/health/health.go	PENDING			
+cmd/dashboard-backend/internal/health/health.go	SWEPT	TRIMMED	cc4de5be	mended: a service removed during its check came back. Open: 1000 results per service, bodies included
 cmd/dashboard-backend/internal/health/health_test.go	PENDING			
-cmd/dashboard-backend/internal/health/modules.go	PENDING			
+cmd/dashboard-backend/internal/health/modules.go	SWEPT	TRIMMED	cc4de5be	mended: a module's service that moved was checked at its old address
 cmd/dashboard-backend/internal/health/modules_test.go	PENDING			
 cmd/dashboard-backend/internal/logs/handler.go	SWEPT	DELETED	86a1b093	removed outside the sweep
 cmd/dashboard-backend/internal/logs/handler_extended_test.go	SWEPT	DELETED	86a1b093	removed outside the sweep
@@ -236,12 +236,12 @@ cmd/dashboard-backend/internal/scraper/summary_test.go	SWEPT	DELETED	e6edbdc0	re
 cmd/dashboard-backend/internal/server/allow_callers_test.go	PENDING			
 cmd/dashboard-backend/internal/server/auth_bff.go	PENDING			
 cmd/dashboard-backend/internal/server/auth_bff_test.go	PENDING			
-cmd/dashboard-backend/internal/server/compliance.go	PENDING			
-cmd/dashboard-backend/internal/server/compliance_metrics.go	PENDING			
+cmd/dashboard-backend/internal/server/compliance.go	SWEPT	CLEAN		
+cmd/dashboard-backend/internal/server/compliance_metrics.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/compliance_metrics_test.go	PENDING			
-cmd/dashboard-backend/internal/server/compliance_profile_switch.go	PENDING			
+cmd/dashboard-backend/internal/server/compliance_profile_switch.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/compliance_profile_switch_test.go	PENDING			
-cmd/dashboard-backend/internal/server/compliance_profiles.go	PENDING			
+cmd/dashboard-backend/internal/server/compliance_profiles.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/compliance_test.go	PENDING			
 cmd/dashboard-backend/internal/server/crypto_board_test.go	PENDING			
 cmd/dashboard-backend/internal/server/crypto_summary.go	PENDING			
@@ -253,11 +253,11 @@ cmd/dashboard-backend/internal/server/executor_proxy.go	PENDING
 cmd/dashboard-backend/internal/server/executor_proxy_test.go	PENDING			
 cmd/dashboard-backend/internal/server/fetchurl_test.go	PENDING			
 cmd/dashboard-backend/internal/server/flow_names_test.go	PENDING			
-cmd/dashboard-backend/internal/server/health_reports.go	PENDING			
+cmd/dashboard-backend/internal/server/health_reports.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/health_reports_test.go	PENDING			
 cmd/dashboard-backend/internal/server/host_collect_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/dashboard-backend/internal/server/hosts_test.go	PENDING			
-cmd/dashboard-backend/internal/server/httpmetrics.go	PENDING			
+cmd/dashboard-backend/internal/server/httpmetrics.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/httpmetrics_test.go	PENDING			
 cmd/dashboard-backend/internal/server/latency_dropped_test.go	PENDING			
 cmd/dashboard-backend/internal/server/llm_energy.go	PENDING			
@@ -268,10 +268,10 @@ cmd/dashboard-backend/internal/server/logs_access_test.go	PENDING
 cmd/dashboard-backend/internal/server/modules_test.go	PENDING			
 cmd/dashboard-backend/internal/server/ready.go	PENDING			
 cmd/dashboard-backend/internal/server/ready_test.go	PENDING			
-cmd/dashboard-backend/internal/server/securitytxt.go	PENDING			
+cmd/dashboard-backend/internal/server/securitytxt.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/securitytxt_test.go	PENDING			
 cmd/dashboard-backend/internal/server/served_test.go	PENDING			
-cmd/dashboard-backend/internal/server/server.go	PENDING			
+cmd/dashboard-backend/internal/server/server.go	SWEPT	TRIMMED	cc4de5be	mended: a host could answer as another; hosts asked one by one outlasted WriteTimeout. Open: service writes answer saved and change memory only; the stream filter is not applied; infrastructure is fixed text
 cmd/dashboard-backend/internal/server/server_extended_test.go	PENDING			
 cmd/dashboard-backend/internal/server/service_config_body_test.go	PENDING			
 cmd/dashboard-backend/internal/server/session_test.go	PENDING			
@@ -289,7 +289,7 @@ cmd/dashboard-backend/internal/server/wotan_absent_test.go	PENDING
 cmd/dashboard-backend/internal/tyrin/tyrin.go	PENDING			
 cmd/dashboard-backend/internal/tyrin/tyrin_test.go	PENDING			
 cmd/dashboard-backend/internal/websocket/drops_test.go	PENDING			
-cmd/dashboard-backend/internal/websocket/server.go	PENDING			
+cmd/dashboard-backend/internal/websocket/server.go	SWEPT	TRIMMED	cc4de5be	mended: a client that could not be written to kept its place; a handshake during shutdown hung. Open: a socket outlives its login
 cmd/dashboard-backend/internal/websocket/server_extended_test.go	PENDING			
 cmd/dashboard-backend/internal/websocket/server_test.go	PENDING			
 cmd/dashboard-backend/jstest/compliance.cjs	PENDING			
@@ -313,7 +313,7 @@ cmd/dashboard-backend/jstest/logs.cjs	PENDING
 cmd/dashboard-backend/jstest/logs_stream.cjs	PENDING			
 cmd/dashboard-backend/jstest/overview.cjs	PENDING			
 cmd/dashboard-backend/jstest/verdicts_table.cjs	PENDING			
-cmd/dashboard-backend/main.go	PENDING			
+cmd/dashboard-backend/main.go	SWEPT	TRIMMED	cc4de5be	the help of -ws-allowed-origins said localhost; empty is the same origin
 cmd/dashboard-backend/static/compliance.html	PENDING			
 cmd/dashboard-backend/static/css/design-system.css	PENDING			
 cmd/dashboard-backend/static/dashboard.js	PENDING			
@@ -437,7 +437,7 @@ cmd/kanban-app/archive_auth_test.go	PENDING
 cmd/kanban-app/auth_bff.go	PENDING			
 cmd/kanban-app/auth_bff_test.go	PENDING			
 cmd/kanban-app/auth_e2e_test.go	PENDING			
-cmd/kanban-app/basepath.go	PENDING			
+cmd/kanban-app/basepath.go	SWEPT	CLEAN		
 cmd/kanban-app/basepath_test.go	PENDING			
 cmd/kanban-app/board_writers_test.go	PENDING			
 cmd/kanban-app/board_writers_ui_test.go	PENDING			
@@ -455,9 +455,9 @@ cmd/kanban-app/handlers_test.go	PENDING
 cmd/kanban-app/hidden_attr_ui_test.go	PENDING			
 cmd/kanban-app/listen_test.go	PENDING			
 cmd/kanban-app/logagg_metrics_test.go	PENDING			
-cmd/kanban-app/main.go	PENDING			
+cmd/kanban-app/main.go	SWEPT	TRIMMED	d374b7e8	mended: a card could take the ID of a list; the server the streams use was set in a race. Open: the in-memory task list is reached by tests only
 cmd/kanban-app/main_test.go	PENDING			
-cmd/kanban-app/middleware.go	PENDING			
+cmd/kanban-app/middleware.go	SWEPT	TRIMMED	d374b7e8	mended: a caller's request ID was logged at any length. Open: CORS origins and the rate limit are fixed in code
 cmd/kanban-app/persist_test.go	PENDING			
 cmd/kanban-app/pgstore.go	PENDING			
 cmd/kanban-app/pgstore_ledger_test.go	PENDING			
@@ -491,14 +491,14 @@ cmd/kanban-app/stream_events_ui_test.go	PENDING
 cmd/kanban-app/stream_lifetime_test.go	PENDING			
 cmd/kanban-app/testdata/board_writers.cjs	PENDING			
 cmd/kanban-app/testmain_test.go	PENDING			
-cmd/kanban-app/timeline.go	PENDING			
+cmd/kanban-app/timeline.go	SWEPT	TRIMMED	d374b7e8	mended: a null phase or milestone ended the process
 cmd/kanban-app/timeline_refetch_test.go	PENDING			
 cmd/kanban-app/timeline_test.go	PENDING			
 cmd/kanban-app/well_gate_review_test.go	PENDING			
 cmd/kanban-app/well_wait.go	PENDING			
 cmd/kanban-app/well_wait_test.go	PENDING			
 cmd/kanban-app/wellsync.go	PENDING			
-cmd/kanban-app/wotan.go	PENDING			
+cmd/kanban-app/wotan.go	SWEPT	TRIMMED	d374b7e8	an unused error removed. Open: a refused timeline join is not asked for again
 cmd/kanban-app/wotan_test.go	PENDING			
 cmd/kanban-app/zhenmodule_test.go	PENDING			
 cmd/kanban-app/zhenoptin.go	PENDING			
@@ -830,9 +830,9 @@ cmd/unheaded-daemon/backend_test.go	PENDING
 cmd/unheaded-daemon/chaos_action.go	SWEPT	TRIMMED	f1a93f5d	mended: chaos allowed on an instance nobody desires, which nothing would start again
 cmd/unheaded-daemon/chaos_action_test.go	PENDING			
 cmd/unheaded-daemon/containerspec_fuzz_test.go	PENDING			
-cmd/unheaded-daemon/desired_store.go	PENDING			
+cmd/unheaded-daemon/desired_store.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/desired_store_test.go	PENDING			
-cmd/unheaded-daemon/health_probe.go	PENDING			
+cmd/unheaded-daemon/health_probe.go	SWEPT	TRIMMED	9c7de80b	mended: the health gauge kept the last verdict of a stopped instance. Open: probes run under the state lock, so API reads wait
 cmd/unheaded-daemon/health_probe_test.go	PENDING			
 cmd/unheaded-daemon/internal/config/config.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/internal/config/config_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
@@ -848,7 +848,7 @@ cmd/unheaded-daemon/lxd_rest_test.go	PENDING
 cmd/unheaded-daemon/main.go	SWEPT	TRIMMED	f1a93f5d	mended: a lost state file with prune deleted every managed instance; poll_interval 0 panicked. Open: a changed image or label on an existing instance is no drift
 cmd/unheaded-daemon/main_test.go	PENDING			
 cmd/unheaded-daemon/observability_test.go	PENDING			
-cmd/unheaded-daemon/proxy_device.go	PENDING			
+cmd/unheaded-daemon/proxy_device.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/proxy_device_test.go	PENDING			
 cmd/unheaded-daemon/reconcile_now.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/reconcile_now_test.go	PENDING			
@@ -2652,29 +2652,29 @@ pkg/http/server.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/httputil/accesslog.go	PENDING			
 pkg/httputil/accesslog_test.go	PENDING			
 pkg/httputil/defaultmux_policy_test.go	PENDING			
-pkg/httputil/files.go	PENDING			
+pkg/httputil/files.go	SWEPT	CLEAN		
 pkg/httputil/files_test.go	PENDING			
 pkg/httputil/listen.go	PENDING			
 pkg/httputil/listen_test.go	PENDING			
 pkg/httputil/middleware.go	PENDING			
 pkg/httputil/middleware_test.go	PENDING			
 pkg/httputil/monitoring_policy_test.go	PENDING			
-pkg/httputil/origin.go	PENDING			
+pkg/httputil/origin.go	SWEPT	CLEAN		
 pkg/httputil/origin_test.go	PENDING			
 pkg/httputil/policy_test.go	PENDING			
-pkg/httputil/pprof.go	PENDING			
+pkg/httputil/pprof.go	SWEPT	CLEAN		
 pkg/httputil/pprof_test.go	PENDING			
-pkg/httputil/probe.go	PENDING			
+pkg/httputil/probe.go	SWEPT	CLEAN		
 pkg/httputil/probe_test.go	PENDING			
 pkg/httputil/ready.go	PENDING			
 pkg/httputil/ready_test.go	PENDING			
 pkg/httputil/readyask.go	PENDING			
 pkg/httputil/readyask_test.go	PENDING			
-pkg/httputil/request.go	PENDING			
+pkg/httputil/request.go	SWEPT	CLEAN		
 pkg/httputil/request_test.go	PENDING			
-pkg/httputil/response.go	PENDING			
+pkg/httputil/response.go	SWEPT	CLEAN		
 pkg/httputil/response_test.go	PENDING			
-pkg/httputil/security_headers.go	PENDING			
+pkg/httputil/security_headers.go	SWEPT	CLEAN		
 pkg/httputil/security_headers_test.go	PENDING			
 pkg/iac/ansible.go	PENDING			
 pkg/iac/chef.go	PENDING			
@@ -2951,7 +2951,7 @@ pkg/pqc_policy/nist_level_slhdsa_test.go	PENDING
 pkg/pqc_policy/parser.go	PENDING			
 pkg/pqc_policy/policy.go	PENDING			
 pkg/pqc_policy/policy_test.go	PENDING			
-pkg/probenet/probenet.go	PENDING			
+pkg/probenet/probenet.go	SWEPT	CLEAN		
 pkg/probenet/probenet_test.go	PENDING			
 pkg/protocol/amplification/amplification.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/amplification/amplification_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
@@ -3113,7 +3113,7 @@ pkg/sophia/pqc_maps.go	PENDING
 pkg/sophia/pqc_maps_test.go	PENDING			
 pkg/state/reconciler.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/state/state_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/statefile/statefile.go	PENDING			
+pkg/statefile/statefile.go	SWEPT	CLEAN		
 pkg/statefile/statefile_test.go	PENDING			
 pkg/storage/cache/cache.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
 pkg/storage/cache/cache_test.go	SWEPT	DELETED	f22cc267	S-REAL-STEEL Phase 1, E1 F1
@@ -3325,56 +3325,56 @@ pkg/worker/retry.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/scheduler.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/wotan-client/auth.go	SWEPT	CLEAN		
 pkg/wotan-client/auth_test.go	PENDING			
-pkg/wotan-client/client.go	PENDING			
+pkg/wotan-client/client.go	SWEPT	TRIMMED	73edfb14	mended: an event without a sequence replayed the whole history at the next reconnect; a stream opened after Close ran on
 pkg/wotan-client/client_extended_test.go	PENDING			
 pkg/wotan-client/client_test.go	PENDING			
-pkg/wotan-client/fallback.go	PENDING			
+pkg/wotan-client/fallback.go	SWEPT	TRIMMED	73edfb14	mended: a rate limit during the flush dropped the backlog
 pkg/wotan-client/fallback_recovery_test.go	PENDING			
 pkg/wotan-client/fallback_test.go	PENDING			
-pkg/wotan-client/grpc_client.go	PENDING			
+pkg/wotan-client/grpc_client.go	SWEPT	TRIMMED	73edfb14	mended: an ending stream took its successor's entry away
 pkg/wotan-client/grpc_client_verified_test.go	PENDING			
-pkg/wotan-client/idempotency.go	PENDING			
+pkg/wotan-client/idempotency.go	SWEPT	FLAGGED		proposed for removal: IdempotencyCache has no caller outside its own tests
 pkg/wotan-client/idempotency_test.go	PENDING			
 pkg/wotan-client/live_streams_test.go	PENDING			
-pkg/wotan-client/mock/mock.go	PENDING			
+pkg/wotan-client/mock/mock.go	SWEPT	CLEAN		
 pkg/wotan-client/mock/mock_test.go	PENDING			
-pkg/wotan-client/ordering.go	PENDING			
+pkg/wotan-client/ordering.go	SWEPT	FLAGGED		proposed for removal: OrderedPublisher has no caller outside its own tests; Publish after Close can block for ever
 pkg/wotan-client/ordering_test.go	PENDING			
-pkg/wotan-client/pattern.go	PENDING			
+pkg/wotan-client/pattern.go	SWEPT	FLAGGED		proposed for removal: FilterTopics has no caller outside its own tests
 pkg/wotan-client/pattern_fuzz_test.go	PENDING			
 pkg/wotan-client/pattern_test.go	PENDING			
 pkg/wotan-client/policy_test.go	PENDING			
 pkg/wotan-client/probe_test.go	PENDING			
-pkg/wotan-client/publish_grpc.go	PENDING			
+pkg/wotan-client/publish_grpc.go	SWEPT	FLAGGED		ResourceExhausted (a full room) counts as a transport failure and degrades the client
 pkg/wotan-client/publish_grpc_test.go	PENDING			
-pkg/wotan-client/publish_signed.go	PENDING			
+pkg/wotan-client/publish_signed.go	SWEPT	CLEAN		
 pkg/wotan-client/publish_signed_required_test.go	PENDING			
 pkg/wotan-client/publish_signed_test.go	PENDING			
 pkg/wotan-client/query_ended_test.go	PENDING			
 pkg/wotan-client/rejoin_test.go	PENDING			
-pkg/wotan-client/reliability.go	PENDING			
+pkg/wotan-client/reliability.go	SWEPT	FLAGGED		proposed for removal: PublishWithAck and dead letters has no caller outside its own tests; the live metrics here stay
 pkg/wotan-client/reliability_test.go	PENDING			
-pkg/wotan-client/reprobe.go	PENDING			
+pkg/wotan-client/reprobe.go	SWEPT	CLEAN		
 pkg/wotan-client/reprobe_test.go	PENDING			
 pkg/wotan-client/restart_resume_test.go	PENDING			
 pkg/wotan-client/s77_transport_state_test.go	PENDING			
-pkg/wotan-client/stream_health.go	PENDING			
+pkg/wotan-client/stream_health.go	SWEPT	TRIMMED	73edfb14	comment only
 pkg/wotan-client/stream_health_test.go	PENDING			
-pkg/wotan-client/stream_loop.go	PENDING			
+pkg/wotan-client/stream_loop.go	SWEPT	TRIMMED	73edfb14	mended: a stream went on after Close
 pkg/wotan-client/stream_refusal_test.go	PENDING			
 pkg/wotan-client/stream_return_test.go	PENDING			
-pkg/wotan-client/subscribe_retry.go	PENDING			
+pkg/wotan-client/subscribe_retry.go	SWEPT	CLEAN		
 pkg/wotan-client/subscribe_retry_test.go	PENDING			
-pkg/wotan-client/timeout.go	PENDING			
+pkg/wotan-client/timeout.go	SWEPT	FLAGGED		proposed for removal: PublishWithTimeout has no caller outside its own tests
 pkg/wotan-client/timeout_test.go	PENDING			
 pkg/wotan-client/tls_server_name_test.go	PENDING			
 pkg/wotan-client/tls_test.go	PENDING			
-pkg/wotan-client/topic_client.go	PENDING			
+pkg/wotan-client/topic_client.go	SWEPT	FLAGGED		proposed for removal: TopicStreamClient has no caller outside its own tests
 pkg/wotan-client/topic_client_test.go	PENDING			
 pkg/wotan-client/transport_bench_test.go	PENDING			
 pkg/wotan-client/transport_tls.go	SWEPT	CLEAN		
 pkg/wotan-client/wotanerr_test.go	PENDING			
-pkg/wotan-client/wotantest/wotantest.go	PENDING			
+pkg/wotan-client/wotantest/wotantest.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest_test.go	PENDING			
 pkg/wotan/state.go	PENDING			
 pkg/wotan/state_test.go	PENDING			
@@ -4105,20 +4105,20 @@ services/wotan/cmd/wotan/admin_key.go	PENDING
 services/wotan/cmd/wotan/admin_key_test.go	PENDING			
 services/wotan/cmd/wotan/allowlist_test.go	PENDING			
 services/wotan/cmd/wotan/auth_test.go	PENDING			
-services/wotan/cmd/wotan/main.go	PENDING			
+services/wotan/cmd/wotan/main.go	SWEPT	TRIMMED	54cae2c3	mended: the gRPC limits come from the largest publish. Open: the WAL is written, never read back; SetKeep knows the built-in signed prefixes only
 services/wotan/cmd/wotan/main_test.go	PENDING			
-services/wotan/cmd/wotan/ready.go	PENDING			
+services/wotan/cmd/wotan/ready.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/ready_test.go	PENDING			
-services/wotan/cmd/wotan/reload.go	PENDING			
+services/wotan/cmd/wotan/reload.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/reload_test.go	PENDING			
-services/wotan/cmd/wotan/shutdown.go	PENDING			
+services/wotan/cmd/wotan/shutdown.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/shutdown_test.go	PENDING			
 services/wotan/cmd/wotan/tls.go	PENDING			
 services/wotan/cmd/wotan/tls_pq_test.go	PENDING			
 services/wotan/internal/api/api_extended_test.go	PENDING			
 services/wotan/internal/api/auth_test.go	PENDING			
 services/wotan/internal/api/config_topics_test.go	PENDING			
-services/wotan/internal/api/handlers.go	SWEPT	TRIMMED	95ac330e	the room routes hold to topics.permissions
+services/wotan/internal/api/handlers.go	SWEPT	TRIMMED	54cae2c3	mended: an overlong name or key at a join is 400, not kept
 services/wotan/internal/api/handlers_test.go	PENDING			
 services/wotan/internal/api/repo_config_test.go	PENDING			
 services/wotan/internal/api/room_lifecycle_test.go	PENDING			
@@ -4132,19 +4132,19 @@ services/wotan/internal/api/topic_metrics_test.go	PENDING
 services/wotan/internal/api/topic_permissions.go	SWEPT	CLEAN		
 services/wotan/internal/api/topic_permissions_test.go	PENDING			
 services/wotan/internal/api/topic_persist_test.go	PENDING			
-services/wotan/internal/api/topics.go	PENDING			
+services/wotan/internal/api/topics.go	SWEPT	TRIMMED	54cae2c3	mended: an overlong name or key at a join is 400. Open: the topic list shows every name to any identity
 services/wotan/internal/api/topics_wildcard_test.go	PENDING			
 services/wotan/internal/api/wotan_error_test.go	PENDING			
 services/wotan/internal/circuitbreaker/circuitbreaker.go	SWEPT	DELETED	231c69db	S-REAL-STEEL Phase 1, E1 G5
 services/wotan/internal/circuitbreaker/circuitbreaker_test.go	SWEPT	DELETED	231c69db	S-REAL-STEEL Phase 1, E1 G5
-services/wotan/internal/cluster/config.go	PENDING			
+services/wotan/internal/cluster/config.go	SWEPT	CLEAN		
 services/wotan/internal/cluster/config_test.go	PENDING			
-services/wotan/internal/cluster/failover.go	PENDING			
+services/wotan/internal/cluster/failover.go	SWEPT	FLAGGED		callbacks run under its lock, CatchUp sends under one; main refuses cluster mode, so nothing runs it
 services/wotan/internal/cluster/failover_test.go	PENDING			
-services/wotan/internal/cluster/replication_client.go	PENDING			
-services/wotan/internal/cluster/replication_server.go	PENDING			
+services/wotan/internal/cluster/replication_client.go	SWEPT	TRIMMED	e42e8466	mended: an entry the store refused was skipped for good
+services/wotan/internal/cluster/replication_server.go	SWEPT	CLEAN		
 services/wotan/internal/cluster/replication_server_test.go	PENDING			
-services/wotan/internal/cluster/signature.go	PENDING			
+services/wotan/internal/cluster/signature.go	SWEPT	CLEAN		
 services/wotan/internal/cluster/signature_test.go	PENDING			
 services/wotan/internal/cluster/verify_fuzz_test.go	PENDING			
 services/wotan/internal/compute/bpfmap.go	PENDING			
@@ -4154,12 +4154,12 @@ services/wotan/internal/grpc/auth.go	SWEPT	CLEAN
 services/wotan/internal/grpc/auth_test.go	PENDING			
 services/wotan/internal/grpc/chat_auth_test.go	PENDING			
 services/wotan/internal/grpc/drift_e2e_test.go	PENDING			
-services/wotan/internal/grpc/pattern.go	PENDING			
+services/wotan/internal/grpc/pattern.go	SWEPT	TRIMMED	9cbb08db	FilterTopics removed
 services/wotan/internal/grpc/pattern_test.go	PENDING			
 services/wotan/internal/grpc/service.go	SWEPT	TRIMMED	95ac330e	ChatStream holds to topics.permissions
 services/wotan/internal/grpc/service_test.go	PENDING			
 services/wotan/internal/grpc/topic_names_test.go	PENDING			
-services/wotan/internal/grpc/topic_service.go	SWEPT	FLAGGED		a stream keeps the permissions and token it opened with; a signature is spent before a room can be refused
+services/wotan/internal/grpc/topic_service.go	SWEPT	TRIMMED	54cae2c3	mended: a publish too large to deliver broke every stream of its topic. Open: a stream keeps the permissions and token it opened with; a signature is spent before a room can be refused
 services/wotan/internal/grpc/topic_service_authz_test.go	PENDING			
 services/wotan/internal/grpc/topic_service_discover_test.go	PENDING			
 services/wotan/internal/grpc/topic_service_drift_test.go	PENDING			
@@ -4173,7 +4173,7 @@ services/wotan/internal/grpc/topic_service_wotanerr_test.go	PENDING
 services/wotan/internal/grpc/topic_streams_active_test.go	PENDING			
 services/wotan/internal/logger/logger.go	PENDING			
 services/wotan/internal/logger/logger_test.go	PENDING			
-services/wotan/internal/member/member.go	PENDING			
+services/wotan/internal/member/member.go	SWEPT	TRIMMED	54cae2c3	mended: shared members were handed out and raced; names and keys had no bound
 services/wotan/internal/member/member_reap_test.go	PENDING			
 services/wotan/internal/member/member_test.go	PENDING			
 services/wotan/internal/metrics/metrics.go	PENDING			
@@ -4188,9 +4188,9 @@ services/wotan/internal/middleware/ratelimit_fuzz_test.go	PENDING
 services/wotan/internal/middleware/ratelimit_ip_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_probe_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_test.go	PENDING			
-services/wotan/internal/ringbuffer/ringbuffer.go	PENDING			
+services/wotan/internal/ringbuffer/ringbuffer.go	SWEPT	CLEAN		
 services/wotan/internal/ringbuffer/ringbuffer_test.go	PENDING			
-services/wotan/internal/room/room.go	PENDING			
+services/wotan/internal/room/room.go	SWEPT	TRIMMED	9cbb08db	key-values and room statistics nothing used removed
 services/wotan/internal/room/room_test.go	PENDING			
 services/wotan/internal/signing/golden_test.go	PENDING			
 services/wotan/internal/signing/policy.go	SWEPT	CLEAN		
@@ -4199,26 +4199,26 @@ services/wotan/internal/signing/policy_test.go	PENDING
 services/wotan/internal/signing/signing.go	SWEPT	CLEAN		
 services/wotan/internal/signing/signing_test.go	PENDING			
 services/wotan/internal/signing/stored_test.go	PENDING			
-services/wotan/internal/store/config.go	PENDING			
+services/wotan/internal/store/config.go	SWEPT	TRIMMED	c13d7768	MustNew removed. Open: sync mode, batch size, retention and compaction settings do nothing
 services/wotan/internal/store/config_credential_test.go	PENDING			
 services/wotan/internal/store/config_test.go	PENDING			
-services/wotan/internal/store/encoding.go	PENDING			
+services/wotan/internal/store/encoding.go	SWEPT	CLEAN		
 services/wotan/internal/store/encoding_test.go	PENDING			
 services/wotan/internal/store/hybrid_store.go	SWEPT	DELETED	865e53ff	removed outside the sweep
 services/wotan/internal/store/lich_010_wal_fuzz_test.go	PENDING			
-services/wotan/internal/store/memory.go	PENDING			
+services/wotan/internal/store/memory.go	SWEPT	TRIMMED	c13d7768	mended: reads after a delete from a full ring missed messages or panicked; signatures were not kept
 services/wotan/internal/store/memory_test.go	PENDING			
 services/wotan/internal/store/pg_store.go	SWEPT	DELETED	865e53ff	removed outside the sweep
 services/wotan/internal/store/pg_store_test.go	SWEPT	DELETED	865e53ff	removed outside the sweep
-services/wotan/internal/store/store.go	PENDING			
+services/wotan/internal/store/store.go	SWEPT	TRIMMED	c13d7768	snapshot and compaction interfaces nothing implements removed
 services/wotan/internal/store/store_test.go	PENDING			
-services/wotan/internal/store/wal_store.go	PENDING			
-services/wotan/internal/topicpattern/covers.go	PENDING			
+services/wotan/internal/store/wal_store.go	SWEPT	TRIMMED	c13d7768	mended: undecodable entries were skipped in silence. Open: a delete never reaches the store, index and log grow without bound
+services/wotan/internal/topicpattern/covers.go	SWEPT	CLEAN		
 services/wotan/internal/topicpattern/covers_test.go	PENDING			
 services/wotan/internal/topicpattern/draft_witness_test.go	PENDING			
-services/wotan/internal/topicpattern/pattern.go	PENDING			
+services/wotan/internal/topicpattern/pattern.go	SWEPT	TRIMMED	9cbb08db	FilterTopics removed
 services/wotan/internal/topicpattern/pattern_test.go	PENDING			
-services/wotan/internal/wotan/wotan.go	PENDING			
+services/wotan/internal/wotan/wotan.go	SWEPT	CLEAN		
 services/wotan/internal/wotan/wotan_drop_test.go	PENDING			
 services/wotan/internal/wotan/wotan_test.go	PENDING			
 services/wotan/proto/chat.pb.go	SKIPPED			generated
