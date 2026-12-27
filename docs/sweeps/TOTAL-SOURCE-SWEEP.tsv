@@ -60,6 +60,7 @@ cmd/alert-mailer/owed.go	SWEPT	CLEAN
 cmd/alert-mailer/pipeline_test.go	PENDING			
 cmd/alert-mailer/race_off_test.go	PENDING			
 cmd/alert-mailer/race_on_test.go	PENDING			
+cmd/alert-mailer/rcpt_test.go	PENDING			
 cmd/alert-mailer/ready.go	SWEPT	CLEAN		low: a stall of the ticks is not seen for the step after the clock was set back
 cmd/alert-mailer/review_gaps_test.go	PENDING			
 cmd/alert-mailer/review_test.go	PENDING			
@@ -70,6 +71,7 @@ cmd/alert-mailer/smtp.go	SWEPT	CLEAN
 cmd/alert-mailer/smtp_tls_test.go	PENDING			
 cmd/alert-mailer/standby.go	SWEPT	CLEAN		
 cmd/alert-mailer/standby_test.go	PENDING			
+cmd/alert-mailer/sweep_test.go	PENDING			
 cmd/alert-mailer/third_review_test.go	PENDING			
 cmd/alert-mailer/webhook_auth_test.go	PENDING			
 cmd/alert-policy/canary.go	SWEPT	CLEAN		
@@ -199,6 +201,7 @@ cmd/dashboard-backend/internal/ebpf/ingestor.go	SWEPT	TRIMMED	cc4de5be	mended: a
 cmd/dashboard-backend/internal/ebpf/ingestor_traces_test.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/late_wotan_test.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/latency.go	SWEPT	TRIMMED	d16c86d6	mended: samples from a clock that was ahead stayed in every window
+cmd/dashboard-backend/internal/ebpf/sweep_test.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/types.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/events/absent_test.go	PENDING			
 cmd/dashboard-backend/internal/events/events.go	SWEPT	TRIMMED	cc4de5be	mended: one message that is no JSON failed every answer listing it; a refused topic was not asked for again
@@ -782,6 +785,7 @@ cmd/unheaded-auth/scim.go	SWEPT	TRIMMED	a906485b	mended: the paused gauge forgot
 cmd/unheaded-auth/scim_test.go	PENDING			
 cmd/unheaded-auth/static/login.css	PENDING			
 cmd/unheaded-auth/static/login.js	PENDING			
+cmd/unheaded-auth/sweep_test.go	PENDING			
 cmd/unheaded-auth/testlog_test.go	PENDING			
 cmd/unheaded-auth/token.go	SWEPT	CLEAN		
 cmd/unheaded-auth/tty_linux.go	SWEPT	CLEAN		
@@ -977,6 +981,7 @@ cmd/warden/run_test.go	PENDING
 cmd/warden/state.go	SWEPT	CLEAN		
 cmd/warden/state_test.go	PENDING			
 cmd/warden/status_module_test.go	PENDING			
+cmd/warden/sweep_test.go	PENDING			
 cmd/well-migrate/main.go	SWEPT	CLEAN		
 cmd/well-migrate/main_test.go	PENDING			
 cmd/well-retention/classes.go	SWEPT	CLEAN		
@@ -1934,6 +1939,7 @@ pkg/auditstream/receive/review_test.go	PENDING
 pkg/auditstream/receive/rows.go	SWEPT	CLEAN		
 pkg/auditstream/receive/server.go	SWEPT	FLAGGED		a sender's "lost" and "dropped" lines are stored and not mailed; a restart begins the silence timer anew
 pkg/auditstream/receive/store.go	SWEPT	TRIMMED	15082b4a	mended: a read error was taken for the end of the file and acknowledged lines were cut out of it
+pkg/auditstream/receive/sweep_test.go	PENDING			
 pkg/auditstream/receive/verify.go	SWEPT	TRIMMED	15082b4a	mended: a bad sector kept verify and heads from ever ending
 pkg/auditstream/send/send.go	SWEPT	CLEAN		
 pkg/auditstream/send/send_test.go	PENDING			
@@ -2023,6 +2029,8 @@ pkg/auth/setup.go	SWEPT	TRIMMED	ded217a1	AUTH_ENABLED that is neither true nor f
 pkg/auth/setup_eddsa_test.go	PENDING			
 pkg/auth/setup_test.go	PENDING			
 pkg/auth/skip_nil_test.go	PENDING			
+pkg/auth/sweep_linux_test.go	PENDING			
+pkg/auth/sweep_test.go	PENDING			
 pkg/auth/testutil.go	SWEPT	DELETED	79962a76	called by its own tests only
 pkg/auth/tokens_only_test.go	PENDING			
 pkg/baremetal/baremetal_extended_test.go	PENDING			
@@ -2078,6 +2086,7 @@ pkg/bff/sessions/well_silent_test.go	PENDING
 pkg/bff/sessions/well_test.go	PENDING			
 pkg/bff/static/auth.js	PENDING			
 pkg/bff/static/nav.js	PENDING			
+pkg/bff/sweep_test.go	PENDING			
 pkg/bff/testdata/authjs_base.cjs	PENDING			
 pkg/bff/testdata/authjs_enrol.cjs	PENDING			
 pkg/bff/testdata/authjs_keys.cjs	PENDING			
@@ -2700,6 +2709,7 @@ pkg/httputil/response.go	SWEPT	CLEAN
 pkg/httputil/response_test.go	PENDING			
 pkg/httputil/security_headers.go	SWEPT	CLEAN		
 pkg/httputil/security_headers_test.go	PENDING			
+pkg/httputil/sweep_test.go	PENDING			
 pkg/iac/ansible.go	PENDING			
 pkg/iac/chef.go	PENDING			
 pkg/iac/iac.go	PENDING			
@@ -2716,6 +2726,7 @@ pkg/identity/pgstore.go	SWEPT	TRIMMED	b9d2ced8	mended: events stamped ahead of t
 pkg/identity/pgstore_well_test.go	PENDING			
 pkg/identity/store.go	SWEPT	TRIMMED	b9d2ced8	mended: the cache served a person as active after a disable or a removal, with the Well down
 pkg/identity/store_test.go	PENDING			
+pkg/identity/sweep_test.go	PENDING			
 pkg/journald/native.go	SWEPT	CLEAN		
 pkg/journald/native_test.go	PENDING			
 pkg/lichtools/config.go	PENDING			
@@ -2964,6 +2975,7 @@ pkg/oidcrp/oauthonly.go	SWEPT	TRIMMED	a906485b	mended: a long name was cut insid
 pkg/oidcrp/oauthonly_fuzz_test.go	PENDING			
 pkg/oidcrp/oauthonly_test.go	PENDING			
 pkg/oidcrp/parse_test.go	PENDING			
+pkg/oidcrp/sweep_test.go	PENDING			
 pkg/policy/verification.go	SWEPT	FLAGGED		reached by shield code only tests run; an unknown tier falls back to NONE, pinned by a test
 pkg/policy/verification_test.go	PENDING			
 pkg/ports/names.go	PENDING			
@@ -3090,6 +3102,7 @@ pkg/scheduler/scheduler_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 
 pkg/scim/fuzz_test.go	PENDING			
 pkg/scim/scim.go	SWEPT	TRIMMED	6860d6e5	mended: "active": null disabled a user; an attribute twice in one value had a random result
 pkg/scim/scim_test.go	PENDING			
+pkg/scim/sweep_test.go	PENDING			
 pkg/sealedcask/casktest/casktest.go	PENDING			
 pkg/sealedcask/sealedcask.go	SWEPT	FLAGGED		exec bits and empty directories are outside the signature (format change)
 pkg/sealedcask/sealedcask_test.go	PENDING			
@@ -4003,6 +4016,7 @@ services/gateway/middleware/cors.go	SWEPT	CLEAN
 services/gateway/middleware/logging.go	SWEPT	TRIMMED	f3eb9ce5	mended: the query and the Referer's were logged; a panic was not
 services/gateway/middleware/middleware_test.go	PENDING			
 services/gateway/middleware/ratelimit.go	SWEPT	TRIMMED	f3eb9ce5	mended: a client's bucket was never removed
+services/gateway/middleware/sweep_test.go	PENDING			
 services/gateway/middleware/tracing.go	SWEPT	TRIMMED	f3eb9ce5	mended: a caller's id of any length and content went to the logs
 services/gateway/proxy/circuit.go	SWEPT	TRIMMED	f3eb9ce5	mended: a half-open breaker could stay so for ever
 services/gateway/proxy/client_ip_test.go	PENDING			
@@ -4010,9 +4024,11 @@ services/gateway/proxy/loadbalancer.go	SWEPT	TRIMMED	f3eb9ce5	mended: a race in 
 services/gateway/proxy/proxy.go	SWEPT	TRIMMED	f3eb9ce5	mended: a request sent again after its answer had begun, POST too; a client that hung up marked the backend unhealthy
 services/gateway/proxy/proxy_test.go	PENDING			
 services/gateway/proxy/scheme_test.go	PENDING			
+services/gateway/proxy/sweep_test.go	PENDING			
 services/gateway/request_log_test.go	PENDING			
 services/gateway/routes/routes.go	SWEPT	TRIMMED	f3eb9ce5	mended: a reload had a moment without routes; only the first route's backend metrics were scraped
 services/gateway/routes/routes_test.go	PENDING			
+services/gateway/sweep_test.go	PENDING			
 services/gateway/trusted_proxies_test.go	PENDING			
 services/gauntlets/gauntlets.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/gauntlets/gauntlets_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
