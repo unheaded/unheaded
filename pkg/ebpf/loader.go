@@ -4163,7 +4163,8 @@ func (l *NativeLoader) ringbufReader(ctx context.Context, m *loadedMap,
 			case <-ctx.Done():
 				return false
 			default:
-				// Channel full, drop event
+				// Channel full: dropped, and counted.
+				ebpfErrors.WithLabelValues("ringbuf_read", "channel_full").Inc()
 			}
 			return true
 		})
