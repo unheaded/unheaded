@@ -10,22 +10,22 @@
 //! - Tracks TCP connection state machine transitions
 //! - Maintains bidirectional flow statistics
 //! - Associates trace IDs with flows
-//! - Sends flow events to userspace via ring buffer
-//! - Works on both ingress and egress
+//! - Userspace reads the flows from the map; no event is sent
+//! - Works on both ingress and egress, and always passes the packet on
 
 #![no_std]
 #![no_main]
 
 use aya_ebpf::{
-    bindings::TC_ACT_PIPE,
+    bindings::{BPF_NOEXIST, TC_ACT_PIPE},
     macros::{classifier, map},
     maps::{HashMap, LruHashMap},
     programs::TcContext,
 };
 use unheaded_common::{
-    ConnectionState, Direction, FlowKey, FlowState, TraceId, ETH_HLEN, ETH_P_IP, IPPROTO_TCP,
-    IPPROTO_UDP, IPV4_MIN_HLEN, MAX_FLOWS, TCP_FLAG_ACK, TCP_FLAG_FIN, TCP_FLAG_RST, TCP_FLAG_SYN,
-    TCP_MIN_HLEN,
+    atomic_add, ipv4_is_later_fragment, tcp_state_transition, ConnectionState, Direction, FlowKey,
+    FlowState, TraceId, ETH_HLEN, ETH_P_IP, IPPROTO_TCP, IPPROTO_UDP, IPV4_MIN_HLEN, MAX_FLOWS,
+    TCP_FLAG_ACK, TCP_FLAG_FIN, TCP_FLAG_RST, TCP_FLAG_SYN, TCP_MIN_HLEN,
 };
 
 /// Main flow state map using LRU for automatic expiration.
@@ -39,19 +39,19 @@ static FLOWS: LruHashMap<FlowKey, FlowState> = LruHashMap::with_max_entries(MAX_
 #[map]
 static TRACE_ASSOC: HashMap<u32, TraceId> = HashMap::with_max_entries(MAX_FLOWS, 0);
 
-/// Per-CPU counters for statistics.
+/// Statistics counters, one value for all CPUs: added to with atomic_add.
 #[map]
 static FLOW_STATS: HashMap<u32, u64> = HashMap::with_max_entries(32, 0);
 
 /// Migration tokens for flow migration (RFC 9000 §9).
 /// Key: 5-tuple identifying the original flow (16 bytes).
-/// Value: migration token + new 5-tuple + expiry (48 bytes).
+/// Value: migration token + new 5-tuple + expiry (44 bytes).
 #[map]
 static MIGRATION_TOKENS: HashMap<FlowKey, MigrationTokenValue> = HashMap::with_max_entries(4096, 0);
 
 /// Cancellation flags for per-flow teardown (RFC 9114 §4.1.1).
 /// Key: 5-tuple identifying the flow to cancel (16 bytes).
-/// Value: reason + timestamp + flags (24 bytes).
+/// Value: reason + timestamp + flags (20 bytes).
 #[map]
 static CANCEL_FLOWS: HashMap<FlowKey, CancelFlowValue> = HashMap::with_max_entries(4096, 0);
 
@@ -67,6 +67,10 @@ const STAT_TCP_RSTS: u32 = 6;
 const STAT_MIGRATIONS: u32 = 10;
 const STAT_MIGRATION_EXPIRED: u32 = 11;
 const STAT_CANCELLED: u32 = 12;
+/// A new flow the kernel would not store: its packets are in no flow's count.
+const STAT_FLOW_INSERT_FAILED: u32 = 13;
+/// Later pieces of a fragmented datagram: no ports to read, so in no flow.
+const STAT_FRAGMENTS_SKIPPED: u32 = 14;
 
 /// Ethernet header structure.
 #[repr(C, packed)]
@@ -115,7 +119,7 @@ struct UdpHdr {
 
 /// Migration token value for flow migration (RFC 9000 §9).
 /// Stores the 128-bit token and new 5-tuple for migrated flows.
-/// Size: 48 bytes.
+/// Size: 44 bytes.
 #[repr(C, packed)]
 struct MigrationTokenValue {
     token: [u8; 16],   // 128-bit migration token
@@ -125,18 +129,18 @@ struct MigrationTokenValue {
     new_src_port: u16, // New source port
     new_dst_port: u16, // New destination port
     flags: u32,        // Migration flags (bit 0: active)
-    _pad: [u8; 4],     // Alignment padding to 48 bytes
+    _pad: [u8; 4],
 }
 
 /// Cancel flow value for per-flow teardown (RFC 9114 §4.1.1).
 /// Stores cancellation reason and state.
-/// Size: 24 bytes.
+/// Size: 20 bytes.
 #[repr(C, packed)]
 struct CancelFlowValue {
     reason: u32,       // Cancellation reason code
     timestamp_ns: u64, // When cancellation was requested
     flags: u32,        // Bit 0: active, Bit 1: send-rst
-    _pad: [u8; 4],     // Alignment padding to 24 bytes
+    _pad: [u8; 4],
 }
 
 /// TC classifier for ingress traffic.
@@ -194,6 +198,11 @@ fn try_flow_tracker(ctx: &TcContext, direction: Direction) -> Result<i32, ()> {
         return Ok(TC_ACT_PIPE);
     }
 
+    if ipv4_is_later_fragment(ip.frag_off) {
+        increment_stat(STAT_FRAGMENTS_SKIPPED);
+        return Ok(TC_ACT_PIPE);
+    }
+
     let transport_start = ip_start + ip_hdr_len;
     let packet_len = (data_end - data) as u64;
 
@@ -248,24 +257,19 @@ fn process_tcp(
     // Build normalized flow key (smaller IP first for bidirectional matching)
     let flow_key = normalize_flow_key(ip.saddr, ip.daddr, tcp.source, tcp.dest, IPPROTO_TCP);
 
-    // Determine if this is the "forward" direction (src initiated the flow)
+    // "Forward" is from the smaller address, as in the key: not who opened it.
     let is_forward = ip.saddr < ip.daddr
         || (ip.saddr == ip.daddr && u16::from_be(tcp.source) < u16::from_be(tcp.dest));
 
     let now = unsafe { aya_ebpf::helpers::bpf_ktime_get_ns() };
 
-    // Look up or create flow state
-    let (_, is_new) = get_or_create_flow(&flow_key, now);
-
-    if is_new {
-        increment_stat(STAT_FLOWS_NEW);
-    }
+    ensure_flow(&flow_key, now);
 
     // RFC 9114 §4.1.1 — Per-flow cancellation check
     if let Some(cancel) = unsafe { CANCEL_FLOWS.get(&flow_key) } {
         let flags = cancel.flags;
         if flags & 1 != 0 {
-            // Flow is cancelled: count it and drop
+            // Cancelled: counted, no longer tracked. The packet passes.
             increment_stat(STAT_CANCELLED);
             return Ok(());
         }
@@ -285,19 +289,9 @@ fn process_tcp(
 
     // Update flow state
     if let Some(state) = FLOWS.get_ptr_mut(&flow_key) {
+        count_packet(state, is_forward, packet_len);
         let state = unsafe { &mut *state };
-
-        // Update timestamps
         state.last_seen_ns = now;
-
-        // Update packet/byte counters based on direction
-        if is_forward {
-            state.packets_out = state.packets_out.saturating_add(1);
-            state.bytes_out = state.bytes_out.saturating_add(packet_len);
-        } else {
-            state.packets_in = state.packets_in.saturating_add(1);
-            state.bytes_in = state.bytes_in.saturating_add(packet_len);
-        }
 
         // TCP state machine
         let old_state = state.state;
@@ -346,17 +340,13 @@ fn process_udp(
 
     let now = unsafe { aya_ebpf::helpers::bpf_ktime_get_ns() };
 
-    let (_, is_new) = get_or_create_flow(&flow_key, now);
-
-    if is_new {
-        increment_stat(STAT_FLOWS_NEW);
-    }
+    ensure_flow(&flow_key, now);
 
     // RFC 9114 §4.1.1 — Per-flow cancellation check
     if let Some(cancel) = unsafe { CANCEL_FLOWS.get(&flow_key) } {
         let flags = cancel.flags;
         if flags & 1 != 0 {
-            // Flow is cancelled: count it and drop
+            // Cancelled: counted, no longer tracked. The packet passes.
             increment_stat(STAT_CANCELLED);
             return Ok(());
         }
@@ -376,16 +366,9 @@ fn process_udp(
 
     // Update flow state
     if let Some(state) = FLOWS.get_ptr_mut(&flow_key) {
+        count_packet(state, is_forward, packet_len);
         let state = unsafe { &mut *state };
         state.last_seen_ns = now;
-
-        if is_forward {
-            state.packets_out = state.packets_out.saturating_add(1);
-            state.bytes_out = state.bytes_out.saturating_add(packet_len);
-        } else {
-            state.packets_in = state.packets_in.saturating_add(1);
-            state.bytes_in = state.bytes_in.saturating_add(packet_len);
-        }
 
         // UDP is connectionless, but we track it as "Established"
         if state.state == ConnectionState::Unknown {
@@ -429,135 +412,61 @@ fn normalize_flow_key(
     }
 }
 
-/// Get or create flow state, returns (state, is_new).
+/// The kernel's answer to BPF_NOEXIST when the key is there.
+const EEXIST: i64 = -17;
+
+/// Makes the flow's entry if there is none. Two CPUs can meet the first packets
+/// of one flow together: BPF_NOEXIST keeps the later one from putting zeros over
+/// what the first has counted.
 #[inline(always)]
-fn get_or_create_flow(flow_key: &FlowKey, now: u64) -> (FlowState, bool) {
-    if let Some(state) = unsafe { FLOWS.get(flow_key) } {
-        (*state, false)
-    } else {
-        let state = FlowState {
-            trace_id: TraceId::zero(),
-            start_ns: now,
-            last_seen_ns: now,
-            packets_in: 0,
-            packets_out: 0,
-            bytes_in: 0,
-            bytes_out: 0,
-            state: ConnectionState::Unknown,
-            _pad: [0; 7],
-        };
-        let _ = FLOWS.insert(flow_key, &state, 0);
-        (state, true)
+fn ensure_flow(flow_key: &FlowKey, now: u64) {
+    if FLOWS.get_ptr_mut(flow_key).is_some() {
+        return;
+    }
+    let state = FlowState {
+        trace_id: TraceId::zero(),
+        start_ns: now,
+        last_seen_ns: now,
+        packets_in: 0,
+        packets_out: 0,
+        bytes_in: 0,
+        bytes_out: 0,
+        state: ConnectionState::Unknown,
+        _pad: [0; 7],
+    };
+    match FLOWS.insert(flow_key, &state, BPF_NOEXIST as u64) {
+        Ok(()) => increment_stat(STAT_FLOWS_NEW),
+        Err(EEXIST) => {}
+        Err(_) => increment_stat(STAT_FLOW_INSERT_FAILED),
     }
 }
 
-/// TCP state machine transition based on flags.
+/// Adds one packet to the flow's counts for its direction.
 #[inline(always)]
-fn tcp_state_transition(current: ConnectionState, flags: u8, is_forward: bool) -> ConnectionState {
-    let is_syn = flags & TCP_FLAG_SYN != 0;
-    let is_ack = flags & TCP_FLAG_ACK != 0;
-    let is_fin = flags & TCP_FLAG_FIN != 0;
-    let is_rst = flags & TCP_FLAG_RST != 0;
-
-    // RST always goes to Closed
-    if is_rst {
-        return ConnectionState::Closed;
-    }
-
-    match current {
-        ConnectionState::Unknown => {
-            if is_syn && !is_ack {
-                ConnectionState::SynSent
-            } else if is_syn && is_ack {
-                ConnectionState::SynReceived
-            } else {
-                // Mid-stream pickup, assume established
-                ConnectionState::Established
-            }
+fn count_packet(state: *mut FlowState, is_forward: bool, len: u64) {
+    // SAFETY: `state` is a map value checked for NULL by the caller; FlowState
+    // is repr(C), so its u64 fields are 8-byte aligned.
+    unsafe {
+        if is_forward {
+            atomic_add(&raw mut (*state).packets_out, 1);
+            atomic_add(&raw mut (*state).bytes_out, len);
+        } else {
+            atomic_add(&raw mut (*state).packets_in, 1);
+            atomic_add(&raw mut (*state).bytes_in, len);
         }
-        ConnectionState::SynSent => {
-            if is_syn && is_ack {
-                ConnectionState::SynReceived
-            } else if is_ack {
-                ConnectionState::Established
-            } else {
-                current
-            }
-        }
-        ConnectionState::SynReceived => {
-            if is_ack && !is_syn {
-                ConnectionState::Established
-            } else {
-                current
-            }
-        }
-        ConnectionState::Established => {
-            if is_fin {
-                if is_forward {
-                    ConnectionState::FinWait1
-                } else {
-                    ConnectionState::CloseWait
-                }
-            } else {
-                current
-            }
-        }
-        ConnectionState::FinWait1 => {
-            if is_fin && is_ack {
-                ConnectionState::TimeWait
-            } else if is_fin {
-                ConnectionState::Closing
-            } else if is_ack {
-                ConnectionState::FinWait2
-            } else {
-                current
-            }
-        }
-        ConnectionState::FinWait2 => {
-            if is_fin {
-                ConnectionState::TimeWait
-            } else {
-                current
-            }
-        }
-        ConnectionState::CloseWait => {
-            if is_fin {
-                ConnectionState::LastAck
-            } else {
-                current
-            }
-        }
-        ConnectionState::Closing => {
-            if is_ack {
-                ConnectionState::TimeWait
-            } else {
-                current
-            }
-        }
-        ConnectionState::LastAck => {
-            if is_ack {
-                ConnectionState::Closed
-            } else {
-                current
-            }
-        }
-        ConnectionState::TimeWait => {
-            // TimeWait eventually transitions to Closed (handled by userspace timeout)
-            ConnectionState::TimeWait
-        }
-        ConnectionState::Closed => ConnectionState::Closed,
     }
 }
 
 /// Increment a statistics counter.
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if FLOW_STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = FLOW_STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(val) = FLOW_STATS.get_ptr_mut(&key) {
-        unsafe {
-            *val = (*val).saturating_add(1);
-        }
-    } else {
-        let _ = FLOW_STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { unheaded_common::atomic_add(val, 1) };
     }
 }
 

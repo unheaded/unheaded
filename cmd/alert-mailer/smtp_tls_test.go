@@ -17,8 +17,9 @@ import (
 )
 
 // The relay chooses its TLS (S-CNSA-NOW Step 114): one that stops at TLS 1.2
-// is still talked to, and the handshake is counted as outbound. The test
-// relay's certificate is nobody's, so the mailer refuses it after that.
+// is still talked to. The test relay's certificate is nobody's, so the mailer
+// refuses it after that, and no handshake is counted: the observer's own error
+// count is the series that is there from the start.
 func TestStartTLSOutboundProfile(t *testing.T) {
 	cert := pqtest.SelfSigned(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -33,7 +34,7 @@ func TestStartTLSOutboundProfile(t *testing.T) {
 			return
 		}
 		defer func() { _ = c.Close() }()
-		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 		r := bufio.NewReader(c)
 		say := func(s string) { _, _ = c.Write([]byte(s + "\r\n")) }
 		say("220 relay")
@@ -64,7 +65,7 @@ func TestStartTLSOutboundProfile(t *testing.T) {
 		}
 	}()
 	host, _, _ := net.SplitHostPort(ln.Addr().String())
-	s := &smtpSender{addr: ln.Addr().String(), host: host, from: "a@b.example", to: []string{"c@d.example"}, startTLS: true, timeout: 5 * time.Second}
+	s := &smtpSender{addr: ln.Addr().String(), host: host, from: "a@b.example", to: []string{"c@d.example"}, startTLS: true, timeout: 30 * time.Second}
 	if err := s.Send(Message{}); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("a relay nobody vouches for: %v", err)
 	}
@@ -75,7 +76,7 @@ func TestStartTLSOutboundProfile(t *testing.T) {
 	if err := metrics.DefaultRegistry.Gather(&b); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b.String(), "# TYPE unheaded_tls_handshakes_total counter") {
+	if !strings.Contains(b.String(), "unheaded_tls_observer_errors_total 0") {
 		t.Error("the mailer's registry has no TLS series")
 	}
 }

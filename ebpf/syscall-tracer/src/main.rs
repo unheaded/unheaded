@@ -8,7 +8,7 @@
 //! for security auditing and observability.
 //!
 //! Features:
-//! - Traces syscall entry with arguments
+//! - Traces syscall entry (not the arguments: those fields are zero)
 //! - Traces syscall exit with return value
 //! - Filters by process, syscall number, or user
 //! - Sends audit events to userspace via ring buffer
@@ -17,6 +17,7 @@
 #![no_main]
 
 use aya_ebpf::{
+    bindings::BPF_NOEXIST,
     cty::c_long,
     helpers::{
         bpf_get_current_comm, bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns,
@@ -75,31 +76,17 @@ const STAT_SYSCALL_EXIT: u32 = 1;
 const STAT_FILTERED_OUT: u32 = 2;
 const STAT_EVENTS_SENT: u32 = 3;
 const STAT_EVENTS_DROPPED: u32 = 4;
+/// An entry the full map would not take: its exit is not reported.
+const STAT_INFLIGHT_FAILED: u32 = 5;
 
-/// Raw tracepoint args for sys_enter.
-/// struct trace_event_raw_sys_enter {
-///     struct trace_entry ent;
-///     long id;
-///     unsigned long args[6];
-/// }
+/// What a raw tracepoint hands over: the two arguments of its TP_PROTO, not the
+/// trace_event record of an ordinary tracepoint.
+/// sys_enter: (struct pt_regs *regs, long id).
+/// sys_exit:  (struct pt_regs *regs, long ret).
 #[repr(C)]
-struct SysEnterArgs {
-    _ent: [u8; 8], // trace_entry (8 bytes on most systems)
-    id: c_long,
-    args: [u64; 6],
-}
-
-/// Raw tracepoint args for sys_exit.
-/// struct trace_event_raw_sys_exit {
-///     struct trace_entry ent;
-///     long id;
-///     long ret;
-/// }
-#[repr(C)]
-struct SysExitArgs {
-    _ent: [u8; 8], // trace_entry
-    id: c_long,
-    ret: c_long,
+struct RawSyscallArgs {
+    _regs: u64,
+    id_or_ret: c_long,
 }
 
 /// Raw tracepoint for syscall entry.
@@ -113,11 +100,10 @@ fn try_sys_enter(ctx: &RawTracePointContext) -> Result<u32, ()> {
     increment_stat(STAT_SYSCALL_ENTER);
 
     // Read tracepoint args
-    let args_ptr = ctx.as_ptr() as *const SysEnterArgs;
+    let args_ptr = ctx.as_ptr() as *const RawSyscallArgs;
     let args = unsafe { bpf_probe_read_kernel(args_ptr).map_err(|_| ())? };
 
-    let syscall_nr = args.id;
-    let syscall_args = args.args;
+    let syscall_nr = args.id_or_ret;
 
     // Get process info
     let pid_tgid = bpf_get_current_pid_tgid();
@@ -130,7 +116,9 @@ fn try_sys_enter(ctx: &RawTracePointContext) -> Result<u32, ()> {
     }
 
     // Store for matching with exit
-    let _ = INFLIGHT_SYSCALLS.insert(&pid_tgid, &syscall_nr, 0);
+    if INFLIGHT_SYSCALLS.insert(&pid_tgid, &syscall_nr, 0).is_err() {
+        increment_stat(STAT_INFLIGHT_FAILED);
+    }
 
     // Get process name
     let comm = bpf_get_current_comm().unwrap_or_default();
@@ -139,8 +127,8 @@ fn try_sys_enter(ctx: &RawTracePointContext) -> Result<u32, ()> {
     send_syscall_event(
         ids,
         syscall_nr,
-        syscall_args,
-        0, // no return value yet
+        [0; 6], // the arguments are in the pt_regs, which this does not read
+        0,      // no return value yet
         comm,
         SyscallEventType::Enter,
     );
@@ -159,20 +147,19 @@ fn try_sys_exit(ctx: &RawTracePointContext) -> Result<u32, ()> {
     increment_stat(STAT_SYSCALL_EXIT);
 
     // Read tracepoint args
-    let args_ptr = ctx.as_ptr() as *const SysExitArgs;
+    let args_ptr = ctx.as_ptr() as *const RawSyscallArgs;
     let args = unsafe { bpf_probe_read_kernel(args_ptr).map_err(|_| ())? };
 
-    let syscall_nr = args.id;
-    let ret = args.ret;
+    let ret = args.id_or_ret;
 
     let pid_tgid = bpf_get_current_pid_tgid();
     let ids = TaskIds::current();
 
     // Check if we tracked this syscall entry
-    let tracked = unsafe { INFLIGHT_SYSCALLS.get(&pid_tgid) };
-    if tracked.is_none() {
+    // and which call it was: the exit does not say.
+    let Some(&syscall_nr) = (unsafe { INFLIGHT_SYSCALLS.get(&pid_tgid) }) else {
         return Ok(0);
-    }
+    };
 
     // Clean up
     let _ = INFLIGHT_SYSCALLS.remove(&pid_tgid);
@@ -309,12 +296,13 @@ fn send_syscall_event(
 /// Increment a statistics counter.
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if SYSCALL_STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = SYSCALL_STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(val) = SYSCALL_STATS.get_ptr_mut(&key) {
-        unsafe {
-            *val = (*val).saturating_add(1);
-        }
-    } else {
-        let _ = SYSCALL_STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { unheaded_common::atomic_add(val, 1) };
     }
 }
 

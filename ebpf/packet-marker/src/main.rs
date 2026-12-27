@@ -2,31 +2,29 @@
 // Copyright (c) 2024-2026 Stevie Bellis.
 //! Unheaded Kingdom - Packet Marker XDP Program
 //!
-//! THE WHISPERING VOID marks packets at the speed of the kernel.
-//! This XDP program reads and writes trace IDs in packet headers
-//! for distributed tracing propagation.
+//! THE WHISPERING VOID watches packets at the speed of the kernel.
+//! This XDP program reads trace IDs from packet headers. It changes no
+//! packet and always passes it on.
 //!
 //! Features:
 //! - Extracts trace IDs from incoming packets (IP options or TCP options)
-//! - Marks outgoing packets with trace IDs from flow state
+//! - Gives a packet without one the trace ID userspace set for its flow
 //! - Sends packet events to userspace via ring buffer
 //! - Ultra-minimal for XDP performance
 
 #![no_std]
 #![no_main]
 
-mod common;
-
 use aya_ebpf::{
-    bindings::xdp_action,
+    bindings::{xdp_action, BPF_NOEXIST},
     macros::{map, xdp},
     maps::{HashMap, LruHashMap, RingBuf},
     programs::XdpContext,
 };
 use unheaded_common::{
-    Direction, FlowKey, FlowState, PacketAction, PacketEvent, TraceId, ETH_HLEN, ETH_P_IP,
-    IPPROTO_TCP, IPPROTO_UDP, IPV4_MIN_HLEN, MAX_FLOWS, RING_BUFFER_SIZE, TCP_MIN_HLEN,
-    TRACE_OPTION_TYPE,
+    ipv4_is_later_fragment, Direction, FlowKey, FlowState, PacketAction, PacketEvent, TraceId,
+    ETH_HLEN, ETH_P_IP, IPPROTO_TCP, IPPROTO_UDP, IPV4_MIN_HLEN, MAX_FLOWS, RING_BUFFER_SIZE,
+    TCP_MIN_HLEN, TRACE_OPTION_TYPE,
 };
 
 /// Flow state map: 5-tuple -> flow state with trace ID.
@@ -52,12 +50,13 @@ const STAT_PACKETS_TOTAL: u32 = 0;
 const STAT_PACKETS_IPV4: u32 = 1;
 const STAT_PACKETS_TCP: u32 = 2;
 const STAT_PACKETS_UDP: u32 = 3;
-#[allow(dead_code)]
 const STAT_TRACE_EXTRACTED: u32 = 4;
 const STAT_TRACE_INJECTED: u32 = 5;
 const STAT_EVENTS_SENT: u32 = 6;
 const STAT_EVENTS_DROPPED: u32 = 7;
 const STAT_FLOW_STATE_INSERT_FAILED: u32 = 8;
+/// Later pieces of a fragmented datagram: no ports to read, so no event.
+const STAT_FRAGMENTS_SKIPPED: u32 = 9;
 
 /// Ethernet header structure.
 #[repr(C, packed)]
@@ -145,6 +144,11 @@ fn try_packet_marker(ctx: &XdpContext) -> Result<u32, ()> {
     let ip_hdr_len = ((ip.version_ihl & 0x0F) as usize) * 4;
 
     if ip_hdr_len < IPV4_MIN_HLEN || ip_start + ip_hdr_len > data_end {
+        return Ok(xdp_action::XDP_PASS);
+    }
+
+    if ipv4_is_later_fragment(ip.frag_off) {
+        increment_stat(STAT_FRAGMENTS_SKIPPED);
         return Ok(xdp_action::XDP_PASS);
     }
 
@@ -381,12 +385,13 @@ fn send_packet_event(
 /// Increment a statistics counter.
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(val) = STATS.get_ptr_mut(&key) {
-        unsafe {
-            *val = (*val).saturating_add(1);
-        }
-    } else {
-        let _ = STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { unheaded_common::atomic_add(val, 1) };
     }
 }
 

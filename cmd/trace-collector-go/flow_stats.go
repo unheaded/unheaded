@@ -41,6 +41,8 @@ type FlowStats struct {
 	Migrations       uint64 `json:"migrations"`
 	MigrationExpired uint64 `json:"migration_expired"`
 	Cancelled        uint64 `json:"cancelled"`
+	FlowInsertFailed uint64 `json:"flow_insert_failed"`
+	FragmentsSkipped uint64 `json:"fragments_skipped"`
 }
 
 // collectFlowStats reads every FLOW_STATS entry into a FlowStats. Short
@@ -73,6 +75,10 @@ func collectFlowStats(statsMap MapReader) (FlowStats, error) {
 			stats.MigrationExpired = val
 		case 12:
 			stats.Cancelled = val
+		case 13:
+			stats.FlowInsertFailed = val
+		case 14:
+			stats.FragmentsSkipped = val
 		}
 		return nil
 	})
