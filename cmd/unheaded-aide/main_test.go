@@ -280,6 +280,8 @@ func TestCheckErrorsLeaveStateUntouched(t *testing.T) {
 		"an undefined code":    {clean, 9},
 		"changes with garbage": {"not json", 7},
 		"clean with garbage":   {"{", 0},
+		"nothing compared":     {aideJSON("2026-11-15 02:31:50 +0000", 0, nil, nil, nil), 0},
+		"an empty report":      {"{}", 0},
 		"report too large":     {`{"outline":"` + strings.Repeat("x", maxReportBytes) + `"}`, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -493,5 +495,38 @@ func TestCheckWithoutTextfileDir(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f.dir, "textfile", "unheaded_aide.prom")); err == nil {
 		t.Error("wrote metrics nobody asked for")
+	}
+}
+
+// Anyone who can make a file under a watched tree chooses its name.
+func TestReviewShowsAHostileNameQuoted(t *testing.T) {
+	f := newFixture(t)
+	f.aide(aideJSON("2026-11-15 02:32:00 +0000", 5, map[string]string{"/usr/bin/x\x1b[1A\x1b[2K": "f+++", "/etc/\u00e9": "f+++"}, nil, nil), 1)
+	f.run("check")
+	_, out, _ := f.run("review")
+	if strings.Contains(out, "\x1b") || !strings.Contains(out, `"/usr/bin/x\x1b[1A\x1b[2K"`) || !strings.Contains(out, "/etc/\u00e9") {
+		t.Errorf("review printed %q", out)
+	}
+}
+
+// What promote takes must be what this init built.
+func TestInitLeavesNoOtherDatabaseBehind(t *testing.T) {
+	report := `{"number_of_entries": {"total": 6}}`
+	for name, tc := range map[string]struct{ newdb, report string }{
+		"aide wrote elsewhere": {"", report},
+		"an empty database":    {"@@begin_db\n@@end_db\n", `{"number_of_entries": {"total": 0}}`},
+	} {
+		f := newFixture(t)
+		f.put("db/aide.db.new", "from an earlier init", 0o600)
+		if tc.newdb != "" {
+			f.put("newdb", tc.newdb, 0o600)
+		}
+		f.aide(tc.report, 0)
+		if code, out, _ := f.run("init"); code != 1 {
+			t.Errorf("%s: exit %d, %q", name, code, out)
+		}
+		if got := f.get("db/aide.db.new"); got != "" {
+			t.Errorf("%s: %q is left to promote", name, got)
+		}
 	}
 }
