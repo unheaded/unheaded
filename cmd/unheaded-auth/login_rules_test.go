@@ -663,3 +663,22 @@ func TestSCIMCreatesAnInactivePersonDisabled(t *testing.T) {
 		t.Errorf("stored: %q, %v; want disabled", u.Status, err)
 	}
 }
+
+// Providers without a front to log in for, without a store for the people,
+// or with a state that lives too long, stop the start.
+func TestFederationRefusesToStart(t *testing.T) {
+	r := newFedRig(t)
+	for name, mod := range map[string]func(*issuer){
+		"as it runs":        func(*issuer) {},
+		"no front":          func(s *issuer) { s.clients = nil },
+		"no identity store": func(s *issuer) { s.cfg.Identity = nil },
+		"a state for a day": func(s *issuer) { s.cfg.FedStateTTL = 24 * time.Hour },
+		"a state for 1 s":   func(s *issuer) { s.cfg.FedStateTTL = time.Second },
+	} {
+		s := &issuer{cfg: r.iss.cfg, clients: r.iss.clients, now: r.clock.Now}
+		mod(s)
+		if err := s.loadFederation(); (err == nil) != (name == "as it runs") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
