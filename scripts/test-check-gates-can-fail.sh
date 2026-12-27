@@ -61,6 +61,40 @@ ok "a gate that passes while violated fails the meta-gate" [ $? -ne 0 ]
 ok "and its row says FAIL" grep -q 'FAIL — PASSED WHILE VIOLATED' "$T/fail.out"
 row_diagnosed FAIL 'fixture: passes regardless' "$T/fail.out"
 
+# A provocation that fails half way leaves nothing for the row after it. In
+# every collation another check-unit-ceilings row follows the broken one.
+git_clone reset -q --hard HEAD~1
+sed -i '/^provoke_unit_ceilings_compose_yaml() {$/,/^}$/s/^    return 0$/    return 1/' "$C/scripts/check-gates-can-fail.sh"
+git_clone commit -qam "a provocation that fails after it has written"
+GATE_LOG_DIR="$T/half-logs" "$C/scripts/check-gates-can-fail.sh" --only check-unit-ceilings >"$T/half.out" 2>&1
+ok "a provocation that fails half way fails the meta-gate" [ $? -ne 0 ]
+ok "in one ERROR row" [ "$(grep -c 'ERROR — provocation' "$T/half.out")" -eq 1 ]
+ok "and the rows after it still run on a clean tree" [ "$(grep -c 'OK — bites' "$T/half.out")" -eq 2 ]
+ok "and the tree is clean at the end" [ -z "$(git_clone status --porcelain)" ]
+
+# A row whose script is gone is a failure, whichever row was asked for.
+git_clone reset -q --hard HEAD~1
+git_clone rm -q scripts/test-lab-netns.sh
+git_clone commit -qm "a registered script gone"
+"$C/scripts/check-gates-can-fail.sh" --only check-unit-flags >"$T/gone.out" 2>&1
+ok "a registry row without its script fails the meta-gate" [ $? -eq 1 ]
+ok "and is named" grep -q 'does not exist: test-lab-netns$' "$T/gone.out"
+git_clone reset -q --hard HEAD~1
+
+# Nothing looked at is no pass: a git that cannot answer, an empty registry.
+mkdir "$T/nogit" "$T/nosort"
+printf '#!/bin/sh\n[ "$1" = status ] && exit 128\nexec /usr/bin/git "$@"\n' >"$T/nogit/git"
+printf '#!/bin/sh\ncat >/dev/null\n' >"$T/nosort/sort"
+chmod +x "$T/nogit/git" "$T/nosort/sort"
+PATH="$T/nogit:$PATH" "$C/scripts/check-gates-can-fail.sh" --only check-unit-flags >"$T/nogit.out" 2>&1
+ok "a git status that fails is not a clean tree" [ $? -eq 2 ]
+ok "and says so" grep -q 'git status failed' "$T/nogit.out"
+PATH="$T/nosort:$PATH" "$C/scripts/check-gates-can-fail.sh" >"$T/none.out" 2>&1
+ok "a run of no gate at all fails" [ $? -eq 1 ]
+ok "and says so" grep -q 'FAIL: no gate was run' "$T/none.out"
+# For the section below, which steps back over one commit.
+git_clone commit -q --allow-empty -m "nothing"
+
 # Shards: every registered gate is in exactly one, and slow rows are spread.
 git_clone reset -q --hard HEAD~1
 gates_listed() { "$C/scripts/check-gates-can-fail.sh" "$@" | tail -n +2; }

@@ -2206,8 +2206,25 @@ if [ -n "${UNREGISTERED}" ]; then
     exit 1
 fi
 
-# Only now, immediately before the first mutation.
-if [ -n "$(git status --porcelain)" ]; then
+# A row whose script is gone proves nothing, and dropping it in silence reads
+# as a full pass. Judged for every row, whatever --only or --shard selects.
+GONE=""
+for name in $(printf '%s\n' "${REGISTRY}" | awk -F'|' 'NF>=3 {print $1}'); do
+    [ -f "scripts/${name}.sh" ] || [ -f "${name}.sh" ] || GONE="${GONE} ${name}"
+done
+if [ -n "${GONE}" ]; then
+    echo "  FAIL: registry row(s) whose script does not exist:${GONE}"
+    echo "  Name the script's new path, or take the row out with its provocation."
+    exit 1
+fi
+
+# Only now, immediately before the first mutation. A git that cannot answer is
+# not a clean tree.
+if ! tree_state="$(git status --porcelain)"; then
+    echo "  REFUSING TO RUN: git status failed, so nothing says the tree is clean."
+    exit 2
+fi
+if [ -n "${tree_state}" ]; then
     echo "  REFUSING TO RUN: working tree is dirty."
     echo
     echo "  This script deliberately plants violations in tracked files and"
@@ -2268,7 +2285,6 @@ while IFS= read -r entry <&3; do
     # a gate that lives elsewhere (nix/yggdrasil/scripts/...).
     gate="scripts/${name}.sh"
     [ -f "${gate}" ] || gate="${name}.sh"
-    [ -f "${gate}" ] || continue
     [ -n "${ONLY}" ] && [ "${name}" != "${ONLY}" ] && continue
     prepare_gate "${name}"
     fn="$(echo "${entry}" | cut -d'|' -f2)"
@@ -2316,6 +2332,9 @@ while IFS= read -r entry <&3; do
     # Phase 2 — plant the violation.
     DID_PROVOKE=1
     if ! "${fn}" >"${log}.provoke.log" 2>&1; then
+        # It may have changed a file before it failed. Left there, the next
+        # row runs on it and a second backup of the file keeps the violation.
+        restore_touched
         echo "ERROR — provocation ${fn} could not be applied"
         row_output "${log}.provoke.log"
         FAILURES=$((FAILURES + 1))
@@ -2364,8 +2383,8 @@ if [ "${FAILURES}" -gt 0 ]; then
     exit 1
 fi
 
-if [ -n "${ONLY}${SHARD}" ] && [ "${CHECKED}" -eq 0 ]; then
-    echo "FAIL: ${ONLY:+--only ${ONLY} }${SHARD:+--shard ${SHARD} }matched no runnable registered gate (see --list)."
+if [ "${CHECKED}" -eq 0 ]; then
+    echo "FAIL: no gate was run. ${ONLY:+--only ${ONLY} }${SHARD:+--shard ${SHARD} }matched no runnable registered gate (see --list)."
     exit 1
 fi
 
