@@ -91,7 +91,7 @@ type WotanMetric struct {
 type InferenceRequest struct {
 	Model       string        `json:"model"`
 	Messages    []interface{} `json:"messages"`
-	Temperature float32       `json:"temperature,omitempty"`
+	Temperature *float32      `json:"temperature,omitempty"`
 	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
@@ -389,7 +389,7 @@ func (sg *SophiaGateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	case "qwen2.5-coder-7b", "qwen":
 		endpoint = sg.qwenAddr
 	default:
-		sg.logf("ERROR", "Unknown model: %s", req.Model)
+		sg.logf("ERROR", "Unknown model: %q", req.Model)
 		http.Error(w, "Unknown model", http.StatusBadRequest)
 		sg.inferenceErrors.Inc()
 		return
@@ -455,6 +455,13 @@ func (sg *SophiaGateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		Timestamp:        time.Now().Unix(),
 		Status:           "success",
 	}
+	event := "inference_complete"
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		sg.logf("ERROR", "Inference service %s answered %d", endpoint, resp.StatusCode)
+		sg.inferenceErrors.Inc()
+		record.Status, record.ErrorMessage = "error", fmt.Sprintf("status %d", resp.StatusCode)
+		event = "inference_failed"
+	}
 	// Detach from the request, keep trace values.
 	go func() { _ = sg.recordInferenceToAnamnesis(context.WithoutCancel(r.Context()), record) }()
 
@@ -462,7 +469,7 @@ func (sg *SophiaGateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	metric := WotanMetric{
 		Timestamp:   time.Now().UnixMilli(),
 		ServiceName: sg.serviceName,
-		EventType:   "inference_complete",
+		EventType:   event,
 		Model:       req.Model,
 		Tokens:      inferenceResp.Usage.TotalTokens,
 		LatencyMs:   float64(latency.Milliseconds()),
@@ -488,7 +495,7 @@ func (sg *SophiaGateway) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"status":     "healthy",
 		"service":    sg.serviceName,
 		"timestamp":  time.Now().Unix(),
-		"registered": sg.registrationStatus,
+		"registered": sg.registered,
 	})
 }
 
@@ -510,6 +517,18 @@ func (sg *SophiaGateway) handleModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (sg *SophiaGateway) Start(ctx context.Context) error {
+	// Bind first: a gateway that cannot listen must end, not wait for a
+	// signal with nothing served.
+	gatewayLn, err := net.Listen("tcp", sg.listenAddr(sg.gatewayPort))
+	if err != nil {
+		return fmt.Errorf("gateway: %w", err)
+	}
+	metricsLn, err := net.Listen("tcp", sg.listenAddr(sg.metricsPort))
+	if err != nil {
+		_ = gatewayLn.Close()
+		return fmt.Errorf("metrics: %w", err)
+	}
+
 	// Register in Sophia on startup
 	if err := sg.registerInSophia(ctx); err != nil {
 		sg.logf("ERROR", "Failed to register in Sophia: %v", err)
@@ -525,14 +544,13 @@ func (sg *SophiaGateway) Start(ctx context.Context) error {
 		http.HandleFunc("/models", sg.handleModels)
 
 		server := &http.Server{
-			Addr:         sg.listenAddr(sg.gatewayPort),
 			ReadTimeout:  120 * time.Second,
 			WriteTimeout: 120 * time.Second,
 			IdleTimeout:  30 * time.Second,
 		}
 
 		sg.logf("INFO", "Starting Sophia's Eye gateway on port %s", sg.gatewayPort)
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := server.Serve(gatewayLn); err != nil && err != http.ErrServerClosed {
 			sg.logf("ERROR", "Gateway server error: %v", err)
 		}
 	}()
@@ -541,13 +559,12 @@ func (sg *SophiaGateway) Start(ctx context.Context) error {
 	go func() {
 		http.Handle("/metrics", http.HandlerFunc(sg.handleMetrics))
 		server := &http.Server{
-			Addr:         sg.listenAddr(sg.metricsPort),
 			ReadTimeout:  10 * time.Second,
 			WriteTimeout: 10 * time.Second,
 		}
 
 		sg.logf("INFO", "Starting metrics server on port %s", sg.metricsPort)
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := server.Serve(metricsLn); err != nil && err != http.ErrServerClosed {
 			sg.logf("ERROR", "Metrics server error: %v", err)
 		}
 	}()
