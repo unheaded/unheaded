@@ -14,6 +14,20 @@ import (
 	"testing"
 )
 
+// needNode is the path of node. Without it a check of the page is skipped,
+// but not in CI, where a skip would pass for a check that ran.
+func needNode(t *testing.T) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil && os.Getenv("CI") != "" {
+		t.Fatal("node is not installed, and CI is set: the page's checks have to run here")
+	}
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	return node
+}
+
 // scriptFor is the page script a scenario runs: ../static/dashboard.js
 // unless the scenario's header names another with a "// script: <path>"
 // line (a path under ../static).
@@ -38,10 +52,7 @@ func scriptFor(t *testing.T, scenario string) string {
 }
 
 func TestDashboardScenarios(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not installed")
-	}
+	node := needNode(t)
 	scenarios, _ := filepath.Glob("*.cjs")
 	ran := 0
 	for _, sc := range scenarios {

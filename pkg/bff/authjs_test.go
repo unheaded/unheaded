@@ -4,17 +4,29 @@
 package bff_test
 
 import (
+	"os"
 	"os/exec"
 	"testing"
 )
 
-// TestAuthJSBase runs testdata/authjs_base.cjs under node: auth.js calls the
-// login routes under the path it was itself loaded from.
-func TestAuthJSBase(t *testing.T) {
+// needNode is the path of node. Without it a check of the page is skipped,
+// but not in CI, where a skip would pass for a check that ran.
+func needNode(t *testing.T) string {
+	t.Helper()
 	node, err := exec.LookPath("node")
+	if err != nil && os.Getenv("CI") != "" {
+		t.Fatal("node is not installed, and CI is set: the page's checks have to run here")
+	}
 	if err != nil {
 		t.Skip("node not installed")
 	}
+	return node
+}
+
+// TestAuthJSBase runs testdata/authjs_base.cjs under node: auth.js calls the
+// login routes under the path it was itself loaded from.
+func TestAuthJSBase(t *testing.T) {
+	node := needNode(t)
 	if out, err := exec.Command(node, "testdata/authjs_base.cjs", "static/auth.js").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -24,10 +36,7 @@ func TestAuthJSBase(t *testing.T) {
 // codec of the security key step round-trips, and the script holds no eval,
 // no innerHTML and no inline event handler (S-KEY-GATE Step 115).
 func TestAuthJSKeys(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not installed")
-	}
+	node := needNode(t)
 	if out, err := exec.Command(node, "testdata/authjs_keys.cjs", "static/auth.js").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -37,10 +46,7 @@ func TestAuthJSKeys(t *testing.T) {
 // the return path carries the page's fragment when it is a plain item link,
 // and nothing else from a fragment.
 func TestAuthJSReturn(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not installed")
-	}
+	node := needNode(t)
 	if out, err := exec.Command(node, "testdata/authjs_return.cjs", "static/auth.js").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -51,10 +57,7 @@ func TestAuthJSReturn(t *testing.T) {
 // and that a second key needs a touch of the first, and names the enrolled
 // keys only from what the server sends after the password, as text.
 func TestAuthJSEnrol(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not installed")
-	}
+	node := needNode(t)
 	if out, err := exec.Command(node, "testdata/authjs_enrol.cjs", "static/auth.js").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -64,10 +67,7 @@ func TestAuthJSEnrol(t *testing.T) {
 // ends while the page is open, the page asks how this front logs in, and in
 // code mode offers the issuer's page, never the password panel.
 func TestAuthJSEnded(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not installed")
-	}
+	node := needNode(t)
 	if out, err := exec.Command(node, "testdata/authjs_ended.cjs", "static/auth.js").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
