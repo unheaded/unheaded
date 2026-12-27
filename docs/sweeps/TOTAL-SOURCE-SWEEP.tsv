@@ -453,6 +453,7 @@ cmd/kanban-app/genesis_test.go	PENDING
 cmd/kanban-app/handlers_fallback_test.go	PENDING			
 cmd/kanban-app/handlers_test.go	PENDING			
 cmd/kanban-app/hidden_attr_ui_test.go	PENDING			
+cmd/kanban-app/listen_test.go	PENDING			
 cmd/kanban-app/logagg_metrics_test.go	PENDING			
 cmd/kanban-app/main.go	PENDING			
 cmd/kanban-app/main_test.go	PENDING			
@@ -462,6 +463,7 @@ cmd/kanban-app/pgstore.go	PENDING
 cmd/kanban-app/pgstore_ledger_test.go	PENDING			
 cmd/kanban-app/production_wiring_test.go	PENDING			
 cmd/kanban-app/production_wiring_wellint_test.go	PENDING			
+cmd/kanban-app/ratelimit_probe_test.go	PENDING			
 cmd/kanban-app/ready.go	PENDING			
 cmd/kanban-app/ready_test.go	PENDING			
 cmd/kanban-app/runbooks.go	PENDING			
@@ -2245,6 +2247,7 @@ pkg/compliance/crosswalk/register_text_test.go	PENDING
 pkg/compliance/crosswalk/repo_catalog_test.go	PENDING			
 pkg/compliance/crosswalk/serviceauth_script_test.go	PENDING			
 pkg/compliance/crosswalk/sourcemaps_test.go	PENDING			
+pkg/compliance/crosswalk/sshd_idle_test.go	PENDING			
 pkg/compliance/crosswalk/status.go	PENDING			
 pkg/compliance/crosswalk/status_declared_order_test.go	PENDING			
 pkg/compliance/crosswalk/status_test.go	PENDING			
@@ -3511,6 +3514,7 @@ scripts/build.sh	PENDING
 scripts/bulk_inject.py	PENDING			
 scripts/capture-baseline.sh	PENDING			
 scripts/check-actions-pinned.sh	PENDING			
+scripts/check-argv-secrets.sh	PENDING			
 scripts/check-artifact-freshness.sh	PENDING			
 scripts/check-cargo-locked.sh	PENDING			
 scripts/check-ci-verdicts.sh	PENDING			
@@ -4059,6 +4063,7 @@ services/telemetry/telemetry_coverage_test.go	SWEPT	DELETED	876438a7	S-REAL-STEE
 services/telemetry/telemetry_extended_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/telemetry/telemetry_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/timeguru/cmd/timeguru/auth_e2e_test.go	PENDING			
+services/timeguru/cmd/timeguru/listen_test.go	PENDING			
 services/timeguru/cmd/timeguru/main.go	PENDING			
 services/timeguru/cmd/timeguru/metrics_test.go	PENDING			
 services/timeguru/cmd/timeguru/routes_test.go	PENDING			
@@ -4171,6 +4176,7 @@ services/wotan/internal/middleware/ratelimit.go	PENDING
 services/wotan/internal/middleware/ratelimit_caller_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_fuzz_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_ip_test.go	PENDING			
+services/wotan/internal/middleware/ratelimit_probe_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_test.go	PENDING			
 services/wotan/internal/ringbuffer/ringbuffer.go	PENDING			
 services/wotan/internal/ringbuffer/ringbuffer_test.go	PENDING			
@@ -4312,6 +4318,7 @@ tests/runbooks/test_zhen_overnight_abort.py	PENDING
 tests/s77/s77_verification_test.go	PENDING			
 tests/scripts/test_alert_mailer_wotan_compose.py	PENDING			
 tests/scripts/test_cerydwyn_url_scheme.py	PENDING			
+tests/scripts/test_check_argv_secrets.py	PENDING			
 tests/scripts/test_check_module_binds.py	PENDING			
 tests/scripts/test_check_root_in_container_dirs.py	PENDING			
 tests/scripts/test_check_scrape_publish.py	PENDING			

@@ -77,4 +77,4 @@ To remove one capture now:
 1. Find it: its id is the 64-hex `id` in the export's text files and in `MANIFEST.json` `.ids`.
 2. `zhen-flywheel quarantine <id>`, then `SELECT zhen_captures_purge();` (as `app_zhen`).
 3. Export again into a new directory and delete the old one; never hand-edit an export.
-4. It stays in Well backup sets taken before the purge until they rotate out (14 sets).
+4. It stays in Well backup sets taken before the purge until they rotate out (west: 14 sets; east: 14 sets and 30 days).

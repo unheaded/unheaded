@@ -31,7 +31,7 @@ West is not up 24/7: timers catch up at boot. Backup paths and alerts: [[Well Ba
 
 | Unit | What |
 |------|------|
-| `unheaded-well-offsite-check.timer` | Daily 06:00: verifies and prunes offsite sets (keeps newest 14) |
+| `unheaded-well-offsite-check.timer` | Daily 06:00: verifies offsite sets and prunes those beyond the newest 14 that east has also held for 30 days ([[Well Backups|Well-Backups]]) |
 | `huginn.service` | Boot-enabled metrics agent, pushes to west's VictoriaMetrics (`192.168.13.2:8428`, the P2P link) |
 | `node-exporter.service` | node_exporter 1.12.1 as `node-exporter`, `:9100`; scraped by west's monitoring Prometheus over the overlay, so `NodeExporterDown` for `[fd00:dead:beef::2]:9100` also means the overlay is down. Installed 2026-10-20 |
 | `unheaded-kev-poller.service` | CISA KEV poller, `:19120`. Installed 2026-10-20 |

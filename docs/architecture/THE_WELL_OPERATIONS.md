@@ -243,7 +243,7 @@ database, row counts from each dump's snapshot, SHA256SUMS, 14 sets kept in
 West is not up every night: missed runs start at boot (`Persistent=`).
 The sets sit on the NVMe root disk, the data volume on the /var disk (sdb);
 `WELL_BACKUP_OTHER_DISK=1` makes the backup refuse if both ever share a disk.
-Each good set is copied to east, which keeps the newest 14 as well.
+Each good set is copied to east, which keeps the newest 14 and every set it has held for 30 days or less.
 `unheaded-well-drill.timer` (Sundays) restores the newest set into a
 throwaway server and compares every row count.
 
