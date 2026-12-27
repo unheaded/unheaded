@@ -94,21 +94,23 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	down, _ := renderDown(c, name, h)
-	switch action {
-	case "render":
+	if action == "render" {
 		for _, s := range up {
 			_, _ = fmt.Fprintln(stdout, s)
 		}
 		return 0
-	case "check":
-		host, err := hostPrefixes()
-		if err == nil {
-			err = c.PersonaNet.checkHost(host)
-		}
-		if err != nil {
-			_, _ = fmt.Fprintln(stdout, "honeypot:", err)
-			return 2
-		}
+	}
+	// Up too, not check alone: a pool over the host's own network would
+	// route an address in use, its gateway's say, to the persona.
+	host, err := hostAddrs()
+	if err == nil {
+		err = c.PersonaNet.checkHost(host)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "honeypot:", err)
+		return 2
+	}
+	if action == "check" {
 		if c.PersonaNet.Mode == netRouted {
 			if up := forwardingUplinks("/proc/sys/net/ipv4/conf"); len(up) == 0 {
 				_, _ = fmt.Fprintln(stdout, "honeypot: no interface forwards IPv4 (net.ipv4.conf.<uplink>.forwarding): the personas are reachable from this host only")
@@ -123,12 +125,28 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, needRoot)
 		return 1
 	}
-	if err := runSteps(up, stderr); err != nil {
-		_, _ = fmt.Fprintln(stderr, "honeypot:", err, "(undoing)")
-		_ = runSteps(down, stderr)
+	if err := upOrUndo(up, down, stderr); err != nil {
+		_, _ = fmt.Fprintln(stderr, "honeypot:", err)
 		return 1
 	}
 	return 0
+}
+
+// hostAddrs is hostPrefixes; tests replace it.
+var hostAddrs = hostPrefixes
+
+// upOrUndo runs up, and down when a step of it fails. The first step makes
+// the namespace: when that fails there is nothing of this run to undo, and
+// what is there belongs to a persona that is up already.
+func upOrUndo(up, down []step, w io.Writer) error {
+	if err := runSteps(up[:1], w); err != nil {
+		return err
+	}
+	if err := runSteps(up[1:], w); err != nil {
+		_ = runSteps(down, w)
+		return fmt.Errorf("%w (undone)", err)
+	}
+	return nil
 }
 
 // forwardingUplinks lists the interfaces under dir (/proc/sys/net/ipv4/conf)

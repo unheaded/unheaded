@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,5 +73,55 @@ func TestPersona_AFailedAcceptWaits(t *testing.T) {
 	ps.accept(gated{Listener: &failingListener{n: 3}, ps: ps}, 80)
 	if took := time.Since(start); took < 3*acceptPause {
 		t.Errorf("three failed accepts in %v, want at least %v", took, 3*acceptPause)
+	}
+}
+
+// A second up of a running persona fails at its first step, and the undo then
+// took the running persona's namespace away.
+func TestUpOrUndo_UndoesOnlyWhatItMade(t *testing.T) {
+	yes, no := step{argv: []string{"/bin/true"}}, step{argv: []string{"/bin/false"}}
+	for name, tc := range map[string]struct {
+		up     []step
+		undone bool
+	}{
+		"the namespace is there already": {[]step{no, yes}, false},
+		"a later step fails":             {[]step{yes, no}, true},
+	} {
+		mark := filepath.Join(t.TempDir(), "undone")
+		if err := upOrUndo(tc.up, []step{{argv: []string{"/bin/touch", mark}}}, &bytes.Buffer{}); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if _, err := os.Stat(mark); (err == nil) != tc.undone {
+			t.Errorf("%s: undone = %v, want %v", name, err == nil, tc.undone)
+		}
+	}
+}
+
+// Only check compared the pool with the host's networks; up, as root, set the
+// routes whatever they covered.
+func TestPersonaNet_UpRefusesAPoolOverTheHostsNetwork(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("as root this would run the steps")
+	}
+	path := filepath.Join(t.TempDir(), "h.yaml")
+	if err := os.WriteFile(path, []byte("personas:\n  - {name: web, kind: web}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := hostAddrs
+	defer func() { hostAddrs = old }()
+	for _, tc := range []struct {
+		host []netip.Prefix
+		err  error
+		code int
+	}{
+		{[]netip.Prefix{netip.MustParsePrefix("10.99.13.9/24")}, nil, 2},
+		{nil, errors.New("netlink"), 2},
+		{[]netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}, nil, 1}, // on to "need root"
+	} {
+		hostAddrs = func() ([]netip.Prefix, error) { return tc.host, tc.err }
+		var out, errw bytes.Buffer
+		if code := run([]string{"persona-net", "up", "-config", path, "web"}, &out, &errw); code != tc.code {
+			t.Errorf("host %v, %v: exit %d, want %d: %s", tc.host, tc.err, code, tc.code, errw.String())
+		}
 	}
 }
