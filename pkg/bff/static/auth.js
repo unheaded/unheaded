@@ -71,7 +71,7 @@
     }
     return nativeFetch(input, opts).then(function (resp) {
       if (resp.status === 401 && pathOf(input).indexOf(BASE + '/api/') === 0) {
-        showLogin();
+        toLogin();
       }
       return resp;
     });
@@ -176,6 +176,20 @@
     return n;
   }
 
+  // named gives an element without a visible label its name for a screen
+  // reader (role is for the ones that are not what their tag says).
+  function named(n, label, role) {
+    n.ariaLabel = label;
+    if (role) {
+      n.role = role;
+    }
+    return n;
+  }
+
+  var overlayStyle = {
+    position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.6)', zIndex: '10000',
+    display: 'flex', alignItems: 'center', justifyContent: 'center'
+  };
   var inputStyle = {
     display: 'block', width: '100%', boxSizing: 'border-box', margin: '6px 0 12px',
     padding: '8px', borderRadius: '6px', border: '1px solid #556', background: '#0d1117', color: '#e6edf3'
@@ -196,6 +210,65 @@
     return h.length <= 201 && /^#(?:[A-Za-z0-9._~:@=-]|%[0-9A-Fa-f]{2})+$/.test(h) ? h : '';
   }
 
+  // toLogin answers a 401 of the API. A page that was logged in when it
+  // loaded was not told how this front logs in (/auth/me says so only
+  // without a session), so it asks before it shows anything: the password
+  // panel on a front in code mode can only fail.
+  var asking = false;
+  function toLogin() {
+    if (flowKnown) {
+      needLogin();
+      return;
+    }
+    if (asking) {
+      return;
+    }
+    asking = true;
+    askMe().then(function (me) {
+      asking = false;
+      // No answer, or a session after all: the next 401 asks again.
+      if (me === null) {
+        needLogin();
+      }
+    });
+  }
+
+  // needLogin: a page whose session ended while it was open may hold text a
+  // person typed, so it does not leave for the issuer's page by itself.
+  var hadSession = false;
+  var ended = null;
+  function needLogin() {
+    if (!codeFlow || !hadSession) {
+      showLogin();
+      return;
+    }
+    if (ended) {
+      ended.style.display = 'flex';
+      return;
+    }
+    ended = named(el('div', overlayStyle), 'Session ended', 'dialog');
+    ended.ariaModal = 'true';
+    var box = el('div', {
+      background: '#161b22', color: '#e6edf3', padding: '24px', borderRadius: '10px',
+      width: '300px', font: '14px system-ui, sans-serif', boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
+    });
+    box.appendChild(el('h2', { margin: '0 0 12px', fontSize: '18px' }, 'Session ended'));
+    box.appendChild(el('p', { margin: '0 0 12px' }, 'Log in again to go on. What you typed on this page and did not save is lost then: Close, and copy it first.'));
+    var row = el('div', { display: 'flex', gap: '8px', justifyContent: 'flex-end' });
+    var close = el('button', Object.assign({}, buttonStyle, { background: 'transparent' }), 'Close');
+    close.type = 'button';
+    close.addEventListener('click', function () { ended.style.display = 'none'; });
+    var go = el('button', buttonStyle, 'Log in');
+    go.type = 'button';
+    go.addEventListener('click', function () { showLogin(); });
+    row.appendChild(close);
+    row.appendChild(go);
+    box.appendChild(row);
+    ended.appendChild(box);
+    document.body.appendChild(ended);
+    go.focus();
+  }
+
   function showLogin(message) {
     if (codeFlow) {
       // The issuer's own page takes the password (AUTH_BFF_FLOW=code).
@@ -206,22 +279,20 @@
       panel.style.display = 'flex';
       return;
     }
-    panel = el('div', {
-      position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.6)', zIndex: '10000',
-      display: 'flex', alignItems: 'center', justifyContent: 'center'
-    });
+    panel = el('div', overlayStyle);
     var form = el('form', {
       background: '#161b22', color: '#e6edf3', padding: '24px', borderRadius: '10px',
       width: '300px', font: '14px system-ui, sans-serif', boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
     });
     form.appendChild(el('h2', { margin: '0 0 12px', fontSize: '18px' }, 'Log in'));
     var status = el('p', { color: '#f85149', minHeight: '1em', margin: '0 0 8px' }, message || '');
-    var user = el('input', inputStyle);
+    status.role = 'alert';
+    var user = named(el('input', inputStyle), 'Username');
     user.name = 'username';
     user.autocomplete = 'username';
     user.required = true;
     user.placeholder = 'username';
-    var pass = el('input', inputStyle);
+    var pass = named(el('input', inputStyle), 'Password');
     pass.type = 'password';
     pass.name = 'password';
     pass.autocomplete = 'current-password';
@@ -251,7 +322,6 @@
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': VALUE },
         body: body
       }).then(function (resp) {
-        submit.disabled = false;
         if (resp.ok) {
           return resp.json().then(function (body) {
             if (!body || !body.mfa_required) {
@@ -259,23 +329,28 @@
               return;
             }
             if (!keysSupported()) {
+              submit.disabled = false;
               status.textContent = 'This account needs a security key, and this browser has no security key support.';
               return;
             }
             status.textContent = 'Touch your security key' + (body.keys_needed > 1 ? 's, one at a time.' : '.');
             return assertions(body.public_key, body.keys_needed || 1).then(function (as) {
-              return postJSON('/auth/mfa', { assertions: as });
+              return postJSON('/auth/mfa', { assertions: as }).catch(function () { return { ok: false, status: 0 }; });
             }).then(function (r2) {
               if (r2.ok) {
                 location.reload();
                 return;
               }
-              status.textContent = r2.status === 429 ? 'Too many attempts. Wait a minute and try again.' : 'Security key not recognised. Log in again.';
+              submit.disabled = false;
+              status.textContent = r2.status === 429 ? 'Too many attempts. Wait a minute and try again.' :
+                r2.status === 0 || r2.status >= 500 ? 'Login is unavailable. Log in again.' : 'Security key not recognised. Log in again.';
             }, function () {
+              submit.disabled = false;
               status.textContent = 'No security key answered. Log in again.';
             });
           });
         }
+        submit.disabled = false;
         if (resp.status === 401) {
           status.textContent = 'Wrong username or password.';
         } else if (resp.status === 429) {
@@ -288,7 +363,8 @@
         status.textContent = 'Login is unavailable (network error).';
       });
     });
-    panel.appendChild(form);
+    panel.ariaModal = 'true';
+    named(panel, 'Log in', 'dialog').appendChild(form);
     document.body.appendChild(panel);
     user.focus();
   }
@@ -345,10 +421,7 @@
       return;
     }
     var hasKey = (me.amr || []).indexOf('hwk') >= 0;
-    keysPanel = el('div', {
-      position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.6)', zIndex: '10000',
-      display: 'flex', alignItems: 'center', justifyContent: 'center'
-    });
+    keysPanel = el('div', overlayStyle);
     var form = el('form', {
       background: '#161b22', color: '#e6edf3', padding: '24px', borderRadius: '10px',
       width: '460px', maxWidth: '92vw', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box',
@@ -381,15 +454,16 @@
       'The names of the keys already enrolled appear here after you type your password.');
     form.appendChild(enrolled);
     var status = el('p', { minHeight: '1em', margin: '0 0 8px', fontWeight: '600' }, '');
-    var pass = el('input', inputStyle);
+    status.role = 'status';
+    var pass = named(el('input', inputStyle), 'Password');
     pass.type = 'password';
     pass.autocomplete = 'current-password';
     pass.required = true;
     pass.placeholder = 'password';
-    var code = el('input', inputStyle);
+    var code = named(el('input', inputStyle), 'One-time code from the host, for the first key only');
     code.placeholder = 'one-time code from the host (first key only)';
     code.autocomplete = 'off';
-    var name = el('input', inputStyle);
+    var name = named(el('input', inputStyle), 'A name for this key');
     name.placeholder = 'a name for this key';
     name.required = true;
     name.maxLength = 32;
@@ -476,7 +550,8 @@
         fail(e && e.message ? e.message : 'The key was not enrolled.');
       });
     });
-    keysPanel.appendChild(form);
+    keysPanel.ariaModal = 'true';
+    named(keysPanel, 'Add a security key', 'dialog').appendChild(form);
     document.body.appendChild(keysPanel);
     pass.focus();
   }
@@ -514,27 +589,43 @@
 
   // codeFlow: this front logs in at the issuer's page (S-FEDERATE Phase 2);
   // /auth/me says so with "login":"code" when there is no session.
+  // flowKnown: it has said so, or that it is not.
   var codeFlow = false;
+  var flowKnown = false;
 
-  function init() {
-    nativeFetch(BASE + '/auth/me', { credentials: 'same-origin' }).then(function (resp) {
+  // askMe asks who is logged in and shows it. It resolves to the person, to
+  // null without a session, and to undefined when there is no answer or auth
+  // is off.
+  function askMe() {
+    return nativeFetch(BASE + '/auth/me', { credentials: 'same-origin' }).then(function (resp) {
       if (resp.status === 404) {
         return; // auth is off on this service
       }
       if (!resp.ok) {
         return resp.json().then(function (body) {
           codeFlow = !!(body && body.login === 'code');
-        }, function () { /* not JSON: the password panel */ }).then(function () { renderBadge(null); });
+        }, function () { /* not JSON: the password panel */ }).then(function () {
+          renderBadge(null);
+          if (resp.status !== 401) {
+            return; // the front is in trouble: it has not said
+          }
+          flowKnown = true;
+          return null;
+        });
       }
-      return resp.json().then(renderBadge);
+      return resp.json().then(function (me) {
+        hadSession = true;
+        renderBadge(me);
+        return me;
+      });
     }).catch(function () { /* backend unreachable: the page shows its own errors */ });
   }
 
   window.unheadedAuth = { showLogin: showLogin, logout: logout, b64uToBuf: b64uToBuf, bufToB64u: bufToB64u };
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', askMe);
   } else {
-    init();
+    askMe();
   }
 })();

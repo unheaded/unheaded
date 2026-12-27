@@ -59,3 +59,16 @@ func TestAuthJSEnrol(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// TestAuthJSEnded runs testdata/authjs_ended.cjs under node: when the session
+// ends while the page is open, the page asks how this front logs in, and in
+// code mode offers the issuer's page, never the password panel.
+func TestAuthJSEnded(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	if out, err := exec.Command(node, "testdata/authjs_ended.cjs", "static/auth.js").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
