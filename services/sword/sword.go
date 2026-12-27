@@ -248,6 +248,7 @@ type Service struct {
 	deps    []*Deployment
 	byID    map[string]*Deployment
 	busy    map[string]string // service -> deployment being worked on
+	restore map[string]string // service -> deployment a rollback goes back to
 	counter int64
 
 	rollbacks *rollback.Manager
@@ -273,6 +274,7 @@ func New(cfg Config) (*Service, error) {
 		history: cfg.History,
 		byID:    map[string]*Deployment{},
 		busy:    map[string]string{},
+		restore: map[string]string{},
 		log:     zerolog.Nop(),
 	}
 	if s.history == nil {
@@ -536,8 +538,14 @@ func (sp *StrategySpec) config(haveAnalysis bool) (*strategy.Config, error) {
 			if iv <= 0 || iv > maxInterval {
 				return nil, badf("analysis.interval %v: want (0, %v]", iv, maxInterval)
 			}
+			errRate := a.ErrorRateThreshold
+			if errRate == 0 {
+				// The strategy reads 0 as "do not look", which would promote
+				// a canary that fails every request.
+				errRate = c.Analysis.ErrorRateThreshold
+			}
 			c.Analysis = &strategy.AnalysisConfig{
-				ErrorRateThreshold:  a.ErrorRateThreshold,
+				ErrorRateThreshold:  errRate,
 				LatencyP99Threshold: time.Duration(a.LatencyP99Threshold),
 				MinSampleSize:       a.MinSampleSize,
 				Interval:            iv,
@@ -545,6 +553,15 @@ func (sp *StrategySpec) config(haveAnalysis bool) (*strategy.Config, error) {
 		}
 	}
 	if err := strategy.ValidateConfig(c); err != nil {
+		return nil, badf("strategy: %v", err)
+	}
+	// Execute asks the strategy itself, which checks more (the thresholds);
+	// failing there would roll the service back over a bad request.
+	strat, err := strategy.GetStrategy(sp.Type)
+	if err != nil {
+		return nil, badf("strategy: %v", err)
+	}
+	if err := strat.Validate(c); err != nil {
 		return nil, badf("strategy: %v", err)
 	}
 	return c, nil
@@ -759,6 +776,14 @@ func (s *Service) finishFailed(id string, d *Deployment, msg string) {
 	if s.cfg.NoAutoRollback || s.rollbacks == nil {
 		return
 	}
+	if s.ctx.Err() != nil {
+		// Sword is stopping: a rollback begun now would die with the process
+		// part-way. The record says what a person has to look at.
+		s.update(id, func(r *Deployment) {
+			r.Message += "; Sword was stopping, so nothing was rolled back: check Cuirass's state before deploying again"
+		})
+		return
+	}
 	if _, err := (&lookup{s: s}).GetPrevious(s.ctx, d.Service, id); err != nil {
 		return // nothing to go back to: the failure stands
 	}
@@ -772,7 +797,13 @@ func (s *Service) rollbackTo(id string, d *Deployment, reason string, why rollba
 		prevStatus = cur.Status
 	}
 	s.update(id, func(r *Deployment) { r.Status = StatusRollingBack })
-	rb, err := s.rollbacks.Rollback(s.ctx, &rollback.RollbackRequest{DeploymentID: id, Reason: why, InitiatedBy: "sword"})
+	var rb *rollback.Rollback
+	target, err := (&lookup{s: s}).GetPrevious(s.ctx, d.Service, id)
+	if err == nil {
+		s.setRestore(d.Service, target.ID)
+		defer s.setRestore(d.Service, "")
+		rb, err = s.rollbacks.Rollback(s.ctx, &rollback.RollbackRequest{DeploymentID: id, TargetDeploymentID: target.ID, Reason: why, InitiatedBy: "sword"})
+	}
 	if err == nil {
 		rb, err = s.rollbacks.Wait(s.ctx, rb.ID)
 	}
@@ -847,10 +878,26 @@ func (s *Service) Rollback(id string) (*Deployment, int, error) {
 	return cp, http.StatusAccepted, nil
 }
 
-// specFor is the newest record's spec for a service (rollback adapters).
+// setRestore names the deployment service is being rolled back to; "" ends it.
+func (s *Service) setRestore(service, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "" {
+		delete(s.restore, service)
+		return
+	}
+	s.restore[service] = id
+}
+
+// specFor is the spec the rollback adapters give a service's instances: that
+// of the deployment being gone back to. The newest record is the one being
+// left, and its health check or proxy may be why it failed.
 func (s *Service) specFor(service string) (cuirassdriver.ServiceSpec, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if d := s.byID[s.restore[service]]; d != nil && d.Health != nil {
+		return d.spec(), nil
+	}
 	for i := len(s.deps) - 1; i >= 0; i-- {
 		if s.deps[i].Service == service && s.deps[i].Health != nil {
 			return s.deps[i].spec(), nil
