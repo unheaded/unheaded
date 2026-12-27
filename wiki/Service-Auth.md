@@ -237,6 +237,8 @@ The issuer locks an address out after 12 failed logins for one username, or 30 a
 
 All of them count a failure for 10 minutes. The numbers were 2 and 9 for the two `pkg/bff` fronts and 5 and 5 for Zhen until the wiki became a fourth front and the sums reached 11 and 32; each front was shrunk to fit (decision pack 2026-11-18, row 28). Tyrin made a fifth front on 2026-12-07 (sums 11 and 29). For a few hours the `pkg/bff` fronts went to 1 and 4; then Stevie ruled (ask 42) to raise the issuer's limits instead and let the host set them: the issuer is at 12 and 30, and the fronts are back at 2 and 6.
 
+The issuer keeps at most 10,000 such counts. When the table is full it makes room for 100: expired counts go first, then counts still under their limit, the oldest first, and only when there are none left the lockouts that end soonest. A flood of addresses therefore does not lift a lockout.
+
 ### The host's lockout file
 
 `/etc/unheaded/auth/lockout.conf` (the compose stack mounts `/etc/unheaded/auth` read-only and sets `AUTH_LOCKOUT_FILE`; the host unit reads the default path):
