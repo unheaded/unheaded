@@ -615,6 +615,9 @@ func (b *builder) ships(r expectations.Row, expr string) string {
 	if !ok {
 		return expr
 	}
+	if r.Module != "" { // the host's own row, which says this of the platform's file, is not in the module's
+		b.isAlways(r, sel(seriesLogLines, eq("host", r.Host), eq("unit", "expectations-test")), valuesCount)
+	}
 	return lines("(", indent(expr), ")", fmt.Sprintf("and on () (sum(increase(%s[%s])) > 0)", sel(seriesLogLines, eq("host", r.Host)), whole.MaxSilence))
 }
 

@@ -11,6 +11,8 @@ tests:
   # Every row's series is there and fresh: nothing fires.
   - interval: 1m
     input_series:
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"expectations-test\"}"
+        values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-zhen-backup.service\",level=\"info\"}"
         values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"zhen-agentd.service\",level=\"info\"}"
@@ -45,7 +47,9 @@ tests:
   # No row's series is there; the hosts ship and the federation works. The
   # twin of every row says so, and a rule on too much of something is quiet.
   - interval: 1m
-    input_series: []
+    input_series:
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"expectations-test\"}"
+        values: "0+10x70"
     alert_rule_test:
       - eval_time: 1h
         alertname: ExpectedLogSourceSilent

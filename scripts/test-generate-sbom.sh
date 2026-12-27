@@ -131,7 +131,7 @@ ok "every tracked requirements file and go.mod is in the detail files" committed
 # in it rules for the whole list, because the report does not.
 third_party_matches() {
 	python3 - "$REPO_ROOT" <<'PYEOF'
-import json, re, sys
+import json, re, subprocess, sys
 
 root = sys.argv[1]
 text = open(f'{root}/THIRD_PARTY.md').read()
@@ -189,7 +189,9 @@ if 'Superseded' not in open(f'{root}/LICENSES/sbom-reports/SBOM-CONSOLIDATED.md'
 if 'sbom/*-dependencies.json' in open(f'{root}/wiki/SBOM.md').read():
     wrong.append('wiki/SBOM.md offers cmd/vulnmatch files it cannot read')
 updated = re.search(r'\*\*Last updated:\*\* (\d{4}-\d\d-\d\d)', text)
-generated = re.search(r'\*\*Generated:\*\* (\d{4}-\d\d-\d\d)', open(f'{root}/sbom/SBOM.md').read())
+# The committed report: ci-local.sh runs `make sbom` first, which dates the file today.
+report = subprocess.check_output(['git', '-C', root, 'show', 'HEAD:sbom/SBOM.md'], text=True)
+generated = re.search(r'\*\*Generated:\*\* (\d{4}-\d\d-\d\d)', report)
 if not updated or not generated or updated.group(1) < generated.group(1):
     wrong.append('its date is older than the report it matches')
 print(wrong[:12])

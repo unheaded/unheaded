@@ -77,7 +77,7 @@ check "9 --end with no scope empties the marks" bash -c "[[ $(samples) -eq 0 ]] 
 # ContainerStopped and reads every SLO good (review 2026-11-15, REV-2). Read
 # from the script, never run: it stops the stack.
 SHUTDOWN="$(cd "$(dirname "$0")/.." && pwd)/kingdom-shutdown.sh"
-default="$(sed -n 's/^PLANNED_FOR="\${KINGDOM_PLANNED_FOR:-\([0-9][0-9]*[mh]\)}"$/\1/p' "$SHUTDOWN")"
+default="$(sed -n 's/^PLANNED_FOR="${KINGDOM_PLANNED_FOR:-\([0-9][0-9]*[mh]\)}"$/\1/p' "$SHUTDOWN")"
 hours_ok() { # the default is minutes or hours, at most 12h
     local d="$1"
     case "$d" in
