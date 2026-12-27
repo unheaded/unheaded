@@ -348,7 +348,7 @@ Well refused. Events also go to `audit_events` and Wotan `zhen.agent.runs`
 | Script | What |
 |---|---|
 | `scripts/write-zhen-app-env.sh --db-host HOST:PORT` | As root: writes `/etc/unheaded/zhen-app.env` for `unheaded-zhen-app.service`, copying `APP_ZHEN_PASSWORD` from `/etc/unheaded/compose.env` without ever printing it or passing it as an argument |
-| `scripts/zhen-dev.sh [-gated] [--dry-run]` | Starts `bin/zhen-app` and `bin/zhen-ui-front` for development (and `bin/release/zhen-agentd` with `-gated`), one PID file a process; leaves an active unit alone. `raft/start-zhen.sh` does the same for the Python app |
+| `scripts/zhen-dev.sh [-gated] [--dry-run]` | Starts `bin/zhen-app` and `bin/zhen-ui-front` for development (and `bin/release/zhen-agentd` with `-gated`), one PID file a process; leaves an active unit alone. `raft/start-zhen.sh` does the same for the Python app, and exits 1 when it or the front is not ready after `ZHEN_START_WAIT` seconds (30) |
 | `scripts/zhen-lan-proof.sh [--dry-run] BASE_URL` | Proves no Zhen route answers a stranger (D-01): every route in `cmd/zhen-app/internal/gate/testdata/routes.golden` off the open list must answer 401 or 403 bare, same-origin without a session, and cross-site; `/ready` and `/metrics` must answer 404 |
 | `scripts/zhen-agent-preflight.sh` | `make zhen-agent-up`'s check before launch: `bin/zhen-agent`, vor at `VOR_URL`, llama-server at `LLAMA_URL`, the vor sources directory |
 | `scripts/vor-fuzz.sh` | Quick parser fuzz of vor's `GET /api/search?q=`; every input, status and body head to a CSV |

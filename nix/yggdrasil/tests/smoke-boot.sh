@@ -27,20 +27,26 @@ fi
 
 echo "=== Yggdrasil smoke boot — image: $IMG_PATH ==="
 
+WORK=$(mktemp -d)
+QEMU_PID=""
+cleanup() {
+    if [ -n "$QEMU_PID" ]; then kill "$QEMU_PID" 2>/dev/null || true; fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
 # Boot in snapshot mode (don't mutate the artifact)
 qemu-system-x86_64 \
     -m 2G -smp 2 \
     -drive "file=$IMG_PATH,format=qcow2,if=virtio,snapshot=on" \
-    -netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \
+    -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" \
     -device virtio-net,netdev=net0 \
     -display none \
-    -serial mon:stdio \
+    -serial "file:$WORK/serial.log" \
     -daemonize \
-    -pidfile /tmp/yggdrasil-smoke-qemu.pid
+    -pidfile "$WORK/qemu.pid"
 
-QEMU_PID=$(cat /tmp/yggdrasil-smoke-qemu.pid)
-# Single quotes: expand at signal time, not at trap-install time.
-trap 'kill "$QEMU_PID" 2>/dev/null; rm -f /tmp/yggdrasil-smoke-qemu.pid' EXIT
+QEMU_PID=$(cat "$WORK/qemu.pid")
 
 # Wait for SSH
 echo "Waiting up to ${TIMEOUT_BOOT}s for SSH..."
@@ -52,7 +58,8 @@ while true; do
         break
     fi
     if [ "$(( $(date +%s) - START ))" -ge "$TIMEOUT_BOOT" ]; then
-        echo "FAIL: SSH did not come up within ${TIMEOUT_BOOT}s"
+        echo "FAIL: SSH did not come up within ${TIMEOUT_BOOT}s; the console said last:"
+        tail -20 "$WORK/serial.log" || true
         exit 1
     fi
     sleep 5
@@ -60,9 +67,9 @@ done
 
 # Run yggdrasil-doctor upc — must exit 0
 echo "=== Running yggdrasil-doctor upc ==="
+DOCTOR_EXIT=0
 DOCTOR_OUT=$(ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -p "$SSH_PORT" \
-    "yggdrasil@localhost" "sudo yggdrasil-doctor upc")
-DOCTOR_EXIT=$?
+    "yggdrasil@localhost" "sudo yggdrasil-doctor upc") || DOCTOR_EXIT=$?
 
 echo "$DOCTOR_OUT"
 
@@ -76,10 +83,10 @@ echo "=== Additional smoke checks ==="
 ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -p "$SSH_PORT" "yggdrasil@localhost" '
     set -euo pipefail
     echo "kernel: $(uname -r)"
-    echo "upc-bootctl: $(command -v upc-bootctl)"
+    command -v upc-bootctl || { echo "FAIL: no upc-bootctl"; exit 1; }
     echo "upc-tty-bridge service: $(systemctl is-enabled upc-tty-bridge 2>&1)"
-    echo "tty-bridge healthz: $(curl -fsS -m 2 http://127.0.0.1:26100/healthz || echo unreachable)"
-    echo "monad-cpu-ebpf.o: $(test -f /opt/unheaded/share/monad-cpu-ebpf.o && echo present || echo MISSING)"
+    curl -fsS -m 2 http://127.0.0.1:26100/health || { echo "FAIL: tty-bridge unreachable"; exit 1; }
+    test -f /opt/unheaded/share/monad-cpu-ebpf.o || { echo "FAIL: no monad-cpu-ebpf.o"; exit 1; }
 '
 
 echo "=== Smoke boot PASSED ==="

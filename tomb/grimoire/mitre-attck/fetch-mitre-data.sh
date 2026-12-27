@@ -81,26 +81,31 @@ download_file() {
     local name="$1"
     local url="$2"
     local output_file="${OUTPUT_DIR}/${name}.json"
+    local part="${output_file}.part"
 
     info "Downloading ${name}..."
     info "  URL: ${url}"
     info "  Dest: ${output_file}"
 
     if command -v curl &>/dev/null; then
-        if curl -fSL --connect-timeout 30 --max-time 300 -o "${output_file}" "${url}"; then
+        if curl -fSL --connect-timeout 30 --max-time 300 -o "${part}" "${url}"; then
+            mv "${part}" "${output_file}"
             local size
             size=$(du -h "${output_file}" | cut -f1)
             info "  Downloaded: ${size}"
         else
+            rm -f "${part}"
             error "  Failed to download ${name}"
             return 1
         fi
     elif command -v wget &>/dev/null; then
-        if wget -q --timeout=30 -O "${output_file}" "${url}"; then
+        if wget -q --timeout=30 -O "${part}" "${url}"; then
+            mv "${part}" "${output_file}"
             local size
             size=$(du -h "${output_file}" | cut -f1)
             info "  Downloaded: ${size}"
         else
+            rm -f "${part}"
             error "  Failed to download ${name}"
             return 1
         fi
@@ -128,11 +133,12 @@ validate_stix_bundle() {
             object_count=$(jq '.objects | length' "${file}" 2>/dev/null || echo "unknown")
             info "  Validated ${name}: STIX bundle with ${object_count} objects"
         else
-            warn "  ${name}: JSON is valid but may not be a STIX bundle"
+            error "  ${name}: not a STIX bundle"
+            return 1
         fi
     else
         # Without jq, just check it is valid JSON (python fallback)
-        if python3 -c "import json; json.load(open('${file}'))" 2>/dev/null; then
+        if python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "${file}" 2>/dev/null; then
             info "  ${name}: Valid JSON (install jq for full validation)"
         else
             error "  ${name}: Invalid JSON"
@@ -244,7 +250,7 @@ main() {
     for name in "${!DATASETS[@]}"; do
         local url="${DATASETS[${name}]}"
         if ! download_file "${name}" "${url}"; then
-            ((failures++))
+            failures=$((failures + 1))
         fi
     done
 
@@ -255,9 +261,14 @@ main() {
     for name in "${!DATASETS[@]}"; do
         local file="${OUTPUT_DIR}/${name}.json"
         if [[ -f "${file}" ]]; then
-            validate_stix_bundle "${file}" "${name}"
+            validate_stix_bundle "${file}" "${name}" || failures=$((failures + 1))
         fi
     done
+
+    if [[ "${failures}" -gt 0 ]]; then
+        error "${failures} data set(s) missing or broken; no summary was written"
+        return 1
+    fi
 
     echo ""
 
@@ -314,7 +325,7 @@ main() {
     echo "======================================"
     echo ""
 
-    return "${failures}"
+    return 0
 }
 
 main "$@"

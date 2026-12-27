@@ -35,15 +35,17 @@ type AbortSource interface {
 // WotanName is the subscriber name chaos-controller joins Wotan as.
 const WotanName = "chaos-controller"
 
-// Abort cancels every running experiment and returns how many it stopped.
+// Abort cancels every running experiment and returns how many it stopped. One
+// that is still being checked (that can take seconds) will not start.
 func (s *Service) Abort(path, reason string) int {
 	s.countAbort(path)
-	s.mu.RLock()
+	s.mu.Lock()
+	s.abortGen++
 	ids := make([]string, 0, len(s.runs))
 	for id := range s.runs {
 		ids = append(ids, id)
 	}
-	s.mu.RUnlock()
+	s.mu.Unlock()
 	for _, id := range ids {
 		s.cancelRun(id, path, reason)
 	}

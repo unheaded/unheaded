@@ -46,7 +46,7 @@ check_lxd() {
 init_storage() {
     log_info "Initializing storage pool..."
     
-    if lxc storage list | grep -q unheaded-ssd; then
+    if lxc storage show unheaded-ssd &> /dev/null; then
         log_warn "Storage pool 'unheaded-ssd' already exists"
         return
     fi
@@ -54,12 +54,12 @@ init_storage() {
     # Check for existing ZFS pool
     if zfs list unheaded &> /dev/null; then
         log_info "Using existing ZFS pool 'unheaded'"
-        lxc storage create unheaded-ssd zfs source=unheaded || true
+        lxc storage create unheaded-ssd zfs source=unheaded
     else
         log_info "Creating new ZFS pool 'unheaded'"
         lxc storage create unheaded-ssd zfs || {
-            log_warn "ZFS pool creation failed. Attempting with loop device..."
-            lxc storage create unheaded-ssd dir path=/var/lib/lxd/storage-pools/unheaded-ssd || true
+            log_warn "ZFS pool creation failed. Using a directory instead..."
+            lxc storage create unheaded-ssd dir
         }
     fi
 }
@@ -68,7 +68,7 @@ init_storage() {
 init_network() {
     log_info "Initializing network bridge..."
     
-    if lxc network list | grep -q unheaded; then
+    if lxc network show unheaded &> /dev/null; then
         log_warn "Network 'unheaded' already exists"
         return
     fi
@@ -97,14 +97,14 @@ init_profiles() {
     for profile_file in "${PROFILES_DIR}"/*.yaml; do
         profile_name=$(basename "$profile_file" .yaml)
         
-        if lxc profile list | grep -q "^${profile_name}$"; then
+        if lxc profile show "${profile_name}" &> /dev/null; then
             log_warn "Profile '${profile_name}' already exists"
             continue
         fi
         
         log_info "Creating profile: ${profile_name}"
         lxc profile create "${profile_name}"
-        cat "${profile_file}" | lxc profile edit "${profile_name}"
+        lxc profile edit "${profile_name}" < "${profile_file}"
     done
 }
 

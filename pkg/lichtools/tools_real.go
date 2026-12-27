@@ -4,12 +4,14 @@
 package lichtools
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"unheaded/pkg/zhentools"
 )
@@ -245,23 +248,21 @@ func (p *Provider) readCrash(in readCrashInput) (zhentools.Result, error) {
 		return zhentools.Result{IsError: true, Text: "crash path escapes the results tree"}, nil
 	}
 	crashes, err := p.openCrashes(resultsDir)
-	var data []byte
+	var c crashFile
 	if err == nil {
 		defer func() { _ = crashes.Close() }()
-		data, err = readCrashFile(crashes, in.CrashID)
+		c, err = readCrashFile(crashes, in.CrashID)
+	}
+	if errors.Is(err, errCrashTooLarge) {
+		return zhentools.Result{IsError: true, Text: fmt.Sprintf("crash %q: %v", in.CrashID, err)}, nil
 	}
 	if err != nil {
 		// List what is available to help the caller.
 		return zhentools.Result{IsError: true, Text: fmt.Sprintf("crash %q not found; available: %v", in.CrashID, crashNames(crashes))}, nil
 	}
-	sum := sha256.Sum256(data)
-	dump := data
-	if len(dump) > maxReadCrashBytes {
-		dump = dump[:maxReadCrashBytes]
-	}
 	return zhentools.Result{Text: fmt.Sprintf(
 		"crash %s\nsize: %d bytes\nsha256: %s\nhex (first %d bytes):\n%s\n(NOTE: the crashing input is NEVER executed by this tool)",
-		in.CrashID, len(data), hex.EncodeToString(sum[:]), len(dump), hex.EncodeToString(dump))}, nil
+		in.CrashID, c.size, hex.EncodeToString(c.sum), len(c.head), hex.EncodeToString(c.head))}, nil
 }
 
 // openCrashes opens <resultsDir>/crashes by way of the results tree, so a link
@@ -280,17 +281,52 @@ func (p *Provider) openCrashes(resultsDir string) (*os.Root, error) {
 	return tree.OpenRoot(filepath.Join(rel, "crashes"))
 }
 
+// maxCrashFileBytes is over go's own limit for a fuzz input (100 MB). What the
+// harness wrote decides the size, so a larger file is not hashed.
+const maxCrashFileBytes = 128 << 20
+
+var errCrashTooLarge = fmt.Errorf("larger than %d bytes, not read", maxCrashFileBytes)
+
+// crashFile is what lich_read_crash shows of an artifact.
+type crashFile struct {
+	size int64
+	sum  []byte // SHA-256 of all of it
+	head []byte // the first maxReadCrashBytes
+}
+
 // readCrashFile reads the regular file name directly in crashes.
-func readCrashFile(crashes *os.Root, name string) ([]byte, error) {
+func readCrashFile(crashes *os.Root, name string) (crashFile, error) {
 	fi, err := crashes.Lstat(name)
 	if err != nil {
-		return nil, err
+		return crashFile{}, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", name)
+		return crashFile{}, fmt.Errorf("%s is not a regular file", name)
 	}
-	return crashes.ReadFile(name)
+	f, err := crashes.Open(name)
+	if err != nil {
+		return crashFile{}, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	var head bytes.Buffer
+	n, err := io.CopyN(io.MultiWriter(h, &head), f, maxReadCrashBytes)
+	if err == nil {
+		var rest int64
+		rest, err = io.CopyN(h, f, maxCrashFileBytes-maxReadCrashBytes+1)
+		n += rest
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return crashFile{}, err
+	}
+	if n > maxCrashFileBytes {
+		return crashFile{}, errCrashTooLarge
+	}
+	return crashFile{size: n, sum: h.Sum(nil), head: head.Bytes()}, nil
 }
+
+// maxCrashNames bounds the names listed for a crash that was not found.
+const maxCrashNames = 100
 
 // crashNames lists crashes, or nothing when it could not be opened.
 func crashNames(crashes *os.Root) []string {
@@ -302,7 +338,7 @@ func crashNames(crashes *os.Root) []string {
 		return nil
 	}
 	defer func() { _ = dir.Close() }()
-	names, err := dir.Readdirnames(-1)
+	names, err := dir.Readdirnames(maxCrashNames)
 	if err != nil {
 		return nil
 	}
@@ -322,6 +358,13 @@ func (p *Provider) triage(ctx context.Context, in triageInput) (zhentools.Result
 	}
 	if p.ks != nil && p.ks.Tripped() {
 		return zhentools.Result{IsError: true, Text: ErrHalted.Error()}, nil
+	}
+	if p.sem != nil {
+		release, err := p.sem.TryAcquire()
+		if err != nil {
+			return zhentools.Result{IsError: true, Text: err.Error()}, nil
+		}
+		defer release()
 	}
 	lim := p.cfg.Limits
 	lim.WallTimeout = 120 * time.Second
@@ -343,6 +386,12 @@ func (p *Provider) triage(ctx context.Context, in triageInput) (zhentools.Result
 	res, err := p.sandbox.Exec(ctx, h, []string{"bash", script, resultsDir})
 	if err != nil {
 		return zhentools.Result{IsError: true, Text: "lich_triage confined exec: " + err.Error()}, nil
+	}
+	// A report that was not finished has no severity: "none" would be a verdict.
+	if res.TimedOut || res.ExitCode != 0 {
+		return zhentools.Result{IsError: true, Text: fmt.Sprintf(
+			"lich_triage: crash-triage.sh did not finish (exit=%d timed_out=%v), nothing was judged\n--- output ---\n%s\n--- stderr ---\n%s",
+			res.ExitCode, res.TimedOut, tailLines(res.Stdout, 40), tailLines(res.Stderr, 20))}, nil
 	}
 	severity := extractSeverity(res.Stdout)
 	norm := normalizeStack(res.Stdout)
@@ -377,6 +426,9 @@ func (p *Provider) fileFinding(in fileFindingInput) (zhentools.Result, error) {
 	if in.DedupKey != "" && !dedupKeyRe.MatchString(in.DedupKey) {
 		return zhentools.Result{IsError: true, Text: "dedup_key must be 1 to 128 of [A-Za-z0-9_-]"}, nil
 	}
+	// The number is read from the register and the entry added to it as one step.
+	p.registerMu.Lock()
+	defer p.registerMu.Unlock()
 	registerPath := p.cfg.RegisterAbs()
 	raw, err := os.ReadFile(registerPath) // #nosec G304 -- operator-configured register path
 	if err != nil {
@@ -393,9 +445,9 @@ func (p *Provider) fileFinding(in fileFindingInput) (zhentools.Result, error) {
 
 	// Dedup: an existing entry with this key is updated (its needs-regen note is
 	// refreshed) rather than duplicated.
-	if strings.Contains(body, marker) {
-		p.appendNeedsRegen(registerPath, fmt.Sprintf("duplicate dedup %s re-observed %s", dedup, today()))
-		return zhentools.Result{Text: fmt.Sprintf("duplicate finding (dedup %s already in the register); updated, no new entry filed", dedup)}, nil
+	if hasDedupMarker(body, marker) {
+		regen := p.appendNeedsRegen(registerPath, fmt.Sprintf("duplicate dedup %s re-observed %s", dedup, today()))
+		return zhentools.Result{Text: fmt.Sprintf("duplicate finding (dedup %s already in the register); no new entry filed. %s", dedup, regen)}, nil
 	}
 
 	fnd := nextFND(body)
@@ -407,18 +459,26 @@ func (p *Provider) fileFinding(in fileFindingInput) (zhentools.Result, error) {
 	if err := appendToRegister(registerPath, body, entry); err != nil {
 		return zhentools.Result{IsError: true, Text: err.Error()}, nil
 	}
-	p.appendNeedsRegen(registerPath, fmt.Sprintf("%s filed %s; run `go run ./cmd/compliance-evidence findings` after re-signing", fnd, today()))
+	regen := p.appendNeedsRegen(registerPath, fmt.Sprintf("%s filed %s; run `go run ./cmd/compliance-evidence findings` after re-signing", fnd, today()))
 	// Regression-seed discipline (ADR-062): filing a finding checks in its
 	// crashing input (or a pointer to it) so the weekly replay re-arms it until
 	// the evidence passes. Best-effort: a seed-write failure never fails the
 	// filing (the register entry is the source of truth).
 	seedNote := ""
-	if seed, err := p.writeRegressionSeed(fnd, dedup, in); err == nil && seed != "" {
+	if seed, err := p.writeRegressionSeed(fnd, dedup, in); err != nil {
+		seedNote = " NO regression seed was written: " + err.Error()
+	} else {
 		seedNote = " regression-seed=" + seed
 	}
 	return zhentools.Result{Text: fmt.Sprintf(
 		"filed %s (severity=%s) to the ADR-098 register (pending-confirmation path; NOT auto-published). "+
-			"A needs-regen marker was written; regenerate evidence after signing. dedup=%s%s", fnd, sev, dedup, seedNote)}, nil
+			"%s dedup=%s%s", fnd, sev, regen, dedup, seedNote)}, nil
+}
+
+// hasDedupMarker reports whether body holds marker as a whole key, not as the
+// start of a longer one.
+func hasDedupMarker(body, marker string) bool {
+	return regexp.MustCompile(regexp.QuoteMeta(marker) + `(?:[^A-Za-z0-9_-]|$)`).MatchString(body)
 }
 
 // dedupKeyRe is the shape of a dedup key: no separators, nothing a file name
@@ -534,22 +594,34 @@ func composeFinding(fnd, sev, host string, in fileFindingInput, dedup string) st
 	return b.String()
 }
 
+// appendToRegister adds entry to the register, whose text is body. It appends:
+// writing the whole file anew could lose the register to a full disk.
 func appendToRegister(path, body, entry string) error {
 	if !strings.HasSuffix(body, "\n") {
-		body += "\n"
+		entry = "\n" + entry
 	}
-	// #nosec G703 G306 -- path is the operator-configured register (cfg.RegisterAbs), never model-controlled; it is a tracked, non-secret triage file
-	return os.WriteFile(path, []byte(body+entry), 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0) // #nosec G304 -- path is the operator-configured register (cfg.RegisterAbs), never model-controlled
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(entry)
+	return errors.Join(err, f.Close())
 }
 
-func (p *Provider) appendNeedsRegen(registerPath, note string) {
+// appendNeedsRegen notes that the evidence is behind the register, and returns
+// what to tell the driver about it.
+func (p *Provider) appendNeedsRegen(registerPath, note string) string {
+	const failed = "The needs-regen marker could NOT be written: "
 	marker := filepath.Join(filepath.Dir(registerPath), ".needs-regen")
 	f, err := os.OpenFile(marker, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644) // #nosec G302,G304 -- non-secret marker beside the register
 	if err != nil {
-		return
+		return failed + err.Error() + "."
 	}
-	defer func() { _ = f.Close() }()
-	_, _ = f.WriteString(note + "\n")
+	_, err = f.WriteString(note + "\n")
+	if err = errors.Join(err, f.Close()); err != nil {
+		return failed + err.Error() + "."
+	}
+	return "A needs-regen marker was written; regenerate evidence after signing."
 }
 
 // --- helpers -------------------------------------------------------------
@@ -631,7 +703,10 @@ func readBounded(path string, max int) (string, error) {
 	}
 	defer func() { _ = f.Close() }()
 	buf := make([]byte, max)
-	n, _ := f.Read(buf)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", err
+	}
 	return string(buf[:n]), nil
 }
 
@@ -653,7 +728,23 @@ func tailLines(s string, n int) string {
 
 var sevRe = regexp.MustCompile(`(?i)\b(CRITICAL|HIGH|MEDIUM|LOW|INFO)\b`)
 
+// sevCountRe is a line of crash-triage.sh's "Severity Distribution", which
+// names every severity whatever was found.
+var sevCountRe = regexp.MustCompile(`(?m)^\s*(CRITICAL|HIGH|MEDIUM|LOW|INFO):\s+(\d+)\s*$`)
+
+// extractSeverity is the worst severity a triage report found. The report's
+// own counts decide; without them (another report, or one cut short) it is
+// the worst severity word in the text.
 func extractSeverity(out string) string {
+	if counts := sevCountRe.FindAllStringSubmatch(out, -1); len(counts) > 0 {
+		found := ""
+		for _, m := range counts {
+			if strings.Trim(m[2], "0") != "" {
+				found += m[1] + "\n"
+			}
+		}
+		out = found
+	}
 	order := map[string]int{"CRITICAL": 5, "HIGH": 4, "MEDIUM": 3, "LOW": 2, "INFO": 1}
 	best := ""
 	for _, m := range sevRe.FindAllString(out, -1) {
@@ -710,12 +801,6 @@ func today() string { return time.Now().UTC().Format("2006-01-02") }
 
 // yamlSafe reduces a short scalar to a safe single-token-ish string for YAML.
 func yamlSafe(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if r < 0x20 {
-			return ' '
-		}
-		return r
-	}, s)
 	if s == "" {
 		return `""`
 	}
@@ -723,10 +808,16 @@ func yamlSafe(s string) string {
 }
 
 // yamlScalar double-quotes a scalar, escaping quotes/backslashes, so arbitrary
-// text cannot break the register's YAML structure.
+// text cannot break the register's YAML structure. A character YAML refuses
+// even in quotes becomes a space: one of them makes the whole file unreadable.
 func yamlScalar(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == 0xFEFF || r == 0xFFFE || r == 0xFFFF {
+			return ' '
+		}
+		return r
+	}, s)
 	s = strings.ReplaceAll(s, "\\", "\\\\")
 	s = strings.ReplaceAll(s, "\"", "\\\"")
-	s = strings.ReplaceAll(s, "\n", " ")
 	return "\"" + s + "\""
 }

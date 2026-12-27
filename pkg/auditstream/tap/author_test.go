@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,9 @@ func TestAuthor_OpensNoPlace(t *testing.T) {
 		{Names: "all"}, {Names: "first"}, {Files: true}, {Runs: &zero}, {Runs: &one}, {Carries: true}, {Shell: true}, {Remote: true}, {Script: "-c --password -x"}, {Hex: true, Numbers: true, Hosts: true},
 		{Words: words}, {Words: options}, {Switches: options}, {Values: options}, {Shown: options}, {Letters: "pcxu0123456789swordfih"}, {Pairs: true, Words: words}, {SetFlag: "--set", Settings: "t p"},
 	}
+	// The hash of a hidden word is random: now and then one holds "4711".
+	hash := regexp.MustCompile(`bytes: [0-9a-f]{32}\]`)
+	holds := func(got, secret string) bool { return strings.Contains(hash.ReplaceAllString(got, "]"), secret) }
 	try := func(p Program) {
 		t.Helper()
 		table := Table{Env: words, Programs: map[string]*Program{}}
@@ -47,11 +51,11 @@ func TestAuthor_OpensNoPlace(t *testing.T) {
 		for _, l := range lines {
 			for _, s := range []string{"4711", "swordfish"} {
 				args := strings.Fields(strings.ReplaceAll(l, "@", s))
-				if got := Args(args); strings.Contains(strings.Join(got, " "), s) {
+				if got := Args(args); holds(strings.Join(got, " "), s) {
 					one, _ := json.Marshal(p)
 					t.Errorf("with %s: %q", one, got)
 				}
-				if got := Line(strings.Join(args, " ")); strings.Contains(got, s) {
+				if got := Line(strings.Join(args, " ")); holds(got, s) {
 					one, _ := json.Marshal(p)
 					t.Errorf("with %s, in one line: %q", one, got)
 				}

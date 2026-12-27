@@ -21,7 +21,8 @@ import (
 //	POST /api/v1/containers/{id}/chaos  {"action":"stop"|"kill","reason":"..."}
 //
 // Refused (403) unless AUTH_ENABLED=true and CUIRASS_CHAOS=true (off by
-// default, on only for a game-day window); refused (409) unless the instance
+// default, on only for a game-day window); refused (409) unless the instance is
+// desired (nothing would start another again),
 // is Unheaded's and carries the label chaos=allowed, checked twice: by the
 // handler against the reconciler's view and by the LXD client against a fresh
 // read. stop is a clean stop, kill a forced one. The reconciler is not told:
@@ -150,6 +151,7 @@ func (d *Daemon) chaos(r *http.Request, id string, req *chaosRequest) (int, stri
 	d.stateManager.mu.RLock()
 	actual, ok := d.stateManager.actual[id]
 	managed, allowed := false, false
+	_, desired := d.stateManager.desired[id]
 	if ok {
 		managed, allowed = actual.Managed, actual.Labels[chaosLabel] == chaosLabelValue
 	}
@@ -161,6 +163,8 @@ func (d *Daemon) chaos(r *http.Request, id string, req *chaosRequest) (int, stri
 		return http.StatusConflict, "refused", errLXDNotManaged.Error()
 	case !allowed:
 		return http.StatusConflict, "refused", errChaosNotAllowed.Error()
+	case !desired:
+		return http.StatusConflict, "refused", "instance is not in the desired state: nothing would start it again"
 	}
 
 	// Second check, and the act: the LXD client against a fresh read.

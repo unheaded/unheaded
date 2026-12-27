@@ -210,7 +210,9 @@ func (l *Limits) applyDefaults() {
 	if l.ASBytes == 0 {
 		l.ASBytes = l.MemBytes
 	}
-	if l.WallSeconds > 0 {
+	// A timeout already set is the caller's own (a fuzz run's length plus its
+	// build); the configured one is only the default.
+	if l.WallTimeout <= 0 && l.WallSeconds > 0 {
 		l.WallTimeout = time.Duration(l.WallSeconds) * time.Second
 	}
 	if l.WallTimeout <= 0 {

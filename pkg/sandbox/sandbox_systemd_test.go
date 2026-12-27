@@ -150,6 +150,16 @@ func TestSystemd_KingdomConfigHidden(t *testing.T) {
 	}
 }
 
+// The daemons whose sockets are files: a user in the docker or lxd group can
+// be root through them, and a unit keeps its user's groups. Nothing is said to
+// a socket here; the test asks only whether the sandbox could open it.
+func TestSystemd_NoDaemonSocketInReach(t *testing.T) {
+	r := run(t, Config{}, `for p in /run/docker.sock /var/run/docker.sock /var/snap/lxd/common/lxd/unix.socket /var/lib/lxd/unix.socket /var/lib/incus/unix.socket /run/dbus/system_bus_socket "/run/user/$(id -u)/bus"; do [ -w "$p" ] && echo "REACH $p"; done; find /run -type s 2>/dev/null | sed 's/^/REACH /'; echo END`)
+	if strings.Contains(r.Output, "REACH") || !strings.Contains(r.Output, "END") {
+		t.Errorf("daemon sockets in the sandbox:\n%s", r.Output)
+	}
+}
+
 // A cancelled run leaves nothing behind that can still write the directory.
 func TestSystemd_CancelStopsTheUnit(t *testing.T) {
 	dir := t.TempDir()

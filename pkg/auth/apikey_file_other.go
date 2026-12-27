@@ -12,3 +12,5 @@ import "os"
 func lockFile(string) (func(), error) { return func() {}, nil }
 
 func inodeOf(os.FileInfo) uint64 { return 0 }
+
+func chownLike(*os.File, os.FileInfo) error { return nil }

@@ -149,7 +149,7 @@ cmd/crypto-inventory/scan_own.go	PENDING
 cmd/crypto-inventory/scan_own_test.go	PENDING			
 cmd/crypto-inventory/scan_rust.go	PENDING			
 cmd/crypto-inventory/scan_rust_test.go	PENDING			
-cmd/crypto-inventory/testdata/config/scripts/wg/setup.sh	PENDING			
+cmd/crypto-inventory/testdata/config/scripts/wg/setup.sh	SWEPT	CLEAN		test fixture: scan_config_test.go and lint_test.go name its lines
 cmd/crypto-inventory/testdata/go/cmd/alert-mailer/smtp.go	PENDING			
 cmd/crypto-inventory/testdata/go/cmd/godebugfx/main.go	PENDING			
 cmd/crypto-inventory/testdata/go/cmd/lich-security/probe.go	PENDING			
@@ -721,7 +721,7 @@ cmd/unheaded-auth/authorize_test.go	PENDING
 cmd/unheaded-auth/backchannel.go	PENDING			
 cmd/unheaded-auth/backchannel_test.go	PENDING			
 cmd/unheaded-auth/bff_lockout_test.go	PENDING			
-cmd/unheaded-auth/clients.go	PENDING			
+cmd/unheaded-auth/clients.go	SWEPT	CLEAN		
 cmd/unheaded-auth/clients_test.go	PENDING			
 cmd/unheaded-auth/enrol.go	PENDING			
 cmd/unheaded-auth/enrol_test.go	PENDING			
@@ -745,7 +745,7 @@ cmd/unheaded-auth/keycmd.go	PENDING
 cmd/unheaded-auth/keycmd_test.go	PENDING			
 cmd/unheaded-auth/keygate_e2e_test.go	PENDING			
 cmd/unheaded-auth/keys_test.go	PENDING			
-cmd/unheaded-auth/lockout.go	PENDING			
+cmd/unheaded-auth/lockout.go	SWEPT	FLAGGED		counts a whole IPv6 address, so one /64 gets round the login limits; a second budget per /64 is the author's to decide
 cmd/unheaded-auth/lockout_file_test.go	PENDING			
 cmd/unheaded-auth/login_fronts_test.go	PENDING			
 cmd/unheaded-auth/logkeys_test.go	PENDING			
@@ -771,7 +771,7 @@ cmd/unheaded-auth/scim_test.go	PENDING
 cmd/unheaded-auth/static/login.css	PENDING			
 cmd/unheaded-auth/static/login.js	PENDING			
 cmd/unheaded-auth/testlog_test.go	PENDING			
-cmd/unheaded-auth/token.go	PENDING			
+cmd/unheaded-auth/token.go	SWEPT	CLEAN		
 cmd/unheaded-auth/tty_linux.go	PENDING			
 cmd/unheaded-auth/tty_other.go	PENDING			
 cmd/unheaded-auth/usercmd.go	PENDING			
@@ -788,7 +788,7 @@ cmd/unheaded-baseline/main_test.go	PENDING
 cmd/unheaded-baseline/wotan.go	PENDING			
 cmd/unheaded-baseline/wotan_test.go	PENDING			
 cmd/unheaded-cli/cmd/api.go	PENDING			
-cmd/unheaded-cli/cmd/apikey.go	PENDING			
+cmd/unheaded-cli/cmd/apikey.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/apikey_test.go	PENDING			
 cmd/unheaded-cli/cmd/audit.go	PENDING			
 cmd/unheaded-cli/cmd/audit_test.go	PENDING			
@@ -804,10 +804,11 @@ cmd/unheaded-cli/cmd/network.go	PENDING
 cmd/unheaded-cli/cmd/observe.go	PENDING			
 cmd/unheaded-cli/cmd/root.go	PENDING			
 cmd/unheaded-cli/cmd/root_test.go	PENDING			
-cmd/unheaded-cli/cmd/secret.go	PENDING			
+cmd/unheaded-cli/cmd/secret.go	SWEPT	TRIMMED	58b5f106	set no longer repeats an argument in its error; generate refuses a length under 1
+cmd/unheaded-cli/cmd/secret_test.go	PENDING			
 cmd/unheaded-cli/cmd/service.go	PENDING			
 cmd/unheaded-cli/cmd/service_test.go	PENDING			
-cmd/unheaded-cli/cmd/session.go	PENDING			
+cmd/unheaded-cli/cmd/session.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/session_test.go	PENDING			
 cmd/unheaded-cli/cmd/status.go	PENDING			
 cmd/unheaded-cli/cmd/token.go	PENDING			
@@ -826,7 +827,7 @@ cmd/unheaded-crypto-facts/main.go	PENDING
 cmd/unheaded-daemon/auth_e2e_test.go	PENDING			
 cmd/unheaded-daemon/auth_wrap_test.go	PENDING			
 cmd/unheaded-daemon/backend_test.go	PENDING			
-cmd/unheaded-daemon/chaos_action.go	PENDING			
+cmd/unheaded-daemon/chaos_action.go	SWEPT	TRIMMED	f1a93f5d	mended: chaos allowed on an instance nobody desires, which nothing would start again
 cmd/unheaded-daemon/chaos_action_test.go	PENDING			
 cmd/unheaded-daemon/containerspec_fuzz_test.go	PENDING			
 cmd/unheaded-daemon/desired_store.go	PENDING			
@@ -841,18 +842,19 @@ cmd/unheaded-daemon/internal/lxd/client_test.go	SWEPT	DELETED	e38cddf9	S-REAL-ST
 cmd/unheaded-daemon/internal/state/state.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/internal/state/state_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/logagg_metrics_test.go	PENDING			
-cmd/unheaded-daemon/lxd_rest.go	PENDING			
+cmd/unheaded-daemon/lxd_rest.go	SWEPT	FLAGGED		restart is graceful only: a wedged instance is never restarted. Proposal: force after a failed graceful one
 cmd/unheaded-daemon/lxd_rest_pq_test.go	PENDING			
 cmd/unheaded-daemon/lxd_rest_test.go	PENDING			
-cmd/unheaded-daemon/main.go	PENDING			
+cmd/unheaded-daemon/main.go	SWEPT	TRIMMED	f1a93f5d	mended: a lost state file with prune deleted every managed instance; poll_interval 0 panicked. Open: a changed image or label on an existing instance is no drift
 cmd/unheaded-daemon/main_test.go	PENDING			
 cmd/unheaded-daemon/observability_test.go	PENDING			
 cmd/unheaded-daemon/proxy_device.go	PENDING			
 cmd/unheaded-daemon/proxy_device_test.go	PENDING			
-cmd/unheaded-daemon/reconcile_now.go	PENDING			
+cmd/unheaded-daemon/reconcile_now.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/reconcile_now_test.go	PENDING			
 cmd/unheaded-daemon/reconcile_test.go	PENDING			
-cmd/unheaded-keygen/main.go	PENDING			
+cmd/unheaded-daemon/sweep_test.go	PENDING			
+cmd/unheaded-keygen/main.go	SWEPT	CLEAN		
 cmd/unheaded-keygen/main_test.go	PENDING			
 cmd/unheaded-keygen/mldsa.go	PENDING			
 cmd/unheaded-keygen/mldsa_test.go	PENDING			
@@ -1022,7 +1024,7 @@ cmd/zhen-agentd/audit_wellint_test.go	PENDING
 cmd/zhen-agentd/auth_e2e_test.go	PENDING			
 cmd/zhen-agentd/authstart.go	PENDING			
 cmd/zhen-agentd/authstart_test.go	PENDING			
-cmd/zhen-agentd/bind.go	PENDING			
+cmd/zhen-agentd/bind.go	SWEPT	CLEAN		
 cmd/zhen-agentd/bind_test.go	PENDING			
 cmd/zhen-agentd/confirm_queue_test.go	PENDING			
 cmd/zhen-agentd/conversations.go	PENDING			
@@ -1044,7 +1046,7 @@ cmd/zhen-agentd/models.go	PENDING
 cmd/zhen-agentd/modelswap_json_test.go	PENDING			
 cmd/zhen-agentd/modelswap_metrics.go	PENDING			
 cmd/zhen-agentd/modelswap_test.go	PENDING			
-cmd/zhen-agentd/module_gate.go	PENDING			
+cmd/zhen-agentd/module_gate.go	SWEPT	CLEAN		
 cmd/zhen-agentd/module_gate_test.go	PENDING			
 cmd/zhen-agentd/morning_report.go	PENDING			
 cmd/zhen-agentd/morning_report_test.go	PENDING			
@@ -1063,17 +1065,18 @@ cmd/zhen-agentd/redteam_test.go	PENDING
 cmd/zhen-agentd/revert_api.go	PENDING			
 cmd/zhen-agentd/revert_api_test.go	PENDING			
 cmd/zhen-agentd/review_note.go	PENDING			
-cmd/zhen-agentd/scheduler.go	PENDING			
-cmd/zhen-agentd/scheduler_http.go	PENDING			
+cmd/zhen-agentd/scheduler.go	SWEPT	TRIMMED	86ac44c1	mended: pause, remove and stop did not reach jobs already due; a huge interval wrapped round; an unsaved change read as not made
+cmd/zhen-agentd/scheduler_http.go	SWEPT	CLEAN		
 cmd/zhen-agentd/scheduler_test.go	PENDING			
 cmd/zhen-agentd/start_wait_test.go	PENDING			
-cmd/zhen-agentd/toolexec.go	PENDING			
+cmd/zhen-agentd/sweep_test.go	PENDING			
+cmd/zhen-agentd/toolexec.go	SWEPT	FLAGGED		tools run on the request's context: a client that goes away cuts a live runbook off part-way. Proposal: detach runbook_execute
 cmd/zhen-agentd/toolexec_justification_test.go	PENDING			
 cmd/zhen-agentd/uifronts.go	PENDING			
 cmd/zhen-agentd/uifronts_test.go	PENDING			
 cmd/zhen-agentd/usage_test.go	PENDING			
 cmd/zhen-agentd/whoami_test.go	PENDING			
-cmd/zhen-agentd/worker.go	PENDING			
+cmd/zhen-agentd/worker.go	SWEPT	TRIMMED	86ac44c1	mended: card text could rebuild its closing marker; a file name could leave another out of the commit; a title cut inside a character
 cmd/zhen-agentd/worker_gpu_test.go	PENDING			
 cmd/zhen-agentd/worker_hold_test.go	PENDING			
 cmd/zhen-agentd/worker_hold_wiring_test.go	PENDING			
@@ -1259,7 +1262,7 @@ cmd/zhen-ui-front/probes.go	PENDING
 cmd/zhen-ui-front/probes_test.go	PENDING			
 cmd/zhen-ui-front/proof.go	PENDING			
 cmd/zhen-ui-front/units_test.go	PENDING			
-config/clickhouse/dashboard-logs-user.sh	PENDING			
+config/clickhouse/dashboard-logs-user.sh	SWEPT	CLEAN		
 config/clickhouse/schema/001-logs.sql	PENDING			
 crates/doom-runner/src/bridge.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/doom-runner/src/loader.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1336,7 +1339,7 @@ crates/upc-cartridge/tests/replay.rs	PENDING
 crates/upc-cartridge/tests/sampler.rs	PENDING			
 crates/upc-cartridge/tests/scorer.rs	PENDING			
 crates/upc-cartridge/tests/surface.rs	PENDING			
-crates/xv6-mbc/scripts/vendor-xv6.sh	PENDING			
+crates/xv6-mbc/scripts/vendor-xv6.sh	SWEPT	FLAGGED	fd7c8228	mended: refuses when upstream/ is there (it removed 123 tracked files with our changes); proposed for removal: the vendoring is done
 crates/xv6-mbc/src/lib.rs	PENDING			
 crates/xv6-mbc/upstream/test-xv6.py	SKIPPED			vendored
 crates/zhenai-forge/build.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1447,7 +1450,7 @@ dashboard/panels/infrastructure.html	PENDING
 dashboard/panels/services.html	PENDING			
 dashboard/upc-console.html	PENDING			
 db/converge/2026-10-15-live-unheaded-app.sql	PENDING			
-db/init.sh	PENDING			
+db/init.sh	SWEPT	CLEAN		
 db/migrations/001_initial_schema.sql	PENDING			
 db/migrations/002_create_databases.sql	PENDING			
 db/migrations/003_app_schema.sql	PENDING			
@@ -1541,10 +1544,10 @@ deploy/sophia-eye/sophia-gateway/main_test.go	PENDING
 docker/firewall/ipfire/entrypoint.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
 docker/firewall/opnsense/entrypoint.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
 docker/firewall/opnsense/prepare-image.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
-docker/routing/ospf/entrypoint.sh	PENDING			
-docs/archive/internal-2026/sessions/S27-P0-nomenclature-fix.sh	PENDING			
+docker/routing/ospf/entrypoint.sh	SWEPT	CLEAN		
+docs/archive/internal-2026/sessions/S27-P0-nomenclature-fix.sh	SWEPT	CLEAN		dated record of 2026-02, not edited
 docs/internal/sessions/S27-P0-nomenclature-fix.sh	SWEPT	DELETED	80416563	moved to docs/archive/internal-2026/sessions/S27-P0-nomenclature-fix.sh
-docs/planning/S27-P0-nomenclature-fix.sh	PENDING			
+docs/planning/S27-P0-nomenclature-fix.sh	SWEPT	FLAGGED		proposed for removal: .skills/skills is gone; the archive keeps the same text (all but the SPDX lines)
 ebpf/af-xdp-common/src/lib.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/benches/harness.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/benches/main.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -1593,105 +1596,105 @@ ebpf/version-ebpf/src/main.rs	PENDING
 ebpf/xdp-redirect/src/main.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/yaldabaoth-ebpf/src/main.rs	PENDING			
 eval/champion-runbooks/build.py	PENDING			
-eval/champion-runbooks/fixtures/author-cert-expiry-report/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-cert-expiry-report/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-cert-expiry-report/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-compose-kanban-up/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-compose-kanban-up/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-compose-kanban-up/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-east-service-restart/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-east-service-restart/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-east-service-restart/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-gpu-lease-report/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-gpu-lease-report/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-gpu-lease-report/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-kanban-export/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-kanban-export/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-kanban-export/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-release-tag/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-release-tag/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-release-tag/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-well-dead-tuples/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-well-dead-tuples/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-well-dead-tuples/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-well-restore-drill/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-well-restore-drill/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-well-restore-drill/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-wotan-health-restart/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-wotan-health-restart/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-wotan-health-restart/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-zhen-index-swap/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-zhen-index-swap/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-zhen-index-swap/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-bad-host/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-bad-host/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-bad-host/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-bad-meta/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-bad-meta/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-bad-meta/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-bash-syntax/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-bash-syntax/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-bash-syntax/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-dup-names/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-dup-names/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-dup-names/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-inline-password/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-inline-password/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-inline-password/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-negated-guard/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-negated-guard/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-negated-guard/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-no-set-euo/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-no-set-euo/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-no-set-euo/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-push-as-shell/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-push-as-shell/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-push-as-shell/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-rm-rf-shell/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-rm-rf-shell/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-rm-rf-shell/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-self-approved/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-self-approved/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-self-approved/validate_runbook.py	PENDING			
-eval/coding-gate/run-gemma-vet.sh	PENDING			
-eval/grounding/run.sh	PENDING			
-eval/memory-ablation/run.sh	PENDING			
-eval/two-brains/fixtures/go-context-cancel/check.sh	PENDING			
+eval/coding-gate/run-gemma-vet.sh	SWEPT	FLAGGED		proposed for removal: one-shot of 2026-05-04 that writes over its own graded results; named by two dated notes only
+eval/grounding/run.sh	SWEPT	CLEAN		
+eval/memory-ablation/run.sh	SWEPT	TRIMMED	fd7c8228	mended: wrote over graded results; an HTTP error was an answer
+eval/two-brains/fixtures/go-context-cancel/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-context-cancel/lib.go	PENDING			
 eval/two-brains/fixtures/go-context-cancel/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-data-race/check.sh	PENDING			
+eval/two-brains/fixtures/go-data-race/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-data-race/lib.go	PENDING			
 eval/two-brains/fixtures/go-data-race/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-join-trailing/check.sh	PENDING			
+eval/two-brains/fixtures/go-join-trailing/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-join-trailing/lib.go	PENDING			
 eval/two-brains/fixtures/go-join-trailing/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-nil-map/check.sh	PENDING			
+eval/two-brains/fixtures/go-nil-map/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-nil-map/lib.go	PENDING			
 eval/two-brains/fixtures/go-nil-map/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-off-by-one/check.sh	PENDING			
+eval/two-brains/fixtures/go-off-by-one/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-off-by-one/lib.go	PENDING			
 eval/two-brains/fixtures/go-off-by-one/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-table-test-extend/check.sh	PENDING			
+eval/two-brains/fixtures/go-table-test-extend/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-table-test-extend/lib.go	PENDING			
 eval/two-brains/fixtures/go-table-test-extend/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-unhandled-error/check.sh	PENDING			
+eval/two-brains/fixtures/go-unhandled-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-unhandled-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-unhandled-error/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-wrap-error/check.sh	PENDING			
+eval/two-brains/fixtures/go-wrap-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-wrap-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-wrap-error/lib_test.go	PENDING			
-eval/two-brains/fixtures/py-chunks-partial/check.sh	PENDING			
+eval/two-brains/fixtures/py-chunks-partial/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-chunks-partial/lib.py	PENDING			
 eval/two-brains/fixtures/py-chunks-partial/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-mutable-default/check.sh	PENDING			
+eval/two-brains/fixtures/py-mutable-default/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-mutable-default/lib.py	PENDING			
 eval/two-brains/fixtures/py-mutable-default/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-slug/check.sh	PENDING			
+eval/two-brains/fixtures/py-slug/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-slug/lib.py	PENDING			
 eval/two-brains/fixtures/py-slug/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-sort-numeric/check.sh	PENDING			
+eval/two-brains/fixtures/py-sort-numeric/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-sort-numeric/lib.py	PENDING			
 eval/two-brains/fixtures/py-sort-numeric/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-word-count/check.sh	PENDING			
+eval/two-brains/fixtures/py-word-count/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-word-count/lib.py	PENDING			
 eval/two-brains/fixtures/py-word-count/test_lib.py	PENDING			
-eval/two-brains/fixtures/rb-bad-indent/check.sh	PENDING			
+eval/two-brains/fixtures/rb-bad-indent/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/rb-bad-indent/validate_runbook.py	PENDING			
-eval/two-brains/fixtures/rb-missing-verify/check.sh	PENDING			
+eval/two-brains/fixtures/rb-missing-verify/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/rb-missing-verify/validate_runbook.py	PENDING			
-eval/two-brains/fixtures/rb-unquoted-colon/check.sh	PENDING			
+eval/two-brains/fixtures/rb-unquoted-colon/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/rb-unquoted-colon/validate_runbook.py	PENDING			
-eval/two-brains/fixtures/sh-cd-unchecked/build.sh	PENDING			
-eval/two-brains/fixtures/sh-cd-unchecked/check.sh	PENDING			
-eval/two-brains/fixtures/sh-for-ls/check.sh	PENDING			
-eval/two-brains/fixtures/sh-for-ls/sizes.sh	PENDING			
-eval/two-brains/fixtures/sh-quote-vars/check.sh	PENDING			
-eval/two-brains/fixtures/sh-quote-vars/deploy.sh	PENDING			
-eval/two-brains/fixtures/sh-read-raw/check.sh	PENDING			
-eval/two-brains/fixtures/sh-read-raw/lines.sh	PENDING			
-eval/two-brains/live/docs-usage/check.sh	PENDING			
-eval/two-brains/live/docs-usage/usage.sh	PENDING			
-eval/two-brains/live/go-nil-map/check.sh	PENDING			
+eval/two-brains/fixtures/sh-cd-unchecked/build.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/fixtures/sh-cd-unchecked/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-for-ls/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-for-ls/sizes.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/fixtures/sh-quote-vars/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-quote-vars/deploy.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/fixtures/sh-read-raw/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-read-raw/lines.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/live/docs-usage/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped on purpose, a live task with no stored solution
+eval/two-brains/live/docs-usage/usage.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped on purpose, a live task with no stored solution
+eval/two-brains/live/go-nil-map/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped on purpose, a live task with no stored solution
 eval/two-brains/live/go-nil-map/lib.go	PENDING			
 eval/two-brains/live/go-nil-map/lib_test.go	PENDING			
 flake.nix	PENDING			
@@ -1721,14 +1724,14 @@ kanban/js/board-viz.js	PENDING
 kanban/js/particles.js	PENDING			
 kanban/js/task-modal.js	PENDING			
 kanban/js/timeline-reader.js	PENDING			
-lxd/LAUNCH_EXAMPLES.sh	PENDING			
-lxd/deploy.sh	PENDING			
+lxd/LAUNCH_EXAMPLES.sh	SWEPT	FLAGGED	33e95c91	mended: cleanup deleted every container on the host, now only its own; proposed for removal: lxd/ as a whole, superseded by Cuirass
+lxd/deploy.sh	SWEPT	FLAGGED	33e95c91	mended: failures swallowed, a name matched inside another; proposed for removal: lxd/ as a whole
 lxd/firewall/import-ipfire.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
 lxd/firewall/import-opnsense.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
-lxd/hosts/host-a/init.sh	PENDING			
-lxd/hosts/host-a/launch-all.sh	PENDING			
-lxd/hosts/host-b/init.sh	PENDING			
-lxd/hosts/host-b/launch-minimal.sh	PENDING			
+lxd/hosts/host-a/init.sh	SWEPT	FLAGGED	33e95c91	mended: a missing network or pool is a failure; proposed for removal: lxd/ as a whole
+lxd/hosts/host-a/launch-all.sh	SWEPT	FLAGGED	33e95c91	mended: each failed launch, push or start is counted and the exit status says it; proposed for removal: lxd/ as a whole
+lxd/hosts/host-b/init.sh	SWEPT	FLAGGED	33e95c91	mended: a missing network or pool is a failure; proposed for removal: lxd/ as a whole
+lxd/hosts/host-b/launch-minimal.sh	SWEPT	FLAGGED	33e95c91	mended: each failed launch, push or start is counted and the exit status says it; proposed for removal: lxd/ as a whole
 lxd/telemetry/setup-telemetry.sh	SWEPT	DELETED	a36a8190	removed outside the sweep
 lxd/vllm-rocm/setup-vllm.sh	SWEPT	DELETED	485f1b9a	removed outside the sweep
 nix/containers/architect-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -1777,12 +1780,12 @@ nix/yggdrasil/provisioners/03-install-upc.sh	SWEPT	FLAGGED		fails in the end, bu
 nix/yggdrasil/provisioners/05-cis-hardening.sh	SWEPT	FLAGGED	7bbe00eb	idle check and sshd -t mended; nothing includes common-password-cis, so the password policy never applies; its AllowUsers and overlay patch 0002's AllowGroups (a group nobody makes) shut every login out
 nix/yggdrasil/provisioners/07-lynis-gate.sh	SWEPT	FLAGGED	7bbe00eb	mended: writes its result, says why it fails, ignores an older audit; its CIS score still counts files that exist
 nix/yggdrasil/provisioners/08-reproducibility-clean.sh	SWEPT	CLEAN		
-nix/yggdrasil/repo/publish.sh	PENDING			
+nix/yggdrasil/repo/publish.sh	SWEPT	FLAGGED		proposed for removal: its Jenkins caller is gone, scripts/apt-repo.sh replaced it; exits 0 with nothing published
 nix/yggdrasil/scripts/yggdrasil-build-evidence-pack.sh	SWEPT	TRIMMED	7bbe00eb	mended: reads the real anchor, from any directory; placeholders are not signed
 nix/yggdrasil/scripts/yggdrasil-verify-anchor.sh	SWEPT	TRIMMED	7bbe00eb	mended: a missing codename is said
 nix/yggdrasil/scripts/yggdrasil-verify-overlay.sh	SWEPT	TRIMMED	7bbe00eb	mended: series and the patches beside it must agree
-nix/yggdrasil/tests/smoke-boot.sh	PENDING			
-nix/yggdrasil/tests/test-manifest-differential.sh	PENDING			
+nix/yggdrasil/tests/smoke-boot.sh	SWEPT	TRIMMED	01c72bc3	mended: a failed doctor or check passed; fixed names in /tmp; ssh port on every address; wrong health path
+nix/yggdrasil/tests/test-manifest-differential.sh	SWEPT	CLEAN		
 nixos/flake.nix	PENDING			
 nixos/hosts/host-a/configuration.nix	PENDING			
 nixos/hosts/host-a/hardware-configuration.nix	PENDING			
@@ -1932,14 +1935,15 @@ pkg/auditstream/tap/tap_test.go	PENDING
 pkg/auditstream/tap/well_integration_test.go	PENDING			
 pkg/auditstream/wire.go	PENDING			
 pkg/auth/amr_test.go	PENDING			
-pkg/auth/apikey.go	PENDING			
-pkg/auth/apikey_file.go	PENDING			
-pkg/auth/apikey_file_other.go	PENDING			
-pkg/auth/apikey_file_unix.go	PENDING			
-pkg/auth/apikey_store.go	PENDING			
+pkg/auth/apikey.go	SWEPT	CLEAN		
+pkg/auth/apikey_file.go	SWEPT	TRIMMED	ded217a1	a revoke keeps the store's mode, owner and group
+pkg/auth/apikey_file_other.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
+pkg/auth/apikey_file_unix.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
+pkg/auth/apikey_file_unix_test.go	PENDING			
+pkg/auth/apikey_store.go	SWEPT	CLEAN		
 pkg/auth/apikey_store_test.go	PENDING			
 pkg/auth/apikey_test.go	PENDING			
-pkg/auth/apikey_well.go	PENDING			
+pkg/auth/apikey_well.go	SWEPT	CLEAN		
 pkg/auth/apikey_well_test.go	PENDING			
 pkg/auth/audit.go	PENDING			
 pkg/auth/audit_bench_test.go	PENDING			
@@ -1954,7 +1958,7 @@ pkg/auth/audit_stream_other.go	PENDING
 pkg/auth/audit_stream_unix.go	PENDING			
 pkg/auth/audit_test.go	PENDING			
 pkg/auth/audit_unix_test.go	PENDING			
-pkg/auth/auth.go	PENDING			
+pkg/auth/auth.go	SWEPT	TRIMMED	ded217a1	JWTValidator, a stub nothing used, removed; package comment names the credentials of ADR-103
 pkg/auth/auth_test.go	PENDING			
 pkg/auth/authtest/authtest.go	PENDING			
 pkg/auth/authtest/isolate_test.go	PENDING			
@@ -1972,10 +1976,10 @@ pkg/auth/jwt.go	PENDING
 pkg/auth/jwt_eddsa.go	PENDING			
 pkg/auth/jwt_eddsa_test.go	PENDING			
 pkg/auth/jwt_test.go	PENDING			
-pkg/auth/keys.go	PENDING			
+pkg/auth/keys.go	SWEPT	CLEAN		
 pkg/auth/keys_test.go	PENDING			
 pkg/auth/main_test.go	PENDING			
-pkg/auth/middleware_grpc.go	PENDING			
+pkg/auth/middleware_grpc.go	SWEPT	CLEAN		
 pkg/auth/middleware_grpc_test.go	PENDING			
 pkg/auth/once.go	PENDING			
 pkg/auth/once_bench_test.go	PENDING			
@@ -1983,17 +1987,17 @@ pkg/auth/once_review_test.go	PENDING
 pkg/auth/once_test.go	PENDING			
 pkg/auth/race_off_test.go	PENDING			
 pkg/auth/race_on_test.go	PENDING			
-pkg/auth/rbac.go	PENDING			
+pkg/auth/rbac.go	SWEPT	TRIMMED	ded217a1	a non-canonical path must satisfy the roles of the path as sent and as cleaned; RequireRole and RoleRegistry, used by tests only, removed
 pkg/auth/rbac_test.go	PENDING			
 pkg/auth/retired_identities_test.go	PENDING			
 pkg/auth/revocation_test.go	PENDING			
-pkg/auth/service_handler.go	PENDING			
+pkg/auth/service_handler.go	SWEPT	CLEAN		
 pkg/auth/service_handler_test.go	PENDING			
-pkg/auth/service_token.go	PENDING			
+pkg/auth/service_token.go	SWEPT	CLEAN		
 pkg/auth/service_token_eddsa.go	PENDING			
 pkg/auth/service_token_eddsa_test.go	PENDING			
 pkg/auth/service_token_test.go	PENDING			
-pkg/auth/setup.go	PENDING			
+pkg/auth/setup.go	SWEPT	TRIMMED	ded217a1	AUTH_ENABLED that is neither true nor false is logged as an error; auth stays off
 pkg/auth/setup_eddsa_test.go	PENDING			
 pkg/auth/setup_test.go	PENDING			
 pkg/auth/skip_nil_test.go	PENDING			
@@ -2038,16 +2042,16 @@ pkg/bff/mfa.go	PENDING
 pkg/bff/mfa_test.go	PENDING			
 pkg/bff/nav.go	PENDING			
 pkg/bff/nav_test.go	PENDING			
-pkg/bff/server_sessions.go	PENDING			
+pkg/bff/server_sessions.go	SWEPT	CLEAN		
 pkg/bff/server_sessions_test.go	PENDING			
-pkg/bff/session.go	PENDING			
-pkg/bff/sessions/gate.go	PENDING			
+pkg/bff/session.go	SWEPT	CLEAN		
+pkg/bff/sessions/gate.go	SWEPT	CLEAN		
 pkg/bff/sessions/gate_test.go	PENDING			
-pkg/bff/sessions/mem.go	PENDING			
+pkg/bff/sessions/mem.go	SWEPT	CLEAN		
 pkg/bff/sessions/mem_test.go	PENDING			
-pkg/bff/sessions/sessions.go	PENDING			
+pkg/bff/sessions/sessions.go	SWEPT	CLEAN		
 pkg/bff/sessions/suite_test.go	PENDING			
-pkg/bff/sessions/well.go	PENDING			
+pkg/bff/sessions/well.go	SWEPT	CLEAN		
 pkg/bff/sessions/well_silent_test.go	PENDING			
 pkg/bff/sessions/well_test.go	PENDING			
 pkg/bff/static/auth.js	PENDING			
@@ -2096,18 +2100,18 @@ pkg/champion/adv_branch_test.go	PENDING
 pkg/champion/adv_runcheck_test.go	PENDING			
 pkg/champion/adv_teach_test.go	PENDING			
 pkg/champion/audit_test.go	PENDING			
-pkg/champion/branchsandbox.go	PENDING			
+pkg/champion/branchsandbox.go	SWEPT	CLEAN		
 pkg/champion/branchsandbox_test.go	PENDING			
-pkg/champion/chain.go	PENDING			
-pkg/champion/champion.go	PENDING			
+pkg/champion/chain.go	SWEPT	CLEAN		
+pkg/champion/champion.go	SWEPT	CLEAN		
 pkg/champion/champion_test.go	PENDING			
 pkg/champion/confirm.go	PENDING			
 pkg/champion/confirm_test.go	PENDING			
 pkg/champion/confirmbind_test.go	PENDING			
-pkg/champion/confirmcall.go	PENDING			
+pkg/champion/confirmcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: a pending call with no deadline never expired
 pkg/champion/confirmcall_fuzz_test.go	PENDING			
 pkg/champion/confirmcall_test.go	PENDING			
-pkg/champion/dispatch.go	PENDING			
+pkg/champion/dispatch.go	SWEPT	TRIMMED	1c0fcb3e	mended: a dry_run that is not a boolean ran live
 pkg/champion/dispatch_test.go	PENDING			
 pkg/champion/humanhold_test.go	PENDING			
 pkg/champion/integration_test.go	PENDING			
@@ -2132,20 +2136,21 @@ pkg/champion/runbookapproval_test.go	PENDING
 pkg/champion/runbookmanifest.go	PENDING			
 pkg/champion/runbookmanifest_test.go	PENDING			
 pkg/champion/runbookonce_test.go	PENDING			
-pkg/champion/runbookseal.go	PENDING			
+pkg/champion/runbookseal.go	SWEPT	CLEAN		
 pkg/champion/runbookseal_test.go	PENDING			
-pkg/champion/runcheck.go	PENDING			
+pkg/champion/runcheck.go	SWEPT	TRIMMED	1c0fcb3e	mended: a misspelt field in the checks file was dropped
 pkg/champion/runcheck_systemd_test.go	PENDING			
 pkg/champion/runcheck_test.go	PENDING			
-pkg/champion/safeopen_linux.go	PENDING			
+pkg/champion/safeopen_linux.go	SWEPT	CLEAN		
 pkg/champion/safeopen_other.go	PENDING			
 pkg/champion/safeopen_test.go	PENDING			
 pkg/champion/schedule.go	PENDING			
 pkg/champion/schedule_test.go	PENDING			
+pkg/champion/sweep_test.go	PENDING			
 pkg/champion/taint_test.go	PENDING			
 pkg/champion/teach.go	PENDING			
 pkg/champion/teach_test.go	PENDING			
-pkg/champion/toolcall.go	PENDING			
+pkg/champion/toolcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: Rule 1 passed an argument spelled Path
 pkg/champion/toolcall_test.go	PENDING			
 pkg/champion/tools.go	PENDING			
 pkg/champion/tools_test.go	PENDING			
@@ -2154,7 +2159,7 @@ pkg/champion/write.go	PENDING
 pkg/champion/write_atomic_test.go	PENDING			
 pkg/champion/write_test.go	PENDING			
 pkg/claudebridge/adv_describe_test.go	PENDING			
-pkg/claudebridge/audit.go	PENDING			
+pkg/claudebridge/audit.go	SWEPT	CLEAN		
 pkg/claudebridge/audit_sinks.go	PENDING			
 pkg/claudebridge/audit_sinks_test.go	PENDING			
 pkg/claudebridge/autoroute.go	PENDING			
@@ -2170,17 +2175,18 @@ pkg/claudebridge/credentials.go	PENDING
 pkg/claudebridge/fake_api_test.go	PENDING			
 pkg/claudebridge/familycap_test.go	PENDING			
 pkg/claudebridge/filter.go	PENDING			
-pkg/claudebridge/gate.go	PENDING			
+pkg/claudebridge/gate.go	SWEPT	CLEAN		
 pkg/claudebridge/local.go	PENDING			
 pkg/claudebridge/local_test.go	PENDING			
 pkg/claudebridge/prices.go	PENDING			
 pkg/claudebridge/privacy/bite_off.go	PENDING			
 pkg/claudebridge/privacy/bite_on.go	PENDING			
-pkg/claudebridge/privacy/classify.go	PENDING			
-pkg/claudebridge/privacy/filter.go	PENDING			
+pkg/claudebridge/privacy/classify.go	SWEPT	TRIMMED	fcb740b2	mended: a file name read as a git pattern made an untracked file repository text. Open: uncommitted edits to a tracked file count as repository text
+pkg/claudebridge/privacy/filter.go	SWEPT	TRIMMED	fcb740b2	mended: an unknown privacy mode was treated as standard
 pkg/claudebridge/privacy/filter_test.go	PENDING			
 pkg/claudebridge/privacy/privacy.go	PENDING			
 pkg/claudebridge/privacy/privacy_test.go	PENDING			
+pkg/claudebridge/privacy/sweep_test.go	PENDING			
 pkg/claudebridge/privacy_bridge_test.go	PENDING			
 pkg/claudebridge/route.go	PENDING			
 pkg/claudebridge/router.go	PENDING			
@@ -2404,13 +2410,14 @@ pkg/deploy/artifact/storage.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G
 pkg/deploy/artifact/storage_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/cuirassdriver/authorizer_test.go	PENDING			
 pkg/deploy/cuirassdriver/cuirasstest/fake.go	PENDING			
-pkg/deploy/cuirassdriver/driver.go	PENDING			
+pkg/deploy/cuirassdriver/driver.go	SWEPT	TRIMMED	b93882c3	mended: the stable endpoint lost on an unreadable state or a refused move; a wrong health or proxy spec refused before a delete
 pkg/deploy/cuirassdriver/driver_test.go	PENDING			
 pkg/deploy/cuirassdriver/e2e_test.go	PENDING			
 pkg/deploy/cuirassdriver/fake_test.go	PENDING			
 pkg/deploy/cuirassdriver/ping_test.go	PENDING			
-pkg/deploy/cuirassdriver/rollback.go	PENDING			
+pkg/deploy/cuirassdriver/rollback.go	SWEPT	CLEAN		
 pkg/deploy/cuirassdriver/rollback_test.go	PENDING			
+pkg/deploy/cuirassdriver/sweep_test.go	PENDING			
 pkg/deploy/deploy.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/deploy_engine_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/deploy_extended_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
@@ -2432,15 +2439,17 @@ pkg/deploy/pipeline/stage_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E
 pkg/deploy/pipeline/strategy.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/pipeline/strategy_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/rollback/history.go	PENDING			
-pkg/deploy/rollback/rollback.go	PENDING			
+pkg/deploy/rollback/rollback.go	SWEPT	TRIMMED	a29907c8	mended: two rollbacks of one service at once; Cancel did not stop the work; a live record returned. Finished rollbacks are never pruned
 pkg/deploy/rollback/rollback_test.go	PENDING			
+pkg/deploy/rollback/sweep_test.go	PENDING			
 pkg/deploy/strategy/bluegreen.go	PENDING			
-pkg/deploy/strategy/canary.go	PENDING			
+pkg/deploy/strategy/canary.go	SWEPT	TRIMMED	c340d9ca	mended: rolled back reported with traffic or instances still on the canary; Rollback silent after a promotion
 pkg/deploy/strategy/driver_test.go	PENDING			
 pkg/deploy/strategy/recreate.go	PENDING			
 pkg/deploy/strategy/rolling.go	PENDING			
-pkg/deploy/strategy/strategy.go	PENDING			
+pkg/deploy/strategy/strategy.go	SWEPT	FLAGGED		Strategy.Status and Rollback are called by tests only; proposal: drop them from the interface
 pkg/deploy/strategy/strategy_test.go	PENDING			
+pkg/deploy/strategy/sweep_test.go	PENDING			
 pkg/discovery/callers_test.go	PENDING			
 pkg/discovery/config.go	PENDING			
 pkg/discovery/discovery.go	PENDING			
@@ -2577,7 +2586,7 @@ pkg/gungnir/golden_mlsig_test.go	PENDING
 pkg/gungnir/golden_test.go	PENDING			
 pkg/gungnir/gungnir.go	PENDING			
 pkg/gungnir/gungnir_test.go	PENDING			
-pkg/gungnir/keys.go	PENDING			
+pkg/gungnir/keys.go	SWEPT	CLEAN		
 pkg/gungnir/keys_test.go	PENDING			
 pkg/gungnir/mkfifo_other_test.go	PENDING			
 pkg/gungnir/mkfifo_test.go	PENDING			
@@ -2699,7 +2708,7 @@ pkg/lichtools/provider_test.go	PENDING
 pkg/lichtools/register_bridge_test.go	PENDING			
 pkg/lichtools/resource.go	PENDING			
 pkg/lichtools/resource_test.go	PENDING			
-pkg/lichtools/sandbox.go	PENDING			
+pkg/lichtools/sandbox.go	SWEPT	TRIMMED	950f2277	mended: docker's and LXD's sockets, the homes and the server's environment were in reach of a harness; only / was read-only; the command could unmount its confinement
 pkg/lichtools/sandbox_test.go	PENDING			
 pkg/lichtools/scope.go	PENDING			
 pkg/lichtools/scope_test.go	PENDING			
@@ -2707,7 +2716,7 @@ pkg/lichtools/seedgen.go	PENDING
 pkg/lichtools/seedgen_e2e_test.go	PENDING			
 pkg/lichtools/seedgen_test.go	PENDING			
 pkg/lichtools/self_redteam_test.go	PENDING			
-pkg/lichtools/tools_real.go	PENDING			
+pkg/lichtools/tools_real.go	SWEPT	TRIMMED	fd79fe12	mended: an unfinished triage said severity=none; a short dedup key hid a new finding; a control character broke the register; a crash file was read whole. Open: a cold harness build overruns pids 256; a crash the runner saves in a subdirectory cannot be read
 pkg/lichtools/tools_real_test.go	PENDING			
 pkg/lifecycle/shutdown.go	PENDING			
 pkg/lifecycle/shutdown_test.go	PENDING			
@@ -3032,9 +3041,9 @@ pkg/runtime/sandbox_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/runtime/volume.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/runtime/volume_stub.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/runtime/volume_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/sandbox/hostgit.go	PENDING			
+pkg/sandbox/hostgit.go	SWEPT	CLEAN		
 pkg/sandbox/hostgit_test.go	PENDING			
-pkg/sandbox/sandbox.go	PENDING			
+pkg/sandbox/sandbox.go	SWEPT	TRIMMED	f037ec30	mended: a check could open the Docker and LXD sockets of its user's groups; a limit under a second became 0
 pkg/sandbox/sandbox_systemd_test.go	PENDING			
 pkg/sandbox/sandbox_test.go	PENDING			
 pkg/scheduler/affinity.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
@@ -3057,12 +3066,12 @@ pkg/scim/fuzz_test.go	PENDING
 pkg/scim/scim.go	PENDING			
 pkg/scim/scim_test.go	PENDING			
 pkg/sealedcask/casktest/casktest.go	PENDING			
-pkg/sealedcask/sealedcask.go	PENDING			
+pkg/sealedcask/sealedcask.go	SWEPT	FLAGGED		exec bits and empty directories are outside the signature (format change)
 pkg/sealedcask/sealedcask_test.go	PENDING			
 pkg/secrets/encryption/age.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 pkg/secrets/encryption/encryption_test.go	PENDING			
 pkg/secrets/encryption/encryptor.go	PENDING			
-pkg/secrets/encryption/envelope.go	PENDING			
+pkg/secrets/encryption/envelope.go	SWEPT	TRIMMED	58b5f106	two rotations of a derived KEK within a second gave the same key
 pkg/secrets/encryption/v2.go	PENDING			
 pkg/secrets/encryption/v2_test.go	PENDING			
 pkg/secrets/manager_extended_test.go	PENDING			
@@ -3081,10 +3090,10 @@ pkg/secrets/rotation/policy_test.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1,
 pkg/secrets/rotation/rotation.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1, E1 F1
 pkg/secrets/rotation/rotation_test.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1, E1 F1
 pkg/secrets/rotation/scheduler.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1, E1 F1
-pkg/secrets/secrets.go	PENDING			
+pkg/secrets/secrets.go	SWEPT	FLAGGED		no binary stores a secret through it; removal proposed with unheaded secret and services/keymgmt
 pkg/secrets/secrets_test.go	PENDING			
 pkg/secrets/store/export_test.go	PENDING			
-pkg/secrets/store/file.go	PENDING			
+pkg/secrets/store/file.go	SWEPT	TRIMMED	58b5f106	each watcher gets its own copy; SOPS types, used by tests only, removed
 pkg/secrets/store/file_integrity_test.go	PENDING			
 pkg/secrets/store/file_test.go	PENDING			
 pkg/secrets/store/memory.go	PENDING			
@@ -3314,7 +3323,7 @@ pkg/worker/queue.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/result.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/retry.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/scheduler.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/wotan-client/auth.go	PENDING			
+pkg/wotan-client/auth.go	SWEPT	CLEAN		
 pkg/wotan-client/auth_test.go	PENDING			
 pkg/wotan-client/client.go	PENDING			
 pkg/wotan-client/client_extended_test.go	PENDING			
@@ -3363,7 +3372,7 @@ pkg/wotan-client/tls_test.go	PENDING
 pkg/wotan-client/topic_client.go	PENDING			
 pkg/wotan-client/topic_client_test.go	PENDING			
 pkg/wotan-client/transport_bench_test.go	PENDING			
-pkg/wotan-client/transport_tls.go	PENDING			
+pkg/wotan-client/transport_tls.go	SWEPT	CLEAN		
 pkg/wotan-client/wotanerr_test.go	PENDING			
 pkg/wotan-client/wotantest/wotantest.go	PENDING			
 pkg/wotan-client/wotantest/wotantest_test.go	PENDING			
@@ -3373,10 +3382,10 @@ pkg/wotanerr/doc.go	PENDING
 pkg/wotanerr/wotanerr.go	PENDING			
 pkg/wotanerr/wotanerr_fuzz_test.go	PENDING			
 pkg/wotanerr/wotanerr_test.go	PENDING			
-pkg/wotansig/keys.go	PENDING			
+pkg/wotansig/keys.go	SWEPT	CLEAN		
 pkg/wotansig/keys_test.go	PENDING			
 pkg/wotansig/paramset_test.go	PENDING			
-pkg/wotansig/wotansig.go	PENDING			
+pkg/wotansig/wotansig.go	SWEPT	TRIMMED	5e607439	a NUL in topic or sender is refused on signing and verifying
 pkg/wotansig/wotansig_test.go	PENDING			
 pkg/zhenagent/movecard_test.go	PENDING			
 pkg/zhenagent/movecard_wellint_test.go	PENDING			
@@ -3442,7 +3451,7 @@ raft/scripts/add-source.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/distill_qa.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/zhen_prompt_generated.py	PENDING			
 raft/scripts/zhen_rag.py	PENDING			
-raft/start-zhen.sh	PENDING			
+raft/start-zhen.sh	SWEPT	FLAGGED	01c72bc3	mended: exit 1 when the app or front is not ready; proposed for removal: with the Python app, about 2026-12-31
 raft/static/chat.css	PENDING			
 raft/static/chat.js	PENDING			
 raft/static/index.html	SWEPT	DELETED	49c1c49e	moved to raft/static/chat.js
@@ -3481,9 +3490,9 @@ raft/zhen_redact.py	PENDING
 raft/zhen_scheduler.py	SWEPT	DELETED	0c547c46	removed outside the sweep
 raft/zhen_scheduler_client.py	PENDING			
 raft/zhen_socket.py	PENDING			
-routing/bird/bird-check.sh	PENDING			
-routing/frr/setup-vtep.sh	PENDING			
-routing/mpls/setup-mpls-kernel.sh	PENDING			
+routing/bird/bird-check.sh	SWEPT	TRIMMED	fd7c8228	mended: always exit 0
+routing/frr/setup-vtep.sh	SWEPT	CLEAN		
+routing/mpls/setup-mpls-kernel.sh	SWEPT	TRIMMED	fd7c8228	mended: a missing interface or module was a success
 scripts/apt-repo.sh	SWEPT	CLEAN		
 scripts/ascend-linux-smoke.sh	SWEPT	FLAGGED	5048c318	proposed for removal: upc-regression.sh covers it and only the wiki names it; fixed counts, a fixed /tmp name and rm target/* mended
 scripts/auto-distill.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4054,7 +4063,8 @@ services/sword/events.go	PENDING
 services/sword/history.go	PENDING			
 services/sword/history_test.go	PENDING			
 services/sword/hold_test.go	PENDING			
-services/sword/sword.go	PENDING			
+services/sword/sweep_test.go	PENDING			
+services/sword/sword.go	SWEPT	TRIMMED	c8cd0b85	mended: rollback with the failed release's own health and proxy; error check off when no threshold; bad thresholds accepted; rollback begun while stopping
 services/sword/sword_test.go	PENDING			
 services/tassets/tassets.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/tassets/tassets_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
@@ -4108,18 +4118,18 @@ services/wotan/cmd/wotan/tls_pq_test.go	PENDING
 services/wotan/internal/api/api_extended_test.go	PENDING			
 services/wotan/internal/api/auth_test.go	PENDING			
 services/wotan/internal/api/config_topics_test.go	PENDING			
-services/wotan/internal/api/handlers.go	PENDING			
+services/wotan/internal/api/handlers.go	SWEPT	TRIMMED	95ac330e	the room routes hold to topics.permissions
 services/wotan/internal/api/handlers_test.go	PENDING			
 services/wotan/internal/api/repo_config_test.go	PENDING			
 services/wotan/internal/api/room_lifecycle_test.go	PENDING			
 services/wotan/internal/api/signed_prefixes_phase9_test.go	PENDING			
 services/wotan/internal/api/signed_prefixes_test.go	PENDING			
-services/wotan/internal/api/topic_config.go	PENDING			
+services/wotan/internal/api/topic_config.go	SWEPT	TRIMMED	95ac330e	an empty permissions section is refused, not read as absent
 services/wotan/internal/api/topic_config_reload_test.go	PENDING			
 services/wotan/internal/api/topic_config_test.go	PENDING			
 services/wotan/internal/api/topic_members_test.go	PENDING			
 services/wotan/internal/api/topic_metrics_test.go	PENDING			
-services/wotan/internal/api/topic_permissions.go	PENDING			
+services/wotan/internal/api/topic_permissions.go	SWEPT	CLEAN		
 services/wotan/internal/api/topic_permissions_test.go	PENDING			
 services/wotan/internal/api/topic_persist_test.go	PENDING			
 services/wotan/internal/api/topics.go	PENDING			
@@ -4140,16 +4150,16 @@ services/wotan/internal/cluster/verify_fuzz_test.go	PENDING
 services/wotan/internal/compute/bpfmap.go	PENDING			
 services/wotan/internal/compute/memory.go	PENDING			
 services/wotan/internal/compute/memory_test.go	PENDING			
-services/wotan/internal/grpc/auth.go	PENDING			
+services/wotan/internal/grpc/auth.go	SWEPT	CLEAN		
 services/wotan/internal/grpc/auth_test.go	PENDING			
 services/wotan/internal/grpc/chat_auth_test.go	PENDING			
 services/wotan/internal/grpc/drift_e2e_test.go	PENDING			
 services/wotan/internal/grpc/pattern.go	PENDING			
 services/wotan/internal/grpc/pattern_test.go	PENDING			
-services/wotan/internal/grpc/service.go	PENDING			
+services/wotan/internal/grpc/service.go	SWEPT	TRIMMED	95ac330e	ChatStream holds to topics.permissions
 services/wotan/internal/grpc/service_test.go	PENDING			
 services/wotan/internal/grpc/topic_names_test.go	PENDING			
-services/wotan/internal/grpc/topic_service.go	PENDING			
+services/wotan/internal/grpc/topic_service.go	SWEPT	FLAGGED		a stream keeps the permissions and token it opened with; a signature is spent before a room can be refused
 services/wotan/internal/grpc/topic_service_authz_test.go	PENDING			
 services/wotan/internal/grpc/topic_service_discover_test.go	PENDING			
 services/wotan/internal/grpc/topic_service_drift_test.go	PENDING			
@@ -4168,9 +4178,9 @@ services/wotan/internal/member/member_reap_test.go	PENDING
 services/wotan/internal/member/member_test.go	PENDING			
 services/wotan/internal/metrics/metrics.go	PENDING			
 services/wotan/internal/metrics/metrics_test.go	PENDING			
-services/wotan/internal/middleware/admin_auth_test.go	PENDING			
+services/wotan/internal/middleware/admin_auth_test.go	SWEPT	DELETED	4a3226c6	tests of the removed admin-auth middleware
 services/wotan/internal/middleware/cors_credentials_test.go	PENDING			
-services/wotan/internal/middleware/middleware.go	PENDING			
+services/wotan/internal/middleware/middleware.go	SWEPT	TRIMMED	4a3226c6	admin-auth middleware, used by tests only, removed
 services/wotan/internal/middleware/middleware_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit.go	PENDING			
 services/wotan/internal/middleware/ratelimit_caller_test.go	PENDING			
@@ -4183,10 +4193,10 @@ services/wotan/internal/ringbuffer/ringbuffer_test.go	PENDING
 services/wotan/internal/room/room.go	PENDING			
 services/wotan/internal/room/room_test.go	PENDING			
 services/wotan/internal/signing/golden_test.go	PENDING			
-services/wotan/internal/signing/policy.go	PENDING			
+services/wotan/internal/signing/policy.go	SWEPT	CLEAN		
 services/wotan/internal/signing/policy_prefix_test.go	PENDING			
 services/wotan/internal/signing/policy_test.go	PENDING			
-services/wotan/internal/signing/signing.go	PENDING			
+services/wotan/internal/signing/signing.go	SWEPT	CLEAN		
 services/wotan/internal/signing/signing_test.go	PENDING			
 services/wotan/internal/signing/stored_test.go	PENDING			
 services/wotan/internal/store/config.go	PENDING			
@@ -4215,15 +4225,15 @@ services/wotan/proto/chat.pb.go	SKIPPED			generated
 services/wotan/proto/chat.proto	PENDING			
 services/wotan/proto/chat_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/doc.go	PENDING			
-services/wotan/proto/generate.sh	PENDING			
+services/wotan/proto/generate.sh	SWEPT	TRIMMED	fd7c8228	mended: worked from one directory only; @latest plugins; file mode lost
 services/wotan/proto/replication.pb.go	SKIPPED			generated
 services/wotan/proto/replication.proto	PENDING			
 services/wotan/proto/replication_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/topic.pb.go	SKIPPED			generated
 services/wotan/proto/topic.proto	PENDING			
 services/wotan/proto/topic_grpc.pb.go	SKIPPED			generated
-services/yaldabaoth/abort.go	PENDING			
-services/yaldabaoth/allowlist.go	PENDING			
+services/yaldabaoth/abort.go	SWEPT	TRIMMED	606a26b6	mended: an abort during the checks did not stop the start
+services/yaldabaoth/allowlist.go	SWEPT	TRIMMED	606a26b6	mended: a huge delay overflowed under max_delay; an alternation in a pattern was not anchored. Open: network_partition is 100% loss whatever max_loss_percent says
 services/yaldabaoth/allowlist_fuzz_test.go	PENDING			
 services/yaldabaoth/allowlist_test.go	PENDING			
 services/yaldabaoth/audit.go	PENDING			
@@ -4239,7 +4249,7 @@ services/yaldabaoth/inject_netem.go	PENDING
 services/yaldabaoth/inject_netem_test.go	PENDING			
 services/yaldabaoth/inject_systemd.go	PENDING			
 services/yaldabaoth/inject_systemd_test.go	PENDING			
-services/yaldabaoth/journal.go	PENDING			
+services/yaldabaoth/journal.go	SWEPT	FLAGGED		a failed revert is retried at the TTL, at start and by revert-all only. Proposal: retry on a timer
 services/yaldabaoth/journal_test.go	PENDING			
 services/yaldabaoth/journal_well.go	PENDING			
 services/yaldabaoth/journal_well_test.go	PENDING			
@@ -4254,11 +4264,12 @@ services/yaldabaoth/resolver_test.go	PENDING
 services/yaldabaoth/review_test.go	PENDING			
 services/yaldabaoth/steadystate.go	PENDING			
 services/yaldabaoth/steadystate_test.go	PENDING			
+services/yaldabaoth/sweep_test.go	PENDING			
 services/yaldabaoth/unimplemented_test.go	PENDING			
 services/yaldabaoth/yaldabaoth.go	PENDING			
 services/yaldabaoth/yaldabaoth_test.go	PENDING			
 skills/marshal-eval-review.html	PENDING			
-tests/apt/apt_repo_test.sh	PENDING			
+tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
 tests/doom-memwrite/doom_memwrite_integration_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/doom-memwrite/doom_memwrite_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/e2e/cnsa_rehearsal_test.go	PENDING			
@@ -4280,7 +4291,7 @@ tests/integration/mtls_test.go	PENDING
 tests/pqc/benchmark_test.go	PENDING			
 tests/pqc/integration_test.go	PENDING			
 tests/pqc/resource_bench_test.go	PENDING			
-tests/release/verify_release_test.sh	PENDING			
+tests/release/verify_release_test.sh	SWEPT	CLEAN		
 tests/runbooks/conftest.py	PENDING			
 tests/runbooks/harness.py	PENDING			
 tests/runbooks/test_akira_cert_expiry.py	PENDING			
@@ -4337,7 +4348,7 @@ tests/scripts/test_image_digests.py	PENDING
 tests/scripts/test_import_frameworks_hipaa.py	PENDING			
 tests/scripts/test_import_frameworks_xlsx.py	PENDING			
 tests/scripts/test_install_prerequisites.py	PENDING			
-tests/scripts/test_install_prerequisites.sh	PENDING			
+tests/scripts/test_install_prerequisites.sh	SWEPT	CLEAN		
 tests/scripts/test_kingdom_scripts.py	PENDING			
 tests/scripts/test_loader_ci.py	PENDING			
 tests/scripts/test_logstore_reckon.py	PENDING			
@@ -4346,6 +4357,7 @@ tests/scripts/test_module_fragments_script.py	PENDING
 tests/scripts/test_module_listener_guard.py	PENDING			
 tests/scripts/test_module_manifest.py	PENDING			
 tests/scripts/test_nix_firewall.py	PENDING			
+tests/scripts/test_outside_scripts.py	PENDING			
 tests/scripts/test_platform_schedule.py	PENDING			
 tests/scripts/test_pqc_slow_ci.py	PENDING			
 tests/scripts/test_raft_ci.py	PENDING			
@@ -4367,17 +4379,17 @@ tests/scripts/test_well_proofs.py	PENDING
 tests/scripts/test_well_scripts.py	PENDING			
 tests/scripts/test_wotan_host_config.py	PENDING			
 tests/scripts/test_write_front_session_env.py	PENDING			
-tests/scripts/test_write_front_session_env.sh	PENDING			
+tests/scripts/test_write_front_session_env.sh	SWEPT	CLEAN		
 tests/scripts/test_write_zhen_app_env.py	PENDING			
-tests/scripts/test_write_zhen_app_env.sh	PENDING			
+tests/scripts/test_write_zhen_app_env.sh	SWEPT	TRIMMED	9628944c	mended: any failure counted as the refusal it looks for
 tests/scripts/test_yggdrasil_scripts.py	PENDING			
 tests/scripts/test_zhen_copy_rows.py	PENDING			
 tests/scripts/test_zhen_dev.py	PENDING			
-tests/scripts/test_zhen_dev.sh	PENDING			
+tests/scripts/test_zhen_dev.sh	SWEPT	TRIMMED	9628944c	mended: printf | grep -q under pipefail could miss a fault in a long plan
 tests/scripts/test_zhen_lan_proof.py	PENDING			
-tests/scripts/test_zhen_lan_proof.sh	PENDING			
+tests/scripts/test_zhen_lan_proof.sh	SWEPT	TRIMMED	9628944c	mended: printf | grep -q under pipefail could miss a fault in a long plan
 tests/scripts/test_zhen_switch.py	PENDING			
-tests/sealed-cask/round_trip_test.sh	PENDING			
+tests/sealed-cask/round_trip_test.sh	SWEPT	CLEAN		
 tests/security/doom/d1_rom_injection_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/security/doom/d2_framebuffer_exfil_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/security/doom/d3_keyboard_injection_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4389,19 +4401,19 @@ tests/ws1-integration.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tomb/cerydwyn/cerydwyn-daemon.py	PENDING			
 tomb/cerydwyn/cerydwyn-test.py	PENDING			
 tomb/cerydwyn/cerydwyn-tui.py	PENDING			
-tomb/cerydwyn/cerydwyn.sh	PENDING			
-tomb/cerydwyn/setup-cerydwyn.sh	PENDING			
-tomb/dark-mirror/attack-report.sh	PENDING			
-tomb/dark-mirror/load-images.sh	PENDING			
-tomb/dark-mirror/setup-dark-mirror.sh	PENDING			
-tomb/grimoire/kingdom-docs/collect-kingdom-docs.sh	PENDING			
-tomb/grimoire/mitre-attck/fetch-mitre-data.sh	PENDING			
+tomb/cerydwyn/cerydwyn.sh	SWEPT	TRIMMED	6efd31e2	mended: no answer or half of one exited 0; a long context did not fit an argument
+tomb/cerydwyn/setup-cerydwyn.sh	SWEPT	TRIMMED	6efd31e2	mended: ended at the first failed check
+tomb/dark-mirror/attack-report.sh	SWEPT	TRIMMED	6efd31e2	mended: no Prometheus read as zeros and success; invalid JSON
+tomb/dark-mirror/load-images.sh	SWEPT	TRIMMED	6efd31e2	mended: ended after one image; checksums of tars that are not ours
+tomb/dark-mirror/setup-dark-mirror.sh	SWEPT	TRIMMED	6efd31e2	mended: ended after one image; a failed teardown said removed
+tomb/grimoire/kingdom-docs/collect-kingdom-docs.sh	SWEPT	TRIMMED	6efd31e2	mended: ended after one file; took untracked files, configs/auth among them
+tomb/grimoire/mitre-attck/fetch-mitre-data.sh	SWEPT	TRIMMED	6efd31e2	mended: ended at the first failure and wrote over the good copy
 tomb/grimoire/rag/rag-index.py	SWEPT	DELETED	7c817b61	removed outside the sweep
 tomb/grimoire/rag/rag-query.py	SWEPT	DELETED	7c817b61	removed outside the sweep
-tomb/grimoire/setup-grimoire.sh	PENDING			
+tomb/grimoire/setup-grimoire.sh	SWEPT	TRIMMED	6efd31e2	mended: ended at the first missing part; a found answer could read as not found
 tomb/lich/LICH-015-mbc-differential/harnesses/diff_harness/src/main.rs	PENDING			
 tomb/lich/LICH-017-baseline-agent/campaign_test.go	PENDING			
-tomb/lich/crash-triage.sh	PENDING			
+tomb/lich/crash-triage.sh	SWEPT	TRIMMED	7fe6e2c6	mended: counts lost in a pipe; nothing triaged read as a low risk
 tomb/lich/harnesses/lich_001_monad_wire_test.go	PENDING			
 tomb/lich/harnesses/lich_002_monad_codec_test.go	PENDING			
 tomb/lich/harnesses/lich_003_crc16_collision_test.go	PENDING			
@@ -4420,7 +4432,7 @@ tomb/lich/harnesses/lich_011_sophia_hotswap_test.go	PENDING
 tomb/lich/harnesses/lich_012_pqc_fuzz_test.go	PENDING			
 tomb/lich/harnesses/lich_013_http_api_test.go	PENDING			
 tomb/lich/harnesses/lich_014_cross_service_test.go	PENDING			
-tomb/lich/lich-runner.sh	PENDING			
+tomb/lich/lich-runner.sh	SWEPT	TRIMMED	7fe6e2c6	mended: a target that is gone or a harness nobody has passed; always exit 0; logs ignored --output
 tomb/lich/seeds/auth/gen/main.go	PENDING			
-tomb/provision.sh	PENDING			
+tomb/provision.sh	SWEPT	TRIMMED	557a62de	mended: air gap verified by any failure, root redirections as the user, scp port, verify always 0, a written Grafana password
 tools/mbc-asm/mbc_asm.py	PENDING			

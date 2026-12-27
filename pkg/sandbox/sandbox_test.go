@@ -27,7 +27,7 @@ func TestArgs_Confinement(t *testing.T) {
 		"NoNewPrivileges=yes", "MemoryMax=2G", "MemorySwapMax=0", "RuntimeMaxSec=600", "TasksMax=256",
 		"BindPaths=" + dir, "WorkingDirectory=" + dir, "BindPaths=/var/cache/x", "BindReadOnlyPaths=/opt/go",
 		"--setenv=GOFLAGS=-mod=mod", "--setenv=GOPROXY=off",
-		"InaccessiblePaths=-/etc/unheaded",
+		"InaccessiblePaths=-/etc/unheaded", "InaccessiblePaths=-/var/snap/lxd", "TemporaryFileSystem=/run:ro",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %v", want, args)
@@ -61,6 +61,9 @@ func TestArgs_Refuses(t *testing.T) {
 	}
 	if a, _ := Args(Config{Dir: dir, RuntimeMax: 3 * time.Second, TasksMax: 9, MemoryMax: "512M"}, []string{"true"}); !strings.Contains(strings.Join(a, " "), "RuntimeMaxSec=3 -p TasksMax=9") {
 		t.Errorf("limits not applied: %v", a)
+	}
+	if a, _ := Args(Config{Dir: dir, RuntimeMax: 300 * time.Millisecond}, []string{"true"}); !strings.Contains(strings.Join(a, " "), "RuntimeMaxSec=1 ") {
+		t.Errorf("a limit under a second became no limit: %v", a)
 	}
 }
 

@@ -14,13 +14,18 @@ set -euo pipefail
 
 IFACE="${1:-wg0}"
 
+if ! ip link show "${IFACE}" &>/dev/null; then
+    echo "FAIL: ${IFACE} not found; nothing was changed" >&2
+    exit 1
+fi
+
 echo "=== Enabling kernel MPLS forwarding ==="
 
 # Load MPLS kernel modules
 for module in mpls_router mpls_gso mpls_iptunnel; do
-    if ! lsmod | grep -q "^${module}"; then
+    if [[ ! -d "/sys/module/${module}" ]]; then
         echo "Loading module: ${module}"
-        modprobe "${module}" || { echo "WARN: ${module} not available"; }
+        modprobe "${module}" || { echo "FAIL: ${module} not available" >&2; exit 1; }
     else
         echo "OK: ${module} already loaded"
     fi

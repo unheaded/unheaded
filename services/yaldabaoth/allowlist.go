@@ -139,7 +139,9 @@ func anchored(field, pat string) (*regexp.Regexp, error) {
 	if !strings.HasPrefix(pat, "^") || !strings.HasSuffix(pat, "$") {
 		return nil, fmt.Errorf("allowlist: %s %q must be anchored (^...$)", field, pat)
 	}
-	re, err := regexp.Compile(pat)
+	// The pattern as a whole, not its text, is what has to be anchored:
+	// "^steel|lab$" begins with ^, ends with $ and matches "eth0.lab".
+	re, err := regexp.Compile(`\A(?:` + pat + `)\z`)
 	if err != nil {
 		return nil, fmt.Errorf("allowlist: %s: %w", field, err)
 	}
@@ -221,6 +223,8 @@ const (
 	RefuseNoGuard     RefusalReason = "no_guard"
 	RefuseNoInjector  RefusalReason = "no_injector"
 	RefuseStopped     RefusalReason = "stopped"
+	// RefuseAborted: an abort came while the experiment was being checked.
+	RefuseAborted RefusalReason = "aborted"
 	// RefuseCriticalAlert: a critical alert fires (pkg/critalert, ADR-147
 	// Phase 8, D2 = B): no new experiment while the Kingdom is in trouble.
 	RefuseCriticalAlert RefusalReason = "critical_alert"
@@ -413,8 +417,10 @@ func (a *Allowlist) checkLimits(exp *Experiment, def time.Duration) error {
 	if err != nil {
 		return refuse(RefuseLimits, "%v", err)
 	}
-	if total := time.Duration((delay + jitter) * float64(time.Millisecond)); total > a.Limits.MaxDelay.D() {
-		return refuse(RefuseLimits, "delay plus jitter %v over %v", total, a.Limits.MaxDelay.D())
+	// Compared as numbers: a huge one turned into a Duration comes out
+	// negative, which is under every limit.
+	if total := delay + jitter; total > float64(a.Limits.MaxDelay.D())/float64(time.Millisecond) {
+		return refuse(RefuseLimits, "delay plus jitter %gms over %v", total, a.Limits.MaxDelay.D())
 	}
 	return nil
 }

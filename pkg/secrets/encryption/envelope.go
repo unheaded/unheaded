@@ -456,6 +456,7 @@ func (p *LocalKEKProvider) RotateKEK(ctx context.Context) (string, error) {
 type DerivedKEKProvider struct {
 	masterKey []byte
 	currentID string
+	idTime    int64 // Unix ns in currentID
 	mu        sync.RWMutex
 }
 
@@ -468,10 +469,9 @@ func NewDerivedKEKProvider(masterKey []byte) (*DerivedKEKProvider, error) {
 	keyCopy := make([]byte, len(masterKey))
 	copy(keyCopy, masterKey)
 
-	return &DerivedKEKProvider{
-		masterKey: keyCopy,
-		currentID: fmt.Sprintf("v2-%d", time.Now().Unix()),
-	}, nil
+	p := &DerivedKEKProvider{masterKey: keyCopy}
+	p.nextID()
+	return p, nil
 }
 
 // GetKEK derives a KEK for the given ID.
@@ -494,6 +494,14 @@ func (p *DerivedKEKProvider) RotateKEK(ctx context.Context) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.currentID = fmt.Sprintf("v2-%d", time.Now().Unix())
+	p.nextID()
 	return p.currentID, nil
+}
+
+// nextID moves to an id not used before. The key is derived from the id, so
+// one id twice (it was the time in seconds) is a rotation that changed
+// nothing. Callers hold p.mu.
+func (p *DerivedKEKProvider) nextID() {
+	p.idTime = max(time.Now().UnixNano(), p.idTime+1)
+	p.currentID = fmt.Sprintf("v2-%d", p.idTime)
 }

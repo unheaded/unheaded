@@ -15,43 +15,6 @@ import (
 // MISSION 1: AUTH PACKAGE TESTS
 // ============================================================================
 
-// --- JWTValidator Stub Tests ---
-
-func TestJWTValidator_Authenticate(t *testing.T) {
-	validator := &JWTValidator{
-		Issuer:   "https://auth.unheaded.dev",
-		Audience: "unheaded-api",
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/timeline", nil)
-	req.Header.Set("Authorization", "Bearer some-token")
-
-	identity, err := validator.Authenticate(context.Background(), req)
-	if !errors.Is(err, ErrUnauthenticated) {
-		t.Errorf("JWTValidator.Authenticate() error = %v, want ErrUnauthenticated", err)
-	}
-	if identity != nil {
-		t.Errorf("JWTValidator.Authenticate() identity = %v, want nil", identity)
-	}
-}
-
-func TestJWTValidator_Authenticate_NoHeader(t *testing.T) {
-	validator := &JWTValidator{
-		Issuer:   "https://auth.unheaded.dev",
-		Audience: "unheaded-api",
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/timeline", nil)
-
-	identity, err := validator.Authenticate(context.Background(), req)
-	if !errors.Is(err, ErrUnauthenticated) {
-		t.Errorf("JWTValidator.Authenticate() error = %v, want ErrUnauthenticated", err)
-	}
-	if identity != nil {
-		t.Errorf("JWTValidator.Authenticate() identity = %v, want nil", identity)
-	}
-}
-
 // --- Identity.HasRole Tests ---
 
 func TestIdentityHasRole(t *testing.T) {
@@ -188,13 +151,7 @@ func TestIdentityFromContext(t *testing.T) {
 // --- Middleware Tests ---
 
 func TestMiddleware_NoAuth(t *testing.T) {
-	// Use JWTValidator which always returns ErrUnauthenticated (stub).
-	validator := &JWTValidator{
-		Issuer:   "https://auth.unheaded.dev",
-		Audience: "unheaded-api",
-	}
-
-	handler := Middleware(validator)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Middleware(&mockAuthenticator{err: ErrUnauthenticated})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("handler should not be called when auth fails")
 	}))
 

@@ -52,13 +52,8 @@ MAX_RETRIES=3
 RETRY_DELAY=5
 SSH_TIMEOUT=10
 DRY_RUN=0
+FAILED=0
 PHASE=""
-# shellcheck disable=SC2034  # parsed and advertised, but nothing reads it yet.
-# --verbose is listed in --help ("Enable verbose output") and sets this at the
-# arg-parsing case, so the flag is accepted and silently does nothing. Deleting
-# the variable would be the wrong fix: the bug is the unimplemented behaviour,
-# not the assignment. Either wire it up or drop it from --help — flagged for
-# review rather than decided here.
 VERBOSE=0
 
 # Tomb VM paths
@@ -92,7 +87,7 @@ _log() {
 info()    { _log "INFO" "$*"; echo -e "${BLUE}[INFO]${NC}  $*"; }
 ok()      { _log "OK"   "$*"; echo -e "${GREEN}[  OK]${NC}  $*"; }
 warn()    { _log "WARN" "$*"; echo -e "${YELLOW}[WARN]${NC}  $*"; }
-fail()    { _log "FAIL" "$*"; echo -e "${RED}[FAIL]${NC}  $*"; }
+fail()    { FAILED=$((FAILED + 1)); _log "FAIL" "$*"; echo -e "${RED}[FAIL]${NC}  $*"; }
 header()  {
     local msg="$*"
     _log "PHASE" "${msg}"
@@ -114,14 +109,16 @@ _ssh_opts() {
           -o ConnectTimeout=${SSH_TIMEOUT} \
           -o BatchMode=yes \
           -o LogLevel=ERROR \
-          -p ${TOMB_SSH_PORT}"
+          -o Port=${TOMB_SSH_PORT}"
 }
 
-# Execute command on Tomb VM via SSH with retry logic.
+# Execute command on Tomb VM via SSH. A connection that fails (ssh's 255) is
+# tried again; a command that ran and failed is not, its status is returned.
 # Usage: tomb_exec "command string"
 tomb_exec() {
     local cmd="$1"
     local attempt=1
+    local rc
 
     if [ "${DRY_RUN}" -eq 1 ]; then
         echo -e "${MAGENTA}[DRY-RUN]${NC} ssh ${TOMB_USER}@${TOMB_TARGET}: ${cmd}"
@@ -134,20 +131,30 @@ tomb_exec() {
         if ssh $(_ssh_opts) -i "${TOMB_SSH_KEY}" \
                "${TOMB_USER}@${TOMB_TARGET}" "${cmd}" 2>>"${LOG_FILE}"; then
             return 0
+        else
+            rc=$?
         fi
-        warn "SSH command failed (attempt ${attempt}/${MAX_RETRIES}), retrying in ${RETRY_DELAY}s..."
+        if [ "${rc}" -ne 255 ]; then
+            _log "SSH" "exit ${rc}: ${cmd}"
+            return "${rc}"
+        fi
+        warn "SSH connection failed (attempt ${attempt}/${MAX_RETRIES}), retrying in ${RETRY_DELAY}s..."
         sleep "${RETRY_DELAY}"
         attempt=$((attempt + 1))
     done
 
-    fail "SSH command failed after ${MAX_RETRIES} attempts: ${cmd}"
-    return 1
+    fail "SSH connection failed ${MAX_RETRIES} times: ${cmd}"
+    return 255
 }
 
-# Execute command as root on Tomb VM.
+# Execute command as root on Tomb VM: all of it, redirections and lists too.
 # Usage: tomb_root "command string"
 tomb_root() {
-    tomb_exec "sudo -n $1"
+    tomb_exec "sudo -n bash -c ${1@Q}" || {
+        local rc=$?
+        [ "${rc}" -eq 255 ] || fail "exit ${rc} as root: ${1%%$'\n'*}"
+        return "${rc}"
+    }
 }
 
 # SCP file(s) to Tomb VM with retry logic.
@@ -194,18 +201,33 @@ verify_ssh() {
     fi
 }
 
+# open, closed or unknown, as the Tomb itself says. closed needs a ping that
+# works there (its own loopback) and no answer from either address: a ping that
+# cannot run, or an ssh that fails, is unknown.
+airgap_state() {
+    local out
+    if [ "${DRY_RUN}" -eq 1 ]; then echo "dry-run"; return; fi
+    out="$(tomb_exec "ping -c 1 -W 2 127.0.0.1 >/dev/null 2>&1 || exit 3
+        for h in 8.8.8.8 1.1.1.1; do
+            if ping -c 1 -W 2 \$h >/dev/null 2>&1; then echo airgap=open; exit 0; fi
+        done
+        echo airgap=closed")" || out=""
+    case "${out##*$'\n'}" in
+        airgap=open)   echo "open" ;;
+        airgap=closed) echo "closed" ;;
+        *)             echo "unknown" ;;
+    esac
+}
+
 # Verify air-gap: Tomb must NOT have internet access.
 verify_airgap() {
     info "Verifying air-gap enforcement..."
-    if tomb_exec "ping -c 1 -W 2 8.8.8.8 2>/dev/null" >/dev/null 2>&1; then
-        fail "AIR-GAP VIOLATION: Tomb can reach 8.8.8.8 -- aborting"
-        die "Air-gap integrity check failed. Fix network isolation before provisioning."
-    fi
-    if tomb_exec "ping -c 1 -W 2 1.1.1.1 2>/dev/null" >/dev/null 2>&1; then
-        fail "AIR-GAP VIOLATION: Tomb can reach 1.1.1.1 -- aborting"
-        die "Air-gap integrity check failed. Fix network isolation before provisioning."
-    fi
-    ok "Air-gap verified: no internet routes"
+    case "$(airgap_state)" in
+        closed)  ok "Air-gap verified: no internet routes" ;;
+        dry-run) info "[DRY-RUN] air-gap not checked" ;;
+        open)    die "AIR-GAP VIOLATION: Tomb can reach the internet. Fix network isolation before provisioning." ;;
+        *)       die "Air-gap not verified: the Tomb gave no answer (is ping installed there, and allowed?)" ;;
+    esac
 }
 
 # Verify bridge connectivity: Tomb must reach the host.
@@ -313,7 +335,7 @@ phase_setup_base() {
 
     info "Creating Tomb directory structure..."
     tomb_root "mkdir -p ${TOMB_ROOT}/{lich/{campaigns,harnesses,crash-triage/{corpus,crashes/{rce,dos,memory-leak,info-leak,unknown}}},grimoire/{kingdom-docs,mitre-attck,nvd-cves,cwe,threat-models,history,bin,index},cerydwyn/{ollama/models,logs,suggestions},dark-mirror/{prometheus,grafana/{dashboards,datasources},loki,alerts},captures/{pcaps,packet-analysis},reports/archive}"
-    tomb_root "mkdir -p ${TOMB_STAGING}"
+    tomb_root "install -d -o ${TOMB_USER} -m 0750 ${TOMB_STAGING}"
     ok "Directory structure created"
 
     info "Setting ownership and permissions..."
@@ -325,7 +347,7 @@ phase_setup_base() {
 
     info "Transferring pre-staged packages..."
     if [ -d "${PACKAGES_DIR}/debs" ]; then
-        tomb_root "mkdir -p ${TOMB_STAGING}/debs"
+        tomb_exec "mkdir -p ${TOMB_STAGING}/debs"
         tomb_scp "${PACKAGES_DIR}/debs/" "${TOMB_STAGING}/debs/"
         info "Installing .deb packages (offline)..."
         tomb_root "dpkg -i ${TOMB_STAGING}/debs/*.deb 2>/dev/null || apt-get -f install -y --allow-unauthenticated 2>/dev/null || true"
@@ -1398,6 +1420,10 @@ scrape_configs:
 PROM_EOF"
     ok "Prometheus config deployed"
 
+    # Grafana's admin password is made on the Tomb and stays there.
+    local graf_secret="${TOMB_ROOT}/dark-mirror/grafana/admin-password"
+    tomb_root "umask 077; test -s ${graf_secret} || head -c 24 /dev/urandom | base64 > ${graf_secret}"
+
     info "Deploying Grafana configuration..."
     tomb_exec "cat > ${TOMB_ROOT}/dark-mirror/grafana/grafana.ini << 'GRAF_EOF'
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -1415,7 +1441,7 @@ path = /opt/tomb/dark-mirror/grafana/grafana.db
 
 [security]
 admin_user = blackmage
-admin_password = changeme-on-first-boot
+admin_password = \$__file{${graf_secret}}
 disable_gravatar = true
 cookie_secure = false
 
@@ -1663,7 +1689,7 @@ phase_harden() {
     tomb_root "printf '%s\n' '# SPDX-License-Identifier: GPL-3.0-or-later' >> ${TOMB_STAGING}/tomb-firewall.sh"
     tomb_root "printf '%s\n' '# Tomb VM firewall rules -- default deny, explicit allow' >> ${TOMB_STAGING}/tomb-firewall.sh"
     tomb_root "printf '%s\n' 'set -eu' >> ${TOMB_STAGING}/tomb-firewall.sh"
-    tomb_exec "cat >> ${TOMB_STAGING}/tomb-firewall.sh << 'FW_BODY'
+    tomb_root "cat >> ${TOMB_STAGING}/tomb-firewall.sh << 'FW_BODY'
 iptables -F
 iptables -X
 iptables -Z
@@ -1781,7 +1807,7 @@ SYSCTL_CONF"
 
     # Verification
     info "Verifying hardening..."
-    if tomb_exec "iptables -L -n 2>/dev/null | grep -q 'DROP'" 2>/dev/null; then
+    if tomb_exec "sudo -n iptables -L -n 2>/dev/null | grep -q 'DROP'" 2>/dev/null; then
         ok "Firewall active (default DROP)"
     else
         warn "Firewall rules may not be active"
@@ -1818,11 +1844,11 @@ phase_verify_all() {
 
     total=$((total + 1))
     info "[2] Air-gap enforcement..."
-    if ! tomb_exec "ping -c 1 -W 2 8.8.8.8" >/dev/null 2>&1; then
-        ok "Air-gap intact"; pass=$((pass + 1))
-    else
-        fail "AIR-GAP VIOLATION"
-    fi
+    case "$(airgap_state)" in
+        closed|dry-run) ok "Air-gap intact"; pass=$((pass + 1)) ;;
+        open)           fail "AIR-GAP VIOLATION" ;;
+        *)              fail "Air-gap not verified: the Tomb gave no answer" ;;
+    esac
 
     # Layer 1: Arsenal (Kali base)
     total=$((total + 1))
@@ -1884,7 +1910,7 @@ phase_verify_all() {
     # Hardening
     total=$((total + 1))
     info "[11] Hardening -- Firewall..."
-    if tomb_exec "iptables -L -n 2>/dev/null | grep -q 'DROP'" 2>/dev/null; then
+    if tomb_exec "sudo -n iptables -L -n 2>/dev/null | grep -q 'DROP'" 2>/dev/null; then
         ok "Firewall active"; pass=$((pass + 1))
     else
         warn "Firewall not active"
@@ -1912,6 +1938,7 @@ phase_verify_all() {
     echo ""
 
     _log "VERIFY" "Final score: ${pass}/${total}"
+    [ "${pass}" -eq "${total}" ] || FAILED=$((FAILED + 1))
 }
 
 # ============================================================================
@@ -1973,8 +2000,6 @@ list_phases() {
 main() {
     # Parse arguments
     while [ $# -gt 0 ]; do
-        # shellcheck disable=SC2034  # VERBOSE below is set here but never read;
-        # see its declaration for why it is flagged rather than deleted.
         case "$1" in
             --target)   TOMB_TARGET="$2"; shift 2 ;;
             --phase)    PHASE="$2"; shift 2 ;;
@@ -2030,6 +2055,9 @@ main() {
     fi
 
     echo ""
+    if [ "${FAILED}" -gt 0 ]; then
+        die "Finished with ${FAILED} failure(s), see above. Log: ${LOG_FILE}"
+    fi
     info "Provisioning complete. Log: ${LOG_FILE}"
 }
 

@@ -68,6 +68,7 @@ type fileAPIKeys struct {
 	reads  int // times the file's content was read, for the tests
 	recs   []APIKeyRecord
 	stamp  fileStamp
+	info   os.FileInfo // the file at the last check; nil: there was none
 	loaded bool
 }
 
@@ -77,7 +78,7 @@ type fileAPIKeys struct {
 func (f *fileAPIKeys) refreshLocked() error {
 	st, err := os.Lstat(f.path) // #nosec G703 -- operator-configured store path; type, owner and mode are checked below
 	if errors.Is(err, fs.ErrNotExist) {
-		f.recs, f.stamp, f.loaded = nil, fileStamp{}, true
+		f.recs, f.stamp, f.info, f.loaded = nil, fileStamp{}, nil, true
 		return nil
 	}
 	if err != nil {
@@ -89,6 +90,7 @@ func (f *fileAPIKeys) refreshLocked() error {
 	if perm := st.Mode().Perm(); perm&0o022 != 0 || perm&0o004 != 0 {
 		return fmt.Errorf("%w: %s is %#o", ErrAPIKeyStorePermissions, f.path, perm)
 	}
+	f.info = st
 	stamp := fileStamp{size: st.Size(), mtime: st.ModTime(), ino: inodeOf(st)}
 	if f.loaded && stamp == f.stamp {
 		return nil
@@ -172,7 +174,7 @@ func (f *fileAPIKeys) write(fn func(recs []APIKeyRecord) (data []byte, replace b
 		return err
 	}
 	if replace {
-		err = replaceFile(f.path, data)
+		err = replaceFile(f.path, data, f.info)
 	} else {
 		err = appendFile(f.path, data)
 	}
@@ -199,14 +201,22 @@ func appendFile(path string, data []byte) error {
 	return fh.Close()
 }
 
-func replaceFile(path string, data []byte) error {
+// replaceFile puts data in path's place, under the mode and owner old had:
+// the service that reads the store is often not who revokes. Where the owner
+// cannot be kept (not root) the new file is 0600 and the caller's: the
+// revocation still holds, and nobody new can read the store.
+func replaceFile(path string, data []byte, old os.FileInfo) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".apikeys-*.tmp")
 	if err != nil {
 		return err
 	}
 	name := tmp.Name()
 	defer func() { _ = os.Remove(name) }() // already gone after a successful rename
-	if err := tmp.Chmod(0o600); err != nil {
+	mode := os.FileMode(0o600)
+	if old != nil && chownLike(tmp, old) == nil {
+		mode = old.Mode().Perm()
+	}
+	if err := tmp.Chmod(mode); err != nil {
 		_ = tmp.Close()
 		return err
 	}

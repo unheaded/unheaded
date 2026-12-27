@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
 // ---------------------------------------------------------------------------
@@ -90,6 +93,31 @@ func TestLoadServiceAuthConfig_AuthEnabledFalseExplicit(t *testing.T) {
 // ---------------------------------------------------------------------------
 // setup.go — SetupMiddleware
 // ---------------------------------------------------------------------------
+
+// Only "true" turns auth on. A value that is neither word leaves it off, and
+// an operator who wrote "True" or "1" takes the service as protected: say so.
+func TestLoadServiceAuthConfig_WarnsOfAValueThatIsNeitherWord(t *testing.T) {
+	old := log.Logger
+	t.Cleanup(func() { log.Logger = old })
+	for _, tc := range []struct {
+		value string
+		warns bool
+	}{
+		{"", false}, {"true", false}, {"false", false},
+		{"True", true}, {"1", true}, {"yes", true}, {" true", true},
+	} {
+		var out bytes.Buffer
+		log.Logger = zerolog.New(&out)
+		t.Setenv("AUTH_ENABLED", tc.value)
+		cfg := LoadServiceAuthConfig("test-service")
+		if want := tc.value == "true"; cfg.Enabled != want {
+			t.Errorf("AUTH_ENABLED=%q: enabled %v, want %v", tc.value, cfg.Enabled, want)
+		}
+		if warned := strings.Contains(out.String(), "AUTH_ENABLED"); warned != tc.warns {
+			t.Errorf("AUTH_ENABLED=%q: warned %v, want %v (%s)", tc.value, warned, tc.warns, out.String())
+		}
+	}
+}
 
 func TestSetupMiddleware_Disabled(t *testing.T) {
 	cfg := ServiceAuthConfig{Enabled: false}

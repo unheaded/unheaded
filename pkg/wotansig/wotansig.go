@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"unheaded/pkg/crypto/mlsig"
@@ -54,6 +55,8 @@ var (
 	ErrUntrustedKey     = errors.New("signing: public key is not a trusted signing key")
 	// ErrNoSigner refuses to sign without a key.
 	ErrNoSigner = errors.New("signing: no signing key")
+	// ErrNUL refuses to sign a topic or sender that holds a NUL.
+	ErrNUL = errors.New("signing: NUL in the topic or sender")
 )
 
 // Signed is a topic message's signature and what a verifier needs with it.
@@ -79,6 +82,12 @@ func Canonicalize(topic, senderID string, signedAtMs int64, payload []byte) []by
 	_ = binary.Write(h, binary.BigEndian, signedAtMs) // a hash.Hash write never fails
 	h.Write(payload)
 	return h.Sum(nil)
+}
+
+// holdsNUL reports whether a field could move the canonical form's NUL
+// separators: such a tuple may share its digest with another.
+func holdsNUL(topic, senderID string) bool {
+	return strings.ContainsRune(topic, 0) || strings.ContainsRune(senderID, 0)
 }
 
 // TopicSigner signs Wotan topic messages with one ML-DSA key. It is safe
@@ -115,6 +124,9 @@ func (ts *TopicSigner) Sign(topic, senderID string, payload []byte) (Signed, err
 func (ts *TopicSigner) SignAt(topic, senderID string, payload []byte, at time.Time) (Signed, error) {
 	if ts == nil || ts.priv == nil {
 		return Signed{}, ErrNoSigner
+	}
+	if holdsNUL(topic, senderID) {
+		return Signed{}, ErrNUL
 	}
 	ms := at.UnixMilli()
 	sig, err := mlsig.Sign(ts.priv, mlsig.PurposeTopic, Canonicalize(topic, senderID, ms, payload), sigContext)
@@ -162,6 +174,9 @@ func VerifySignature(topic, senderID string, payload []byte, sg Signed) error {
 }
 
 func verifySignatureAt(topic, senderID string, payload []byte, sg Signed, policy *cryptopolicy.Policy, now time.Time) error {
+	if holdsNUL(topic, senderID) {
+		return ErrInvalidSignature
+	}
 	err := mlsig.VerifyPacked(sg.Algorithm, sg.PublicKey, mlsig.PurposeTopic, Canonicalize(topic, senderID, sg.SignedAtUnixMs, payload), sigContext, sg.Signature, policy, now)
 	switch {
 	case err == nil:

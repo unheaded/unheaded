@@ -157,6 +157,18 @@ func (s *Server) JoinRoom(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
+// roomPermitted holds the room routes to topics.permissions (FND-043), as the
+// topic routes are: a topic's room is its name, and an approved member of one
+// room may name any other here. It answers a refusal itself.
+func (s *Server) roomPermitted(w http.ResponseWriter, r *http.Request, action, room string) bool {
+	ok, reason := s.TopicConfig.Permit(auth.IdentityFromContext(r.Context()), action, room)
+	if !ok {
+		log.Warn().Str("room", room).Str("caller", callerName(r)).Str("action", action).Str("reason", reason).Msg("room_access_not_permitted")
+		writeCodedError(w, http.StatusForbidden, wotanerr.TopicAccessDenied, "this identity may not "+action+" there")
+	}
+	return ok
+}
+
 // SendMessage handles sending a message to a room
 func (s *Server) SendMessage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -192,6 +204,10 @@ func (s *Server) SendMessage(w http.ResponseWriter, r *http.Request) {
 	// which only take signed messages over gRPC.
 	if s.TopicConfig.RequiresSignature(req.RoomID) {
 		writeCodedError(w, http.StatusForbidden, wotanerr.SignatureRequired, "signed topics (config.*, drift.*) are published over gRPC with an ML-DSA signature")
+		return
+	}
+
+	if !s.roomPermitted(w, r, PermitPublish, req.RoomID) {
 		return
 	}
 
@@ -259,6 +275,10 @@ func (s *Server) DeleteMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.roomPermitted(w, r, PermitPublish, req.RoomID) {
+		return
+	}
+
 	// Get room
 	rm, err := s.RoomManager.Get(req.RoomID)
 	if err != nil {
@@ -322,6 +342,10 @@ func (s *Server) GetMessages(w http.ResponseWriter, r *http.Request) {
 	// auth on, a caller acts only through its own members.
 	if !s.memberIsCaller(r, memberID) {
 		writeError(w, http.StatusForbidden, "member belongs to another identity")
+		return
+	}
+
+	if !s.roomPermitted(w, r, PermitSubscribe, roomID) {
 		return
 	}
 

@@ -190,6 +190,7 @@ func TestRBACMiddleware_PublicPolicyBoundaries(t *testing.T) {
 		"/health/../api/v1/admin",
 		"/health/%2e%2e/api/v1/admin",
 		"/api/v1/admin/../../../health",
+		"/health/../health",
 	} {
 		if code := serve(target, nil); code != http.StatusUnauthorized {
 			t.Errorf("anonymous GET %s = %d, want 401", target, code)
@@ -210,63 +211,54 @@ func TestRBACMiddleware_PublicPolicyBoundaries(t *testing.T) {
 	}
 }
 
-func TestRequireRole(t *testing.T) {
-	mw := RequireRole(RoleAdmin, RoleOperator)
-	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	// No identity → 401.
-	req := httptest.NewRequest("GET", "/", nil)
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-	if rr.Code != http.StatusUnauthorized {
-		t.Errorf("no identity: expected 401, got %d", rr.Code)
+// The mux matches the escaped path, segment by segment, and for CONNECT the
+// path as sent: "%2F..%2F" inside one segment stays in it. A path the mux
+// hands to the admin subtree needs admin, whatever it cleans to.
+func TestRBACMiddleware_JudgesThePathTheMuxServes(t *testing.T) {
+	var served string
+	mux := http.NewServeMux()
+	for _, pattern := range []string{"/api/v1/admin/", "/api/v1/", "/api/v1/deploy/{id}"} {
+		mux.HandleFunc(pattern, func(http.ResponseWriter, *http.Request) { served = pattern })
 	}
-
-	// Wrong role → 403.
-	req = httptest.NewRequest("GET", "/", nil)
-	ctx := context.WithValue(req.Context(), identityKey, &Identity{
-		Subject: "guest",
-		Roles:   []string{RoleGuest},
-	})
-	req = req.WithContext(ctx)
-	rr = httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-	if rr.Code != http.StatusForbidden {
-		t.Errorf("guest role: expected 403, got %d", rr.Code)
+	handler := RBACMiddleware(DefaultServicePolicies("test"))(mux)
+	do := func(method, target, role string) (int, string) {
+		served = ""
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Method = method
+		req = req.WithContext(context.WithValue(req.Context(), identityKey, &Identity{Subject: "x", Roles: []string{role}}))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr.Code, served
 	}
-
-	// Correct role → 200.
-	req = httptest.NewRequest("GET", "/", nil)
-	ctx = context.WithValue(req.Context(), identityKey, &Identity{
-		Subject: "operator",
-		Roles:   []string{RoleOperator},
-	})
-	req = req.WithContext(ctx)
-	rr = httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Errorf("operator role: expected 200, got %d", rr.Code)
+	for _, tc := range []struct{ method, target, role, allowed string }{
+		{http.MethodPost, "/api/v1/admin/x%2F..%2F..%2Ffoo", RoleService, RoleAdmin},
+		{http.MethodGet, "/api/v1/admin/x%2F..%2F..%2Ffoo", RoleViewer, RoleAdmin},
+		{http.MethodConnect, "/api/v1/admin/../foo", RoleService, RoleAdmin},
+		{http.MethodPost, "/api/v1/deploy/x%2F..%2F..%2Ffoo", RoleService, RoleOperator},
+		// And the other way: what it cleans to is still judged.
+		{http.MethodPost, "/api/v1/x%2F..%2Fadmin%2Fusers", RoleService, RoleAdmin},
+	} {
+		if code, by := do(tc.method, tc.target, tc.role); code != http.StatusForbidden || by != "" {
+			t.Errorf("%s %s as %s = %d, served by %q; want 403", tc.method, tc.target, tc.role, code, by)
+		}
+		if code, by := do(tc.method, tc.target, tc.allowed); code != http.StatusOK || by == "" {
+			t.Errorf("%s %s as %s = %d, served by %q; want it served", tc.method, tc.target, tc.allowed, code, by)
+		}
 	}
 }
 
-func TestRoleRegistry(t *testing.T) {
-	reg := NewRoleRegistry()
-
-	roles := reg.List()
-	if len(roles) != 5 {
-		t.Errorf("expected 5 default roles, got %d", len(roles))
-	}
-
-	def, ok := reg.Get(RoleAdmin)
-	if !ok || def.Name != RoleAdmin {
-		t.Errorf("admin role not found")
-	}
-
-	reg.Register(RoleDefinition{Name: "custom", Description: "custom role"})
-	if _, ok := reg.Get("custom"); !ok {
-		t.Error("custom role not registered")
+// Without a default policy an unmatched path is open: one that only cleans to
+// an open path, and is served as sent by the admin subtree, is not.
+func TestRBACMiddleware_NoDefaultPolicyStillJudgesThePathAsSent(t *testing.T) {
+	handler := RBACMiddleware(RBACConfig{Policies: []EndpointPolicy{
+		{PathPrefix: "/admin", RequiredRoles: []string{RoleAdmin}},
+	}})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for target, want := range map[string]int{"/open": http.StatusOK, "/admin/x%2F..%2F..%2Fopen": http.StatusUnauthorized} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, target, nil))
+		if rr.Code != want {
+			t.Errorf("anonymous GET %s = %d, want %d", target, rr.Code, want)
+		}
 	}
 }
 

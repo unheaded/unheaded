@@ -336,9 +336,9 @@ func (c *Champion) dispatchUnderlying(ctx context.Context, tc ToolCall) (any, er
 		if err != nil {
 			return nil, err
 		}
-		dryRun := false
-		if v, ok := tc.Args["dry_run"].(bool); ok {
-			dryRun = v
+		dryRun, err := dryRunArg(tc.Args)
+		if err != nil {
+			return nil, err
 		}
 		return c.RunbookExecute(ctx, name, dryRun)
 	case "memory_write":

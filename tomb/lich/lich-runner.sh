@@ -12,7 +12,9 @@
 #   ./lich-runner.sh --time 300s        # Run all harnesses (5 min each)
 #   ./lich-runner.sh --harness 001      # Run specific harness
 #   ./lich-runner.sh --parallel 4       # Max parallel fuzzers
-#   ./lich-runner.sh --report-only      # Just generate report from existing results
+#   ./lich-runner.sh --report-only --output DIR   # Just the report, from the results in DIR
+#
+# Exit: 0 every target ran clean, 1 one failed or none ran, 2 usage.
 
 set -euo pipefail
 
@@ -27,8 +29,6 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 FUZZ_TIME="${FUZZ_TIME:-60s}"
 MAX_PARALLEL="${MAX_PARALLEL:-2}"
 OUTPUT_DIR="${SCRIPT_DIR}/results/$(date +%Y%m%d_%H%M%S)"
-LOG_DIR="${OUTPUT_DIR}/logs"
-CRASH_DIR="${OUTPUT_DIR}/crashes"
 SPECIFIC_HARNESS=""
 REPORT_ONLY=false
 
@@ -93,10 +93,17 @@ while [[ $# -gt 0 ]]; do
             ;;
         *)
             echo "Unknown option: $1"
-            exit 1
+            exit 2
             ;;
     esac
 done
+
+if [[ "${REPORT_ONLY}" == "true" && ! -d "${OUTPUT_DIR}/logs" ]]; then
+    echo "--report-only needs --output DIR with an earlier run in it" >&2
+    exit 2
+fi
+LOG_DIR="${OUTPUT_DIR}/logs"
+CRASH_DIR="${OUTPUT_DIR}/crashes"
 
 # ============================================================================
 # Harness Registry
@@ -202,11 +209,15 @@ run_fuzz_harness() {
     cd "${REPO_ROOT}"
 
     local exit_code=0
-    go test -fuzz="${fuzz_func}" \
+    go test -fuzz="^${fuzz_func}\$" \
         -fuzztime="${FUZZ_TIME}" \
         -count=1 \
         ./tomb/lich/harnesses/ \
         > "${log_file}" 2>&1 || exit_code=$?
+    # go test passes, and says nothing, when the pattern names no target.
+    if [[ ${exit_code} -eq 0 ]] && ! grep -q "^fuzz: elapsed" "${log_file}"; then
+        exit_code=3
+    fi
 
     local end_time
     end_time=$(date +%s)
@@ -215,7 +226,7 @@ run_fuzz_harness() {
     if [[ ${exit_code} -eq 0 ]]; then
         log_success "LICH-${lich_id}: ${fuzz_func} completed (${duration}s) -- no crashes"
     else
-        log_error "LICH-${lich_id}: ${fuzz_func} FOUND CRASH (${duration}s) -- see ${log_file}"
+        log_error "LICH-${lich_id}: ${fuzz_func} FAILED (${duration}s) -- see ${log_file}"
 
         # Copy crash files to crash directory
         local testdata_dir="${REPO_ROOT}/tomb/lich/harnesses/testdata/fuzz/${fuzz_func}"
@@ -242,6 +253,11 @@ run_all_harnesses() {
 
         total=$((total + 1))
     done
+
+    if [[ ${total} -eq 0 ]]; then
+        log_error "No harness LICH-${SPECIFIC_HARNESS}"
+        exit 2
+    fi
 
     log_info "Running ${total} fuzz targets with --parallel=${MAX_PARALLEL} --time=${FUZZ_TIME}"
     echo ""
@@ -273,6 +289,8 @@ generate_report() {
 
     log_info "Generating report: ${report_file}"
 
+    RAN=0
+    FAILED=0
     {
         echo "================================================================="
         echo "  LICH Adversary Framework — Fuzzing Campaign Report"
@@ -320,6 +338,8 @@ generate_report() {
         echo ""
         echo "-----------------------------------------------------------------"
         echo "  Totals: ${pass} passed, ${fail} failed, ${skip} skipped"
+        RAN=$((pass + fail))
+        FAILED=${fail}
         echo "-----------------------------------------------------------------"
 
         # List crash files if any
@@ -340,9 +360,7 @@ generate_report() {
         echo "-----------------------------------------------------------------"
         echo ""
         if [[ -d "${LOG_DIR}" ]]; then
-            ls -la "${LOG_DIR}"/*.log 2>/dev/null | while read -r line; do
-                echo "  ${line}"
-            done
+            find "${LOG_DIR}" -maxdepth 1 -name '*.log' | sort | sed 's/^/  /'
         fi
 
         echo ""
@@ -358,6 +376,17 @@ generate_report() {
 # Main
 # ============================================================================
 
+verdict() {
+    if [[ ${RAN} -eq 0 ]]; then
+        log_error "No fuzz target ran"
+        exit 1
+    fi
+    if [[ ${FAILED} -gt 0 ]]; then
+        log_error "${FAILED} of ${RAN} fuzz targets failed"
+        exit 1
+    fi
+}
+
 main() {
     echo ""
     echo "  +-----------------------------------------+"
@@ -367,12 +396,9 @@ main() {
     echo ""
 
     if [[ "${REPORT_ONLY}" == "true" ]]; then
-        if [[ -z "${OUTPUT_DIR}" ]]; then
-            log_error "No output directory specified for --report-only"
-            exit 1
-        fi
         generate_report
-        exit 0
+        verdict
+        return
     fi
 
     verify_go
@@ -383,6 +409,7 @@ main() {
 
     echo ""
     log_info "Campaign complete. Results: ${OUTPUT_DIR}"
+    verdict
 }
 
 main "$@"

@@ -152,12 +152,18 @@ func newServer(cfgPath, projectRoot, emittedBy string, logger *slog.Logger) (*se
 	})
 
 	// Confinement: the unprivileged netns sandbox (LXD is an [ESCALATE], not
-	// used). The results tree is the only writable path; everything else is
-	// read-only inside the sandbox. If confinement is unavailable, run_harness
+	// used). The results tree is the only writable path; the repository and the
+	// Go toolchain are read-only, the rest of the homes is hidden. If confinement is unavailable, run_harness
 	// fails closed — the server still serves the read-only tools.
 	sem := lichtools.NewSemaphore(cfg.MaxLiveSandboxes)
 	var sandbox lichtools.Sandbox
-	if sb, serr := lichtools.NewNetnsSandbox(cfg.MemFitSafety, cfg.ResultsDirAbs()); serr != nil {
+	readOnly := []string{cfg.ProjectRoot}
+	if goDirs, gerr := lichtools.GoDirs(context.Background(), cfg.ProjectRoot); gerr != nil {
+		logger.Warn("no Go toolchain found; harnesses will not build", "err", gerr)
+	} else {
+		readOnly = append(readOnly, goDirs...)
+	}
+	if sb, serr := lichtools.NewNetnsSandbox(cfg.MemFitSafety, readOnly, cfg.ResultsDirAbs()); serr != nil {
 		logger.Warn("confinement unavailable; run_harness will fail closed", "err", serr)
 	} else {
 		sandbox = sb

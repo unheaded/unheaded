@@ -5,13 +5,13 @@
 # Vendor xv6-riscv from MIT-PDOS upstream into crates/xv6-mbc/upstream/.
 #
 # License compatibility: xv6-riscv is MIT (kingdom is GPL-3.0; MIT is GPL-compat).
-# After vendoring, add an entry to /home/govan/tmp/unheaded/THIRD_PARTY.md
+# After vendoring, add an entry to THIRD_PARTY.md
 # per ADR-052 source-of-truth policy.
 #
 # Usage:
 #   bash crates/xv6-mbc/scripts/vendor-xv6.sh
 #
-# Idempotent: safe to re-run; updates the pinned commit if upstream advances.
+# For an empty upstream/ only: it refuses to touch one that is there.
 
 set -euo pipefail
 
@@ -24,19 +24,14 @@ UPSTREAM_URL="https://github.com/mit-pdos/xv6-riscv.git"
 
 echo "vendor-xv6.sh: vendoring ${UPSTREAM_URL} into ${UPSTREAM_DIR}"
 
-if [ -d "${UPSTREAM_DIR}/.git" ]; then
-    echo "  upstream/ already exists; fetching latest..."
-    cd "${UPSTREAM_DIR}"
-    git fetch origin
-    git checkout "${PINNED_COMMIT}"
-    git reset --hard "origin/${PINNED_COMMIT}"
-else
-    echo "  fresh clone of ${UPSTREAM_URL}..."
-    rm -rf "${UPSTREAM_DIR}"
-    git clone "${UPSTREAM_URL}" "${UPSTREAM_DIR}"
-    cd "${UPSTREAM_DIR}"
-    git checkout "${PINNED_COMMIT}"
+# upstream/ holds our own changes since 2026-05; a fresh clone over it loses them.
+if [ -e "${UPSTREAM_DIR}" ]; then
+    echo "vendor-xv6.sh: ${UPSTREAM_DIR} exists and carries local changes; move it away first" >&2
+    exit 1
 fi
+git clone "${UPSTREAM_URL}" "${UPSTREAM_DIR}"
+cd "${UPSTREAM_DIR}"
+git checkout "${PINNED_COMMIT}"
 
 # Capture the actual commit hash for THIRD_PARTY.md attestation.
 COMMIT_HASH=$(git rev-parse HEAD)

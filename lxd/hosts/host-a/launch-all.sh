@@ -49,7 +49,7 @@ launch_container() {
     log_info "Launching ${container_name}..."
     
     # Check if already exists
-    if lxc list "${container_name}" 2>/dev/null | grep -q "${container_name}"; then
+    if lxc info "${container_name}" &>/dev/null; then
         log_warn "${container_name} already exists, skipping"
         LAUNCHED_OK+=("${svc_name}")
         return 0
@@ -74,25 +74,25 @@ launch_container() {
     cmd="${cmd} --config environment.LOG_LEVEL=info"
     
     # Execute launch command
-    if eval "${cmd}" 2>/dev/null; then
+    if eval "${cmd}"; then
         log_success "Container ${container_name} launched"
         
         # Wait for cloud-init to complete
         log_info "Waiting for ${container_name} to be ready..."
         sleep 3
-        if timeout 60 lxc exec "${container_name}" -- cloud-init status --wait 2>/dev/null || true; then
+        if timeout 60 lxc exec "${container_name}" -- cloud-init status --wait; then
             log_success "${container_name} is ready"
             LAUNCHED_OK+=("${svc_name}")
             return 0
         else
-            log_warn "${container_name} cloud-init timeout, continuing..."
+            log_warn "${container_name} cloud-init failed or timed out, continuing..."
             LAUNCHED_OK+=("${svc_name}")
             return 0
         fi
     else
         log_error "Failed to launch ${container_name}"
         LAUNCHED_FAIL+=("${svc_name}")
-        return 1
+        return 0    # counted; the next ones are still tried
     fi
 }
 
@@ -106,6 +106,7 @@ push_and_start_service() {
     # Check if binary exists on host
     if [[ ! -f "/opt/unheaded/bin/${svc_name}" ]]; then
         log_warn "Binary not found at /opt/unheaded/bin/${svc_name}, skipping push"
+        LAUNCHED_FAIL+=("${svc_name}: no binary")
         return 0
     fi
     
@@ -116,13 +117,15 @@ push_and_start_service() {
         
         # Start service
         log_info "Starting ${svc_name} service..."
-        if lxc exec "${container_name}" -- systemctl start "unheaded-${svc_name}" 2>/dev/null || true; then
+        if lxc exec "${container_name}" -- systemctl start "unheaded-${svc_name}"; then
             log_success "${svc_name} service started"
         else
             log_warn "Could not start service (systemd may not be configured yet)"
+            LAUNCHED_FAIL+=("${svc_name}: service not started")
         fi
     else
         log_warn "Failed to push binary for ${svc_name}"
+        LAUNCHED_FAIL+=("${svc_name}: binary not pushed")
     fi
 }
 

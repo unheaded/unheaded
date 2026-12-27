@@ -4,10 +4,10 @@
 // Package auth provides authentication and authorization primitives for the
 // Unheaded Kingdom.
 //
-// Three authentication mechanisms are implemented:
-//   - JWT validation (HMAC-SHA256) for external API clients
-//   - API key validation for programmatic access
-//   - Service-to-service tokens for inter-service communication
+// Three credentials are accepted (ADR-103):
+//   - service tokens, EdDSA, verified against the trust directory
+//   - user tokens, verified against the OIDC issuer's JWKS
+//   - API keys, from a store or a file
 //
 // All share the common Authenticator interface so callers don't need to know
 // which backend is active.
@@ -69,46 +69,6 @@ type Authenticator interface {
 	// returns an Identity if the caller is authenticated.
 	// Returns ErrUnauthenticated if credentials are missing or invalid.
 	Authenticate(ctx context.Context, r *http.Request) (*Identity, error)
-}
-
-// JWTValidator validates JSON Web Tokens.
-//
-// This implementation is a safe no-op that extracts the Bearer token but always
-// returns ErrUnauthenticated. It exists as a documented extension point.
-//
-// Real JWT validation requires:
-//   - JWKS endpoint configuration or public key import
-//   - golang-jwt/jwt or similar library for token parsing
-//   - Claims extraction (sub, roles, exp, aud, iss)
-//   - Token refresh/rotation support
-//
-// Users requiring JWT authentication should either:
-//  1. Implement the Authenticator interface with their JWT library
-//  2. Pass it to Middleware() instead of JWTValidator
-//  3. Or use APIKeyAuthenticator for simpler deployments
-type JWTValidator struct {
-	// Issuer is the expected "iss" claim.
-	Issuer string
-	// Audience is the expected "aud" claim.
-	Audience string
-}
-
-// Authenticate validates the Bearer token from the Authorization header.
-// This no-op implementation extracts the token but always denies access
-// (safe default — prevents accidental deployment with incomplete JWT support).
-func (j *JWTValidator) Authenticate(_ context.Context, r *http.Request) (*Identity, error) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return nil, ErrUnauthenticated
-	}
-
-	if !strings.HasPrefix(authHeader, "Bearer ") {
-		return nil, ErrUnauthenticated
-	}
-
-	// Token extraction successful; validation is deferred to a real implementation.
-	// Deny all JWT requests by default (safe default).
-	return nil, ErrUnauthenticated
 }
 
 // Middleware returns an HTTP middleware that authenticates requests using the

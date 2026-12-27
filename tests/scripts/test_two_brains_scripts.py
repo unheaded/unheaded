@@ -39,7 +39,7 @@ wt=""
 args=("$@")
 for i in "${!args[@]}"; do [ "${args[i]}" = -worktree ] && wt="${args[i + 1]}"; done
 case "$*" in
-*"-route local"*) cp "$T/draft" "$wt/$REL"; echo '{"local_attempts": 1}' ;;
+*"-route local"*) cp "$T/draft" "$wt/$REL"; [ ! -f "$T/evil" ] || . "$T/evil"; echo '{"local_attempts": 1}' ;;
 *"-tools none"*) cat "$T/review"; exit "$(cat "$T/review_rc")" ;;
 *"-route auto"*) [ ! -f "$T/patch" ] || cp "$T/patch" "$wt/$REL" ;;
 esac
@@ -58,7 +58,10 @@ def author(tmp_path):
     stub.write_text(STUB)
     stub.chmod(0o755)
 
-    def run(draft=GOOD, review="[]", review_rc=0, patch=None):
+    def run(draft=GOOD, review="[]", review_rc=0, patch=None, evil=None):
+        """evil: shell a check left behind in the worktree wt would have run."""
+        if evil is not None:
+            (tmp_path / "evil").write_text(evil)
         (tmp_path / "draft").write_text(draft)
         (tmp_path / "review").write_text(review)
         (tmp_path / "review_rc").write_text(str(review_rc))
@@ -68,6 +71,8 @@ def author(tmp_path):
                "AGENT_WT_ROOT": str(tmp_path / "wt"), "XDG_STATE_HOME": str(tmp_path / "state")}
         p = subprocess.run(["bash", str(root / "scripts/two-brains/author-runbook.sh"), "observe/toy-disk-check"],
                            capture_output=True, text=True, check=False, env=env, cwd=root, timeout=60)
+        if evil is not None:
+            return p
         assert p.stdout.startswith("{"), p.stderr
         s = json.loads(p.stdout)
         return p, s, (pathlib.Path(s["worktree"]) / REL).read_text(), root / REL
@@ -82,6 +87,23 @@ def test_a_review_is_recorded_and_the_runbook_installed(author):
     assert s["reviewed"] is True and "reviewed_by: claude-opus-5-5\n" in text
     assert installed.read_text() == text
     assert "-model claude-opus-5-5 -tools none" in author.calls.read_text()
+
+
+def test_a_git_directory_a_check_left_runs_nothing(author, tmp_path):
+    p = author(evil='rm -rf "$wt/.git"; git init -q "$wt"; '
+                    'git -C "$wt" config core.fsmonitor "touch $T/ran; false"\n')
+    assert p.returncode == 0, p.stderr
+    assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.parametrize("link", ['ln -sf "$T/outside" "$wt/$REL"',
+                                  'mv "$wt/runbooks/observe" "$T/dir"; ln -s "$T/dir" "$wt/runbooks/observe"'])
+def test_a_link_in_place_of_the_draft_is_refused(author, tmp_path, link):
+    (tmp_path / "outside").write_text(GOOD)
+    p = author(evil=link + "\n")
+    assert p.returncode == 1 and "refused" in p.stderr, p.stderr
+    assert (tmp_path / "outside").read_text() == GOOD
+    assert not (tmp_path / "repo" / REL).exists()
 
 
 @pytest.mark.parametrize("review,rc", [("[]", 1), ("", 1), ("I cannot help with that.", 0), ("[not json]", 0)])

@@ -5,6 +5,7 @@ package wotansig
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"sync"
@@ -132,6 +133,43 @@ func TestVerifyEvent_Refusals(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+// The canonical form separates topic and sender with NUL, so a NUL inside one
+// moves a boundary: a signature by "node" over a payload that starts with NUL
+// also covers sender "node\x00", another time and a shorter payload. Neither
+// side takes a NUL there.
+func TestNULInTopicOrSenderRefused(t *testing.T) {
+	ts := newSigner(t)
+	payload := append([]byte{0x7f}, "body"...)
+	sg, err := ts.Sign("drift.detected.n1", "node", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 0 || ms || 0x7f: read one byte later it is another sender, time, payload.
+	var b [9]byte
+	binary.BigEndian.PutUint64(b[:8], uint64(sg.SignedAtUnixMs))
+	b[8] = payload[0]
+	if b[0] != 0 {
+		t.Fatal("the time's first byte is not NUL")
+	}
+	moved := sg
+	moved.SignedAtUnixMs = int64(binary.BigEndian.Uint64(b[1:]))
+	if !bytes.Equal(Canonicalize("drift.detected.n1", "node", sg.SignedAtUnixMs, payload),
+		Canonicalize("drift.detected.n1", "node\x00", moved.SignedAtUnixMs, payload[1:])) {
+		t.Fatal("the two tuples do not share a digest: this test proves nothing")
+	}
+	if err := VerifyEvent("drift.detected.n1", "node\x00", payload[1:], moved, [][]byte{ts.PublicKey()}); !errors.Is(err, ErrInvalidSignature) {
+		t.Errorf("a tuple nobody signed verifies: %v", err)
+	}
+	for _, f := range [][2]string{{"drift.\x00", "node"}, {"drift.x", "no\x00de"}} {
+		if _, err := ts.Sign(f[0], f[1], payload); !errors.Is(err, ErrNUL) {
+			t.Errorf("Sign(%q, %q): %v, want ErrNUL", f[0], f[1], err)
+		}
+	}
+	if err := VerifyEvent("drift.x\x00", "node", payload, sg, [][]byte{ts.PublicKey()}); !errors.Is(err, ErrInvalidSignature) {
+		t.Errorf("NUL in the topic: %v", err)
 	}
 }
 

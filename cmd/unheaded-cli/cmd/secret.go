@@ -200,10 +200,10 @@ func newSecretSetCommand() *Command {
 
 			// Parse key-value pairs
 			data := make(map[string][]byte)
-			for _, kv := range keyValues {
+			for i, kv := range keyValues {
 				parts := strings.SplitN(kv, "=", 2)
 				if len(parts) != 2 {
-					return fmt.Errorf("invalid key=value pair: %s", kv)
+					return fmt.Errorf("argument %d is not a key=value pair", i+2) // not its text: it may be the secret
 				}
 				data[parts[0]] = []byte(parts[1])
 			}
@@ -432,6 +432,10 @@ func newSecretGenerateCommand() *Command {
 				return fmt.Errorf("secret path required")
 			}
 			path := args[0]
+
+			if length < 1 {
+				return fmt.Errorf("--length must be at least 1")
+			}
 
 			// Generate random value
 			value, err := secrets.GenerateRandomString(length)

@@ -75,13 +75,13 @@ grep -qx "ZHEN_DB_PASSWORD=$secret" "$tmp/zhen-app.env" || fail "quotes were not
 grep -qx 'ZHEN_ALLOWED_HOSTS=' "$tmp/zhen-app.env" || fail "no --allowed-hosts should write an empty list"
 
 # ── it refuses, loudly, and writes nothing ───────────────────────────────
-refused() {  # refused WHY EXPECTED-RC ARGS...
-    local why="$1" want_rc="$2" rc=0
-    shift 2
+refused() {  # refused WHY EXPECTED-RC REASON-IT-GIVES ARGS...
+    local why="$1" want_rc="$2" reason="$3" rc=0
+    shift 3
     rm -f "$tmp/zhen-app.env"
     run "$@" >"$tmp/stdout" 2>"$tmp/stderr" || rc=$?
     [ "$rc" -eq "$want_rc" ] || fail "$why: exit $rc, want $want_rc"
-    [ -s "$tmp/stderr" ] || fail "$why: refused without saying why"
+    grep -qF -- "$reason" "$tmp/stderr" || fail "$why: refused for another reason: $(cat "$tmp/stderr")"
     [ ! -e "$tmp/zhen-app.env" ] || fail "$why: a file was written"
     if grep -qF "$secret" "$tmp/stdout" "$tmp/stderr"; then fail "$why: the password was printed"; fi
     left="$(find "$tmp" -name 'zhen-app.env.*' | wc -l)"
@@ -89,20 +89,20 @@ refused() {  # refused WHY EXPECTED-RC ARGS...
 }
 
 echo 'APP_ZHEN_PASSWORD=' >"$tmp/compose.env"
-refused "empty password" 1 --db-host 127.0.0.1:5432
+refused "empty password" 1 "missing or empty" --db-host 127.0.0.1:5432
 echo 'WELL_PORT=5432' >"$tmp/compose.env"
-refused "no password key" 1 --db-host 127.0.0.1:5432
+refused "no password key" 1 "missing or empty" --db-host 127.0.0.1:5432
 printf 'APP_ZHEN_PASSWORD=%s with space\n' "$secret" >"$tmp/compose.env"
-refused "a password with a space" 1 --db-host 127.0.0.1:5432
+refused "a password with a space" 1 "would alter" --db-host 127.0.0.1:5432
 printf 'APP_ZHEN_PASSWORD=%s\\\\x\n' "$secret" >"$tmp/compose.env"
-refused "a password with a backslash" 1 --db-host 127.0.0.1:5432
+refused "a password with a backslash" 1 "would alter" --db-host 127.0.0.1:5432
 rm -f "$tmp/compose.env"
-refused "no compose.env" 1 --db-host 127.0.0.1:5432
+refused "no compose.env" 1 "cannot read" --db-host 127.0.0.1:5432
 echo "APP_ZHEN_PASSWORD=$secret" >"$tmp/compose.env"
-refused "no --db-host" 2
-refused "a port that is not a number" 2 --db-host 127.0.0.1:well
-refused "a host with a shell character" 2 --db-host 'a;b:5432'
-refused "an allowed host with a space" 2 --db-host 127.0.0.1:5432 --allowed-hosts 'a b'
+refused "no --db-host" 2 "usage:"
+refused "a port that is not a number" 2 "numeric port" --db-host 127.0.0.1:well
+refused "a host with a shell character" 2 "not a name or an address" --db-host 'a;b:5432'
+refused "an allowed host with a space" 2 "comma list" --db-host 127.0.0.1:5432 --allowed-hosts 'a b'
 
 # Without the test flags it wants root, and says so before reading anything.
 if [ "$(id -u)" != 0 ]; then

@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -236,6 +238,22 @@ func registerIDs(t *testing.T, raw []byte) []string {
 	return ids
 }
 
+// The report's distribution names every severity, so the word CRITICAL is in
+// each one; what counts is the number beside it.
+func TestExtractSeverity_ReadsTheReportsCounts(t *testing.T) {
+	report := func(c, h, m, l, i int) string {
+		return fmt.Sprintf("Analyzing log files for findings...\n  Severity Distribution\n\n  CRITICAL: %d\n  HIGH:     %d\n  MEDIUM:   %d\n  LOW:      %d\n  INFO:     %d\n\n  Total findings: 0\n  RISK: UNKNOWN\n", c, h, m, l, i)
+	}
+	for want, out := range map[string]string{
+		"none": report(0, 0, 0, 0, 0), "INFO": report(0, 0, 0, 0, 3), "MEDIUM": report(0, 0, 10, 1, 0),
+		"HIGH": report(0, 1, 0, 0, 0), "CRITICAL": report(2, 0, 0, 0, 0),
+	} {
+		if got := extractSeverity(out); got != want {
+			t.Errorf("extractSeverity = %q, want %q:\n%s", got, want, out)
+		}
+	}
+}
+
 func TestExtractSeverityAndDedup(t *testing.T) {
 	out := "crash 1: MEDIUM\ncrash 2: CRITICAL panic nil deref\nsummary HIGH"
 	if got := extractSeverity(out); got != "CRITICAL" {
@@ -442,6 +460,9 @@ func TestCrashTriage_ReadsNoLinkedLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := triage(t, real)
+	if got := extractSeverity(out); got == "CRITICAL" {
+		t.Errorf("a log with a plain error is CRITICAL:\n%s", out)
+	}
 	if strings.Contains(out, "OUTSIDE-THE-TREE") {
 		t.Fatalf("a linked log reached the report:\n%s", out)
 	}
@@ -458,5 +479,165 @@ func TestCrashTriage_ReadsNoLinkedLog(t *testing.T) {
 	}
 	if out := triage(t, linkedDir); strings.Contains(out, "OUTSIDE-THE-TREE") {
 		t.Fatalf("a linked logs/ reached the report:\n%s", out)
+	}
+}
+
+// resultSandbox answers every Exec with res.
+type resultSandbox struct {
+	fakeSandbox
+	res ExecResult
+}
+
+func (r *resultSandbox) Exec(context.Context, *Handle, []string) (ExecResult, error) {
+	return r.res, nil
+}
+
+func fileFinding(t *testing.T, p *Provider, in map[string]string) zhentools.Result {
+	t.Helper()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.Call(context.Background(), ToolFileFinding, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func registerPath(root string) string {
+	return filepath.Join(root, "compliance", "findings", "register.yaml")
+}
+
+func TestTriage_UnfinishedIsNoVerdict(t *testing.T) {
+	for name, res := range map[string]ExecResult{
+		"failed":    {ExitCode: 1, Stdout: "Results directory not found"},
+		"timed out": {ExitCode: -1, TimedOut: true},
+	} {
+		p, _ := richProvider(t)
+		p.WithConfinement(&resultSandbox{res: res}, nil, nil)
+		got, err := p.Call(context.Background(), ToolTriage, json.RawMessage(`{"results_dir":"run1"}`))
+		if err != nil || !got.IsError || strings.Contains(got.Text, "severity=") {
+			t.Errorf("%s: a verdict from a triage that did not finish: %+v, %v", name, got, err)
+		}
+	}
+}
+
+func TestTriage_CountsAgainstTheSandboxLimit(t *testing.T) {
+	p, _ := richProvider(t)
+	sem := NewSemaphore(1)
+	p.WithConfinement(&resultSandbox{}, sem, nil)
+	release, err := sem.TryAcquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := p.Call(context.Background(), ToolTriage, json.RawMessage(`{"results_dir":"run1"}`)); !got.IsError {
+		t.Errorf("triage ran past max_live_sandboxes: %+v", got)
+	}
+	release()
+	if got, _ := p.Call(context.Background(), ToolTriage, json.RawMessage(`{"results_dir":"run1"}`)); got.IsError {
+		t.Errorf("triage refused with a free slot: %+v", got)
+	}
+}
+
+func TestReadCrash_SizeIsBounded(t *testing.T) {
+	p, root := richProvider(t)
+	big := filepath.Join(root, "tomb", "lich", "results", "run1", "crashes", "crash-big")
+	for size, wantErr := range map[int64]bool{maxCrashFileBytes: false, maxCrashFileBytes + 1: true, 1 << 40: true} {
+		if err := os.WriteFile(big, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(big, size); err != nil { // sparse: no disk is used
+			t.Skipf("no sparse file of %d bytes here: %v", size, err)
+		}
+		got, err := p.Call(context.Background(), ToolReadCrash, json.RawMessage(`{"results_dir":"run1","crash_id":"crash-big"}`))
+		if err != nil || got.IsError != wantErr {
+			t.Errorf("%d bytes: error %v, want %v (%v)", size, got.IsError, wantErr, err)
+		}
+		if !wantErr && !strings.Contains(got.Text, fmt.Sprintf("size: %d bytes", size)) {
+			t.Errorf("%d bytes: %.120s", size, got.Text)
+		}
+	}
+}
+
+// A key that another key starts with is a finding of its own.
+func TestFileFinding_ShortKeyIsNotADuplicate(t *testing.T) {
+	p, root := richProvider(t)
+	for i, key := range []string{"stack-10", "stack-1", "stack"} {
+		if got := fileFinding(t, p, map[string]string{"severity": "high", "summary": "crash", "dedup_key": key}); got.IsError || strings.Contains(got.Text, "duplicate") {
+			t.Errorf("finding %d (%s) was not filed: %s", i, key, got.Text)
+		}
+	}
+	raw, err := os.ReadFile(registerPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := registerIDs(t, raw); len(ids) != 4 {
+		t.Errorf("register holds %v", ids)
+	}
+}
+
+// YAML refuses these characters even in quotes; one of them in a summary made
+// the whole register unreadable.
+func TestFileFinding_ControlCharactersKeepTheRegisterReadable(t *testing.T) {
+	p, root := richProvider(t)
+	bad := "a\x00b\x1b[31mc\x7fd\u0085e\ufefff\ufffeg\uffffh\r\ni"
+	if got := fileFinding(t, p, map[string]string{"severity": "low", "summary": bad, "plan": bad, "class": bad, "host": bad, "harness_id": bad}); got.IsError {
+		t.Fatal(got.Text)
+	}
+	raw, err := os.ReadFile(registerPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRegisterStrictParses(t, raw)
+}
+
+func TestFileFinding_ConcurrentFilingsAreAllKept(t *testing.T) {
+	p, root := richProvider(t)
+	const n = 20
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			_, _ = p.Call(context.Background(), ToolFileFinding, json.RawMessage(fmt.Sprintf(`{"severity":"low","summary":"s%d"}`, i)))
+		})
+	}
+	wg.Wait()
+	raw, err := os.ReadFile(registerPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, id := range registerIDs(t, raw) {
+		seen[id] = true
+	}
+	if len(seen) != n+1 {
+		t.Errorf("%d different ids, want %d", len(seen), n+1)
+	}
+}
+
+// What could not be written beside the finding is said, not claimed.
+func TestFileFinding_SaysWhatWasNotWritten(t *testing.T) {
+	p, root := richProvider(t)
+	if err := os.Mkdir(filepath.Join(root, "compliance", "findings", ".needs-regen"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	got := fileFinding(t, p, map[string]string{"severity": "low", "summary": "s", "repro_hex": "not hex"})
+	if got.IsError || !strings.Contains(got.Text, "marker could NOT be written") || !strings.Contains(got.Text, "NO regression seed was written") {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// The run's own timeout (its length plus the build) is not cut to the
+// configured default.
+func TestLimits_CallersTimeoutWins(t *testing.T) {
+	l := Limits{WallSeconds: 60, WallTimeout: 300 * time.Second}
+	l.applyDefaults()
+	if l.WallTimeout != 300*time.Second {
+		t.Errorf("wall timeout %v, want 5m", l.WallTimeout)
+	}
+	l = Limits{WallSeconds: 90}
+	l.applyDefaults()
+	if l.WallTimeout != 90*time.Second {
+		t.Errorf("wall timeout %v, want the configured 90s", l.WallTimeout)
 	}
 }

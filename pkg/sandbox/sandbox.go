@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Stevie Bellis.
 
 // Package sandbox runs a check over model-written code in a transient
-// systemd user unit: no network, the home directory hidden, a private
-// /tmp, only the given directory (and caches) writable, memory, task and
+// systemd user unit: no network, the home directory and /run hidden, a
+// private /tmp, only the given directory (and caches) writable, memory, task and
 // time limits. No shell is involved: the argv is passed to systemd-run
 // as is. It needs a user systemd session (`systemd-run --user`); it does
 // not need root (S-TWO-BRAINS Steps 21, 137, 161-170).
@@ -29,8 +29,9 @@ import (
 // DefaultHidden are host paths a check never sees, on top of the hidden
 // home: the Kingdom's service config holds credentials, and on west some
 // of it is world-readable (S-TWO-BRAINS Step 169 finding). Missing paths
-// are ignored.
-var DefaultHidden = []string{"/etc/unheaded", "/var/lib/unheaded", "/srv/backups"}
+// are ignored. The last three hold the sockets of container managers whose
+// group is as good as root; everything under /run is hidden by Args.
+var DefaultHidden = []string{"/etc/unheaded", "/var/lib/unheaded", "/srv/backups", "/var/snap/lxd", "/var/lib/lxd", "/var/lib/incus"}
 
 // Defaults.
 const (
@@ -111,16 +112,23 @@ func Args(cfg Config, argv []string) ([]string, error) {
 	if tasks <= 0 {
 		tasks = DefaultTasksMax
 	}
+	rtSec := int64((rt + time.Second - 1) / time.Second) // rounded up: 0 is not a limit
 	args := []string{
 		"--user", "--wait", "--pipe", "--quiet", "--collect",
 		"-p", "PrivateNetwork=yes",
 		"-p", "ProtectHome=tmpfs",
 		"-p", "ProtectSystem=strict",
 		"-p", "PrivateTmp=yes",
+		// A unit keeps its user's groups, and a private network does not
+		// cover a socket that is a file: in the docker group, a check could
+		// open /run/docker.sock and be root on the host. An empty /run hides
+		// that one and every other daemon's; NixOS keeps its programs there.
+		"-p", "TemporaryFileSystem=/run:ro",
+		"-p", "BindReadOnlyPaths=-/run/current-system",
 		"-p", "NoNewPrivileges=yes",
 		"-p", "MemoryMax=" + mem,
 		"-p", "MemorySwapMax=0",
-		"-p", "RuntimeMaxSec=" + strconv.Itoa(int(rt.Seconds())),
+		"-p", "RuntimeMaxSec=" + strconv.FormatInt(rtSec, 10),
 		"-p", "TasksMax=" + strconv.Itoa(tasks),
 		"-p", "TimeoutStopSec=" + strconv.Itoa(int(stopGrace.Seconds())),
 		"-p", "BindPaths=" + cfg.Dir,
@@ -151,7 +159,7 @@ func Args(cfg Config, argv []string) ([]string, error) {
 	for _, kv := range cfg.Env {
 		k, _, ok := strings.Cut(kv, "=")
 		if !ok || !envKeyRE.MatchString(k) || strings.ContainsAny(kv, "\n\x00") {
-			return nil, fmt.Errorf("sandbox: env entry %q", kv)
+			return nil, fmt.Errorf("sandbox: env entry %q", k) // the name: the value may be anything
 		}
 		args = append(args, "--setenv="+kv)
 	}

@@ -66,8 +66,7 @@ fi
 # Initialize LXD with preseed
 log_info "Initializing LXD with preseed configuration..."
 if [[ -f "${SCRIPT_DIR}/preseed.yaml" ]]; then
-    lxd init --preseed < "${SCRIPT_DIR}/preseed.yaml" || log_warn "LXD preseed failed (may already be initialized)"
-    log_success "LXD initialization complete"
+    lxd init --preseed < "${SCRIPT_DIR}/preseed.yaml" || log_warn "LXD preseed failed (may already be initialized); checking what is there"
 else
     log_error "preseed.yaml not found at ${SCRIPT_DIR}/preseed.yaml"
     exit 1
@@ -75,15 +74,18 @@ fi
 
 # Verify network was created
 log_info "Verifying unheaded network..."
-if ! lxc network ls | grep -q "unheaded"; then
-    log_warn "Network 'unheaded' not found in preseed output, checking LXD state..."
+if ! lxc network show unheaded &>/dev/null; then
+    log_error "Network 'unheaded' does not exist"
+    exit 1
 fi
 
 # Verify storage pool was created
 log_info "Verifying unheaded-ssd storage pool..."
-if ! lxc storage ls | grep -q "unheaded-ssd"; then
-    log_warn "Storage pool 'unheaded-ssd' not found in preseed output, checking LXD state..."
+if ! lxc storage show unheaded-ssd &>/dev/null; then
+    log_error "Storage pool 'unheaded-ssd' does not exist"
+    exit 1
 fi
+log_success "LXD initialization complete"
 
 # Create host binary directory structure
 log_info "Creating host binary directory structure..."

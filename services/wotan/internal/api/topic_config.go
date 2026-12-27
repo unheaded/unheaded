@@ -92,6 +92,18 @@ func parseTopicConfig(data []byte) (*TopicConfig, error) {
 		return nil, err
 	}
 
+	// Absent means no per-identity limits; written with nothing under it would
+	// decode to the same nil and open every topic.
+	var written struct {
+		Topics map[string]yaml.Node `yaml:"topics"`
+	}
+	if err := yaml.Unmarshal(data, &written); err != nil {
+		return nil, fmt.Errorf("parse topic config: %w", err)
+	}
+	if _, ok := written.Topics["permissions"]; ok && cfg.Topics.Permissions == nil {
+		return nil, errors.New("topics.permissions is written but empty: list its services, or remove the key to leave topics unlimited")
+	}
+
 	cfg.allowSet = nameSet(cfg.Topics.AutoApprove)
 	cfg.legacySet = nameSet(cfg.Topics.LegacyDisplayNames)
 	perms, err := compilePermissions(cfg.Topics.Permissions)

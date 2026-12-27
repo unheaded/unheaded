@@ -96,5 +96,6 @@ func gitTracked(root, path string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	return sandbox.HostGit(ctx, root, "ls-files", "--error-unmatch", "--", rel).Run() == nil
+	// Literal: an untracked file named "*" is not every tracked file.
+	return sandbox.HostGit(ctx, root, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", rel).Run() == nil
 }

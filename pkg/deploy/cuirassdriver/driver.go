@@ -402,6 +402,15 @@ func (d *Driver) Callbacks(spec ServiceSpec, deploymentID, targetVersion string)
 	if spec.Health == nil {
 		return nil, errors.New("cuirassdriver: a health spec is required (Cuirass's health is how a new instance is confirmed)")
 	}
+	// Cuirass has the full rules and applies them at the first create, which
+	// for a recreate is after the old instances are gone. What can be seen to
+	// be wrong from here is refused before anything is deleted.
+	if spec.Health.Port < 1 || spec.Health.Port > 65535 || !strings.HasPrefix(spec.Health.Path, "/") {
+		return nil, fmt.Errorf("cuirassdriver: health %d %q: want a port 1-65535 and an absolute path", spec.Health.Port, spec.Health.Path)
+	}
+	if p := spec.Proxy; p != nil && (!strings.HasPrefix(p.Listen, "tcp:") || !strings.HasPrefix(p.Connect, "tcp:")) {
+		return nil, fmt.Errorf("cuirassdriver: proxy %q to %q: want tcp:<ip>:<port> for both", p.Listen, p.Connect)
+	}
 	for k, v := range spec.Labels {
 		if k == labelSvc || k == labelVer || k == labelDeployment {
 			return nil, fmt.Errorf("cuirassdriver: label %q is the driver's", k)
@@ -554,7 +563,11 @@ func (s *session) delete(ctx context.Context, id string) error {
 	if spec.Proxy != nil {
 		// The stable endpoint moves before its holder goes: to the
 		// target version if one is running, else to any other instance.
-		if to := s.pickProxyTarget(ctx, desired, id); to != "" {
+		to, err := s.pickProxyTarget(ctx, desired, id)
+		if err != nil {
+			return fmt.Errorf("cuirassdriver: %s carries the stable endpoint and Cuirass cannot say who could take it; not deleting it: %w", id, err)
+		}
+		if to != "" {
 			if err := s.moveProxy(ctx, desired, id, to); err != nil {
 				return err
 			}
@@ -570,10 +583,12 @@ func (s *session) delete(ctx context.Context, id string) error {
 	})
 }
 
-func (s *session) pickProxyTarget(ctx context.Context, desired map[string]*containerSpec, except string) string {
+// pickProxyTarget is the instance the stable endpoint should move to, or ""
+// when the service has no other instance.
+func (s *session) pickProxyTarget(ctx context.Context, desired map[string]*containerSpec, except string) (string, error) {
 	actual, err := s.d.actual(ctx)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	best, bestScore := "", -1
 	for _, id := range sortedIDs(desired) {
@@ -592,13 +607,14 @@ func (s *session) pickProxyTarget(ctx context.Context, desired map[string]*conta
 			best, bestScore = id, score
 		}
 	}
-	return best
+	return best, nil
 }
 
 // moveProxy takes the proxy off from and puts it on to, then waits until
 // Cuirass reports it on to. Cuirass refuses two specs with one listen
 // address, so the order is fixed: remove, add, one reconcile (Cuirass
-// applies removals first).
+// applies removals first). When the add is refused the old holder gets its
+// proxy back: otherwise nothing would hold the service's endpoint.
 func (s *session) moveProxy(ctx context.Context, desired map[string]*containerSpec, from, to string) error {
 	if from != "" {
 		old := *desired[from]
@@ -610,6 +626,14 @@ func (s *session) moveProxy(ctx context.Context, desired map[string]*containerSp
 	next := *desired[to]
 	next.Proxy = s.spec.Proxy
 	if err := s.d.put(ctx, &next); err != nil {
+		if from == "" {
+			return err
+		}
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
+		defer cancel()
+		if rerr := s.d.put(cctx, desired[from]); rerr != nil {
+			return fmt.Errorf("%w; the service has no stable endpoint now: giving it back to %s failed: %v", err, from, rerr)
+		}
 		return err
 	}
 	s.d.reconcileNow(ctx)

@@ -36,7 +36,7 @@ func TestDesiredState_SurvivesRestartUnderPrune(t *testing.T) {
 	d2.config.Enforce, d2.config.Prune = true, true
 	d2.lxdClient = m
 	d2.store = newDesiredStore(dir)
-	desired, err := d2.store.load()
+	desired, _, err := d2.store.load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,11 +86,11 @@ func TestDesiredState_LoadRejectsDamage(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, desiredFile), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := newDesiredStore(dir).load(); err == nil {
+		if _, _, err := newDesiredStore(dir).load(); err == nil {
 			t.Errorf("%s: loaded", name)
 		}
 	}
-	got, err := newDesiredStore(t.TempDir()).load()
+	got, _, err := newDesiredStore(t.TempDir()).load()
 	if err != nil || len(got) != 0 {
 		t.Errorf("missing file: %v, %v; want empty, nil", got, err)
 	}

@@ -47,6 +47,8 @@
 # only for a stack without TLS). The UI sends the person's token to the daemon,
 # which verifies it, so the daemon needs AUTH_OIDC_ISSUER_URL too. -gated sets
 # that from AUTH_ISSUER_URL. Without an issuer nobody can log in.
+#
+# Exit 1 when the app or its front is not ready after ZHEN_START_WAIT tries, one a second (30).
 
 set -e
 
@@ -285,7 +287,14 @@ else
     echo "  front PID: $!"
 fi
 
-sleep 3
+# The app takes a while to load. What is not ready after this is a failure.
+ready() {
+    app_answers && curl -sf --max-time 5 http://127.0.0.1:20112/ready > /dev/null 2>&1
+}
+for _ in $(seq 1 "${ZHEN_START_WAIT:-30}"); do
+    ready && break
+    sleep 1
+done
 echo ""
 echo "=== Zhenai Status ==="
 # The app is probed on its socket and the front on its loopback ops listener:
@@ -324,4 +333,8 @@ if [[ "${#STOP_HINTS[@]}" -gt 0 ]]; then
     printf '  %s\n' "${STOP_HINTS[@]}"
 else
     echo "Stop:  nothing here was started by this script or by a unit it knows; find the listener with 'ss -ltnp' and stop that PID."
+fi
+if ! ready; then
+    echo "The web UI or its front is not ready; see the logs named above." >&2
+    exit 1
 fi

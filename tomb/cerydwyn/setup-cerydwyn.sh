@@ -274,7 +274,7 @@ verify_installation() {
             log_ok "Directory exists: $dir"
         else
             log_error "Missing directory: $dir"
-            ((failures++))
+            failures=$((failures + 1))
         fi
     done
 
@@ -284,7 +284,7 @@ verify_installation() {
             log_ok "Ollama binary is executable"
         else
             log_error "Ollama binary missing or not executable"
-            ((failures++))
+            failures=$((failures + 1))
         fi
 
         if systemctl is-active --quiet ollama 2>/dev/null; then

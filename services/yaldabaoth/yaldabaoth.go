@@ -294,6 +294,7 @@ type Service struct {
 	runs       map[string]*running
 	expCounter int64
 	stopped    bool
+	abortGen   uint64 // aborts so far; StartExperiment starts nothing across one
 
 	journal  *journal
 	revertMu sync.Mutex
@@ -573,6 +574,7 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 	inj := s.injectors[e.Type]
 	refuseMsg := s.refuseMsg[e.Type]
 	stopped := s.stopped
+	abortGen := s.abortGen
 	s.mu.RUnlock()
 	if stopped {
 		return nil, s.refused(e, refuse(RefuseStopped, "the controller is stopping"))
@@ -615,14 +617,29 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 		return nil, s.refused(e, refuse(RefuseSteadyState, "probes %.0f%% healthy before injection, need %.0f%%", ratio*100, e.SteadyState.minRatio()*100))
 	}
 
+	// Read before mu is taken: the journal can wait on its store, and an
+	// abort must not wait for that.
+	inPlace := s.journal.list()
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
 		return nil, s.refused(e, refuse(RefuseStopped, "the controller is stopping"))
 	}
-	if n := len(s.runs); n >= limit {
+	if s.abortGen != abortGen {
 		s.mu.Unlock()
-		return nil, s.refused(e, refuse(RefuseConcurrency, "%d experiment(s) running, the limit is %d", n, limit))
+		return nil, s.refused(e, refuse(RefuseAborted, "an abort came while this experiment was being checked"))
+	}
+	// A fault whose revert failed is still in place although its experiment
+	// has ended: it counts, or the next one lands on top of it.
+	n := len(s.runs)
+	for _, f := range inPlace {
+		if _, running := s.runs[f.ID]; !running {
+			n++
+		}
+	}
+	if n >= limit {
+		s.mu.Unlock()
+		return nil, s.refused(e, refuse(RefuseConcurrency, "%d experiment(s) running or not reverted, the limit is %d", n, limit))
 	}
 	s.expCounter++
 	e.ID = fmt.Sprintf("chaos-%d-%d", time.Now().UnixNano(), s.expCounter)

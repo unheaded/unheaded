@@ -26,7 +26,7 @@ crates/xv6-mbc/
 ## Build flow (target shape)
 
 ```bash
-# 1. Vendor xv6-riscv (one-time, requires network):
+# 1. Vendor xv6-riscv (one-time, requires network; refuses when upstream/ is there):
 bash crates/xv6-mbc/scripts/vendor-xv6.sh
 
 # 2. Update THIRD_PARTY.md with the pinned commit hash.

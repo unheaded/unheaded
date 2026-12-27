@@ -330,7 +330,7 @@ func refusalStatus(err error) int {
 		return http.StatusBadRequest
 	case yaldabaoth.RefuseAllowlist, yaldabaoth.RefuseLimits:
 		return http.StatusForbidden
-	case yaldabaoth.RefuseConcurrency, yaldabaoth.RefuseAbortFile, yaldabaoth.RefuseCriticalAlert:
+	case yaldabaoth.RefuseConcurrency, yaldabaoth.RefuseAbortFile, yaldabaoth.RefuseCriticalAlert, yaldabaoth.RefuseAborted:
 		return http.StatusConflict
 	case yaldabaoth.RefuseNoInjector:
 		return http.StatusNotImplemented
