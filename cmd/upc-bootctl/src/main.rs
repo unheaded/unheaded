@@ -6,18 +6,6 @@
 //! interactively (TTY to stdout and the tty bridge, keystrokes into the KBD
 //! ring). Run by `unheaded-upc-bootctl@.service`; recipe in
 //! wiki/Linux-on-UPC.md.
-//
-// upc-bootctl — UPC kernel image loader + boot dispatcher.
-//
-// ASCEND-LINUX Phase 1.1 deliverable per
-// `references/battle-plan-ascend-linux-2026-05-08.md`.
-//
-// Loads a translated MBC kernel image (xv6-mbc.mbc, uclinux-mbc.mbc, etc.),
-// validates it, prepares BootParams v3, and dispatches a boot trigger to
-// the UPC instance.
-//
-// **Status**: skeleton with `validate` and `boot --dry-run` subcommands.
-// Full BPF map population + dispatcher to come in next shift's `boot` impl.
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
@@ -59,14 +47,15 @@ enum Cmd {
         kernel: PathBuf,
 
         /// Path to the optional Phase 2 stage-1 stub (upc-bootstub.mbc).
-        /// When provided, the stub is loaded into ROM_MAP at byte 0x10000
-        /// ahead of the kernel; CPU.PC starts at 0x4000 (= the stub's
-        /// entry). When absent (Phase 1.1 xv6 path), the kernel image is
-        /// expected to inline its own start code at byte 0x10000.
+        /// The stub goes to ROM_MAP slot 0x4000 and the kernel to 0x8000; the
+        /// CPU still starts at slot 0 and runs the empty slots (NOP) up to the
+        /// stub. Not with --userland, which uses slot 0x4000 too. Without a
+        /// stub the kernel image, at slot 0, brings its own start code.
         #[arg(long)]
         bootstub: Option<PathBuf>,
 
-        /// Path to the optional ramdisk (CPIO+gzip initramfs).
+        /// Linux initramfs (CPIO+gzip). Accepted but NOT loaded: nothing here
+        /// boots Linux.
         #[arg(long)]
         initramfs: Option<PathBuf>,
 
@@ -96,8 +85,8 @@ enum Cmd {
         userland: Option<PathBuf>,
 
         /// Number of Monad trigger packets to send post-dispatch. Each
-        /// packet advances the CPU by up to 16 MBC instructions. Default
-        /// 500 (~4000 insns, enough for Phase 1.1 banner+main()). Bump
+        /// packet advances the CPU by up to 256 MBC instructions. Default
+        /// 500 (enough for Phase 1.1 banner+main()). Bump
         /// to 5000+ for Phase 1.4 work that needs the kernel to advance
         /// further (scheduler entry, userinit, FS mount).
         #[arg(long, default_value_t = 500)]
@@ -194,7 +183,7 @@ enum Cmd {
         #[arg(long)]
         stdin: bool,
 
-        /// Trigger packets per loop iteration (each = up to 16 MBC insns).
+        /// Trigger packets per loop iteration (each = up to 256 MBC insns).
         #[arg(long, default_value_t = 50_000)]
         tick_batch: u32,
 
@@ -578,11 +567,6 @@ fn load_resident_program(
     Ok(())
 }
 
-/// Validate that a kernel image's byte buffer is 4-byte aligned and return the
-/// instruction count. Pure function — no I/O — so it is unit-testable.
-///
-/// Errors with the byte-count in the message when the buffer length is not a
-/// multiple of 4 (an MBC instruction is always one 32-bit word).
 /// S-ASCEND-2 Item 4 (the 2026-05-13 isolation brief): a live boot attaches
 /// XDP and writes BPF maps, so it needs an explicit `UPC_DEMO_MODE=1`. Runs
 /// before anything touches BPF or a netns. A dry run never needs it.
@@ -593,7 +577,12 @@ fn demo_gate(dry_run: bool, demo_mode: Option<&str>) -> Result<()> {
     bail!("UPC_DEMO_MODE=1 required for a live boot; add --dry-run to inspect without loading")
 }
 
+/// The number of MBC instructions (32-bit words) in a kernel image; an error
+/// when it is empty or not whole words.
 fn check_image_alignment(bytes: &[u8]) -> Result<usize> {
+    if bytes.is_empty() {
+        bail!("kernel image is empty");
+    }
     if !bytes.len().is_multiple_of(4) {
         bail!("kernel image not 4-byte aligned ({} bytes)", bytes.len());
     }
@@ -675,6 +664,83 @@ fn hijack_probe_run(runner: &runner::BootRunner, instance: u8, n: u32) -> Result
 /// trigger (one trigger runs at most 256 MBC instructions).
 const TTY_DRAIN_CHUNK: u32 = 1_000;
 
+/// Refuse images that would overwrite each other in ROM_MAP or RV2MBC_MAP, and a
+/// ramdisk larger than its region. Runs before the object is opened.
+fn check_image_layout(
+    kernel: &Path,
+    bootstub: Option<&Path>,
+    ramdisk: Option<&Path>,
+    userland: Option<&Path>,
+    rv: &rv2mbc::Rv2mbcSet,
+) -> Result<()> {
+    use geometry as g;
+    let size = |p: &Path| -> Result<u64> {
+        Ok(std::fs::metadata(p)
+            .with_context(|| format!("stat {}", p.display()))?
+            .len())
+    };
+    let (mut rom, mut rv_map) = (Vec::new(), Vec::new());
+    let mut place = |name: &str, mbc: &Path, slot: u32, r: Option<&rv2mbc::CheckedRv2mbc>, base| {
+        rom.push(g::Placed {
+            name: name.to_string(),
+            start: slot,
+            len: size(mbc)?.div_ceil(4),
+        });
+        if let Some(r) = r {
+            rv_map.push(g::Placed {
+                name: name.to_string(),
+                start: base,
+                len: (r.bytes.len() as u64).div_ceil(4),
+            });
+        }
+        anyhow::Ok(())
+    };
+    let kernel_slot = if bootstub.is_some() {
+        g::BOOTSTUB_KERNEL_ROM_BASE
+    } else {
+        0
+    };
+    place(
+        "kernel",
+        kernel,
+        kernel_slot,
+        rv.kernel.as_ref(),
+        bootparams::XV6_TEXT_RV_WORD_BASE,
+    )?;
+    if let Some(b) = bootstub {
+        place("bootstub", b, g::BOOTSTUB_ROM_BASE, None, 0)?;
+    }
+    if let Some(u) = userland {
+        place("userland", u, g::USER_ROM_BASE, rv.userland.as_ref(), 0)?;
+        for (i, p) in rv.programs.iter().enumerate() {
+            if let Some((mbc, r)) = p {
+                let i = i as u32;
+                place(
+                    g::RESIDENT_PROGRAMS[i as usize],
+                    mbc,
+                    g::RESIDENT_ROM_BASE + i * g::RESIDENT_ROM_STRIDE,
+                    Some(r),
+                    g::RESIDENT_RV2MBC_BASE + i * g::RESIDENT_RV2MBC_STRIDE,
+                )?;
+            }
+        }
+    }
+    g::check_no_overlap("ROM_MAP", &rom)?;
+    g::check_no_overlap("RV2MBC_MAP", &rv_map)?;
+    if let Some(rd) = ramdisk {
+        let len = size(rd)?;
+        if len > g::XV6_RAMDISK_LEN as u64 {
+            bail!(
+                "RamdiskTooLarge: {} is {len} bytes; its region holds {} and the resident \
+                 programs' .data comes next",
+                rd.display(),
+                g::XV6_RAMDISK_LEN
+            );
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 /// Load every image into the live BPF maps, set up the netns + XDP attach,
 /// and pre-fill `--input`. Shared by `boot` (fixed trigger budget) and
@@ -742,10 +808,9 @@ fn boot_prepare(
     ])?;
 
     // Phase 2 path: when --bootstub is provided, place upc-bootstub.mbc
-    // at MBC PC 0x4000 (= byte 0x10000) and the kernel image at PC 0x8000
-    // (= byte 0x20000). Phase 1.1 xv6 path (no --bootstub) loads the
-    // kernel.mbc starting at slot 0 because xv6's .mbc was built with
-    // its own .stage1 region at byte 0x10000 inlined by kernel-mbc.ld.
+    // at slot 0x4000 and the kernel image at slot 0x8000. The xv6 path (no
+    // --bootstub) loads the kernel at slot 0: its .mbc packs from offset 0 and
+    // starts with its own .stage1.
     if let Some(bs_path) = bootstub {
         let bs_bytes = std::fs::read(bs_path)
             .with_context(|| format!("read bootstub: {}", bs_path.display()))?;
@@ -757,8 +822,8 @@ fn boot_prepare(
             .map(|c| u32::from_le_bytes(*c))
             .collect();
         opscan::scan_privileged_image("bootstub", &bs_words)?;
-        runner.populate_rom_at(0x4000, &bs_words)?;
-        runner.populate_rom_at(0x8000, &mbc_words)?;
+        runner.populate_rom_at(geometry::BOOTSTUB_ROM_BASE, &bs_words)?;
+        runner.populate_rom_at(geometry::BOOTSTUB_KERNEL_ROM_BASE, &mbc_words)?;
         println!(
             "  ROM_MAP: bootstub @ slot 0x4000 ({} words) + kernel @ slot 0x8000 ({} words)",
             bs_words.len(),
@@ -782,11 +847,6 @@ fn boot_prepare(
         runner.populate_rom(&mbc_words)?;
     }
 
-    // Load the kernel's data-section image into RAM_MAP at byte-VMA addresses,
-    // so the C compiler's `lui rd, hi; addi rd, lo` patterns can dereference
-    // .rodata strings + .data globals. The translator emits this file as a
-    // sibling to the .mbc (e.g. xv6-mbc.mbc -> xv6-mbc.data) and is the only
-    // source of .rodata: a live boot without it is refused (DP-414).
     // Phase 1.4: load the xv6-format ramdisk (fs.img) at byte 0x00800000.
     // mkfs produces this image; xv6's fs.c later mounts it. Address per
     // docs/upc/UPC_PAGE_TABLE_LAYOUT.md.
@@ -804,6 +864,11 @@ fn boot_prepare(
         }
     }
 
+    // Load the kernel's data-section image into RAM_MAP at byte-VMA addresses,
+    // so the C compiler's `lui rd, hi; addi rd, lo` patterns can dereference
+    // .rodata strings + .data globals. The translator emits this file as a
+    // sibling to the .mbc (e.g. xv6-mbc.mbc -> xv6-mbc.data) and is the only
+    // source of .rodata: a live boot without it is refused (DP-414).
     let data_path = kernel.with_extension("data");
     if !data_path.exists() {
         bail!("no kernel .data sidecar at {}", data_path.display());
@@ -855,7 +920,7 @@ fn boot_prepare(
     // into user mode by setting trapframe->epc = 0 (matching user.ld which
     // links userland at RV byte 0); SRET reads SEPC=0, RV2MBC_MAP[0] points
     // at USER_ROM_BASE, and the user MBC code runs.
-    const USER_ROM_BASE: u32 = 0x4000;
+    use geometry::USER_ROM_BASE;
     if let Some(up) = userland {
         let bytes =
             std::fs::read(up).with_context(|| format!("userland read {} failed", up.display()))?;
@@ -1007,8 +1072,9 @@ fn boot_prepare(
                 continue;
             };
             let slot = i as u32;
-            let rom_base = 0x6000 + slot * 0x3000; // 12 Ki-word stride
-            let rv2mbc_base = 0x1000 + slot * 0x1000; // < XV6_TEXT_RV_WORD_BASE
+            let rom_base = geometry::RESIDENT_ROM_BASE + slot * geometry::RESIDENT_ROM_STRIDE;
+            let rv2mbc_base =
+                geometry::RESIDENT_RV2MBC_BASE + slot * geometry::RESIDENT_RV2MBC_STRIDE;
             let data_stage_va =
                 geometry::RESIDENT_DATA_STAGE_BASE + slot * geometry::RESIDENT_DATA_STAGE_STRIDE; // pristine RAM
             load_resident_program(
@@ -1034,8 +1100,6 @@ fn boot_prepare(
     runner.populate_identity_pgd(geometry::XV6_PGD_BASE, 16)?;
     println!("  ✓ pid-0 identity pgd built at 0x00F00000 (16×4MiB superpages, MMU live)");
 
-    // Initial CPU state: PC=0x4000 (word index of byte 0x10000), SP=0x03F00000,
-    // priv_level=0 M-mode, reservation_address=0xFFFFFFFF.
     runner.populate_cpu(runner::xv6_initial_cpu_state())?;
 
     // Read back the CPU state to confirm the write took.
@@ -1075,16 +1139,6 @@ fn boot_prepare(
     runner.bind_instance_owner(nonce)?;
     netns::set_nonce(nonce);
     println!("  ✓ instance 0x{instance:02X} bound to flow nonce 0x{nonce:03X} (INSTANCE_OWNER)");
-    // Attach XDP to veth inside upc0 namespace. aya's `attach` looks up
-    // the iface by name in the calling process's namespace, so we run
-    // the attach via `ip netns exec` semantically by... actually aya
-    // uses if_nametoindex which scans the current namespace. The
-    // simplest approach: don't move the iface into a netns, attach to
-    // the host-side veth-upc0 instead. (Phase 1.1 Mode A doesn't need
-    // network isolation; isolation is for Phase 4 multi-host.)
-    //
-    // Alternative simpler path: skip namespace, just use the veth host-side.
-    // For Phase 1.1 first boot, host-side attach is sufficient.
     println!("\n[netns ready; attempting XDP attach to {}]", attach_iface);
     match runner.attach_xdp(attach_iface) {
         Ok(()) => println!("  ✓ XDP attached to veth-upc0"),
@@ -1149,6 +1203,13 @@ fn cmd_boot(
     opscan::scan_user_images(userland.as_deref(), &rv)?;
     // A-61: a bad or missing user .data sidecar refuses the boot.
     opscan::check_user_sidecars(userland.as_deref(), &rv)?;
+    check_image_layout(
+        &kernel,
+        bootstub.as_deref(),
+        ramdisk.as_deref(),
+        userland.as_deref(),
+        &rv,
+    )?;
 
     println!("\n=== BOOT DISPATCH (dry_run={}) ===", dry_run);
     println!("instance:      0x{:02X}", instance);
@@ -1162,21 +1223,17 @@ fn cmd_boot(
         let sz = std::fs::metadata(ir)
             .with_context(|| format!("stat initramfs: {}", ir.display()))?
             .len();
-        println!("initramfs:     {} ({} bytes)", ir.display(), sz);
-    } else {
-        println!("initramfs:     (none — kernel boots without /init)");
+        println!(
+            "initramfs:     {} ({} bytes): NOT loaded, not implemented",
+            ir.display(),
+            sz
+        );
     }
 
-    println!("\nBoot Protocol v2 setup (per docs/upc/UPC_BOOT_PROTOCOL_V2.md):");
+    println!("\nWhat a live boot does (docs/upc/UPC_BOOT_PROTOCOL_V2.md):");
+    println!("  1. RAM: zero the IVT (0x0000) and the CSR region (0xF000)");
     println!(
-        "  1. Allocate PerCPU<MbcCpuState> slot for instance 0x{:02X}",
-        instance
-    );
-    println!("  2. Zero IVT region (byte 0x0000-0x03FF)");
-    println!("  3. Zero CSR region (byte 0x000_F000-0x000_F0FF)");
-    println!("  4. Write default HLT trap handler at 0x0400");
-    println!(
-        "  5. Write BootParams v{} (256 bytes) at 0x0100",
+        "  2. BootParams v{} (256 bytes) at 0x0100",
         bootparams::BOOT_VERSION
     );
     println!(
@@ -1188,24 +1245,21 @@ fn cmd_boot(
         Some(h) => println!("     rv2mbc_sha256 = {h} (bytes 64..96)"),
         None => println!("     rv2mbc_sha256 = zeros (unverified: dry run only)"),
     }
-    println!("     kernel_addr = 0x10000 (stage-1 stub)");
-    println!("     bss_start / bss_end (read from kernel.elf .bss)");
-    println!("     boot_random_seed = 32 bytes from getrandom(2)");
-    println!("  6. Load kernel image at byte 0x10000");
     println!(
-        "     {} words → ROM_MAP slots 0x4000+",
-        std::fs::metadata(&kernel)?.len() / 4
+        "  3. Kernel: {} words at ROM_MAP slot 0x{:04X}",
+        std::fs::metadata(&kernel)?.len() / 4,
+        if bootstub.is_some() {
+            geometry::BOOTSTUB_KERNEL_ROM_BASE
+        } else {
+            0
+        }
     );
-    if initramfs.is_some() {
-        println!("  7. Load initramfs at byte 0x800000");
-    }
-    println!("  8. Initialize MbcCpuState:");
-    println!("     PC = 0x4000 (stage-1 stub, word index)");
-    println!("     SP = 0x03F00000 (top of stack, byte address)");
-    println!("     priv_level = 0 (M-mode at boot)");
-    println!("     reservation_address = 0xFFFF_FFFF (no LR)");
-    println!("  9. Dispatch Gjallarhorn UPC trigger packet");
-    println!(" 10. Watch tty stream (compute.tty.{{instance}})");
+    let cpu = runner::xv6_initial_cpu_state();
+    println!(
+        "  4. CPU: PC = 0x{:04X}, SP = 0x{:08X}, priv = {}",
+        cpu.pc, cpu.regs[15], cpu.priv_level
+    );
+    println!("  5. Freeze ROM_MAP and RV2MBC_MAP, attach XDP, send {triggers} triggers");
 
     if dry_run {
         // The object gates read the file only, so a dry run can show a refusal.
@@ -1237,10 +1291,8 @@ fn cmd_boot(
         allow_untrusted_obj,
     )?;
 
-    // Send Monad-format trigger packets via doom-tick.py. flow_label =
-    // instance ID; eBPF dispatches on (flow_label & 0xFF).
     println!(
-        "\n[sending {} Monad trigger packets to advance the CPU (each = up to 16 insns)]",
+        "\n[sending {} Monad trigger packets to advance the CPU (each = up to 256 insns)]",
         triggers
     );
     // TTY_MAP is a 4 KiB ring and was drained once at the end, so a boot that
@@ -1474,6 +1526,13 @@ fn cmd_console(o: ConsoleOpts) -> Result<()> {
     opscan::scan_user_images(o.userland.as_deref(), &rv)?;
     // A-61: a bad or missing user .data sidecar refuses the boot.
     opscan::check_user_sidecars(o.userland.as_deref(), &rv)?;
+    check_image_layout(
+        &o.kernel,
+        o.bootstub.as_deref(),
+        o.ramdisk.as_deref(),
+        o.userland.as_deref(),
+        &rv,
+    )?;
     let stop = install_stop_flag();
     let (mut runner, _cpu_initial) = boot_prepare(
         &o.kernel,
@@ -1813,11 +1872,8 @@ mod tests {
     }
 
     #[test]
-    fn alignment_empty_is_zero_instructions() {
-        // Empty image is technically aligned (0 % 4 == 0). cmd_validate's
-        // higher-level checks (boot magic etc.) would reject it later, but
-        // the alignment gate alone passes.
-        assert_eq!(check_image_alignment(&[]).unwrap(), 0);
+    fn an_empty_image_is_refused() {
+        assert!(check_image_alignment(&[]).is_err());
     }
 
     #[test]

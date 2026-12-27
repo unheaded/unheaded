@@ -1,38 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Minimal network namespace + veth setup for upc-bootctl.
-//!
-//! Phase 1.1 SHIP needs ONE veth pair so XDP can attach + we can poke
-//! a trigger packet. Mirrors the simpler half of `crates/doom-runner/src/ring.rs`
-//! (single-hop instead of multi-hop ring). Idempotent — safe to call
-//! repeatedly during dev.
-
-#![allow(dead_code)]
+//! The `upc0` network namespace, its veth pair, and the trigger sender. XDP is
+//! attached to `veth-upc0`; triggers go out of its peer `veth-upc0p`.
 
 use anyhow::{Context, Result};
 use std::process::Command;
 
 const NS_NAME: &str = "upc0";
-const VETH_HOST: &str = "veth-upc0"; // lives in default ns
-const VETH_INSIDE: &str = "veth-upc0p"; // moved into upc0 ns
+const VETH_HOST: &str = "veth-upc0"; // XDP attach target
+const VETH_INSIDE: &str = "veth-upc0p"; // trigger sender's end; always in upc0
 
-/// Tear down any prior state, then create namespace + veth pair.
-/// Returns the name of the iface inside the namespace (XDP attach target).
-pub fn setup_upc0() -> Result<&'static str> {
-    // Best-effort teardown so re-runs work cleanly. Any failure is fine —
-    // probably means the resource didn't exist.
-    let _ = Command::new("ip").args(["netns", "del", NS_NAME]).status();
-    let _ = Command::new("ip").args(["link", "del", VETH_HOST]).status();
+/// Run `cmd args…` and fail unless it exits 0.
+fn run(cmd: &str, args: &[&str]) -> Result<()> {
+    let what = || format!("{cmd} {}", args.join(" "));
+    let status = Command::new(cmd).args(args).status().with_context(what)?;
+    if !status.success() {
+        anyhow::bail!("{}: {status}", what());
+    }
+    Ok(())
+}
 
-    Command::new("ip")
-        .args(["netns", "add", NS_NAME])
-        .status()
-        .context("ip netns add upc0")?
-        .success()
-        .then_some(())
-        .context("ip netns add upc0 returned non-zero")?;
+/// `--create-netns`: tear down any prior state, then make the namespace and the
+/// veth pair with `veth-upc0` left in the caller's namespace.
+fn setup_upc0() -> Result<()> {
+    // Both fail when there is nothing to remove.
+    let _ = run("ip", &["netns", "del", NS_NAME]);
+    let _ = run("ip", &["link", "del", VETH_HOST]);
 
-    Command::new("ip")
-        .args([
+    run("ip", &["netns", "add", NS_NAME])?;
+    run(
+        "ip",
+        &[
             "link",
             "add",
             VETH_HOST,
@@ -41,74 +38,37 @@ pub fn setup_upc0() -> Result<&'static str> {
             "peer",
             "name",
             VETH_INSIDE,
-        ])
-        .status()
-        .context("ip link add veth pair")?
-        .success()
-        .then_some(())
-        .context("ip link add veth pair returned non-zero")?;
-
-    // Move the inside-end into upc0 namespace
-    Command::new("ip")
-        .args(["link", "set", VETH_INSIDE, "netns", NS_NAME])
-        .status()
-        .context("ip link set veth into ns")?
-        .success()
-        .then_some(())
-        .context("ip link set returned non-zero")?;
-
-    // Bring both ends up
-    Command::new("ip")
-        .args(["link", "set", VETH_HOST, "up"])
-        .status()
-        .context("ip link set veth-upc0 up")?;
-    Command::new("ip")
-        .args([
-            "netns",
-            "exec",
+        ],
+    )?;
+    run("ip", &["link", "set", VETH_INSIDE, "netns", NS_NAME])?;
+    run("ip", &["link", "set", VETH_HOST, "up"])?;
+    run("ip", &["-n", NS_NAME, "link", "set", VETH_INSIDE, "up"])?;
+    run("ip", &["-n", NS_NAME, "link", "set", "lo", "up"])?;
+    run(
+        "ip",
+        &["addr", "add", "fd00:dead:beef:dada::1/64", "dev", VETH_HOST],
+    )?;
+    run(
+        "ip",
+        &[
+            "-n",
             NS_NAME,
-            "ip",
-            "link",
-            "set",
-            VETH_INSIDE,
-            "up",
-        ])
-        .status()
-        .context("ip link set veth-upc0p up")?;
-    Command::new("ip")
-        .args(["netns", "exec", NS_NAME, "ip", "link", "set", "lo", "up"])
-        .status()
-        .context("ip link set lo up in upc0")?;
-
-    // Assign IPv6 link-local addresses so ping6 can route across the pair.
-    // Host-side: fd00:dead:beef:dada::1, namespace-side: ::de
-    Command::new("ip")
-        .args(["addr", "add", "fd00:dead:beef:dada::1/64", "dev", VETH_HOST])
-        .status()
-        .context("ip addr add host-side")?;
-    Command::new("ip")
-        .args([
-            "netns",
-            "exec",
-            NS_NAME,
-            "ip",
             "addr",
             "add",
             "fd00:dead:beef:dada::de/64",
             "dev",
             VETH_INSIDE,
-        ])
-        .status()
-        .context("ip addr add ns-side")?;
-    // Brief settle for SLAAC + DAD
+        ],
+    )?;
+    // Brief settle for DAD
     std::thread::sleep(std::time::Duration::from_millis(100));
 
     tracing::info!("upc0 ns + veth pair ready (host=::1, ns=::de)");
-    Ok(VETH_INSIDE)
+    Ok(())
 }
 
 /// Best-effort teardown. Errors logged but not propagated.
-pub fn teardown_upc0() {
+fn teardown_upc0() {
     let _ = Command::new("ip").args(["netns", "del", NS_NAME]).status();
     let _ = Command::new("ip").args(["link", "del", VETH_HOST]).status();
     tracing::info!("upc0 ns + veth pair torn down");
@@ -186,7 +146,6 @@ pub fn trigger(count: u32, instance: u8, verbose: bool) -> Result<()> {
     trigger_flow(count, flow_label_for(instance, nonce()), verbose)
 }
 
-/// Send `count` triggers with an explicit 20-bit flow label.
 /// Like `trigger`, but calls `on_every` after each `every` frames on the one
 /// socket, so the caller can drain TTY_MAP while the CPU runs. With
 /// `--create-netns` (the script path) `on_every` is not called; the caller's
@@ -205,6 +164,7 @@ pub fn trigger_with(
     }
 }
 
+/// Send `count` triggers with an explicit 20-bit flow label.
 pub fn trigger_flow(count: u32, flow_label: u32, verbose: bool) -> Result<()> {
     if create_mode() {
         send_trigger_opts(count, flow_label, verbose)
@@ -232,12 +192,15 @@ fn ifindex(name: &str) -> u32 {
 
 /// Verify the caller is inside the namespace upc-netns.sh made: both veth
 /// ends must be visible here. Returns the XDP attach interface.
-pub fn ensure_present() -> Result<&'static str> {
+fn ensure_present() -> Result<&'static str> {
     let host = ifindex(VETH_HOST);
     let inside = ifindex(VETH_INSIDE);
     if host == 0 || inside == 0 {
         anyhow::bail!(
-            "{VETH_HOST}/{VETH_INSIDE} not found in this network namespace: run              `scripts/upc-netns.sh up` and start bootctl inside it              (`ip netns exec {NS_NAME} …` or unheaded-upc-bootctl@.service),              or pass --create-netns for the old root-namespace setup"
+            "{VETH_HOST}/{VETH_INSIDE} not found in this network namespace: run \
+             `scripts/upc-netns.sh up` and start bootctl inside it \
+             (`ip netns exec {NS_NAME} …` or unheaded-upc-bootctl@.service), \
+             or pass --create-netns for the old root-namespace setup"
         );
     }
     tracing::info!(host, inside, "upc0 namespace present");
@@ -307,7 +270,7 @@ fn build_trigger_frame(flow_label: u32, trace_id: u32) -> Vec<u8> {
 /// AF_PACKET socket (CAP_NET_RAW). They arrive at `veth-upc0` ingress, where
 /// XDP is attached. Trace ids start at a per-run value and increment, as the
 /// script's did.
-pub fn send_trigger_native(count: u32, flow_label: u32, verbose: bool) -> Result<()> {
+fn send_trigger_native(count: u32, flow_label: u32, verbose: bool) -> Result<()> {
     send_trigger_native_with(count, flow_label, verbose, 0, &mut || {})
 }
 
@@ -400,22 +363,8 @@ fn send_trigger_native_with(
     Ok(())
 }
 
-/// Send `count` Monad-format trigger packets via scripts/doom-tick.py.
-/// This is the canonical UPC tick format: IPv6 + Hop-by-Hop + Monad
-/// register, with flow_label = instance ID. The eBPF program dispatches
-/// on `flow_label & 0xFF` so flow_label=0xDE selects CPU instance 0xDE.
-///
-/// Plain ping6 would have flow_label=0 → no match in CPU_MAP → XDP_DROP.
-pub fn send_trigger(count: u32, instance: u8) -> Result<()> {
-    send_trigger_opts(count, instance as u32, true)
-}
-
-/// `send_trigger` for the interactive console loop: prints only on failure,
-/// so a batch every second does not flood stderr.
-pub fn send_trigger_quiet(count: u32, instance: u8) -> Result<()> {
-    send_trigger_opts(count, instance as u32, false)
-}
-
+/// `--create-netns`: send `count` triggers with scripts/doom-tick.py from inside
+/// `upc0`.
 fn send_trigger_opts(count: u32, flow_label: u32, verbose: bool) -> Result<()> {
     let flow_label = format!("0x{:X}", flow_label & 0xFFFFF);
     let count_str = count.to_string();
@@ -435,10 +384,6 @@ fn send_trigger_opts(count: u32, flow_label: u32, verbose: bool) -> Result<()> {
             .to_string_lossy()
             .into_owned()
     });
-    // doom-tick.py reads --interface and uses AF_PACKET. We send into
-    // upc0 namespace (the inside of the veth, where XDP is attached
-    // host-side at the OTHER end). This makes packets traverse
-    // veth-upc0p → veth-upc0 = XDP ingress.
     let out = Command::new("ip")
         .args([
             "netns",
@@ -459,9 +404,11 @@ fn send_trigger_opts(count: u32, flow_label: u32, verbose: bool) -> Result<()> {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     if !out.status.success() {
-        eprintln!(
+        anyhow::bail!(
             "doom-tick.py FAILED ({}):\nstdout: {}\nstderr: {}",
-            out.status, stdout, stderr
+            out.status,
+            stdout,
+            stderr
         );
     } else if !verbose {
         // quiet: success is silent
@@ -498,6 +445,13 @@ mod tests {
             "0242ac1100030242ac11000286dd600000de001c00fffd00003f007500000000000000000001\
              fd00dead0000000000000000000000013b023e1401ffff0100000002000000000000ffffffffe5f600000000"
         );
+    }
+
+    #[test]
+    fn a_setup_command_that_fails_is_an_error() {
+        assert!(run("true", &[]).is_ok());
+        assert!(run("false", &[]).is_err());
+        assert!(run("/nonexistent/ip", &["link"]).is_err());
     }
 
     #[test]
