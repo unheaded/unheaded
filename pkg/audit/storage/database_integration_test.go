@@ -47,9 +47,8 @@ func TestIntegrationDatabaseStorage(t *testing.T) {
 	// The storage chains them: a hash or a predecessor of the caller's own is
 	// not used.
 	mk := func(id string, typ audit.EventType, actor string, details map[string]interface{}) *audit.AuditEvent {
-		ev := audit.NewEventBuilder().WithID(id).WithType(typ).WithAction("login").
-			WithOutcome(audit.OutcomeSuccess).WithSeverity(audit.SeverityWarning).
-			WithActor(&audit.Actor{ID: actor, Type: "user", Name: "A"}).Build()
+		ev := &audit.AuditEvent{ID: id, Timestamp: time.Now().UTC().Truncate(time.Microsecond), Type: typ, Action: "login",
+			Outcome: audit.OutcomeSuccess, Severity: audit.SeverityWarning, Actor: &audit.Actor{ID: actor, Type: "user", Name: "A"}}
 		ev.Details = details
 		ev.Source = &audit.Source{IP: "192.0.2.7", Service: "zhen-claude", RequestID: "r-" + id}
 		ev.PreviousHash, ev.Hash = "the caller's", "the caller's"

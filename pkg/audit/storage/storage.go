@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"time"
 
 	"unheaded/pkg/audit"
 )
@@ -269,52 +268,5 @@ func severityOrder(s audit.Severity) int {
 		return 4
 	default:
 		return 0
-	}
-}
-
-// RetentionCleaner handles automatic cleanup of old events.
-type RetentionCleaner struct {
-	storage       audit.Storage
-	retentionDays int
-	interval      time.Duration
-	stopCh        chan struct{}
-	doneCh        chan struct{}
-}
-
-// NewRetentionCleaner creates a new retention cleaner.
-func NewRetentionCleaner(storage audit.Storage, retentionDays int, interval time.Duration) *RetentionCleaner {
-	return &RetentionCleaner{
-		storage:       storage,
-		retentionDays: retentionDays,
-		interval:      interval,
-		stopCh:        make(chan struct{}),
-		doneCh:        make(chan struct{}),
-	}
-}
-
-// Start begins the cleanup loop.
-func (c *RetentionCleaner) Start() {
-	go c.cleanupLoop()
-}
-
-// Stop gracefully shuts down the cleaner.
-func (c *RetentionCleaner) Stop() {
-	close(c.stopCh)
-	<-c.doneCh
-}
-
-func (c *RetentionCleaner) cleanupLoop() {
-	defer close(c.doneCh)
-	ticker := time.NewTicker(c.interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-c.stopCh:
-			return
-		case <-ticker.C:
-			// Cleanup logic would go here
-			// For memory storage, we'd need to add a Delete method
-		}
 	}
 }
