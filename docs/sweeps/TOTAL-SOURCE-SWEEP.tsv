@@ -373,6 +373,7 @@ cmd/gjallarhorn-sender/main.go	PENDING
 cmd/gjallarhorn-sender/main_test.go	PENDING			
 cmd/healthprobe/main.go	PENDING			
 cmd/healthprobe/main_test.go	PENDING			
+cmd/heimdall-daemon/blind_test.go	PENDING			
 cmd/heimdall-daemon/bpf.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/bpf_linux.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/bpf_linux_test.go	PENDING			
@@ -602,6 +603,7 @@ cmd/trace-collector-go/correlator.go	SWEPT	TRIMMED	d258cc80	mended: the flow tab
 cmd/trace-collector-go/correlator_test.go	PENDING			
 cmd/trace-collector-go/decode_fuzz_test.go	PENDING			
 cmd/trace-collector-go/enrichment.go	SWEPT	DELETED	d258cc80	nothing reached it
+cmd/trace-collector-go/faults_test.go	PENDING			
 cmd/trace-collector-go/flow_reader.go	SWEPT	TRIMMED	d258cc80	mended: dropped flow events were not counted. Open: a dropped new flow is not announced again; its own publisher is always nil
 cmd/trace-collector-go/flow_reader_test.go	PENDING			
 cmd/trace-collector-go/flow_state_test.go	PENDING			
