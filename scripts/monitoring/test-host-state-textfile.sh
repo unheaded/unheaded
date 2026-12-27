@@ -99,8 +99,9 @@ esac
 FAKE
 cat >"$T/bin/systemctl" <<FAKE
 #!/usr/bin/env bash
-[[ "\$1" == show && -z "\${FAKE_SYSTEMD_FAIL:-}" ]] || exit 1
+[[ "\$1" == show ]] || exit 1
 cat "$T/show.txt"
+[[ -z "\${FAKE_SYSTEMD_FAIL:-}" ]] # half a list, then the failure
 FAKE
 chmod +x "$T/bin/docker" "$T/bin/systemctl"
 
