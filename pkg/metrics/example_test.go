@@ -5,10 +5,8 @@ package metrics_test
 
 import (
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"os"
-	"time"
 
 	"unheaded/pkg/metrics"
 )
@@ -96,26 +94,6 @@ func Example_histogram() {
 	// Histogram recorded 5 observations
 }
 
-// Example_timer demonstrates the Timer helper.
-func Example_timer() {
-	// Create a histogram for timing
-	duration := metrics.NewHistogram(metrics.HistogramOpts{
-		Name:    "operation_duration_seconds",
-		Help:    "Duration of operations in seconds",
-		Buckets: metrics.DefaultBuckets,
-	})
-
-	// Time an operation
-	timer := metrics.NewTimer(duration.Observe)
-	time.Sleep(10 * time.Millisecond) // Simulate work
-	elapsed := timer.ObserveDuration()
-
-	fmt.Printf("Operation took: %v\n", elapsed >= 10*time.Millisecond)
-
-	// Output:
-	// Operation took: true
-}
-
 // Example_registry demonstrates the registry and HTTP handler.
 func Example_registry() {
 	// Create a new registry
@@ -145,71 +123,6 @@ func Example_registry() {
 	// Output:
 	// Status: 200
 	// Content-Type: text/plain; version=0.0.4; charset=utf-8
-}
-
-// Example_httpInstrumentation demonstrates HTTP handler instrumentation.
-func Example_httpInstrumentation() {
-	// Create metrics for HTTP instrumentation
-	requestDuration := metrics.NewHistogramVec(
-		metrics.HistogramOpts{
-			Name:    "http_request_duration_seconds",
-			Help:    "HTTP request duration in seconds",
-			Buckets: metrics.DefaultBuckets,
-		},
-		[]string{"handler", "method"},
-	)
-
-	requestCount := metrics.NewCounterVec(
-		"http_requests_total",
-		"Total HTTP requests",
-		nil,
-		[]string{"handler", "method"},
-	)
-
-	// Create a simple handler
-	myHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("Hello, World!"))
-	})
-
-	// Wrap it with instrumentation
-	instrumentedHandler := metrics.InstrumentHandler(
-		"hello",
-		myHandler,
-		requestDuration,
-		requestCount,
-	)
-
-	// Make a test request
-	req := httptest.NewRequest("GET", "/hello", nil)
-	w := httptest.NewRecorder()
-	instrumentedHandler.ServeHTTP(w, req)
-
-	// Check that metrics were recorded
-	labels := metrics.Labels{"handler": "hello", "method": "GET"}
-	count := requestCount.WithLabels(labels).Value()
-
-	fmt.Printf("Request count: %.0f\n", count)
-
-	// Output:
-	// Request count: 1
-}
-
-// Example_buildInfo demonstrates build info gauge.
-func Example_buildInfo() {
-	info := metrics.BuildInfo{
-		Version:   "1.2.3",
-		Revision:  "abc123def",
-		Branch:    "main",
-		BuildDate: "2024-01-15T10:00:00Z",
-		GoVersion: "go1.21.5",
-	}
-
-	gauge := metrics.NewBuildInfoGauge("kingdom", info)
-
-	fmt.Printf("Build info gauge value: %.0f\n", gauge.Value())
-
-	// Output:
-	// Build info gauge value: 1
 }
 
 // Example_prometheusFormat demonstrates the Prometheus exposition format output.

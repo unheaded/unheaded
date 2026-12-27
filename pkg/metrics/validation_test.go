@@ -140,17 +140,14 @@ func TestNormalizeBuckets_DoesNotMutateInput(t *testing.T) {
 	}
 }
 
-// le and quantile are written by the metric itself; a user label of the
-// same name would publish two values under one label.
+// le is written by the metric itself; a user label of the same name
+// would publish two values under one label.
 func TestReservedLabels(t *testing.T) {
 	mustPanic(t, `label "le" is reserved`, func() {
 		NewHistogramVec(HistogramOpts{Name: "h"}, []string{"le"})
 	})
 	mustPanic(t, `label "le" is reserved`, func() {
 		NewHistogram(HistogramOpts{Name: "h", ConstLabels: Labels{"le": "x"}})
-	})
-	mustPanic(t, `label "quantile" is reserved`, func() {
-		NewSummary(SummaryOpts{Name: "s", ConstLabels: Labels{"quantile": "x"}})
 	})
 }
 

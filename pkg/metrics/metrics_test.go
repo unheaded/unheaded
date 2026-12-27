@@ -6,11 +6,9 @@ package metrics
 import (
 	"bytes"
 	"math"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestCounter(t *testing.T) {
@@ -271,41 +269,6 @@ func TestExponentialBuckets(t *testing.T) {
 	}
 }
 
-func TestSummary(t *testing.T) {
-	s := NewSummary(SummaryOpts{
-		Name:       "response_size",
-		Help:       "Response size in bytes",
-		Objectives: map[float64]float64{0.5: 0.05, 0.9: 0.01, 0.99: 0.001},
-		MaxAge:     time.Minute,
-	})
-
-	// Observe some values
-	for i := 1; i <= 100; i++ {
-		s.Observe(float64(i))
-	}
-
-	var buf bytes.Buffer
-	if err := s.Write(&buf); err != nil {
-		t.Fatalf("failed to write summary: %v", err)
-	}
-
-	output := buf.String()
-
-	// Check that quantiles are present
-	if !strings.Contains(output, "response_size{quantile=\"0.5\"}") {
-		t.Errorf("expected 0.5 quantile")
-	}
-	if !strings.Contains(output, "response_size{quantile=\"0.9\"}") {
-		t.Errorf("expected 0.9 quantile")
-	}
-	if !strings.Contains(output, "response_size{quantile=\"0.99\"}") {
-		t.Errorf("expected 0.99 quantile")
-	}
-	if !strings.Contains(output, "response_size_count 100") {
-		t.Errorf("expected count to be 100")
-	}
-}
-
 func TestRegistry(t *testing.T) {
 	r := NewRegistry()
 
@@ -397,24 +360,6 @@ func TestLabelEscaping(t *testing.T) {
 	}
 }
 
-func TestTimer(t *testing.T) {
-	var observed float64
-	timer := NewTimer(func(d float64) {
-		observed = d
-	})
-
-	time.Sleep(10 * time.Millisecond)
-	duration := timer.ObserveDuration()
-
-	if duration < 10*time.Millisecond {
-		t.Errorf("expected duration >= 10ms, got %v", duration)
-	}
-
-	if observed < 0.01 {
-		t.Errorf("expected observed >= 0.01, got %f", observed)
-	}
-}
-
 func TestFormatFloat(t *testing.T) {
 	cases := []struct {
 		input    float64
@@ -434,94 +379,6 @@ func TestFormatFloat(t *testing.T) {
 			t.Errorf("formatFloat(%v): expected %s, got %s", tc.input, tc.expected, result)
 		}
 	}
-}
-
-func TestBuildInfoGauge(t *testing.T) {
-	info := BuildInfo{
-		Version:   "1.0.0",
-		Revision:  "abc123",
-		Branch:    "main",
-		BuildDate: "2024-01-15",
-		GoVersion: "go1.21",
-	}
-
-	gauge := NewBuildInfoGauge("kingdom", info)
-
-	if gauge.Value() != 1 {
-		t.Errorf("expected build info gauge value to be 1")
-	}
-
-	var buf bytes.Buffer
-	if err := gauge.Write(&buf); err != nil {
-		t.Fatalf("failed to write gauge: %v", err)
-	}
-
-	output := buf.String()
-	if !strings.Contains(output, "kingdom_build_info") {
-		t.Errorf("expected metric name to contain kingdom_build_info")
-	}
-	if !strings.Contains(output, "version=\"1.0.0\"") {
-		t.Errorf("expected version label")
-	}
-}
-
-func TestMetricFamily(t *testing.T) {
-	mf := NewMetricFamily("http_requests", "HTTP requests", TypeCounter, nil)
-
-	c1 := NewCounter("http_requests", "HTTP requests", Labels{"method": "GET"})
-	c2 := NewCounter("http_requests", "HTTP requests", Labels{"method": "POST"})
-
-	c1.Add(100)
-	c2.Add(50)
-
-	mf.Add(c1)
-	mf.Add(c2)
-
-	var buf bytes.Buffer
-	if err := mf.Write(&buf); err != nil {
-		t.Fatalf("failed to write metric family: %v", err)
-	}
-
-	output := buf.String()
-	if !strings.Contains(output, "http_requests") {
-		t.Errorf("expected metric name in output")
-	}
-}
-
-func TestStatusRecorder(t *testing.T) {
-	// Create a mock ResponseWriter
-	mock := &mockResponseWriter{
-		headers: make(map[string][]string),
-	}
-
-	recorder := NewStatusRecorder(mock)
-
-	if recorder.Status != 200 {
-		t.Errorf("expected default status 200, got %d", recorder.Status)
-	}
-
-	recorder.WriteHeader(404)
-	if recorder.Status != 404 {
-		t.Errorf("expected status 404, got %d", recorder.Status)
-	}
-}
-
-type mockResponseWriter struct {
-	headers map[string][]string
-	body    bytes.Buffer
-	status  int
-}
-
-func (m *mockResponseWriter) Header() http.Header {
-	return m.headers
-}
-
-func (m *mockResponseWriter) Write(b []byte) (int, error) {
-	return m.body.Write(b)
-}
-
-func (m *mockResponseWriter) WriteHeader(statusCode int) {
-	m.status = statusCode
 }
 
 func TestUnregister(t *testing.T) {
