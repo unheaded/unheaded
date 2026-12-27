@@ -5,6 +5,7 @@ package auth
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -114,8 +115,15 @@ func readCanaryFile(path string) (map[[sha256.Size]byte]struct{}, os.FileInfo, e
 	if err != nil {
 		return nil, nil, err
 	}
+	data, err := io.ReadAll(io.LimitReader(f, maxCanaryBytes+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(data) > maxCanaryBytes {
+		return nil, nil, fmt.Errorf("%s is over %d bytes", path, maxCanaryBytes)
+	}
 	out := map[[sha256.Size]byte]struct{}{}
-	sc := bufio.NewScanner(io.LimitReader(f, maxCanaryBytes))
+	sc := bufio.NewScanner(bytes.NewReader(data))
 	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {

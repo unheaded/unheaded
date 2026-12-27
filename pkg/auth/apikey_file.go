@@ -76,7 +76,7 @@ type fileAPIKeys struct {
 // Permissions are checked on every call, not only on a change: a chmod
 // does not change size or mtime.
 func (f *fileAPIKeys) refreshLocked() error {
-	st, err := os.Lstat(f.path) // #nosec G703 -- operator-configured store path; type, owner and mode are checked below
+	st, err := os.Lstat(f.path) // #nosec G703 -- operator-configured store path; type and mode are checked below
 	if errors.Is(err, fs.ErrNotExist) {
 		f.recs, f.stamp, f.info, f.loaded = nil, fileStamp{}, nil, true
 		return nil
