@@ -243,8 +243,7 @@
       return;
     }
     if (ended) {
-      ended.style.display = 'flex';
-      return;
+      return; // said once: a page that polls would open it again and again
     }
     ended = named(el('div', overlayStyle), 'Session ended', 'dialog');
     ended.ariaModal = 'true';

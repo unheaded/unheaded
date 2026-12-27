@@ -56,6 +56,11 @@ async function open(me) {
   assert.ok(!p.form(), 'a password panel on a front that takes no password');
   assert.strictEqual(p.assigned.length, 0, 'the page left by itself');
   assert.ok(!p.made[0].children.some((b) => JSON.stringify(b.children.map((c) => c.textContent)).includes('stevie')), 'still shown as logged in');
+  const shut = p.button('Close');
+  shut.on.click();
+  await p.api();
+  assert.strictEqual(shut, p.button('Close'), 'a second dialog');
+  assert.strictEqual(p.made.find((n) => n.role === 'dialog').style.display, 'none', 'opened again under a person who closed it');
   p.button('Log in').on.click();
   assert.deepStrictEqual(p.assigned, ['/auth/start?return=%2F']);
 
