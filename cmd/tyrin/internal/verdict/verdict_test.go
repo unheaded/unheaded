@@ -149,21 +149,45 @@ func TestLogPersistsAndReplays(t *testing.T) {
 	}
 }
 
+// Fifty writers at once, one item each: every verdict is in the log a restart
+// reads.
 func TestConcurrentRecords(t *testing.T) {
 	c := mustCatalog(t)
-	s, _ := Open(c, filepath.Join(t.TempDir(), "log.jsonl"))
-	defer s.Close()
+	if len(c.Items) < 50 {
+		t.Fatalf("%d items in the catalog, want 50 or more", len(c.Items))
+	}
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	s, err := Open(c, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	given := func(i int) Verdict { return []Verdict{VerdictKeep, VerdictReplace, VerdictCut}[i%3] }
 	var wg sync.WaitGroup
 	for i := 0; i < 50; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			v := []Verdict{VerdictKeep, VerdictReplace, VerdictCut}[i%3]
-			s.Record(Event{ID: c.Items[i%len(c.Items)].ID, V: v, Note: "n", By: "t", At: time.Now()})
+			if _, _, err := s.Record(Event{ID: c.Items[i].ID, V: given(i), Note: "n", By: "writer", At: time.Now()}); err != nil {
+				t.Error(err)
+			}
 			s.Snapshot()
 		}(i)
 	}
 	wg.Wait()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(c, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	st, _ := again.Snapshot()
+	for i := range 50 {
+		if got := st[c.Items[i].ID]; got.V != given(i) || got.By != "writer" {
+			t.Errorf("%s after a restart: %q by %q, want %q by writer", c.Items[i].ID, got.V, got.By, given(i))
+		}
+	}
 }
 
 // testAuth authenticates from test headers: X-Test-Sub, X-Test-Role,
