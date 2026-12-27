@@ -293,7 +293,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var prompt string
 	if !o.repl {
 		if prompt = o.prompt; prompt == "" {
-			raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+			raw, err := readInput(stdin)
 			if err != nil {
 				log.Error("read stdin", "error", err.Error())
 				return 1
@@ -561,6 +561,18 @@ func repl(ctx context.Context, b *claudebridge.Bridge, stdin io.Reader, stdout, 
 		return 1
 	}
 	return 0
+}
+
+const maxInput = 1 << 20
+
+// readInput reads standard input whole. One over the limit is refused: cut, it
+// would be answered or checked as if the rest had never been there.
+func readInput(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxInput+1))
+	if err == nil && len(b) > maxInput {
+		err = fmt.Errorf("standard input is over %d bytes", maxInput)
+	}
+	return b, err
 }
 
 // toTerminal reports whether w is a terminal; tests replace it.

@@ -87,3 +87,15 @@ func TestAnEndedCallIsRecordedAfterTheDeadline(t *testing.T) {
 		t.Errorf("%q, %v", s.status, err)
 	}
 }
+
+// Input over the limit is refused, not judged by its first megabyte.
+func TestInputOverTheLimitIsRefused(t *testing.T) {
+	good := "```go\npackage p\n```\n"
+	for _, args := range [][]string{{"check", "go"}, baseArgs(t)} {
+		var out, errb bytes.Buffer
+		in := good + strings.Repeat(" ", maxInput) + "```go\nnot go\n```\n"
+		if code := run(args, strings.NewReader(in), &out, &errb); code != 1 || !strings.Contains(errb.String(), "over 1048576 bytes") {
+			t.Errorf("%v: exit %d, %s", args[0], code, errb.String())
+		}
+	}
+}
