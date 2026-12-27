@@ -34,9 +34,8 @@ def test_the_well_stays_on_its_tag_and_its_line_says_why():
 
 
 def test_alpine_carries_one_digest_in_both_files():
-    found = {m for f in (COMPOSE, MONITORING)
-             for m in re.findall(rf"image: (alpine:3\.24{DIGEST})", f.read_text(encoding="utf-8"))}
-    assert len(found) == 1
+    found = [set(re.findall(rf"image: (alpine:3\.24{DIGEST})", f.read_text(encoding="utf-8"))) for f in (COMPOSE, MONITORING)]
+    assert len(found[0]) == 1 and found[0] == found[1]
 
 
 def test_every_load_balancer_image_names_its_bytes():

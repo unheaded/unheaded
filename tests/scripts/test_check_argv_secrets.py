@@ -60,19 +60,21 @@ def test_the_list_only_shrinks(tmp_path):
     assert p.returncode == 2 and "is missing" in p.stderr
 
 
-def test_a_row_that_is_mended_is_named_and_fails_nothing(tmp_path):
-    rows = (REPO / LIST).read_text(encoding="utf-8")
-    if not [r for r in rows.splitlines() if r and not r.startswith("#")]:
-        pytest.skip("the list is empty")
-    rc, out = gate(tmp_path, "true\n", exceptions=rows)
-    assert rc == 0 and "take the row out" in out
+# A row the gate still knows (its FROZEN), taken out of the list when it was mended.
+ROW = ("scripts/firewall/setup-opnsense.sh", 'CURL="curl -sk -u ${OPNSENSE_USER}:${OPNSENSE_PASS}"')
+
+
+def test_a_row_it_knows_is_allowed_until_it_is_mended(tmp_path):
+    script, line = ROW
+    row = f"{script}\t{line}\tby hand\n"
+    rc, out = gate(tmp_path, line + "\n", name=script, exceptions=row)
+    assert rc == 0 and "1 exceptions" in out and "take the row out" not in out, out
+    rc, out = gate(tmp_path, "true\n", name=script, exceptions=row)
+    assert rc == 0 and "take the row out" in out, out
 
 
 def test_a_row_without_a_reason_is_refused(tmp_path):
-    rows = [r for r in (REPO / LIST).read_text(encoding="utf-8").splitlines() if r and not r.startswith("#")]
-    if not rows:
-        pytest.skip("the list is empty")
-    script, line, _ = rows[0].split("\t")
+    script, line = ROW
     rc, out = gate(tmp_path, line + "\n", name=script, exceptions=f"{script}\t{line}\t \n")
     assert rc == 1 and "want script<TAB>line<TAB>reason" in out
 

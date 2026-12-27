@@ -13,4 +13,7 @@ func lockFile(string) (func(), error) { return func() {}, nil }
 
 func inodeOf(os.FileInfo) uint64 { return 0 }
 
+// ownerOf knows no owner where files have no uid.
+func ownerOf(os.FileInfo) (uint32, bool) { return 0, false }
+
 func chownLike(*os.File, os.FileInfo) error { return nil }

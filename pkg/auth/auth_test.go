@@ -329,8 +329,8 @@ func TestMultiAuthenticator_AllFail(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/test", nil)
 	_, err := multi.Authenticate(context.Background(), req)
-	if err == nil {
-		t.Fatal("expected error when all authenticators fail")
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("all authenticators fail: %v, want the last one's ErrForbidden", err)
 	}
 }
 
@@ -576,26 +576,6 @@ func TestMiddlewareValidServiceToken200(t *testing.T) {
 	}
 }
 
-// TestMiddlewareInvalidAuth401WithAudit verifies failed auth is handled.
-func TestMiddlewareInvalidAuth401WithAudit(t *testing.T) {
-	auth := &mockAuthenticator{
-		identity: nil,
-		err:      ErrUnauthenticated,
-	}
-
-	handler := Middleware(auth)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("handler should not be called for invalid auth")
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/protected", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401, got %d", rec.Code)
-	}
-}
-
 // TestMiddlewareHealthReadyBypass verifies health/ready endpoints can bypass auth.
 func TestMiddlewareHealthReadyBypass(t *testing.T) {
 	auth := &mockAuthenticator{
@@ -649,30 +629,6 @@ func TestMiddlewareHealthReadyBypass(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401 for /api/v1/protected, got %d", rec.Code)
 	}
-}
-
-// TestMiddlewareMetricsRequiresObserver verifies metrics endpoint requires observer+ role.
-func TestMiddlewareMetricsRequiresObserver(t *testing.T) {
-	rbacCfg := DefaultServicePolicies("test")
-	rbacMw := RBACMiddleware(rbacCfg)
-
-	authMw := Middleware(&mockAuthenticator{
-		identity: &Identity{Subject: "observer", Roles: []string{RoleObserver}},
-		err:      nil,
-	})
-
-	handler := authMw(rbacMw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})))
-
-	// Observer should be allowed on /metrics
-	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	// Note: /metrics has no policy in DefaultServicePolicies, so it goes to DefaultPolicy
-	// which allows observer. The actual endpoint matching depends on the policy config.
-	// This test just verifies the middleware chain works for these roles.
 }
 
 func TestServiceSubject_OnlyAServiceKeyNamesAService(t *testing.T) {

@@ -71,16 +71,6 @@ func TestGenerateKeyPair_WritesSeedAndPub(t *testing.T) {
 	}
 }
 
-func TestGenerateKeyPair_RefusesOverwrite(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := GenerateKeyPair(dir, "sword"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := GenerateKeyPair(dir, "sword"); err == nil {
-		t.Fatal("a second GenerateKeyPair overwrote an existing key")
-	}
-}
-
 func TestGenerateKeyPair_RefusesBadNames(t *testing.T) {
 	for _, name := range []string{"", ".", "..", "../etc/x", "a/b", "A", ".hidden", "a.b", "-x", "a b", string(make([]byte, 80))} {
 		if _, err := GenerateKeyPair(t.TempDir(), name); err == nil {

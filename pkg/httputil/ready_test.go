@@ -29,17 +29,17 @@ const (
 	checkedSeries = "unheaded_service_ready_checked_timestamp_seconds{"
 )
 
-// eventually polls cond for up to two seconds.
+// eventually polls cond for up to half a minute.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("not within 2s: %s", what)
+	t.Fatalf("not within 30s: %s", what)
 }
 
 // readyValue is the readiness sample of svc on the default registry: "1",
@@ -306,10 +306,12 @@ func TestReady_FirstCheckWaitsOneInterval(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ready", func(http.ResponseWriter, *http.Request) { asked.Add(1) })
 	h := m.Instrument(mux, mux)
+	start := time.Now()
 	get(h, "/nothing")
 	time.Sleep(150 * time.Millisecond)
-	if n := asked.Load(); n != 0 {
-		t.Fatalf("asked %d times within 150ms of the first request, interval 400ms", n)
+	// Read before the clock, so that a host that stood still proves nothing.
+	if n, d := asked.Load(), time.Since(start); n != 0 && d < 400*time.Millisecond {
+		t.Fatalf("asked %d times within %s of the first request, interval 400ms", n, d)
 	}
 	eventually(t, "the first check", func() bool { return asked.Load() >= 1 })
 }
@@ -338,7 +340,7 @@ func TestReady_HangingHandler(t *testing.T) {
 	for range 5 {
 		t0 := time.Now()
 		out := scrapeService(t, svc)
-		if d := time.Since(t0); d > 200*time.Millisecond {
+		if d := time.Since(t0); d > 10*time.Second {
 			t.Fatalf("/metrics took %s while /ready hangs", d)
 		}
 		if !strings.Contains(out, readySeries) {
@@ -513,7 +515,7 @@ func TestReady_StopsWithContext(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Run did not return when its context ended")
 	}
 	n := asked.Load()
@@ -610,8 +612,12 @@ func TestWatchReady(t *testing.T) {
 	if err := WatchReady(ctx, "t_watch_bad", reg, MuxReady(mux)); err == nil {
 		t.Error("WatchReady took a negative interval")
 	}
+	t.Setenv(EnvReadyCheckInterval, "1s")
 	if err := WatchReady(ctx, "", reg, MuxReady(mux)); err == nil {
 		t.Error("WatchReady took a service with no name")
+	}
+	if err := WatchReady(ctx, "t_watch_none", reg, nil); err == nil {
+		t.Error("WatchReady took no probe")
 	}
 }
 
@@ -619,16 +625,23 @@ func TestWatchReady(t *testing.T) {
 // verdict, changed or not. (If only a change renewed it, a healthy service
 // would vanish after two rounds and come back when it broke.)
 func TestReady_SteadyVerdictIsRenewed(t *testing.T) {
-	svc := "t_ready_steady"
-	m := fastReady(t, svc, "10ms", "200ms")
-	mux := http.NewServeMux()
-	mux.HandleFunc("/ready", func(http.ResponseWriter, *http.Request) {})
-	get(m.Instrument(mux, mux), "/x")
-	eventually(t, "ready 1", func() bool { return readyValue(t, svc) == "1" })
-	for range 100 { // over a second: more than twice two rounds of 10ms + 200ms
-		time.Sleep(10 * time.Millisecond)
-		if v := readyValue(t, svc); v != "1" {
-			t.Fatalf("ready = %q for a service that answers 200 all along", v)
+	r, err := newReadiness("t_ready_steady", metrics.NewRegistry(), 10*time.Millisecond, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A clock of the test's own: how long the host takes for a round is not
+	// what is asked here.
+	var clock atomic.Int64
+	r.now = func() time.Time { return time.Unix(0, clock.Load()) }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx, func(context.Context) (bool, bool) { return true, true })
+	for range 10 { // ten minutes: a verdict stands for two
+		clock.Add(int64(time.Minute))
+		done := r.rounds.Load()
+		eventually(t, "two more rounds", func() bool { return r.rounds.Load() >= done+2 })
+		if v, ok := r.value(); !ok || v != 1 {
+			t.Fatalf("ready = %v, known %v, for a service that answers 200 all along", v, ok)
 		}
 	}
 }

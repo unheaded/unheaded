@@ -215,7 +215,7 @@ func safeReturn(p string) string {
 	return p
 }
 
-// start is GET /auth/start?return=/path.
+// start is GET /auth/start?return=/path. HEAD answers 200 and begins nothing.
 func (b *BFF) start(w http.ResponseWriter, r *http.Request) {
 	if !b.codeFlow() {
 		http.NotFound(w, r)
@@ -223,6 +223,12 @@ func (b *BFF) start(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+		return
+	}
+	if r.Method == http.MethodHead {
+		// A link checker's question: no login is begun, so none is counted.
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 	handle, err1 := random32()

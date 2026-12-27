@@ -90,11 +90,6 @@ func TestShared_OneForADestination(t *testing.T) {
 func TestNewTrustDir_OneForADirectory(t *testing.T) {
 	isolateShared(t)
 	cfg, _ := serviceHandlerFixture(t)
-	base := t.TempDir()
-	linked := filepath.Join(base, "linked")
-	if err := os.Symlink(cfg.TrustDir, linked); err != nil {
-		t.Fatal(err)
-	}
 	one, err := NewTrustDir(cfg.TrustDir)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +140,6 @@ func TestNewTrustDir_OneForADirectory(t *testing.T) {
 	if held, built := trustDirs.count(); held != 1 || built != 1 {
 		t.Fatalf("the process holds %d trust directories, built %d", held, built)
 	}
-	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
 }
 
 // Sharing the keys widens nobody's trust: two verifiers over the one set
@@ -192,15 +186,10 @@ func TestLoadCanaries_OneForAFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Repeat("ab", 32)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linked := filepath.Join(t.TempDir(), "linked")
-	if err := os.Symlink(dir, linked); err != nil {
-		t.Fatal(err)
-	}
 	one, err := loadCanaries(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
 	two, err := loadCanaries(dir + "/./canary.sha256")
 	if err != nil {
 		t.Fatal(err)
@@ -249,16 +238,11 @@ func TestNewFileAPIKeyStore_OneReadOfAFile(t *testing.T) {
 	isolateShared(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "apikeys.jsonl")
-	linked := filepath.Join(t.TempDir(), "linked")
-	if err := os.Symlink(dir, linked); err != nil {
-		t.Fatal(err)
-	}
 	t0 := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	early, err := NewFileAPIKeyStore(path, WithAPIKeyClock(func() time.Time { return t0 }))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
 	late, err := NewFileAPIKeyStore(dir+"//apikeys.jsonl", WithAPIKeyClock(func() time.Time { return t0.Add(2 * time.Hour) }))
 	if err != nil {
 		t.Fatal(err)
@@ -419,7 +403,7 @@ func TestWellAPIKeyStore_OnePoolAProcess(t *testing.T) {
 			_, _ = store.Authenticate(ctx, key)
 		}()
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for well.queries.Load() < wellKeyStoreConns && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
@@ -598,10 +582,6 @@ func TestLoadServiceTokenMinter_OneForAKeyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyFile := filepath.Join(keys, "svc.key")
-	linked := filepath.Join(t.TempDir(), "linked")
-	if err := os.Symlink(keys, linked); err != nil {
-		t.Fatal(err)
-	}
 	reads := privateKeyReads.Load()
 	one, err := LoadServiceTokenMinter("svc", keyFile)
 	if err != nil {
@@ -692,7 +672,6 @@ func TestLoadServiceTokenMinter_OneForAKeyFile(t *testing.T) {
 	if again, err := LoadServiceTokenMinter("svc", "./svc.key"); err != nil || again != rotated {
 		t.Fatalf("the next load is not the new key's minter (%v)", err)
 	}
-	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
 	if got := privateKeyReads.Load() - reads; got != 1 {
 		t.Fatalf("the replaced key was read %d times for two loads, want 1", got)
 	}

@@ -7,6 +7,7 @@
 // the document and a server written here.
 'use strict';
 const assert = require('node:assert/strict');
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -169,5 +170,19 @@ func TestParseKeyExpiry(t *testing.T) {
 func TestRoot_HasAPIKeyCommand(t *testing.T) {
 	if _, ok := NewRootCommand().SubCommands["apikey"]; !ok {
 		t.Fatal("unheaded apikey is not registered")
+	}
+}
+
+// The command keeps the store for the services: root lists and revokes in a
+// file the service's user owns. It opens the file under that rule, which a
+// second reader under a service's rule is refused beside.
+func TestAPIKey_FileStoreTakesAnyOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "apikeys.jsonl")
+	t.Setenv("AUTH_APIKEY_STORE", "file:"+path)
+	if _, _, err := openAPIKeyStore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.NewFileAPIKeyStore(path); err == nil || !strings.Contains(err.Error(), "any owner") {
+		t.Fatalf("the command opened the file as a service does: %v", err)
 	}
 }

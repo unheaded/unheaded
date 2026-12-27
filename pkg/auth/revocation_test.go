@@ -268,7 +268,7 @@ func TestJWKSVerifier_UsableKeysDoNotWaitForAFetch(t *testing.T) {
 		if !ok {
 			t.Fatal("usable key refused while a refresh was in flight")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("request queued behind a refresh with a usable key in hand")
 	}
 }

@@ -347,8 +347,9 @@ func TestVerify_HS256OnlyUnderTestBuildTag(t *testing.T) {
 func TestAllowHS256ForTests_OnlyCalledFromTests(t *testing.T) {
 	root := filepath.Join("..", "..")
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Skip("module root not found")
+		t.Fatal(err)
 	}
+	read := 0
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -373,12 +374,13 @@ func TestAllowHS256ForTests_OnlyCalledFromTests(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		read++
 		if strings.Contains(string(b), "AllowHS256ForTests()") && p != filepath.Join(root, "pkg", "auth", "jwt.go") {
 			t.Errorf("%s calls AllowHS256ForTests outside a _test.go file", p)
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || read < 100 {
+		t.Fatalf("%d files read: %v", read, err)
 	}
 }

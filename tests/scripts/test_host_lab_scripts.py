@@ -198,7 +198,7 @@ def test_firewall_health_fails_a_refused_login(host):
     for name in ("ping6", "nc", "ip", "vtysh", "birdc", "pgrep", "timeout"):
         host.stub(name)
     p = host.run("scripts/firewall/firewall-health-check.sh", **API, REFUSED="1")
-    assert "✗ OPNsense API reachable" in p.stdout
+    assert "✗ OPNsense API reachable" in p.stdout and p.returncode != 0
 
 
 # --- bare-metal validators ---------------------------------------------------

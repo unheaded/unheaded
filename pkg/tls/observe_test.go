@@ -496,6 +496,7 @@ func withChangedPolicy(t *testing.T, change func(*cryptopolicy.Policy)) (restore
 	t.Helper()
 	p := cryptopolicy.Default()
 	change(p)
+	pqtls.ObserveProcess() // once a process: not under this policy
 	return pqtls.SwapPolicy(p)
 }
 

@@ -124,7 +124,7 @@ is inside the constructor (`once.go`), so no caller hands anything on.
 | Thing | Constructor | One for | Stays the caller's own |
 |---|---|---|---|
 | The Well's API-key store | `OpenAPIKeyStore("well")` | login, host, port and database: one pool, 2 connections | the store's clock option |
-| API-key file | `NewFileAPIKeyStore` | the path as written | the clock option |
+| API-key file | `NewFileAPIKeyStore` | the path as written; a tool's `WithAnyAPIKeyFileOwner` and a service's checked owner do not mix | the clock option |
 | OIDC issuer's keys | `NewJWKSVerifier` | the issuer URL and the HTTP client | audience, lifetime cap, refetch budget |
 | Trust directory | `NewTrustDir` | the path as written | the verifier's allowlist and audience |
 | Canary file | (`NewServiceChain`, `NewServiceAuthenticator`) | the path as written | the guard's service name and trail |

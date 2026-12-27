@@ -37,7 +37,6 @@ def test_two_shapes_in_one_database_are_drift(tmp_path):
 
 def test_unknown_database_is_still_drift(tmp_path):
     assert len(drift(tmp_path, None)) == 1
-    # skip lines and a file applied to two databases give no database either.
 
 
 def test_file_in_two_databases_has_no_single_database(tmp_path):
