@@ -232,6 +232,9 @@ func parseCadence(s string) (cadence, error) {
 		if err != nil || n <= 0 {
 			return cadence{}, bad
 		}
+		if n > 31*24*60 { // before the product below can wrap round
+			return cadence{}, fmt.Errorf("every %q: between 5m and 744h", s)
+		}
 		d := time.Duration(n) * time.Minute
 		if strings.HasSuffix(s, "h") {
 			d = time.Duration(n) * time.Hour
@@ -544,6 +547,7 @@ type dueJob struct {
 	name, runbook string
 	refused       bool // held back at this slot: ask again, run only if the answer changed
 	enabled       bool
+	slot          time.Time // when it came due
 }
 
 // tick beats and starts the due jobs.
@@ -558,7 +562,7 @@ func (s *scheduler) tick(ctx context.Context) {
 			// A refused job keeps its slots, enabled or not: the slot is
 			// when it is asked about again.
 			if (j.isEnabled() || j.refused != "") && !now.Before(j.next) {
-				due = append(due, dueJob{name: j.Name, runbook: j.Runbook, refused: j.refused != "", enabled: j.isEnabled()})
+				due = append(due, dueJob{name: j.Name, runbook: j.Runbook, refused: j.refused != "", enabled: j.isEnabled(), slot: j.next})
 				j.next = j.cad.next(now)
 			}
 		}
@@ -590,6 +594,9 @@ func (s *scheduler) tick(ctx context.Context) {
 	go func() {
 		defer s.wg.Done()
 		for _, j := range due {
+			if !s.stillDue(ctx, j) {
+				continue
+			}
 			// Held back: no card, no run row, until the answer changes.
 			if j.refused && (s.recheck(ctx, j.name, j.runbook, "slot") != nil || !j.enabled) {
 				continue
@@ -602,6 +609,24 @@ func (s *scheduler) tick(ctx context.Context) {
 		s.busy = false
 		s.mu.Unlock()
 	}()
+}
+
+// stillDue asks again just before a job starts: the jobs before it in the
+// batch may have taken minutes, and a pause (the stop control), a remove or
+// the daemon's stop in that time holds for the rest. A job that is only
+// waiting gets its slot back, as if the tick had not taken it.
+func (s *scheduler) stillDue(ctx context.Context, j dueJob) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	js := s.jobs[j.name]
+	if js == nil || js.Runbook != j.runbook || js.isEnabled() != j.enabled {
+		return false
+	}
+	if s.paused || ctx.Err() != nil {
+		js.next = j.slot
+		return false
+	}
+	return true
 }
 
 func (s *scheduler) namesLocked() []string {
@@ -871,7 +896,7 @@ func (s *scheduler) UpdateSchedule(ctx context.Context, op string, args map[stri
 		s.state.Removed = withoutName(s.state.Removed, j.Name)
 		s.rememberLocked(s.cfg.Now())
 		if err := s.persistLocked(); err != nil {
-			return nil, err
+			return nil, notSaved(err)
 		}
 		return js.viewLocked(), nil
 	case "remove":
@@ -890,7 +915,7 @@ func (s *scheduler) UpdateSchedule(ctx context.Context, op string, args map[stri
 		}
 		s.rememberLocked(s.cfg.Now())
 		if err := s.persistLocked(); err != nil {
-			return nil, err
+			return nil, notSaved(err)
 		}
 		return map[string]any{"removed": name}, nil
 	case "pause":
@@ -902,11 +927,16 @@ func (s *scheduler) UpdateSchedule(ctx context.Context, op string, args map[stri
 		defer s.mu.Unlock()
 		s.paused, s.state.Paused = p, p
 		if err := s.persistLocked(); err != nil {
-			return nil, err
+			return nil, notSaved(err)
 		}
 		return map[string]any{"paused": p}, nil
 	}
 	return nil, fmt.Errorf("unknown schedule op %q (add, remove, pause)", op)
+}
+
+// notSaved says what a failed write of the overlay means: the change is made.
+func notSaved(err error) error {
+	return fmt.Errorf("in effect until zhen-agentd restarts, but not saved: %w", err)
 }
 
 // resolveRunbook turns a bare runbook name into its one category/name.
