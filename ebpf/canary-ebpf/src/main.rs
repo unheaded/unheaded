@@ -30,7 +30,7 @@ use aya_ebpf::{
     maps::{HashMap, RingBuf},
     programs::XdpContext,
 };
-use monad_common::packet::{option_size, OPT_PAD1};
+use monad_common::packet::option_size;
 use monad_common::{
     flags, AnamnesisEvent, EventType, Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH,
     MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE,
@@ -375,12 +375,8 @@ fn find_monad_option(opts_start: usize, opts_end: usize, data_end: usize) -> Res
 
         let opt_type = unsafe { core::ptr::read_volatile(offset as *const u8) };
 
-        // Pad1 is one byte; PadN (type 1) has a length byte like any other.
-        if opt_type == OPT_PAD1 {
-            offset += 1;
-            continue;
-        }
-
+        // The byte after a Pad1 is the next option's type: option_size does not
+        // look at it.
         if offset + 2 > data_end {
             break;
         }

@@ -39,7 +39,7 @@ use aya_ebpf::{
 };
 use monad_common::{
     flags,
-    packet::{atomic_add, option_size, zone_in_mask, OPT_PAD1},
+    packet::{atomic_add, option_size, zone_in_mask},
     Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE,
     MONAD_SIZE,
 };
@@ -394,13 +394,8 @@ fn find_monad_option(opts_start: usize, opts_end: usize, data_end: usize) -> Res
 
         let opt_type = unsafe { core::ptr::read_volatile(offset as *const u8) };
 
-        // Pad1 — single byte, no length field. PadN (type 1) has one, like
-        // every other option.
-        if opt_type == OPT_PAD1 {
-            offset += 1;
-            continue;
-        }
-
+        // The byte after a Pad1 is the next option's type: option_size does not
+        // look at it.
         if offset + 2 > data_end {
             break;
         }

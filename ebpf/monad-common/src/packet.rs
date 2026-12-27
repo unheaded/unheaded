@@ -12,13 +12,16 @@ pub const OPT_PAD1: u8 = 0;
 /// Bytes from this Hop-by-Hop option's type byte to the next option's.
 /// `data_len` is the byte after the type; Pad1 has none, so there it is the
 /// next option's and is not looked at. Never 0, so a scan always moves on.
+///
+/// Without a branch: with one, the verifier walks both ways at every option of
+/// a scan, and a program that scans 16 took up to six times its instructions.
 #[inline(always)]
-pub const fn option_size(opt_type: u8, data_len: u8) -> usize {
-    if opt_type == OPT_PAD1 {
-        1
-    } else {
-        2 + data_len as usize
-    }
+pub fn option_size(opt_type: u8, data_len: u8) -> usize {
+    let t = opt_type as u64;
+    // All ones when the type is not Pad1, else 0. Opaque, or LLVM puts the
+    // branch back.
+    let has_len = core::hint::black_box(0u64.wrapping_sub((t + 0xFF) >> 8));
+    1 + ((1 + data_len as u64) & has_len) as usize
 }
 
 /// Whether `zone` is in a 64-bit zone mask. A zone the mask has no bit for is
