@@ -397,3 +397,16 @@ func TestCodeFlowStartFloodSparesOthers(t *testing.T) {
 		t.Fatalf("the victim's callback after the flood = %d", rec.Code)
 	}
 }
+
+// A link checker asks with HEAD: no login is begun for it, and it takes
+// nothing of what the people behind its address may have open.
+func TestCodeFlow_AHeadBeginsNoLogin(t *testing.T) {
+	a := newCodeApp(t, nil)
+	for range 50 {
+		rec := a.do(http.MethodHead, "/auth/start?return=/board", "")
+		if rec.Code != http.StatusOK || len(rec.Result().Cookies()) != 0 || rec.Header().Get("Location") != "" {
+			t.Fatalf("HEAD /auth/start: %d, cookies %v, Location %q", rec.Code, rec.Result().Cookies(), rec.Header().Get("Location"))
+		}
+	}
+	a.start("/board")
+}
