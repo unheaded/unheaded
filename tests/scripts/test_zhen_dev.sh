@@ -40,9 +40,9 @@ plan() { # plan ARGS...: the dry run's output; its exit code in $rc
 	[ "$rc" -eq 0 ] || fail "$*: exit $rc: $out"
 	[ -z "$(ls -A "$tmp/run")" ] || fail "$*: a dry run made something under XDG_RUNTIME_DIR"
 }
-has() { printf '%s\n' "$out" | grep -qE -- "$1" || fail "the plan has no line like: $1
+has() { grep -qE -- "$1" <<<"$out" || fail "the plan has no line like: $1
 $out"; }
-hasnt() { if printf '%s\n' "$out" | grep -qE -- "$1"; then fail "the plan has a line like: $1
+hasnt() { if grep -qE -- "$1" <<<"$out"; then fail "the plan has a line like: $1
 $out"; fi; }
 nothing() { : >"$tmp/active"; : >"$tmp/ports"; : >"$tmp/up"; settings=(); }
 

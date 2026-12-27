@@ -31,18 +31,18 @@ open="$(printf '%s\n' "$plan" | awk '$4 == "open" { print $1, $2 }' | sort -u)"
 want_open="$(printf '%s\n' 'GET /' 'GET /api/v1/highlight.css' 'GET /health' 'GET /static/' | sort -u)"
 [ "$open" = "$want_open" ] || fail "open list is: $(printf '%s' "$open" | tr '\n' ',')"
 
-printf '%s\n' "$plan" | grep -q '^POST /api/v1/highlight bare 401|403$' || fail "the highlighter is not on the closed list"
-printf '%s\n' "$plan" | grep -q '^POST /api/v1/query cross-site 401|403$' || fail "chat is not on the closed list"
-if printf '%s\n' "$plan" | grep -q '[<>]'; then fail "a path parameter was left in the plan"; fi
-printf '%s\n' "$plan" | grep -q '^GET /api/v1/runbooks/x ' || fail "a name parameter did not become x"
+grep -q '^POST /api/v1/highlight bare 401|403$' <<<"$plan" || fail "the highlighter is not on the closed list"
+grep -q '^POST /api/v1/query cross-site 401|403$' <<<"$plan" || fail "chat is not on the closed list"
+if grep -q '[<>]' <<<"$plan"; then fail "a path parameter was left in the plan"; fi
+grep -q '^GET /api/v1/runbooks/x ' <<<"$plan" || fail "a name parameter did not become x"
 
 # A route added to the list is in the plan, closed, without touching the script.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 { cat "$golden"; echo 'POST /api/v1/brand-new'; echo 'POST /api/v1/thing/<int:id>/do'; } >"$tmp/routes"
 plan2="$(ZHEN_ROUTES="$tmp/routes" bash "$script" --dry-run https://127.0.0.1:20103)"
-printf '%s\n' "$plan2" | grep -q '^POST /api/v1/brand-new same-origin 401|403$' || fail "a new route is not closed by default"
-printf '%s\n' "$plan2" | grep -q '^POST /api/v1/thing/1/do ' || fail "an int parameter did not become 1"
+grep -q '^POST /api/v1/brand-new same-origin 401|403$' <<<"$plan2" || fail "a new route is not closed by default"
+grep -q '^POST /api/v1/thing/1/do ' <<<"$plan2" || fail "an int parameter did not become 1"
 
 rc=0; bash "$script" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "no BASE_URL: exit $rc, want 2"
