@@ -42,9 +42,9 @@ kill -TERM <pid>      # or just ^C in foreground
 | `tainted` | bool | false | set it when `goal` holds text that is not the person's own question: rows, a file, earlier turns, live state. The run then starts as one that has read tool output, so its first change is held too, a scheduler pause and a runbook's dry run among them. It only makes a run stricter: a change after an observation is held whatever this says |
 | `project_root` | string | "" | optional — must equal the daemon's bound `-project-root` if set |
 | `session_id` | string | auto-generated | for audit-log correlation |
-| `k` | int | 5 | top-K topics for seed retrieval |
-| `max_tokens` | int | 600 | LLM max_tokens per turn |
-| `max_turns` | int | 8 | agent loop budget |
+| `k` | int | 5 | top-K topics for seed retrieval; more than `-ask-max-k` (20) is 400 |
+| `max_tokens` | int | 600 | LLM max_tokens per turn; more than `-ask-max-tokens` (2048) is 400 |
+| `max_turns` | int | 8 | agent loop budget; more than `-ask-max-turns` (16) is 400 |
 | `temperature` | float | 0.4 | LLM sampling temperature |
 | `seed` | int | 0 | LLM seed; nonzero pins sampling |
 

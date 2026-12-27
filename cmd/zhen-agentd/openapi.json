@@ -43,9 +43,9 @@
           "tainted": {"type": "boolean", "default": false, "description": "True when goal holds text that is not the person's own question (rows, a file, earlier turns, live state). The run then starts as one that has read tool output: its first change is held for a person's confirmation too. It only makes a run stricter; false is the same as leaving it out"},
           "project_root": {"type": "string", "description": "Project root the request targets; must be in the daemon's allow-list"},
           "session_id": {"type": "string", "description": "Audit-log correlation id; auto-generated if omitted"},
-          "k": {"type": "integer", "description": "Top-K retrieval count", "minimum": 1, "default": 5},
-          "max_tokens": {"type": "integer", "minimum": 1, "default": 600},
-          "max_turns": {"type": "integer", "minimum": 1, "default": 8},
+          "k": {"type": "integer", "description": "Top-K retrieval count; more than the daemon's -ask-max-k (default 20) is 400", "minimum": 1, "default": 5},
+          "max_tokens": {"type": "integer", "description": "LLM max_tokens per turn; more than the daemon's -ask-max-tokens (default 2048) is 400", "minimum": 1, "default": 600},
+          "max_turns": {"type": "integer", "description": "Agent loop budget; more than the daemon's -ask-max-turns (default 16) is 400", "minimum": 1, "default": 8},
           "temperature": {"type": "number", "minimum": 0, "maximum": 2, "default": 0.4},
           "seed": {"type": "integer", "description": "Nonzero pins LLM sampling for reproducibility"}
         }
