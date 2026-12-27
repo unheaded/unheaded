@@ -311,12 +311,16 @@ func parseRunbookProgress(payload []byte) (RunbookProgress, error) {
 
 // runbookProgressTracker keeps the newest event per runbook.
 type runbookProgressTracker struct {
+	now    func() time.Time
 	mu     sync.RWMutex
 	latest map[string]RunbookProgress
 }
 
+// maxProgressAhead is how far a runner's clock may be ahead of this one.
+const maxProgressAhead = time.Minute
+
 func newRunbookProgressTracker() *runbookProgressTracker {
-	return &runbookProgressTracker{latest: map[string]RunbookProgress{}}
+	return &runbookProgressTracker{now: time.Now, latest: map[string]RunbookProgress{}}
 }
 
 // Record keeps p unless an event for the runbook with a later ts is already
@@ -325,7 +329,9 @@ func (t *runbookProgressTracker) Record(p RunbookProgress) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if cur, ok := t.latest[p.Runbook]; ok {
-		if cur.TS > p.TS {
+		// One from a clock that was ahead is not later: it would refuse every
+		// event until the time it names had come.
+		if cur.TS > p.TS && cur.TS <= t.now().Add(maxProgressAhead).UnixMilli() {
 			return false
 		}
 	} else if len(t.latest) >= maxTrackedRunbooks {
@@ -485,6 +491,9 @@ func (s *Server) agentRunFor(ctx context.Context, cardID string) *AgentRun {
 	if !modules.Enabled("zhen") {
 		return nil // the module is off: no query, no warning (ADR-149)
 	}
+	// The first read opens the connection: the limit is for both.
+	ctx, cancel := context.WithTimeout(ctx, agentRunLookupLimit)
+	defer cancel()
 	src, ok := storeAs[agentRunSource](s.store)
 	if !ok {
 		db := s.zhenRuns(ctx)
@@ -493,8 +502,6 @@ func (s *Server) agentRunFor(ctx context.Context, cardID string) *AgentRun {
 		}
 		src = runsReader{db: db}
 	}
-	ctx, cancel := context.WithTimeout(ctx, agentRunLookupLimit)
-	defer cancel()
 	run, err := src.LatestAgentRun(ctx, cardID)
 	if err != nil {
 		if agentRunWarned.CompareAndSwap(false, true) {

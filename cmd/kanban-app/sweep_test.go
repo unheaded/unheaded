@@ -5,12 +5,15 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"unheaded/pkg/database"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -102,5 +105,47 @@ func TestServerWithWotan_AMessageBeforeTheServer(t *testing.T) {
 	}
 	if err := srv.taskManager.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An event from a runner whose clock was ahead does not stop the board's
+// progress until that time has come.
+func TestSweepProgressFromAClockThatWasAhead(t *testing.T) {
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	tr := newRunbookProgressTracker()
+	tr.now = func() time.Time { return now }
+	at := func(step int, ts time.Time) RunbookProgress {
+		return RunbookProgress{Runbook: "a/b", Step: step, Total: 5, State: "running", TS: ts.UnixMilli()}
+	}
+	tr.Record(at(1, now.Add(24*time.Hour)))
+	if !tr.Record(at(2, now)) {
+		t.Error("an event of now was refused for one of tomorrow")
+	}
+	if tr.Record(at(1, now.Add(-time.Second))) {
+		t.Error("an older event replaced a newer one")
+	}
+	// A little ahead is not wrong.
+	tr.Record(at(3, now.Add(30*time.Second)))
+	if tr.Record(at(2, now.Add(time.Second))) {
+		t.Error("an older event replaced one from a clock 30 s ahead")
+	}
+}
+
+// Opening Zhen's database is under the same limit as reading it: a card's
+// detail waited as long as the database took.
+func TestSweepOpeningTheRunsIsLimited(t *testing.T) {
+	dirWithZhen(t)
+	was := agentRunWarned.Swap(false)
+	t.Cleanup(func() { agentRunWarned.Store(was) })
+	asked := false
+	s := &Server{store: &PgStore{}, openRuns: func(ctx context.Context, _ database.Config) (*sql.DB, error) {
+		asked = true
+		if by, ok := ctx.Deadline(); !ok || time.Until(by) > agentRunLookupLimit {
+			t.Errorf("no limit on the open (%v)", by)
+		}
+		return nil, errors.New("down")
+	}}
+	if s.agentRunFor(context.Background(), "c") != nil || !asked {
+		t.Error("the open was not asked, or a run came of it")
 	}
 }
