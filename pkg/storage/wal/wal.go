@@ -140,10 +140,7 @@ func New(cfg Config) (*WAL, error) {
 		}
 	} else {
 		wal.current = wal.segments[len(wal.segments)-1]
-		// Recover sequence from last segment
-		if err := wal.recoverSequence(); err != nil {
-			return nil, fmt.Errorf("wal: recover sequence: %w", err)
-		}
+		wal.recoverSequence()
 	}
 
 	walSegmentsTotal.Set(float64(len(wal.segments)))
@@ -178,8 +175,12 @@ func (w *WAL) loadSegments() error {
 		path := filepath.Join(w.cfg.Path, name)
 		segment, err := OpenSegment(path, w.cfg.SyncWrites)
 		if err != nil {
-			w.log.Warn().Err(err).Str("file", name).Msg("failed to open segment, skipping")
-			continue
+			// Going on without it would lose its entries without a word and
+			// could give their sequence numbers out again.
+			return fmt.Errorf("segment %s: %w", name, err)
+		}
+		if n := segment.Torn(); n > 0 {
+			w.log.Warn().Str("file", name).Int64("bytes", n).Msg("last entry of the segment was incomplete: cut, and kept as .torn")
 		}
 		w.segments = append(w.segments, segment)
 	}
@@ -187,23 +188,13 @@ func (w *WAL) loadSegments() error {
 	return nil
 }
 
-// recoverSequence recovers the last sequence number.
-func (w *WAL) recoverSequence() error {
-	if w.current == nil {
-		return nil
+// recoverSequence recovers the last sequence number: the highest of all
+// segments, as the newest is empty after a crash between its creation and its
+// first entry.
+func (w *WAL) recoverSequence() {
+	for _, s := range w.segments {
+		w.sequence = max(w.sequence, s.LastSequence())
 	}
-
-	var lastSeq uint64
-	err := w.current.Scan(0, func(seq uint64, data []byte) error {
-		lastSeq = seq
-		return nil
-	})
-	if err != nil && err != io.EOF {
-		return err
-	}
-
-	w.sequence = lastSeq
-	return nil
 }
 
 // createSegment creates a new segment.
@@ -240,8 +231,10 @@ func (w *WAL) Write(ctx context.Context, data []byte) (uint64, error) {
 
 	// Check if we need a new segment
 	if w.current.Size() >= w.cfg.SegmentSize {
-		if err := w.current.Close(); err != nil {
-			w.log.Warn().Err(err).Msg("failed to close current segment")
+		// Flushed, not closed: Read and Scan still go through it.
+		if err := w.current.Sync(); err != nil {
+			walWritesTotal.WithLabels(metrics.Labels{"status": "error"}).Inc()
+			return 0, fmt.Errorf("wal: finish segment: %w", err)
 		}
 		if err := w.createSegment(); err != nil {
 			walWritesTotal.WithLabels(metrics.Labels{"status": "error"}).Inc()
