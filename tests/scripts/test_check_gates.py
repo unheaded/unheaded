@@ -59,7 +59,7 @@ class Tree:
             shutil.copy(REPO / "scripts" / name, self.root / "scripts" / name)
         if add:
             self.git("add", "-A")
-        p = subprocess.run([str(self.root / "scripts" / gate), *args], cwd=self.root, env=self.env,
+        p = subprocess.run([str(self.root / "scripts" / gate), *args], cwd=self.root, env=self.env, check=False,
                            capture_output=True, text=True, timeout=60)
         return p.returncode, p.stdout + p.stderr
 
