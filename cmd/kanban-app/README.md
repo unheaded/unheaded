@@ -178,7 +178,8 @@ Health check endpoint.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PORT` | `8080` | HTTP server port |
+| `PORT` | `20001` | HTTP server port |
+| `KANBAN_LISTEN` | empty (every interface on `PORT`) | Listen addresses, comma-separated `host:port`, in place of `PORT` |
 | `WOTAN_ADDR` | `localhost:9090` | Wotan server address |
 | `WOTAN_ENABLED` | `true` | Enable Wotan integration |
 | `TIMEGURU_ADDR` | `localhost:9091` | TimeGuru service address |

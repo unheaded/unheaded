@@ -87,6 +87,8 @@ read -r FILES BYTES <<<"$got"
 IMAGE="$("${DOCKER[@]}" inspect -f '{{.Config.Image}}' "$C")"
 printf 'NAME=%s\nCUTOFF=%s\nSERIES=%s\nSNAPSHOT=%s\nIMAGE=%s\nBYTES=%s\n' \
 	"$NAME" "$CUTOFF" "$SERIES" "$SNAP" "$IMAGE" "$BYTES" | store_set put "$ROOT" "$NAME.meta.env" 0600
+# On the disk before LATEST names it and the snapshot goes.
+sync -f "$ROOT"
 printf '%s\n' "$NAME" | store_set put "$ROOT" LATEST 0600
 
 NAMES="$(store_set names "$ROOT" vm)" || { echo "[$TAG] the set $NAME is kept, but retention cannot list $ROOT" >&2; exit 1; }

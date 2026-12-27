@@ -219,6 +219,13 @@ jobs:
       - name: The compose secrets gate refuses each form it names
         run: ./scripts/test-check-compose-secrets.sh
 
+      # Every local user reads a command's arguments, and a host that records
+      # commands keeps them: ClickHouse's password was there until 2026-12-26,
+      # through a sh -c in its container. Provoked red by giving
+      # set-role-passwords.sh `-e PW="$value"` for `-e PW`.
+      - name: No script passes a secret as an argument
+        run: ./scripts/check-argv-secrets.sh
+
       # Root followed links a container planted in its own directory: the
       # drill printed what LATEST pointed to (review of 2026-12-26). A script
       # a unit runs as root goes there through store-set.py alone. Provoked

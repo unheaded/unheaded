@@ -143,6 +143,8 @@ Backups of what was there: `/var/backups/roll-call-2026-12/` on east. To undo th
 
 With `KINGDOM_ROOT` set, the shutdown unit runs `docker compose down` on every reboot, which removes the containers: enable `kingdom-startup.service` too, or nothing brings them back.
 
+The shutdown marks the stop as planned for 2 h (`wiki/Alerting.md`, "Planned stops"), and the startup replaces that mark. On a host where `kingdom-startup.service` is off and the containers come back by their restart policy, set `KINGDOM_PLANNED_FOR=15m` in `kingdom.env`, or the alerts stay quiet for the rest of the 2 h after a reboot.
+
 ## Older host scripts
 
 Bring-up and check scripts from the first bare-metal builds (host A "the Forge" = west, host B "the Outpost" = east). They predate the manifest above; read one before running it.

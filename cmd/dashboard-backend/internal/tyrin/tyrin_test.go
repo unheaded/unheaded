@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ type fakeTyrin struct {
 	auth               []string
 }
 
+// client has time enough for any machine; a test of the time sets its own.
 func (f *fakeTyrin) client(t *testing.T) *Client {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +59,7 @@ func (f *fakeTyrin) client(t *testing.T) *Client {
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	return newClient(srv.URL, srv.Client(), 300*time.Millisecond, func() (string, error) { return "Bearer token-for-tyrin", nil })
+	return newClient(srv.URL, srv.Client(), 20*time.Second, func() (string, error) { return "Bearer token-for-tyrin", nil })
 }
 
 func TestTableJoins(t *testing.T) {
@@ -134,7 +136,6 @@ func TestALyingTyrinIsBounded(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := tc.f.client(t)
-			c.timeout = 20 * time.Second
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			if tb, err := c.Table(t.Context()); !errors.Is(err, tc.want) || tb != nil {
@@ -157,18 +158,31 @@ func TestALyingTyrinIsBounded(t *testing.T) {
 		fmt.Fprintf(&b, `{"item":"c0","id":"G-%d"},`, i)
 	}
 	f := &fakeTyrin{state: `{"snapshot":"x","items":[` + items(maxRows) + `]}`, advisories: `{"scanned_at":"2026-12-15T07:20:31Z","findings":[` + strings.TrimSuffix(b.String(), ",") + `]}`}
-	c, start := f.client(t), time.Now()
-	c.timeout = 20 * time.Second
-	if tb, err := c.Table(t.Context()); err != nil || len(tb.Rows) != maxRows || len(tb.Rows[0].Advisories) != maxFindings || time.Since(start) > 5*time.Second {
-		t.Errorf("%v in %s", err, time.Since(start))
+	c, began := f.client(t), cpuTime(t)
+	c.timeout = time.Minute
+	if tb, err := c.Table(t.Context()); err != nil || len(tb.Rows) != maxRows || len(tb.Rows[0].Advisories) != maxFindings || cpuTime(t)-began > 5*time.Second {
+		t.Errorf("%v after %s of computing", err, cpuTime(t)-began)
 	}
+}
+
+// cpuTime is what this process has computed so far. A limit on it holds on a
+// machine that is busy with something else.
+func cpuTime(t *testing.T) time.Duration {
+	t.Helper()
+	var u syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
 }
 
 // The time is for both questions together.
 func TestOneTimeoutForBothCalls(t *testing.T) {
-	f := &fakeTyrin{state: stateBody, advisories: advisoriesBody, slow: 200 * time.Millisecond}
+	f := &fakeTyrin{state: stateBody, advisories: advisoriesBody, slow: time.Second}
+	c := f.client(t)
+	c.timeout = 1500 * time.Millisecond
 	start := time.Now()
-	if _, err := f.client(t).Table(t.Context()); !errors.Is(err, ErrDown) || time.Since(start) > 390*time.Millisecond {
+	if _, err := c.Table(t.Context()); !errors.Is(err, ErrDown) || time.Since(start) > 1950*time.Millisecond { // two answers take 2 s
 		t.Errorf("%v after %s", err, time.Since(start))
 	}
 }
@@ -189,7 +203,11 @@ func TestTyrinDoesNotAnswer(t *testing.T) {
 		"the advisories do not answer": {fakeTyrin{state: stateBody, advCode: 500}, ErrDown},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if tb, err := tc.f.client(t).Table(t.Context()); !errors.Is(err, tc.want) || tb != nil {
+			c := tc.f.client(t)
+			if tc.f.slow > 0 {
+				c.timeout = tc.f.slow * 3 / 10
+			}
+			if tb, err := c.Table(t.Context()); !errors.Is(err, tc.want) || tb != nil {
 				t.Errorf("%+v %v", tb, err)
 			}
 		})

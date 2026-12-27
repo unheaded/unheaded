@@ -49,17 +49,17 @@ DRY_RUN=false
 # replaces the mark, may not, so the default covers a reboot and a manual
 # start, not a month: a stale "all" mark mutes ContainerStopped and reads
 # every SLO good (review 2026-11-15, REV-2). A longer planned stop names its
-# length with --planned.
-PLANNED_FOR=2h
+# length with --planned. KINGDOM_PLANNED_FOR (kingdom.env) is a host's own
+# default: one whose containers come back by themselves needs only the reboot.
+PLANNED_FOR="${KINGDOM_PLANNED_FOR:-2h}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --force) FORCE=true; shift ;;
         --planned)
-            [[ "${2:-}" =~ ^[0-9]+[mhd]$ ]] || { log_error "--planned: want <n>m, <n>h or <n>d (at most 30d)"; exit 1; }
-            n="${2%[mhd]}"
-            case "${2: -1}" in m) secs=$((10#$n * 60)) ;; h) secs=$((10#$n * 3600)) ;; d) secs=$((10#$n * 86400)) ;; esac
-            ((secs > 0 && secs <= 30 * 86400)) || { log_error "--planned $2: at most 30d"; exit 1; }
+            # Asked before anything stops: planned-stop.sh knows the longest mark.
+            "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/monitoring/planned-stop.sh" --check "${2:-}" ||
+                { log_error "--planned '${2:-}': no such mark can be written"; exit 1; }
             PLANNED_FOR="$2"; shift 2 ;;
         --keep-containers) KEEP_CONTAINERS=true; shift ;;
         --keep-bpf) KEEP_BPF=true; shift ;;
@@ -74,7 +74,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --keep-bpf         Skip eBPF state cleanup"
             echo "  --east             Also shut down EAST server services"
             echo "  --dry-run          Show what would be done without doing it"
-            echo "  --planned DUR      Mark the stop as planned for DUR (<n>m, <n>h, <n>d; default ${PLANNED_FOR}, at most 30d)"
+            echo "  --planned DUR      Mark the stop as planned for DUR (<n>m, <n>h, <n>d; default ${PLANNED_FOR}; the longest: monitoring/planned-stop.sh --max)"
             echo "  -h, --help         Show this help"
             exit 0
             ;;

@@ -23,6 +23,7 @@ The living roadmap. Tracks the Unheaded journey through Ages, Epochs, Features, 
 | Env | Default |
 |-----|---------|
 | `PORT` | `19000` |
+| `TIMEGURU_LISTEN` | empty: every interface on `PORT` | listen addresses, comma-separated `host:port`, in place of `PORT`; every one binds or the service does not start. A container's health check asks `127.0.0.1` |
 | `WOTAN_ADDR` | `localhost:18000` (HTTP) |
 | `WOTAN_GRPC_ADDR` | `localhost:18001` |
 | `WELL_HOST`, `WELL_PORT`, `WELL_USER`, `WELL_PASSWORD`, `WELL_DB`, `WELL_SSLMODE`, `WELL_SSLROOTCERT` | `localhost`, `5432`, `app_timeguru`, none, `unheaded_app`, `require`, none |

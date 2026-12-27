@@ -164,3 +164,15 @@ def test_a_dry_run_changes_nothing(rig, which):
     p = rig.run(which, "--dry-run", "--east")
     assert p.returncode == 0, p.stdout + p.stderr
     assert not re.search(r"^(docker compose|docker stop|lxc st|pkill|ssh|sudo)", rig.logged(), re.MULTILINE)
+
+
+@pytest.mark.parametrize("args,env,want", [
+    ([], {}, "all 2h"),
+    ([], {"KINGDOM_PLANNED_FOR": "15m"}, "all 15m"),
+    (["--planned", "3d"], {"KINGDOM_PLANNED_FOR": "15m"}, "all 3d"),
+])
+def test_how_long_the_stop_is_marked_as_planned(rig, args, env, want):
+    mark = rig.root / "scripts/monitoring/planned-stop.sh"
+    mark.write_text('#!/bin/sh\necho "mark $*" >>"$LOG"\n', encoding="utf-8")
+    assert rig.run("shutdown", *args, **env).returncode == 0
+    assert f"mark {want}\n" in rig.logged()

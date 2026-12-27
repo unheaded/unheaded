@@ -22,9 +22,16 @@ PLATFORM_FILES = [
 
 def code_lines(path):
     """Lines with any # comment removed (a # inside a quoted value is rare in
-    these files and never next to a Zhen name)."""
+    these files and never next to a Zhen name), without two things that need no
+    module: the generated keep lists (scripts/gen-prom-keep-list.py keeps a
+    series a module's rule reads through a platform's job; without the module it
+    names a series nobody sends) and a rule's link to a wiki page."""
+    generated = False
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        yield n, line.split("#", 1)[0]
+        if "# BEGIN rule-series" in line or "# END rule-series" in line:
+            generated = "# BEGIN" in line
+        if not generated and not re.match(r'\s*runbook_url: "wiki/', line):
+            yield n, line.split("#", 1)[0]
 
 
 def test_platform_files_name_no_zhen():
@@ -36,6 +43,13 @@ def test_platform_files_name_no_zhen():
             if re.search(r"zhen|llama", line, re.IGNORECASE):
                 found.append(f"{f.relative_to(REPO)}:{n}: {line.strip()}")
     assert not found, "\n".join(found)
+
+
+def test_code_lines_skips_only_those_two(tmp_path):
+    f = tmp_path / "x.yml"
+    f.write_text("a: zhen1\n# BEGIN rule-series\nb: zhen2\n# END rule-series\nc: zhen3 # zhen4\n"
+                 '  runbook_url: "wiki/Zhen-Audit.md"\n  runbook_url: "runbooks/zhen5.yaml"\n', encoding="utf-8")
+    assert re.findall(r"zhen\d", "\n".join(line for _, line in code_lines(f))) == ["zhen1", "zhen3", "zhen5"]
 
 
 def test_every_fragment_exists():
