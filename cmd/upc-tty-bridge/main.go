@@ -125,6 +125,7 @@ func (h *Hub) handleWs(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	defer conn.Close() // hijacked: the server does not close it
 	conn.SetReadLimit(maxKbdMessage)
 	sub := &Subscriber{conn: conn, instance: instance, out: make(chan []byte, 64)}
 	h.add(sub)
