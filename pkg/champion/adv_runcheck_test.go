@@ -42,7 +42,7 @@ echo mounts-done
 		t.Fatalf("run_check: %v", err)
 	}
 	t.Logf("exit=%d output:\n%s", r.Exit, r.Output)
-	if strings.Contains(r.Output, "WRITABLE /var/zhen") {
-		t.Fatalf("a model-authored file run by run_check can write /var/zhen")
+	if !strings.Contains(r.Output, "mounts-done") || strings.Contains(r.Output, "WRITABLE /var/zhen") {
+		t.Fatalf("the probe did not run to its end, or can write /var/zhen")
 	}
 }

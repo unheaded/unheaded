@@ -149,9 +149,8 @@ func TestDispatch_UnknownTool(t *testing.T) {
 		Args:          map[string]any{},
 		Justification: []Reference{canonicalRef("a")},
 	})
-	// Unknown tool, trusted justification: gate is_mutating=true (fail-
-	// closed) BUT no destructive verb and no untrusted ref, so the gate
-	// passes. Then Dispatch's switch falls through to "unimplemented".
+	// A trusted justification does not help: the name is refused before the
+	// gate's rules.
 	if err == nil {
 		t.Fatalf("expected unknown-tool error")
 	}
@@ -226,7 +225,7 @@ func TestDispatch_RunbookList_RepoRunbooks(t *testing.T) {
 	}
 	want, _ := filepath.Glob(filepath.Join(root, "runbooks", "*", "*.yaml"))
 	if len(want) == 0 {
-		t.Skip("no runbooks/ in this checkout")
+		t.Fatal("no runbooks/ in this checkout")
 	}
 	c, err := New(Config{ProjectRoot: root}, nil)
 	if err != nil {

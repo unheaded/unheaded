@@ -659,10 +659,14 @@ type RunbookExecuteResult struct {
 	Elapsed  string `json:"elapsed_ms"`
 }
 
+// runbookRunLimit caps one run: a longer runbook has to be split.
+var runbookRunLimit = 10 * time.Minute
+
 // RunbookExecute runs scripts/run-runbook.py against the named
 // runbook. The name is validated against the runbooks/ tree under
 // the project root. Output is capped at 64 KiB to keep the action
-// audit row bounded.
+// audit row bounded. A run past runbookRunLimit, or whose caller has gone, is
+// killed with everything it started.
 func (c *Champion) RunbookExecute(ctx context.Context, name string, dryRun bool) (*RunbookExecuteResult, error) {
 	start := time.Now()
 	intent := fmt.Sprintf("Execute runbook: %s (dry-run=%v)", name, dryRun)
@@ -733,11 +737,7 @@ func (c *Champion) RunbookExecute(ctx context.Context, name string, dryRun bool)
 	}
 	args = append(args, execPath)
 
-	// Hard 10-minute cap on subprocess. Per `runbooks/` convention,
-	// no individual runbook should exceed 10 min; longer ones must
-	// be split. The agent's outer request timeout is 5 min, so this
-	// effectively never fires under normal operation.
-	cmdCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	cmdCtx, cancel := context.WithTimeout(ctx, runbookRunLimit)
 	defer cancel()
 
 	cmd := exec.CommandContext(cmdCtx, "python3", args...) // #nosec G204 -- runbook path validated inside runbooks/ (see above); python3 fixed, argv programmatic
@@ -747,8 +747,14 @@ func (c *Champion) RunbookExecute(ctx context.Context, name string, dryRun bool)
 	// private copy whose path does not say which runbook it is. exec keeps
 	// the last value of a duplicated key, so an inherited one is replaced.
 	cmd.Env = append(os.Environ(), "RUNBOOK_REF="+strings.TrimSuffix(filepath.ToSlash(rel), ".yaml"))
+	// The runner's steps end with it, and one that will not lets go of the call.
+	killProcessGroupOnCancel(cmd)
+	cmd.WaitDelay = 5 * time.Second
 	out, runErr := cmd.CombinedOutput()
 	elapsed := time.Since(start)
+	if errors.Is(runErr, exec.ErrWaitDelay) && cmdCtx.Err() == nil {
+		runErr = nil // the runner ended well; something it left behind holds its output
+	}
 
 	output := string(out)
 	const outputCap = 64 * 1024
@@ -756,6 +762,11 @@ func (c *Champion) RunbookExecute(ctx context.Context, name string, dryRun bool)
 	if len(output) > outputCap {
 		output = output[:outputCap] + "\n[…output truncated to 64 KiB]"
 		truncated = true
+	}
+	var stopped string
+	if runErr != nil && cmdCtx.Err() != nil {
+		stopped = fmt.Sprintf("runbook stopped after %s (%v): neither its remaining steps nor its rollback ran", elapsed.Round(time.Second), cmdCtx.Err())
+		output += "\n[" + stopped + "]"
 	}
 
 	exitCode := 0
@@ -780,7 +791,7 @@ func (c *Champion) RunbookExecute(ctx context.Context, name string, dryRun bool)
 	}
 	summary := fmt.Sprintf("runbook=%s exit=%d output_bytes=%d truncated=%v",
 		name, exitCode, len(out), truncated)
-	c.completeAction(ctx, actionID, status, summary, "", elapsed)
+	c.completeAction(ctx, actionID, status, summary, stopped, elapsed)
 
 	return result, nil
 }

@@ -8,8 +8,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -20,12 +22,13 @@ import (
 
 // rollbackScript: "fast" comes up; "slow" never does (0.05 s documented);
 // "dies" stops the old server and exits 1; "refused" exits 3 (fit check,
-// nothing stopped).
+// nothing stopped); "early" exits 1 with the old server still up.
 const rollbackScript = `#!/bin/bash
 MODEL_FILE[fast]="f.gguf"
 MODEL_FILE[slow]="s.gguf"
 MODEL_FILE[dies]="d.gguf"
 MODEL_FILE[refused]="r.gguf"
+MODEL_FILE[early]="e.gguf"
 d=$(dirname "$0")
 echo "$*" >> "$d/calls.log"
 if [ "$1" = "--json" ]; then
@@ -35,8 +38,9 @@ if [ "$1" = "--json" ]; then
   exit 0
 fi
 [ "$1" = refused ] && { echo "will not fit" >&2; exit 3; }
+[ "$1" = early ] && { echo "no such file" >&2; exit 1; }
 : > "$d/active"
-[ "$1" = slow ] && exec sleep 30
+[ "$1" = slow ] && { sleep 600 & echo $! > "$d/child"; wait; }
 [ "$1" = dies ] && { echo "died" >&2; exit 1; }
 echo "$1" > "$d/active"
 `
@@ -59,6 +63,30 @@ func rollbackChampion(t *testing.T, active string) (*Champion, string) {
 	return c, dir
 }
 
+// wantGone waits for the process whose pid file holds to end.
+func wantGone(t *testing.T, file string) {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+		if err != nil || strings.Contains(string(stat), ") Z ") {
+			return
+		}
+		if time.Now().After(end) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Errorf("process %d outlived what started it", pid)
+			return
+		}
+	}
+}
+
 func swapCalls(t *testing.T, dir string) string {
 	t.Helper()
 	b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
@@ -79,9 +107,10 @@ func TestModelSwap_TimeoutRollsBackAndObserves(t *testing.T) {
 	if !errors.Is(err, ErrSwapTimeout) || !strings.Contains(err.Error(), "rolled back to fast") {
 		t.Fatalf("err %v, want ErrSwapTimeout rolled back to fast", err)
 	}
-	if time.Since(start) > 15*time.Second {
-		t.Errorf("took %s: the 30 s sleep was not killed", time.Since(start))
+	if time.Since(start) > time.Minute {
+		t.Errorf("took %s: the script was not killed", time.Since(start))
 	}
+	wantGone(t, filepath.Join(dir, "child"))
 	if got := swapCalls(t, dir); got != "--json --status|slow|--json --status|fast" {
 		t.Errorf("calls %q", got)
 	}
@@ -119,6 +148,31 @@ func TestModelSwap_NoRollbackWithoutAPreviousModel(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 	if got := swapCalls(t, dir); got != "--json --status|slow" {
+		t.Errorf("calls %q", got)
+	}
+}
+
+// A failure of any kind that left the old model up does not restart it.
+func TestModelSwap_NoRollbackWhileTheOldModelServes(t *testing.T) {
+	c, dir := rollbackChampion(t, "fast")
+	_, err := c.ModelSwap(context.Background(), "early")
+	if err == nil || !strings.Contains(err.Error(), "still serving") {
+		t.Fatalf("err %v", err)
+	}
+	if got := swapCalls(t, dir); got != "--json --status|early|--json --status" {
+		t.Errorf("calls %q", got)
+	}
+}
+
+// The model that was serving is the one that fails to start: a rollback would
+// start the same failure again.
+func TestModelSwap_NoRollbackToTheModelThatFailed(t *testing.T) {
+	c, dir := rollbackChampion(t, "dies")
+	_, err := c.ModelSwap(context.Background(), "dies")
+	if err == nil || !strings.Contains(err.Error(), "not restarted") {
+		t.Fatalf("err %v", err)
+	}
+	if got := swapCalls(t, dir); got != "--json --status|dies" {
 		t.Errorf("calls %q", got)
 	}
 }

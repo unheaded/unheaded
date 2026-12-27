@@ -173,9 +173,14 @@ func TestRunbookExecute_SymlinkOutOfRunbooksRefused(t *testing.T) {
 func TestRunbookExecute_ExecutesTheVerifiedCopy(t *testing.T) {
 	needPython(t)
 	c, _, p := rbRoot(t, "infra/safe", safeRunbook, entry("infra/safe"))
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
 	res, err := c.RunbookExecute(context.Background(), "infra/safe", false)
 	if err != nil {
 		t.Fatalf("verified runbook refused: %v", err)
+	}
+	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+		t.Errorf("the run left its copy behind: %v %v", left, err)
 	}
 	if res.ExitCode != 0 {
 		t.Fatalf("exit %d: %s", res.ExitCode, res.Output)
