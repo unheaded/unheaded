@@ -40,7 +40,7 @@ func tree(t *testing.T, policyEdit func(string) string, extraRule string) string
 		t.Fatal(err)
 	}
 	for _, f := range []string{registryPath, "config/logging/sources.yaml"} {
-		b, err := os.ReadFile(filepath.Join("..", "..", f)) // #nosec G304 -- repo file
+		b, err := os.ReadFile(filepath.Join("..", "..", f))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +112,7 @@ func TestPlannedStopMaxIsTheRegistrys(t *testing.T) {
 	root := tree(t, same, "")
 	copyHandRules(t, root)
 	reg := filepath.Join(root, registryPath)
-	b, err := os.ReadFile(reg) // #nosec G304 -- a copy
+	b, err := os.ReadFile(reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,18 +127,18 @@ func TestPlannedStopMaxIsTheRegistrys(t *testing.T) {
 		t.Fatalf("hand-written rules with the old bound: %v", errs)
 	}
 	for _, f := range handRuleFiles(root) {
-		b, err := os.ReadFile(f) // #nosec G304 -- a copy
+		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(f, []byte(strings.ReplaceAll(string(b), "time() + 2592000", "time() + 604800")), 0o600); err != nil { // #nosec G703 -- a copy
+		if err := os.WriteFile(f, []byte(strings.ReplaceAll(string(b), "time() + 2592000", "time() + 604800")), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if errs := run(root, false); len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	slo, err := os.ReadFile(filepath.Join(root, sloRules)) // #nosec G304 -- a copy
+	slo, err := os.ReadFile(filepath.Join(root, sloRules))
 	if err != nil {
 		t.Fatal(err)
 	}
