@@ -14,6 +14,14 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 WELL = pathlib.Path(os.environ.get("WELL_PROOFS_UNDER_TEST", REPO / "scripts/well"))
 PROOFS = sorted(WELL.glob("test-*.sh"))
+LIB = WELL / "lib/throwaway.sh"
+SOURCES = 'source "$R/scripts/well/lib/throwaway.sh"\n'
+SHARED = [p for p in PROOFS if SOURCES in p.read_text()]
+
+
+def whole(script):
+    """The script's text, with the library in place of the line that reads it."""
+    return script.read_text().replace(SOURCES, LIB.read_text())
 
 HEAD = """set -euo pipefail
 fails=0
@@ -38,8 +46,10 @@ def stub(tmp_path, name, text):
 
 
 def function(script, name):
-    """The definition of a function, one line or many."""
-    found = re.search(rf"^{name}\(\) (?:\{{[^\n]*\}}$|\{{.*?^\}}$)", script.read_text(), re.MULTILINE | re.DOTALL)
+    """The definition of a function, one line or many: the script's own, else
+    the library's."""
+    form = re.compile(rf"^{name}\(\) (?:\{{[^\n]*\}}$|\{{.*?^\}}$)", re.MULTILINE | re.DOTALL)
+    found = form.search(script.read_text()) or form.search(whole(script))
     assert found, f"{script.name} has no {name}()"
     return found.group(0) + "\n"
 
@@ -54,7 +64,8 @@ CALLS = {
     "test-compliance-schema.sh": ("check", 'psql_as() { cat >/dev/null; client; }\ncheck refused role db "x" sql\n'),
 }
 OWN_REASON = {"test-audit-chain.sh", "test-config.sh"}  # their helper takes or holds the reason
-REFUSERS = [p for p in PROOFS if p.name in CALLS or (re.search(r"^refused\(\)", p.read_text(), re.MULTILINE) and p.name not in OWN_REASON)]
+REFUSERS = [p for p in PROOFS if p.name in CALLS or (
+        re.search(r"^refused\(\)", whole(p), re.MULTILINE) and re.search(r"^\s*refused ", p.read_text(), re.MULTILINE) and p.name not in OWN_REASON)]
 
 REFUSALS = [
     "ERROR:  permission denied for table api_keys",
@@ -76,7 +87,7 @@ OTHER_FAILURES = [
 
 def refusal(tmp_path, script, says, rc):
     name, call = CALLS.get(script.name, ("refused", 'refused "x" client\n'))
-    constant = "".join(re.findall(r"^REFUSAL=.*\n", script.read_text(), re.MULTILINE))
+    constant = "".join(re.findall(r"^REFUSAL=.*\n", whole(script), re.MULTILINE))
     text = HEAD + 'client() { printf "%s\\n" "$SAYS" >&2; return "$RC"; }\n' + constant + function(script, name) + call
     p = bash(tmp_path, text, {"SAYS": says, "RC": str(rc)})
     assert p.returncode == 0, p.stderr
@@ -183,6 +194,83 @@ def test_a_fuzz_step_that_wrote_no_event_fails(tmp_path):
     more = 'su() { n=$(($(cat "$TMP/n" 2>/dev/null || echo 0) + 5)); echo $n >"$TMP/n"; echo $n; }\n'
     p = bash(tmp_path, HEAD + more + step.group(0) + "\n")
     assert "[PASS]" in p.stdout and "(5 events)" in p.stdout, p.stdout
+
+
+# --- the library -------------------------------------------------------------
+
+DOCKER = """echo "$*" >>"$HOME/calls"
+case "$1" in
+run) for a; do if [[ "$a" == */env ]]; then { cat "$a"; stat -c %a "$a"; } >"$HOME/env.seen"; fi; done ;;
+exec) [[ -e "$HOME/up" ]] ;;
+port) [[ -z "${NO_PORT:-}" ]] && echo "127.0.0.1:43210" ;;
+logs) echo "the server's own words" ;;
+esac
+"""
+
+
+def shared(tmp_path, body, env=None, up=True):
+    """Runs body in a script that uses the library, on a stub docker."""
+    stub(tmp_path, "docker", DOCKER)
+    stub(tmp_path, "sleep", "exit 0\n")
+    for d in ("db/migrations", "other"):
+        (tmp_path / d).mkdir(parents=True, exist_ok=True)
+        (tmp_path / d / "001_x.sql").write_text(d)
+    (tmp_path / "db/init.sh").write_text("init")
+    if up:
+        (tmp_path / "up").touch()
+    text = f"set -euo pipefail\nIMAGE=an-image\n{LIB.read_text()}\nwell_server qa-x\necho \"$TMP\" >\"$HOME/tmpdir\"\n{body}\n"
+    p = bash(tmp_path, text, env)
+    calls = (tmp_path / "calls").read_text().splitlines()
+    made = pathlib.Path((tmp_path / "tmpdir").read_text().strip())
+    return p, calls, made
+
+
+def test_the_library_is_used():
+    assert len(SHARED) >= 18
+    for p in SHARED:
+        assert re.search(r"^well_server qa-[a-z-]+( \d+)?$", p.read_text(), re.MULTILINE), p.name
+
+
+def test_a_throwaway_server_is_on_loopback_and_gone_at_the_end(tmp_path):
+    p, calls, made = shared(tmp_path, 'well_start -e A=b\nwell_wait\necho "port $PORT"\n[[ -d "$TMP" ]]')
+    assert p.returncode == 0 and "port 43210" in p.stdout, p.stdout + p.stderr
+    start = next(c for c in calls if c.startswith("run "))
+    name = re.search(r"--name (qa-x-\d+) -p 127\.0\.0\.1::5432 ", start)
+    assert name and f"-v {tmp_path}/db/migrations:/migrations:ro " in start and start.endswith("-e A=b an-image -c fsync=off"), start
+    assert calls[-1] == f"stop {name.group(1)}" and not made.exists(), calls
+    # The password goes in a file of the caller's alone, never in an argument.
+    word, mode = (tmp_path / "env.seen").read_text().split()
+    assert re.fullmatch(r"POSTGRES_PASSWORD=throwaway-\d+", word) and mode == "600", word
+    assert not any(word.split("=")[1] in c for c in calls), calls
+
+
+def test_a_server_that_never_answers_ends_the_proof(tmp_path):
+    p, calls, made = shared(tmp_path, "well_start\nwell_wait\necho reached", {"WELL_TEST_READY_SECS": "3"}, up=False)
+    assert p.returncode == 1 and "the server's own words" in p.stdout and "did not become ready" in p.stdout and "reached" not in p.stdout, p.stdout
+    assert sum(c.startswith("exec ") for c in calls) == 3 and calls[-1].startswith("stop qa-x-") and not made.exists(), calls
+
+
+def test_the_proofs_own_question_decides_when_it_is_ready(tmp_path):
+    body = 'n=0\nmine() { n=$((n + 1)); ((n == 4)); }\nwell_start\nwell_wait mine\necho "asked $n"'
+    p, _calls, _made = shared(tmp_path, body, up=False)
+    assert p.returncode == 0 and "asked 4" in p.stdout, p.stdout + p.stderr
+
+
+def test_a_port_is_read_when_one_was_published(tmp_path):
+    p, _calls, _made = shared(tmp_path, "well_start\nwell_wait\necho reached", {"NO_PORT": "1"})
+    assert p.returncode != 0 and "reached" not in p.stdout, p.stdout
+    p, calls, _made = shared(tmp_path, 'NET=(--network none)\nwell_start\nwell_wait\necho "port [$PORT]"', {"NO_PORT": "1"})
+    assert p.returncode == 0 and "port []" in p.stdout, p.stdout
+    assert not any("5432" in c for c in calls[calls.index(next(c for c in calls if "--network none" in c)):] if c.startswith("run "))
+
+
+def test_the_bootstrap_can_be_pointed_at_other_migrations(tmp_path):
+    body = 'well_tree\nwell_start\ncat "$TMP/db/migrations/001_x.sql"; echo'
+    p, calls, made = shared(tmp_path, body)
+    assert p.stdout.splitlines()[0] == "db/migrations", p.stdout + p.stderr
+    assert any(f"-v {made}/db/migrations:/migrations:ro -v {made}/db/init.sh:" in c for c in calls), calls
+    p, _calls, _made = shared(tmp_path, body, {"WELL_MIGRATIONS_DIR": str(tmp_path / "other")})
+    assert p.stdout.splitlines()[0] == "other", p.stdout + p.stderr
 
 
 # --- the rest ----------------------------------------------------------------

@@ -72,40 +72,26 @@ while (($#)); do
 done
 IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
-SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
-DOCKER=(docker); docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
-N="qa-zhen-agent-runs-$$"
-TMP="$(mktemp -d)"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-zhen-agent-runs
 ZPW="zhen-$RANDOM$RANDOM"
 KPW="kanban-$RANDOM$RANDOM"
 OPW="ops-$RANDOM$RANDOM"
 cleanup() {
-	((KEEP)) || "${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
-	rm -rf -- "$TMP"
+	if ((KEEP)); then rm -rf -- "$TMP"; else well_cleanup; fi
 }
 trap cleanup EXIT
 
-mkdir -p "$TMP/db"
-cp -a "$SRC" "$TMP/db/migrations"
-cp "$R/db/init.sh" "$TMP/db/init.sh"
+well_tree
 chmod -R a+rX "$TMP/db"
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
-	sleep 1
-done
-((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
+well_start
+well_wait
 # init.sh runs before the final server start; wait for the ledger.
 for _ in $(seq 1 60); do
 	"${DOCKER[@]}" exec "$N" psql -X -q -At -h 127.0.0.1 -U unheaded -d unheaded_app -c "SELECT 1 FROM well_schema_migrations LIMIT 1" >/dev/null 2>&1 && break
 	sleep 1
 done
-PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
 
 # Zhen's tables (unheaded_zhen): sq superuser, zh app_zhen, kb app_kanban,
 # own well_zhen_owner. The board (unheaded_app): sa, za, ka.
@@ -119,23 +105,6 @@ ka() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$KPW" "$N" psql -X -q -At -v ON_ERR
 # The passwords exist only inside this throwaway container.
 sq "ALTER ROLE app_zhen PASSWORD '$ZPW'; ALTER ROLE app_kanban PASSWORD '$KPW';" >/dev/null
 "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops -c "ALTER ROLE ops_writer PASSWORD '$OPW'; ALTER ROLE audit_writer_claude PASSWORD '$OPW'; ALTER ROLE audit_writer PASSWORD '$OPW';" >/dev/null
-
-fails=0
-pass() { echo "[PASS] $*"; }
-fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
-ok() { # label cmd...
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
-}
-# What a refusal by the server reads like. A dead container, a login that
-# failed or a statement that is wrong in itself also fail, and prove nothing.
-REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
-refused() { # label cmd...
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
-	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
-	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
-}
 
 SHA=$(printf 'a%.0s' $(seq 1 40))
 card() { sa "INSERT INTO kanban_tasks (id, title, status, owner) VALUES ('$1', 'card $1', 'todo', 'zhen')" >/dev/null; }

@@ -36,34 +36,17 @@ if [[ "${1:-}" == --with-go ]]; then GO=1; shift; fi
 IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
-DOCKER=(timeout 120 docker); timeout 20 docker info >/dev/null 2>&1 || DOCKER=(timeout 120 sudo -n docker)
-N="qa-bff-front-roles-$$"
-TMP="$(mktemp -d)"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-bff-front-roles 120
 TPW="tyrin-$RANDOM$RANDOM"
 ZPW="zhenfront-$RANDOM$RANDOM"
 DPW="dash-$RANDOM$RANDOM"
 APW="auth-$RANDOM$RANDOM"
-cleanup() {
-	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
-	rm -rf -- "$TMP"
-}
-trap cleanup EXIT
 
-mkdir -p "$TMP/db"
-cp -a "$SRC" "$TMP/db/migrations"
-cp "$R/db/init.sh" "$TMP/db/init.sh"
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
-	sleep 1
-done
-((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
-PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
+well_tree
+well_start
+well_wait
 # The live Well listens on 5432. docker picked this port; if it ever picked
 # that one, something else is wrong and nothing below runs.
 [[ "$PORT" != 5432 && -n "$PORT" ]] || { echo "the throwaway server is on port '$PORT': refusing"; exit 1; }
@@ -80,22 +63,6 @@ au() { as app_auth "$APW" "$1"; }
 sq "ALTER ROLE bff_tyrin PASSWORD '$TPW'; ALTER ROLE bff_zhen_ui_front PASSWORD '$ZPW';
     ALTER ROLE bff_dashboard_backend PASSWORD '$DPW'; ALTER ROLE app_auth PASSWORD '$APW';" >/dev/null
 
-fails=0
-pass() { echo "[PASS] $*"; }
-fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
-ok() { # label cmd...
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
-}
-# What a refusal by the server reads like. A dead container, a login that
-# failed or a statement that is wrong in itself also fail, and prove nothing.
-REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
-refused() { # label cmd...
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
-	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
-	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
-}
 is() { # label want got
 	if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: want [$2] got [$3]"; fi
 }
