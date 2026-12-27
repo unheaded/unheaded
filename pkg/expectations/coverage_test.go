@@ -289,6 +289,8 @@ func TestStaleRowIsNamed(t *testing.T) {
 		"module":                 {row("unit", "x", "match: app.service\nboot: enabled\nmodule: gone"), "stale: no module gone"},
 		"needless outside":       {row("unit", "x", "match: app.service\nboot: enabled\noutside: the distribution's own"), "is in the tree"},
 		"oneshot as owed":        {row("unit", "x", "match: well-backup.service\nboot: enabled"), "ends after each run"},
+		"ready's target":         {row("ready", "x", "match: cmd/web\njob: node\nservice: web\ninstance: 'gone:1'"), "has no target"},
+		"outside, in compose":    {row("container", "x", "match: u-web\nboot: enabled\noutside: made by hand"), "is in a compose file"},
 		"cadence":                {row("timer", "x", "match: well-backup.timer\ncadence: 30d"), "fires every 24h"},
 		"job's cadence":          {row("job", "x", "match: sweep\ncadence: 30d\nseries: s"), "the job runs weekly@sun@03:00"},
 	} {
@@ -306,6 +308,12 @@ func TestStaleRowIsNamed(t *testing.T) {
 		f[reg] += row("unit", "docker", "match: docker.service\nboot: enabled\noutside: Docker's own package")
 	})); err != nil {
 		t.Errorf("a unit of the distribution's, said to be so, is refused: %v", err)
+	}
+	// Of two schedules neither is the workflow's cadence.
+	if err := coverageOf(t, smallRepo(t, func(f map[string]string) {
+		f[".github/workflows/nightly.yml"] = "on:\n  schedule:\n    - cron: '0 6 * * 2'\n    - cron: '0 6 * * 4'\njobs: {}\n"
+	})); err == nil || !strings.Contains(said(err), "held against nothing in the tree") {
+		t.Errorf("a workflow with two schedules: %v, want its cadence held against nothing", err)
 	}
 }
 

@@ -32,6 +32,10 @@ func TestReceipts(t *testing.T) {
 	if got, skipped = ParseReceipts([]byte(text)); len(got) != ReceiptsKept-1 || skipped != 3 {
 		t.Errorf("%d receipts, %d skipped", len(got), skipped)
 	}
+	// One without an end ends the reading, and is counted.
+	if got, skipped = ParseReceipts(append(raw, make([]byte, MaxReceiptsBytes+2)...)); len(got) != ReceiptsKept || skipped != 1 {
+		t.Errorf("a line without an end: %d receipts, %d skipped", len(got), skipped)
+	}
 }
 
 func TestReceiptRefused(t *testing.T) {
@@ -39,6 +43,8 @@ func TestReceiptRefused(t *testing.T) {
 		"no day":               func(r *Receipt) { r.Day = "" },
 		"a day that is none":   func(r *Receipt) { r.Day = "2026-13-01" },
 		"no time":              func(r *Receipt) { r.At = 0 },
+		"past the calendar":    func(r *Receipt) { r.At = maxUnix + 1 },
+		"fired before time":    func(r *Receipt) { r.CanaryFired = -1 },
 		"a canary before time": func(r *Receipt) { r.CanarySeen = -1 },
 		"no message id":        func(r *Receipt) { r.MessageID = "" },
 		"an address in the id": func(r *Receipt) { r.MessageID = "0123456789abcdef@example.org" },
