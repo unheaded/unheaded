@@ -183,9 +183,19 @@ func TestHeartbeatFromEnv(t *testing.T) {
 	}
 }
 
-// The gauge registers on the mailer's registry like its other metrics.
-func TestHeartbeatGaugeRegisters(t *testing.T) {
+// Every expected host has its series before its first heartbeat, or a rule
+// over the gauge has nothing to be old.
+func TestHeartbeatGaugeIsOnTheRegistry(t *testing.T) {
 	h, _ := newHeartbeatTest(t)
 	reg := metrics.NewRegistry()
 	reg.MustRegister(h.Gauge())
+	var b strings.Builder
+	if err := reg.Gather(&b); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range h.names() {
+		if !strings.Contains(b.String(), `host="`+host+`"`) {
+			t.Errorf("no series of %s before its first heartbeat:\n%s", host, b.String())
+		}
+	}
 }

@@ -140,9 +140,8 @@ func TestTheCanaryIsNoTicket(t *testing.T) {
 	if err := r.m.Page(r.canary("firing", r.c.t)); err != nil || len(r.mail.sent) != 1 || len(r.m.st.Tickets) != 0 || len(r.m.st.OwedPages) != 0 {
 		t.Errorf("as a page: %v %+v", err, r.m.st)
 	}
-	// And an intrusion right after it has every place the caps give.
 	if n := r.m.st.Sent; n != 1 {
-		t.Errorf("%d mails counted", n)
+		t.Errorf("%d mails counted: the canary took a place of the caps", n)
 	}
 }
 

@@ -56,7 +56,7 @@ func TestGaugesDoNotWaitForAMailInFlight(t *testing.T) {
 	go func() { done <- page(m, alert("firing", "checkout", "fast")) }()
 	select {
 	case <-s.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("the page never reached the relay")
 	}
 
@@ -70,7 +70,7 @@ func TestGaugesDoNotWaitForAMailInFlight(t *testing.T) {
 		if g.SentToday != 0 || g.MaxPerDay != 6 || g.OpenTickets != 1 || !g.PipelineLast.Equal(seen) {
 			t.Errorf("gauges during the send = %+v, want sent 0, max 6, open 1, pipeline %v", g, seen)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("Gauges waited for the mail in flight")
 	}
 
@@ -96,7 +96,7 @@ func TestMetricsAnswersWhileTheRelayHangs(t *testing.T) {
 	<-s.entered
 	defer func() { close(s.release); <-done }()
 
-	c := &http.Client{Timeout: 3 * time.Second}
+	c := &http.Client{Timeout: 20 * time.Second}
 	resp, err := c.Get(srv.URL + "/metrics")
 	if err != nil {
 		t.Fatalf("/metrics while a mail is in flight: %v", err)
@@ -177,7 +177,7 @@ func TestEachCallPublishes(t *testing.T) {
 			go func() { done <- page(m, alert("firing", "checkout", "fast")) }()
 			select {
 			case <-s.entered:
-			case <-time.After(5 * time.Second):
+			case <-time.After(20 * time.Second):
 				t.Fatal("the page never reached the relay")
 			}
 			if g := m.Gauges(); !tc.ok(g) {

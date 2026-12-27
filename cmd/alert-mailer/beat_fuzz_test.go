@@ -21,8 +21,8 @@ import (
 // hosts' wardens reach) with an arbitrary method, host path segment, token,
 // and body. Invariants: no panic; a beat is taken only as POST, for an
 // expected host, with that host's own warden's token for this mailer, and a
-// body that is that host's beat in the form Encode writes with no time
-// ahead of the clock; nothing else moves a last-seen time, counts as taken
+// body that is that host's beat in the form Encode writes, names no signal of
+// the other host and has no time ahead of the clock; nothing else moves a last-seen time, counts as taken
 // or makes a series; and no body over the bound is read whole.
 // S-MONITOR-MONITORS Step 124: go test ./cmd/alert-mailer/ -run '^$' -fuzz '^FuzzBeat$' -fuzztime 60s
 func FuzzBeat(f *testing.F) {
@@ -57,6 +57,7 @@ func FuzzBeat(f *testing.F) {
 	f.Add("POST", "west", uint8(1), "", bytes.Repeat([]byte(`{"host":`), 4096))
 	f.Add("POST", "west", uint8(1), "", good("west", func(b *expectations.Beat) { b.Findings[0].Since = now.Unix() + 86400 }))
 	f.Add("POST", "west", uint8(1), "", good("west", func(b *expectations.Beat) { b.Findings[0].Signal = "east/unit/unheaded-tyrin" }))
+	f.Add("POST", "west", uint8(1), "", good("west", func(b *expectations.Beat) { b.Findings[0].Signal = "pihole/log-source/dns" }))
 	f.Add("POST", "west", uint8(1), "", good("west", func(b *expectations.Beat) { b.DigestDay = "2027-01-09" }))
 	f.Add("POST", "west", uint8(1), "", []byte(strings.Replace(string(good("west", nil)), `{"host"`, `{"note":"x","host"`, 1)))
 
@@ -107,11 +108,14 @@ func FuzzBeat(f *testing.F) {
 
 		beat, decodeErr := expectations.DecodeBeat(bytes.NewReader(body))
 		ours := decodeErr == nil && beat.Host == host && !beatFromTheFuture(beat, now, 5*time.Minute)
+		// A host with no warden (the Pi-hole) is another's to report; a host
+		// with one speaks for itself.
+		other := map[string]string{"west": "east/", "east": "west/"}[host]
 		for _, fd := range beat.Findings {
-			ours = ours && strings.HasPrefix(fd.Signal, host+"/")
+			ours = ours && !strings.HasPrefix(fd.Signal, other)
 		}
 		for _, s := range beat.Manual {
-			ours = ours && strings.HasPrefix(s, host+"/")
+			ours = ours && !strings.HasPrefix(s, other)
 		}
 		ok := method == http.MethodPost && ((host == "west" && kind == 1) || (host == "east" && kind == 2)) && ours
 		if taken := rec.Code/100 == 2; taken != ok {

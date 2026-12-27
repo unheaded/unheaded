@@ -52,9 +52,9 @@ func TestATouchAfterANightOffIsMailed(t *testing.T) {
 	}
 }
 
-// An all-clear that a cap held back, or the relay refused, was told to no
-// one; the next touch is news all the same.
-func TestATouchAfterAnAllClearNobodyGotIsMailed(t *testing.T) {
+// A touch that ended while the caps were spent, or the relay refused, leaves
+// the next one news all the same.
+func TestATouchAfterAnEndUnderATroubledRelayIsMailed(t *testing.T) {
 	for name, block := range map[string]func(*Mailer, *fakeSender) func(){
 		"capped":  func(m *Mailer, _ *fakeSender) func() { m.cfg.MaxPerHour = 1; return func() { m.cfg.MaxPerHour = 0 } },
 		"refused": func(_ *Mailer, f *fakeSender) func() { f.err = errors.New("451"); return func() { f.err = nil } },

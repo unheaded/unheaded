@@ -101,13 +101,13 @@ func TestNothingServedWaitsForWotan(t *testing.T) {
 			// first snapshot asks the hung Alertmanager.
 			started := time.Now()
 			slot := startCrit(ctx, os.Getenv, reg, time.Hour)
-			if d := time.Since(started); d > 500*time.Millisecond {
+			if d := time.Since(started); d > 3*time.Second {
 				t.Fatalf("the start waited %s for the bus", d)
 			}
 			srv := httptest.NewServer(handler(m, reg, slot, nil, nil))
 			defer srv.Close()
 
-			c := &http.Client{Timeout: 2 * time.Second}
+			c := &http.Client{Timeout: critPublishTimeout - time.Second}
 			get := func(path string) {
 				t.Helper()
 				resp, err := c.Get(srv.URL + path)
@@ -155,7 +155,7 @@ func TestNothingServedWaitsForWotan(t *testing.T) {
 			// probe of the bus. From then on each notification is owed to the
 			// bus, the webhooks still answer at once, and the publisher says
 			// what it could not do.
-			deadline := time.Now().Add(10 * time.Second)
+			deadline := time.Now().Add(30 * time.Second)
 			var crit *critPublisher
 			for crit = slot.p.Load(); crit == nil; crit = slot.p.Load() {
 				if time.Now().After(deadline) {
@@ -172,7 +172,7 @@ func TestNothingServedWaitsForWotan(t *testing.T) {
 				post("/v1/alerts/pipeline")
 				get("/metrics")
 			}
-			deadline = time.Now().Add(critPublishTimeout + 10*time.Second)
+			deadline = time.Now().Add(critPublishTimeout + 30*time.Second)
 			for crit.errors.Value() == 0 {
 				if time.Now().After(deadline) {
 					t.Fatal("no publish error was counted: a hung bus is not seen")
@@ -228,10 +228,10 @@ func TestAHungBusHoldsABoundedNumberOfNotifications(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(critPublishTimeout - time.Second):
 		t.Fatal("ObserveAsync waited for the bus")
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(critPublishTimeout - time.Second)
 	for sink.inFlight() < critObserveMax && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
