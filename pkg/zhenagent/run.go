@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -321,16 +322,7 @@ func (m *MemStore) move(id, to string, f func(*Run)) error {
 
 // Start implements Store.
 func (m *MemStore) Start(_ context.Context, id string) error {
-	m.mu.Lock()
-	r, ok := m.runs[id]
-	m.mu.Unlock()
-	if !ok {
-		return ErrNoRun
-	}
-	if r.Status != StatusClaimed {
-		return fmt.Errorf("%w: %s -> running", ErrNotInState, r.Status)
-	}
-	return m.move(id, StatusRunning, nil)
+	return m.move(id, StatusRunning, nil) // only a claimed run moves to running
 }
 
 // Renew implements Store.
@@ -350,14 +342,8 @@ func (m *MemStore) Renew(_ context.Context, id string, until time.Time) error {
 
 // Finish implements Store.
 func (m *MemStore) Finish(_ context.Context, id string, o Outcome) error {
-	m.mu.Lock()
-	r, ok := m.runs[id]
-	m.mu.Unlock()
-	if !ok {
-		return ErrNoRun
-	}
-	if r.Status != StatusClaimed && r.Status != StatusRunning {
-		return fmt.Errorf("%w: %s is not active", ErrNotInState, r.Status)
+	if o.Status == StatusAccepted || o.Status == StatusRejected {
+		return fmt.Errorf("%w: %s is a review's", ErrNotInState, o.Status) // the rest of the moves leave an active run
 	}
 	return m.move(id, o.Status, func(r *Run) {
 		r.HeadCommit, r.Summary, r.ClaudeNanoUSD, r.Error = o.HeadCommit, o.Summary, o.ClaudeNanoUSD, truncate(o.Error, MaxErrorBytes)
@@ -473,7 +459,11 @@ func (m *MemStore) Review(_ context.Context, id, status, reason string) error {
 	return m.move(id, status, func(r *Run) { r.ReviewReason, r.ReviewedAt = reason, &now })
 }
 
+// truncate is s as the Well can store it, at most n bytes: with a byte that is
+// not UTF-8 or a NUL (a check's output has them) PostgreSQL refuses the row,
+// and the run would stay active until its lease ends.
 func truncate(s string, n int) string {
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 	if len(s) <= n {
 		return s
 	}
