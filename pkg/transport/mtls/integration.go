@@ -3,11 +3,7 @@
 
 package mtls
 
-import (
-	"crypto/tls"
-	"fmt"
-	"os"
-)
+import "crypto/tls"
 
 // SetupServiceTLS configures TLS for a service with mTLS.
 // It loads the service certificate, key, and root CA from the PKI directory.
@@ -29,23 +25,4 @@ func SetupServiceClientTLS(serviceName string, pkiDir string) (*tls.Config, erro
 		PKIDir:      pkiDir,
 	}
 	return ClientTLSConfig(cfg)
-}
-
-// ValidateCertificate checks if a certificate at the given path is valid.
-func ValidateCertificate(certPath string) error {
-	if certPath == "" {
-		return fmt.Errorf("certificate path is empty")
-	}
-
-	// Check if file exists and is readable
-	fileInfo, err := os.Stat(certPath)
-	if err != nil {
-		return fmt.Errorf("certificate file stat: %w", err)
-	}
-
-	if fileInfo.Size() == 0 {
-		return fmt.Errorf("certificate file is empty")
-	}
-
-	return nil
 }
