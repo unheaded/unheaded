@@ -227,7 +227,7 @@ func TestBlankIsReportedAsBlanked(t *testing.T) {
 	if l := describe(result{Action: actionPurge}); strings.Contains(l, "blanked") {
 		t.Fatal(l)
 	}
-	txt := metricsText(time.Unix(1_800_000_000, 0), false, []result{res})
+	txt := metricsText(time.Unix(1_800_000_000, 0), false, true, []result{res})
 	if !strings.Contains(txt, `unheaded_well_retention_rows_blanked{class="zhen-confirmations"} 3`) || strings.Contains(txt, "rows_deleted{class=\"zhen-confirmations\"}") {
 		t.Fatal(txt)
 	}
@@ -497,7 +497,7 @@ func TestMetricsText(t *testing.T) {
 		{Class: "audit-events", Action: actionPartitionCheck, Table: "audit_events", Verdict: &verdict{Due: true, PartitionBy: &by}},
 		{Class: "kanban-soft-deleted", Action: actionArchivePurge, Err: "boom"},
 	}
-	txt := metricsText(now, false, results)
+	txt := metricsText(now, false, true, results)
 	for _, want := range []string{
 		"unheaded_well_retention_last_run_timestamp_seconds 1800000000",
 		`unheaded_well_retention_rows_deleted{class="zhen-conversations"} 126`,

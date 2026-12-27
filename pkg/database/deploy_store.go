@@ -143,9 +143,7 @@ func (s *DeployStore) Transition(ctx context.Context, id, from, to, note string,
 	if !isObject(state) {
 		return errors.New("deploy transition: state must be a JSON object")
 	}
-	if len(note) > 512 {
-		note = note[:512]
-	}
+	note = clipText(note, 512)
 	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO deploy_history_transitions (deployment_id, from_status, to_status, note, state)
 		VALUES ($1, $2, $3, $4, $5)`, id, from, to, note, []byte(state)); err != nil {

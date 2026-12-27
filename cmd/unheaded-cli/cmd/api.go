@@ -45,6 +45,9 @@ var (
 
 // cluster returns the context chosen by --context, else the current one.
 func (ctx *Context) cluster() (*Cluster, error) {
+	if ctx.ConfigErr != nil { // never the default context in place of the user's
+		return nil, ctx.ConfigErr
+	}
 	name := ctx.Context
 	if name == "" {
 		name = ctx.Config.CurrentContext
@@ -206,7 +209,16 @@ type apiError struct {
 	Msg    string
 }
 
-func (e *apiError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.Status, e.Msg) }
+// maxErrorText is how much of a service's answer an error repeats.
+const maxErrorText = 1024
+
+func (e *apiError) Error() string {
+	msg := e.Msg
+	if len(msg) > maxErrorText {
+		msg = strings.ToValidUTF8(msg[:maxErrorText], "") + "..."
+	}
+	return fmt.Sprintf("HTTP %d: %s", e.Status, oneLine(msg))
+}
 
 func isHTTPStatus(err error, status int) bool {
 	var ae *apiError

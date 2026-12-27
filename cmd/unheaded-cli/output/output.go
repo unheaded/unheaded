@@ -156,7 +156,7 @@ func (w *Writer) WriteStringln(s string) error {
 
 // WriteError writes an error message.
 func (w *Writer) WriteError(format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
+	msg := printableLines(fmt.Sprintf(format, args...))
 	if w.color {
 		msg = ColorRed + "Error: " + ColorReset + msg
 	} else {
@@ -167,7 +167,7 @@ func (w *Writer) WriteError(format string, args ...interface{}) {
 
 // WriteWarning writes a warning message.
 func (w *Writer) WriteWarning(format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
+	msg := printableLines(fmt.Sprintf(format, args...))
 	if w.color {
 		msg = ColorYellow + "Warning: " + ColorReset + msg
 	} else {
@@ -178,7 +178,7 @@ func (w *Writer) WriteWarning(format string, args ...interface{}) {
 
 // WriteSuccess writes a success message.
 func (w *Writer) WriteSuccess(format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
+	msg := printableLines(fmt.Sprintf(format, args...))
 	if w.color {
 		msg = ColorGreen + msg + ColorReset
 	}
@@ -187,7 +187,7 @@ func (w *Writer) WriteSuccess(format string, args ...interface{}) {
 
 // WriteInfo writes an info message.
 func (w *Writer) WriteInfo(format string, args ...interface{}) {
-	msg := fmt.Sprintf(format, args...)
+	msg := printableLines(fmt.Sprintf(format, args...))
 	if w.color {
 		msg = ColorCyan + msg + ColorReset
 	}
@@ -221,165 +221,4 @@ func (s StatusOutput) Colorize(color bool) string {
 	default:
 		return s.Status
 	}
-}
-
-// ProgressBar displays a simple progress indicator.
-type ProgressBar struct {
-	total   int
-	current int
-	width   int
-	out     io.Writer
-	color   bool
-}
-
-// NewProgressBar creates a new progress bar.
-func NewProgressBar(total int, width int) *ProgressBar {
-	return &ProgressBar{
-		total: total,
-		width: width,
-		out:   os.Stdout,
-		color: IsTerminal(),
-	}
-}
-
-// Update updates the progress bar.
-func (p *ProgressBar) Update(current int) {
-	p.current = current
-	p.render()
-}
-
-// Increment increments the progress bar by 1.
-func (p *ProgressBar) Increment() {
-	p.current++
-	p.render()
-}
-
-// Complete marks the progress bar as complete.
-func (p *ProgressBar) Complete() {
-	p.current = p.total
-	p.render()
-	fmt.Fprintln(p.out)
-}
-
-func (p *ProgressBar) render() {
-	percent := float64(p.current) / float64(p.total)
-	filled := int(percent * float64(p.width))
-	empty := p.width - filled
-
-	bar := strings.Repeat("=", filled) + strings.Repeat("-", empty)
-	if p.color {
-		fmt.Fprintf(p.out, "\r%s[%s]%s %3.0f%%", ColorCyan, bar, ColorReset, percent*100)
-	} else {
-		fmt.Fprintf(p.out, "\r[%s] %3.0f%%", bar, percent*100)
-	}
-}
-
-// Spinner displays a spinning indicator.
-type Spinner struct {
-	frames  []string
-	current int
-	message string
-	out     io.Writer
-	color   bool
-	stopCh  chan struct{}
-	doneCh  chan struct{}
-}
-
-// NewSpinner creates a new spinner.
-func NewSpinner(message string) *Spinner {
-	return &Spinner{
-		frames:  []string{"|", "/", "-", "\\"},
-		message: message,
-		out:     os.Stdout,
-		color:   IsTerminal(),
-		stopCh:  make(chan struct{}),
-		doneCh:  make(chan struct{}),
-	}
-}
-
-// Start starts the spinner animation.
-func (s *Spinner) Start() {
-	go func() {
-		defer close(s.doneCh)
-		for {
-			select {
-			case <-s.stopCh:
-				return
-			default:
-				s.render()
-				s.current = (s.current + 1) % len(s.frames)
-				// Small delay between frames
-				select {
-				case <-s.stopCh:
-					return
-				default:
-				}
-			}
-		}
-	}()
-}
-
-// Stop stops the spinner and clears the line.
-func (s *Spinner) Stop() {
-	close(s.stopCh)
-	<-s.doneCh
-	fmt.Fprintf(s.out, "\r%s\r", strings.Repeat(" ", len(s.message)+4))
-}
-
-// StopWithMessage stops the spinner and displays a message.
-func (s *Spinner) StopWithMessage(msg string) {
-	close(s.stopCh)
-	<-s.doneCh
-	fmt.Fprintf(s.out, "\r%s\n", msg)
-}
-
-func (s *Spinner) render() {
-	frame := s.frames[s.current]
-	if s.color {
-		fmt.Fprintf(s.out, "\r%s%s%s %s", ColorCyan, frame, ColorReset, s.message)
-	} else {
-		fmt.Fprintf(s.out, "\r%s %s", frame, s.message)
-	}
-}
-
-// Box renders content in a box.
-func Box(title string, content string, color bool) string {
-	lines := strings.Split(content, "\n")
-	maxWidth := len(title)
-	for _, line := range lines {
-		if len(line) > maxWidth {
-			maxWidth = len(line)
-		}
-	}
-	maxWidth += 4 // padding
-
-	var sb strings.Builder
-
-	// Top border
-	if color {
-		sb.WriteString(ColorCyan)
-	}
-	sb.WriteString("+" + strings.Repeat("-", maxWidth) + "+\n")
-
-	// Title
-	if title != "" {
-		padding := maxWidth - len(title) - 2
-		sb.WriteString("| " + title + strings.Repeat(" ", padding) + " |\n")
-		sb.WriteString("+" + strings.Repeat("-", maxWidth) + "+\n")
-	}
-
-	// Content
-	for _, line := range lines {
-		padding := maxWidth - len(line) - 2
-		sb.WriteString("| " + line + strings.Repeat(" ", padding) + " |\n")
-	}
-
-	// Bottom border
-	sb.WriteString("+" + strings.Repeat("-", maxWidth) + "+")
-	if color {
-		sb.WriteString(ColorReset)
-	}
-	sb.WriteString("\n")
-
-	return sb.String()
 }

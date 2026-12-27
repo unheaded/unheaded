@@ -12,13 +12,16 @@ import (
 	"time"
 
 	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/mcpclient"
 	"unheaded/pkg/zhenagent"
 )
 
 // Review notes (S-TWO-BRAINS Step 212): one Markdown file per run in the
 // review dir ($STATE/zhen-reviews/<branch name>.md, 0600), never in the
 // branch (a committed note would pollute every merge). Its path goes into
-// the card's commits entry and the run's route_summary.
+// the card's commits entry and the run's route_summary. It holds the card's,
+// the model's and the check's text and is read at a terminal, so no control
+// or invisible character is written.
 
 const noteCheckTail = 2 << 10
 
@@ -104,7 +107,7 @@ func (w *worker) writeNote(ctx context.Context, c zhenagent.Card, spec zhenagent
 		fmt.Fprintf(&b, "git -C %s worktree remove --force %s   # when done with it\n", w.cfg.Repo, wt)
 	}
 	b.WriteString("```\n")
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(mcpclient.SanitizeText(b.String())), 0o600); err != nil {
 		w.cfg.Log.Error("worker_review_note", "error", err.Error())
 		return ""
 	}

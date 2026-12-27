@@ -293,7 +293,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var prompt string
 	if !o.repl {
 		if prompt = o.prompt; prompt == "" {
-			raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+			raw, err := readInput(stdin)
 			if err != nil {
 				log.Error("read stdin", "error", err.Error())
 				return 1
@@ -477,7 +477,7 @@ func build(ctx context.Context, o *options, log *slog.Logger, stdout io.Writer, 
 		Privacy:          filter,
 		ProjectRoot:      root,
 		Warn:             func(msg string) { log.Warn("privacy", "note", msg) },
-		OnText:           func(s string) { _, _ = io.WriteString(stdout, s) },
+		OnText:           func(s string) { _, _ = io.WriteString(stdout, forOutput(stdout, s)) },
 	}
 	if tools != nil && tools.on {
 		// Content-bearing hook: only wired when -capture is on.
@@ -561,6 +561,38 @@ func repl(ctx context.Context, b *claudebridge.Bridge, stdin io.Reader, stdout, 
 		return 1
 	}
 	return 0
+}
+
+const maxInput = 1 << 20
+
+// readInput reads standard input whole. One over the limit is refused: cut, it
+// would be answered or checked as if the rest had never been there.
+func readInput(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxInput+1))
+	if err == nil && len(b) > maxInput {
+		err = fmt.Errorf("standard input is over %d bytes", maxInput)
+	}
+	return b, err
+}
+
+// toTerminal reports whether w is a terminal; tests replace it.
+var toTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// forOutput is a model's text for w. The model has read files and tool output
+// that others wrote, so on a terminal it loses its control and invisible
+// characters; a file or a pipe gets it as it is.
+func forOutput(w io.Writer, s string) string {
+	if !toTerminal(w) {
+		return s
+	}
+	return mcpclient.SanitizeText(s)
 }
 
 func envString(key, def string) string {

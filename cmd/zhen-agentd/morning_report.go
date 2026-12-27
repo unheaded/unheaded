@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"unheaded/pkg/mcpclient"
 )
 
 // The morning report (S-TWO-BRAINS Step 243): one Markdown file per night
@@ -80,7 +82,7 @@ func writeMorningReport(dir string, rep nightReport, w *worker) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	_, werr := f.WriteString(b.String())
+	_, werr := f.WriteString(mcpclient.SanitizeText(b.String())) // read at a terminal
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}

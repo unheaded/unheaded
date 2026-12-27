@@ -48,9 +48,9 @@ func (t *Table) SetHeaders(headers ...string) *Table {
 func (t *Table) AddRow(cells ...string) *Table {
 	row := make([]string, len(t.headers))
 	for i := 0; i < len(t.headers) && i < len(cells); i++ {
-		row[i] = cells[i]
+		row[i] = Printable(cells[i])
 		// Track max width, stripping ANSI codes for width calculation
-		cellWidth := len(stripANSI(cells[i]))
+		cellWidth := len(stripANSI(row[i]))
 		if cellWidth > t.widths[i] {
 			t.widths[i] = cellWidth
 		}
@@ -87,91 +87,6 @@ func (t *Table) Render() {
 		}
 		fmt.Fprintln(t.out)
 	}
-}
-
-// RenderWithBorders renders the table with box borders.
-func (t *Table) RenderWithBorders() {
-	if len(t.headers) == 0 {
-		return
-	}
-
-	// Build separator line
-	separators := make([]string, len(t.widths))
-	for i, w := range t.widths {
-		separators[i] = strings.Repeat("-", w+2)
-	}
-
-	topBorder := "+" + strings.Join(separators, "+") + "+"
-	middleBorder := "+" + strings.Join(separators, "+") + "+"
-	bottomBorder := "+" + strings.Join(separators, "+") + "+"
-
-	// Print top border
-	if t.Color {
-		fmt.Fprint(t.out, ColorDim)
-	}
-	fmt.Fprintln(t.out, topBorder)
-	if t.Color {
-		fmt.Fprint(t.out, ColorReset)
-	}
-
-	// Print headers
-	if t.Color {
-		fmt.Fprint(t.out, ColorDim+"|"+ColorReset)
-	} else {
-		fmt.Fprint(t.out, "|")
-	}
-	for i, h := range t.headers {
-		if t.Color {
-			fmt.Fprintf(t.out, " %s%-*s%s ", ColorBold, t.widths[i], strings.ToUpper(h), ColorReset)
-			fmt.Fprint(t.out, ColorDim+"|"+ColorReset)
-		} else {
-			fmt.Fprintf(t.out, " %-*s |", t.widths[i], strings.ToUpper(h))
-		}
-	}
-	fmt.Fprintln(t.out)
-
-	// Print middle border
-	if t.Color {
-		fmt.Fprint(t.out, ColorDim)
-	}
-	fmt.Fprintln(t.out, middleBorder)
-	if t.Color {
-		fmt.Fprint(t.out, ColorReset)
-	}
-
-	// Print rows
-	for _, row := range t.rows {
-		if t.Color {
-			fmt.Fprint(t.out, ColorDim+"|"+ColorReset)
-		} else {
-			fmt.Fprint(t.out, "|")
-		}
-		for i, cell := range row {
-			cellWidth := len(stripANSI(cell))
-			padding := t.widths[i] - cellWidth
-			if t.Color {
-				fmt.Fprintf(t.out, " %s%s ", cell, strings.Repeat(" ", padding))
-				fmt.Fprint(t.out, ColorDim+"|"+ColorReset)
-			} else {
-				fmt.Fprintf(t.out, " %s%s |", cell, strings.Repeat(" ", padding))
-			}
-		}
-		fmt.Fprintln(t.out)
-	}
-
-	// Print bottom border
-	if t.Color {
-		fmt.Fprint(t.out, ColorDim)
-	}
-	fmt.Fprintln(t.out, bottomBorder)
-	if t.Color {
-		fmt.Fprint(t.out, ColorReset)
-	}
-}
-
-// RowCount returns the number of rows.
-func (t *Table) RowCount() int {
-	return len(t.rows)
 }
 
 // stripANSI removes ANSI escape codes from a string for width calculation.
@@ -231,7 +146,7 @@ func (kv *KeyValueTable) SetIndent(indent int) *KeyValueTable {
 
 // Add adds a key-value pair.
 func (kv *KeyValueTable) Add(key, value string) *KeyValueTable {
-	kv.pairs = append(kv.pairs, keyValue{key: key, value: value})
+	kv.pairs = append(kv.pairs, keyValue{key: Printable(key), value: Printable(value)})
 	return kv
 }
 
@@ -240,7 +155,7 @@ func (kv *KeyValueTable) AddWithStatus(key, status string) *KeyValueTable {
 	if kv.color {
 		status = StatusOutput{Status: status}.Colorize(kv.color)
 	}
-	kv.pairs = append(kv.pairs, keyValue{key: key, value: status})
+	kv.pairs = append(kv.pairs, keyValue{key: Printable(key), value: Printable(status)})
 	return kv
 }
 
@@ -296,7 +211,7 @@ func (lt *ListTable) SetBullet(bullet string) *ListTable {
 
 // Add adds an item to the list.
 func (lt *ListTable) Add(item string) *ListTable {
-	lt.items = append(lt.items, item)
+	lt.items = append(lt.items, Printable(item))
 	return lt
 }
 
@@ -308,77 +223,5 @@ func (lt *ListTable) Render() {
 		} else {
 			fmt.Fprintf(lt.out, "  %s %s\n", lt.bullet, item)
 		}
-	}
-}
-
-// TreeNode represents a node in a tree structure.
-type TreeNode struct {
-	Name     string
-	Value    string
-	Children []*TreeNode
-}
-
-// TreeTable renders a tree structure.
-type TreeTable struct {
-	out   io.Writer
-	root  *TreeNode
-	color bool
-}
-
-// NewTreeTable creates a new tree table.
-func NewTreeTable(out io.Writer, root *TreeNode) *TreeTable {
-	return &TreeTable{
-		out:   out,
-		root:  root,
-		color: true,
-	}
-}
-
-// SetColor enables or disables color.
-func (tt *TreeTable) SetColor(color bool) *TreeTable {
-	tt.color = color
-	return tt
-}
-
-// Render writes the tree.
-func (tt *TreeTable) Render() {
-	tt.renderNode(tt.root, "", true)
-}
-
-func (tt *TreeTable) renderNode(node *TreeNode, prefix string, isLast bool) {
-	if node == nil {
-		return
-	}
-
-	// Determine branch characters
-	var branch, childPrefix string
-	if isLast {
-		branch = "`-- "
-		childPrefix = "    "
-	} else {
-		branch = "|-- "
-		childPrefix = "|   "
-	}
-
-	// Print node
-	if tt.color {
-		fmt.Fprintf(tt.out, "%s%s%s%s", prefix, ColorDim+branch+ColorReset, ColorBold+node.Name+ColorReset, "")
-	} else {
-		fmt.Fprintf(tt.out, "%s%s%s", prefix, branch, node.Name)
-	}
-
-	if node.Value != "" {
-		if tt.color {
-			fmt.Fprintf(tt.out, " = %s%s%s", ColorGreen, node.Value, ColorReset)
-		} else {
-			fmt.Fprintf(tt.out, " = %s", node.Value)
-		}
-	}
-	fmt.Fprintln(tt.out)
-
-	// Print children
-	for i, child := range node.Children {
-		isChildLast := i == len(node.Children)-1
-		tt.renderNode(child, prefix+childPrefix, isChildLast)
 	}
 }

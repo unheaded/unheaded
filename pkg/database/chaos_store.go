@@ -94,9 +94,7 @@ func (s *ChaosStore) Append(ctx context.Context, e ChaosEntry) error {
 // never changed. Marking an entry twice is a no-op (two revert passes may
 // race); an unknown id is ErrNotFound.
 func (s *ChaosStore) MarkReverted(ctx context.Context, id, why string) error {
-	if len(why) > 512 {
-		why = why[:512]
-	}
+	why = clipText(why, 512)
 	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO chaos_journal_transitions (entry_id, to_status, note)
 		VALUES ($1, 'reverted', $2)

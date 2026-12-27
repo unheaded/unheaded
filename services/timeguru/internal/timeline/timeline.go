@@ -96,7 +96,7 @@ func (m *Milestone) Validate() error {
 type Phase struct {
 	ID     string `json:"id" yaml:"id"`
 	Name   string `json:"name" yaml:"name"`
-	Status string `json:"status" yaml:"status"` // planned, in_progress, completed
+	Status string `json:"status" yaml:"status"` // planned, in_progress, completed, blocked
 	// *time.Time for the same reason as Milestone.ETA — see the note there.
 	StartDate   *time.Time `json:"start_date,omitempty" yaml:"start_date,omitempty"`
 	EndDate     *time.Time `json:"end_date,omitempty" yaml:"end_date,omitempty"`
@@ -119,12 +119,13 @@ func (p *Phase) Validate() error {
 		return ErrEmptyName
 	}
 
-	// Valid statuses: planned, in_progress, completed
+	// Valid statuses: planned, in_progress, completed, blocked (a phase
+	// heading may say so, and the parser reads it)
 	switch p.Status {
-	case "planned", "in_progress", "completed":
+	case "planned", "in_progress", "completed", "blocked":
 		// valid
 	default:
-		return fmt.Errorf("%w: %q (must be planned, in_progress, or completed)", ErrInvalidStatus, p.Status)
+		return fmt.Errorf("%w: %q (must be planned, in_progress, completed, or blocked)", ErrInvalidStatus, p.Status)
 	}
 
 	if p.Progress < 0 || p.Progress > 100 {

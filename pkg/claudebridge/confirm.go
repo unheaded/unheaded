@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/zhencapture"
@@ -283,8 +284,8 @@ func DescribeCall(c *champion.Champion, p champion.PendingCall) string {
 	if p.SHA256 == "" {
 		_, p.SHA256, _ = champion.CanonicalCallFor(p.Tool, p.Args, p.ProjectRoot, p.Requester)
 	}
-	fmt.Fprintf(&sb, "tool:     %s (Champion)\n", p.Tool)
-	fmt.Fprintf(&sb, "sandbox:  %s\n", p.ProjectRoot)
+	fmt.Fprintf(&sb, "tool:     %s (Champion)\n", safeLine(p.Tool))
+	fmt.Fprintf(&sb, "sandbox:  %s\n", safeLine(p.ProjectRoot))
 	fmt.Fprintf(&sb, "asked by: %s\n", safeLine(p.EmittedBy))
 	fmt.Fprintf(&sb, "sha256:   %s\n", p.SHA256)
 	sb.WriteString("args (secrets redacted):\n")
@@ -339,10 +340,12 @@ func argPreview(v any) string {
 	return safeLine(s)
 }
 
-// safeLine drops control characters so nothing can rewrite the terminal.
+// safeLine drops control characters so nothing can rewrite the terminal, and
+// invisible or direction-changing ones, with which a line can read otherwise
+// than it is.
 func safeLine(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+		if unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) {
 			return '?'
 		}
 		return r

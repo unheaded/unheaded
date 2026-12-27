@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -548,8 +549,8 @@ func (r *runner) deleteBatch(ctx context.Context, tx *sql.Tx, tg target, cut tim
 		if err := rows.Scan(&key, &raw); err != nil {
 			return nil, err
 		}
-		var m map[string]any
-		if err := json.Unmarshal(raw, &m); err != nil {
+		m, err := decodeRow(raw)
+		if err != nil {
 			return nil, fmt.Errorf("row %s: %w", key, err)
 		}
 		red, n := redactRow(m)
@@ -560,6 +561,18 @@ func (r *runner) deleteBatch(ctx context.Context, tx *sql.Tx, tg target, cut tim
 		out = append(out, archived{key: key, row: b, n: n})
 	}
 	return out, rows.Err()
+}
+
+// decodeRow reads one row's jsonb. Numbers stay as they are written: a
+// float64 would round a large one, and the copy is all that is left of it.
+func decodeRow(raw []byte) (map[string]any, error) {
+	var m map[string]any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if err := d.Decode(&m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
 func (r *runner) insertArchive(ctx context.Context, c Class, tg target, batch []archived) error {
@@ -575,6 +588,9 @@ func (r *runner) insertArchive(ctx context.Context, c Class, tg target, batch []
 		return nil
 	})
 }
+
+// recordTimeout bounds the one row a class leaves in retention_runs.
+const recordTimeout = 10 * time.Second
 
 func (r *runner) record(ctx context.Context, res result) error {
 	detail := map[string]any{}
@@ -595,6 +611,9 @@ func (r *runner) record(ctx context.Context, res result) error {
 	if res.Cutoff != nil {
 		cut = *res.Cutoff
 	}
+	// A run that is stopped has still deleted what it deleted.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
 	_, err = r.ops.ExecContext(ctx, `INSERT INTO retention_runs
 		(run_id, class, action, dry_run, host, started_at, finished_at, cutoff, eligible, deleted, archived, held, blanked, detail, error)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15)`,

@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -95,7 +96,7 @@ func main() {
 	// Try to load timeline from markdown file on startup
 	timelineLoaded := false
 	if config.TimelinePath != "" {
-		if err := loadTimelineFromFile(config.TimelinePath, store); err != nil {
+		if err := loadTimelineFromFile(context.Background(), config.TimelinePath, store); err != nil {
 			log.Warn().Err(err).Str("path", config.TimelinePath).Msg("could not load timeline.md, starting with empty timeline")
 		} else {
 			log.Info().Msg("timeline loaded from markdown file")
@@ -221,6 +222,8 @@ func main() {
 		MaxHeaderBytes:    1 << 20, // 1 MB
 	}
 
+	srv.RegisterOnShutdown(handler.StopStreams) // else an open stream holds the shutdown for its whole timeout
+
 	// Graceful shutdown setup
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -272,7 +275,16 @@ func main() {
 
 	// The Well: retried every 1 s, doubling to 30 s, until it answers with
 	// migration 050 applied; a Well without it is fatal, as kanban's is.
-	go store.Connect(ctx, connectWell, time.Second, 30*time.Second)
+	go func() {
+		store.Connect(ctx, connectWell, time.Second, 30*time.Second)
+		if ctx.Err() == nil {
+			// What the API changed before the restart is back only now.
+			handler.AutoSync()
+			if wotan != nil && wotan.IsApproved(wotanTopic) { // else the join announces it
+				publishTimelineUpdate(wotan, "timeline_loaded")
+			}
+		}
+	}()
 
 	// Start file watcher for timeline.md auto-reload + sync
 	if config.TimelinePath != "" {
@@ -294,7 +306,6 @@ func main() {
 	log.Info().Msg("The Seer's Antre sleeps")
 }
 
-// loadConfig loads configuration from environment variables with defensive defaults
 // newMetricsHandler serves a registry holding lp's counters together with
 // the default registry (go_*, process_* and what linked libraries register
 // at load, e.g. pkg/wotan-client). GET only.
@@ -313,6 +324,7 @@ func newMetricsHandler(lp *logagg.Publisher) (http.HandlerFunc, error) {
 	}, nil
 }
 
+// loadConfig loads configuration from environment variables with defensive defaults
 func loadConfig() (Config, error) {
 	listen, err := httputil.ListenSetting("TIMEGURU_LISTEN", getEnv("PORT", defaultPort))
 	if err != nil {
@@ -362,7 +374,12 @@ func connectWell(ctx context.Context) (storage.Backend, error) {
 	db.SetMaxIdleConns(1)
 	if err := database.RequireMigrations(ctx, db, database.TimelineMigration); err != nil {
 		_ = db.Close()
-		log.Fatal().Err(err).Msg("the Well lacks timeguru's migration (db/migrations/050)")
+		var missing *database.ErrMigrationMissing
+		if errors.As(err, &missing) {
+			log.Fatal().Err(err).Msg("the Well lacks timeguru's migration (db/migrations/050)")
+		}
+		log.Warn().Err(err).Msg("the Well's ledger could not be read; serving timeline.md read-only, retrying")
+		return nil, err
 	}
 	log.Info().Msg("connected to the Well (timeline_milestones)")
 	return wellBackend{TimelineStore: database.NewTimelineStore(db), db: db}, nil
@@ -377,22 +394,27 @@ type wellBackend struct {
 
 func (w wellBackend) Close() error { return w.db.Close() }
 
-// loadTimelineFromFile parses timeline.md and stores it
-func loadTimelineFromFile(filePath string, store *storage.Store) error {
+// errNotLoaded wraps why a file is not the timeline served.
+var errNotLoaded = errors.New("timeline file not loaded")
+
+// loadTimelineFromFile parses timeline.md and stores it. An error that is not
+// errNotLoaded is the Well's: the file is served.
+func loadTimelineFromFile(ctx context.Context, filePath string, store *storage.Store) error {
+	modTime := fileModTime(filePath)
 	p, err := parser.NewMarkdownParser(filePath)
 	if err != nil {
-		return fmt.Errorf("create parser: %w", err)
+		return fmt.Errorf("%w: %w", errNotLoaded, err)
 	}
 
 	tl, err := p.Parse()
 	if err != nil {
-		return fmt.Errorf("parse timeline: %w", err)
+		return fmt.Errorf("%w: parse timeline: %w", errNotLoaded, err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := store.Load(ctx, tl, fileModTime(filePath)); err != nil {
+	if err := store.Load(ctx, tl, modTime); err != nil {
+		if errors.Is(err, storage.ErrRefused) {
+			return fmt.Errorf("%w: %w", errNotLoaded, err)
+		}
 		return fmt.Errorf("load timeline: %w", err)
 	}
 
@@ -417,53 +439,38 @@ func fileModTime(path string) time.Time {
 
 // watchTimelineFile watches for changes to timeline.md and reloads + syncs
 func watchTimelineFile(ctx context.Context, filePath string, store *storage.Store, wotan *wotanClient.Client, handler *api.Handler) {
-	watcher, err := parser.NewFileWatcher(filePath)
-	if err != nil {
-		log.Error().Err(err).Msg("file watcher setup failed")
-		return
-	}
-
 	log.Info().Str("file", filePath).Dur("interval", fileWatchInterval).Msg("watching for changes")
 
 	ticker := time.NewTicker(fileWatchInterval)
 	defer ticker.Stop()
 
+	watcher, err := parser.NewFileWatcher(filePath)
 	for {
 		select {
 		case <-ctx.Done():
 			log.Info().Msg("file watcher stopped")
 			return
 		case <-ticker.C:
-			changed, err := watcher.HasChanged()
-			if err != nil {
+			var changed bool
+			if watcher == nil {
+				// No file at the start: it is read once it is there.
+				if watcher, err = parser.NewFileWatcher(filePath); err != nil {
+					continue
+				}
+				changed = true
+			} else if changed, err = watcher.HasChanged(); err != nil {
 				log.Error().Err(err).Msg("file watch error")
 				continue
 			}
 
 			if changed {
 				log.Info().Msg("timeline file changed, reloading")
-
-				tl, err := watcher.Parse()
-				if err != nil {
-					log.Error().Err(err).Msg("parse error on reload")
+				if !reloadTimeline(ctx, filePath, store) {
 					continue
 				}
 
-				saveCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				if err := store.Load(saveCtx, tl, fileModTime(filePath)); err != nil {
-					// The file is served either way; the Well catches up
-					// on the next change.
-					log.Error().Err(err).Msg("the Well did not take the reloaded timeline")
-				}
-				cancel()
-
-				log.Info().
-					Int("phases", len(tl.Phases)).
-					Int("milestones", len(tl.Milestones)).
-					Msg("timeline reloaded")
-
 				// Auto-sync to all format mirrors (JSON/YAML/MD)
-				handler.AutoSync(tl)
+				handler.AutoSync()
 
 				// Publish update event to Wotan if connected
 				if wotan != nil {
@@ -474,7 +481,24 @@ func watchTimelineFile(ctx context.Context, filePath string, store *storage.Stor
 	}
 }
 
-// handleMilestoneRoutes creates a handler for /milestones/:id routes
+// reloadTimeline takes the changed file and reports whether it is served now.
+// A file that is refused changes nothing, so nothing is announced.
+func reloadTimeline(ctx context.Context, filePath string, store *storage.Store) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	err := loadTimelineFromFile(ctx, filePath, store)
+	switch {
+	case errors.Is(err, errNotLoaded):
+		log.Error().Err(err).Msg("timeline file not taken; serving the one before it")
+		return false
+	case err != nil:
+		// The file is served either way; the Well catches up on the next
+		// change.
+		log.Error().Err(err).Msg("the Well did not take the reloaded timeline")
+	}
+	return true
+}
+
 // registerAPIRoutes registers the timeline and milestone routes.
 func registerAPIRoutes(mux *http.ServeMux, handler *api.Handler) {
 	// Timeline endpoints (multiple formats: JSON, YAML, Markdown)
@@ -506,6 +530,7 @@ func wrapAuth(h http.Handler, cfg auth.ServiceAuthConfig) (http.Handler, error) 
 	return auth.NewServiceHandler(h, cfg, auth.ServiceRoutes{})
 }
 
+// handleMilestoneRoutes creates a handler for /milestones/:id routes
 func handleMilestoneRoutes(handler *api.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Parse URL path segments — never use filepath on URL paths (traversal risk)

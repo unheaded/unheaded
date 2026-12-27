@@ -225,10 +225,10 @@ func runReviewCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if verb == "reject" {
-		_, _ = fmt.Fprintf(stdout, "rejected %s; card %s %s; branch %s kept for the training-data flywheel\n", id, run.CardID, where, run.Branch)
+		_, _ = fmt.Fprintf(stdout, "rejected %s; card %s %s; branch %s kept for the training-data flywheel\n", id, oneLine(run.CardID), where, run.Branch)
 		return 0
 	}
-	_, _ = fmt.Fprintf(stdout, "accepted %s; card %s %s; worktree removed\n", id, run.CardID, where)
+	_, _ = fmt.Fprintf(stdout, "accepted %s; card %s %s; worktree removed\n", id, oneLine(run.CardID), where)
 	return 0
 }
 
@@ -282,7 +282,7 @@ func reviewList(ctx context.Context, store zhenagent.Store, stdout, stderr io.Wr
 		return 0
 	}
 	for _, r := range runs {
-		_, _ = fmt.Fprintf(stdout, "%s  %-9s  %-28s  %-32s  check=%-5s  $%s  %s\n", r.ID, r.Status, r.CardID, r.Branch, r.Summary.Check,
+		_, _ = fmt.Fprintf(stdout, "%s  %-9s  %-28s  %-32s  check=%-5s  $%s  %s\n", r.ID, r.Status, oneLine(r.CardID), r.Branch, oneLine(r.Summary.Check),
 			claudebridge.NanoUSD(r.ClaudeNanoUSD).USD(), r.ClaimedAt.UTC().Format(time.RFC3339))
 	}
 	return 0
@@ -295,8 +295,8 @@ func reviewShow(ctx context.Context, store zhenagent.Store, id string, stdout, s
 		return 1
 	}
 	_, _ = fmt.Fprintf(stdout, "run %s: %s\ncard %s, branch %s, mode %s, family %s\nbase %s head %s\nroute %s (%s), local attempts %d, escalated %v, check %s\nClaude $%s\n",
-		r.ID, r.Status, r.CardID, r.Branch, r.Mode, r.Family, r.BaseCommit, r.HeadCommit, r.Summary.Route, r.Summary.RouteReason,
-		r.Summary.LocalAttempts, r.Summary.Escalated, r.Summary.Check, claudebridge.NanoUSD(r.ClaudeNanoUSD).USD())
+		r.ID, r.Status, oneLine(r.CardID), r.Branch, r.Mode, r.Family, r.BaseCommit, r.HeadCommit, oneLine(r.Summary.Route), oneLine(r.Summary.RouteReason),
+		r.Summary.LocalAttempts, r.Summary.Escalated, oneLine(r.Summary.Check), claudebridge.NanoUSD(r.ClaudeNanoUSD).USD())
 	if r.Error != "" {
 		_, _ = fmt.Fprintf(stdout, "error: %s\n", oneLine(r.Error))
 	}
@@ -304,7 +304,7 @@ func reviewShow(ctx context.Context, store zhenagent.Store, id string, stdout, s
 		_, _ = fmt.Fprintf(stdout, "reviewed %s: %s\n", r.ReviewedAt.UTC().Format(time.RFC3339), oneLine(r.ReviewReason))
 	}
 	if r.Summary.ReviewNote != "" {
-		_, _ = fmt.Fprintf(stdout, "review note: %s\n", r.Summary.ReviewNote)
+		_, _ = fmt.Fprintf(stdout, "review note: %s\n", oneLine(r.Summary.ReviewNote))
 	}
 	return 0
 }

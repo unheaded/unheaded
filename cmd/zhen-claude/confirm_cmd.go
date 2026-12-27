@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
@@ -277,7 +279,7 @@ func confirmApprove(ctx context.Context, store confirmStore, id string, allowed 
 	}
 	root := filepath.Clean(r.ProjectRoot)
 	if !allowed[root] {
-		return refuse("project root %s is not on -allowed-roots", root)
+		return refuse("project root %s is not on -allowed-roots", oneLine(root))
 	}
 	p, err := pendingFromRow(r)
 	if err != nil {
@@ -323,11 +325,13 @@ func confirmApprove(ctx context.Context, store confirmStore, id string, allowed 
 	// confirm any requester's call. by (the human) is what the row records.
 	out, err := champ.ConfirmCall(ctx, p, r.CallSHA256, champion.QueuePrincipal)
 	if err != nil {
-		_ = store.Finish(ctx, id, "failed")
 		_, _ = fmt.Fprintf(stderr, "zhen-claude confirm: %s approved by %s but failed: %v\n", id, by, err)
+		if ferr := finishCall(ctx, store, id, "failed"); ferr != nil {
+			_, _ = fmt.Fprintf(stderr, "zhen-claude confirm: %s: recording the failure failed too, the row says approved: %v\n", id, ferr)
+		}
 		return 1
 	}
-	if ferr := store.Finish(ctx, id, "executed"); ferr != nil {
+	if ferr := finishCall(ctx, store, id, "executed"); ferr != nil {
 		_, _ = fmt.Fprintf(stderr, "zhen-claude confirm: %s ran, but recording it failed: %v\n", id, ferr)
 		return 1
 	}
@@ -522,17 +526,32 @@ func describeSigned(r claudebridge.QueuedCall, p champion.PendingCall) string {
 	return b.String()
 }
 
+// oneLine is text from the Well as part of one line of a terminal: each
+// control character (the 8-bit ones too), invisible or direction-changing
+// character and line separator is a space, at most 200 bytes.
 func oneLine(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) {
 			return ' '
 		}
 		return r
 	}, s)
 	if len(s) > 200 {
-		s = s[:200] + "..."
+		n := 200
+		for !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n] + "..."
 	}
 	return s
+}
+
+// finishCall records how an approved call ended, although the command's own
+// time may have run out on it.
+func finishCall(ctx context.Context, store confirmStore, id, status string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return store.Finish(ctx, id, status)
 }
 
 // openTTY opens the controlling terminal for -confirm tty. Never stdin:

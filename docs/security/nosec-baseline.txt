@@ -289,7 +289,6 @@ services/gateway/proxy/loadbalancer.go 1
 services/loadbalancer/xdpsync.go 1
 services/shield/sovereign_verify.go 1
 services/timeguru/cmd/timeguru/main.go 1
-services/timeguru/internal/sync/sync.go 1
 services/timeguru/main.go 1
 services/wotan/cmd/wotan/allowlist_test.go 4
 services/wotan/internal/api/topic_config.go 2

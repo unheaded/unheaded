@@ -45,7 +45,7 @@ func runCheckCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+	raw, err := readInput(stdin)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "zhen-claude check %s: %v\n", name, err)
 		return 1

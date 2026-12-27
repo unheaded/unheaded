@@ -8,8 +8,10 @@ package cmd
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"unheaded/pkg/iac"
@@ -54,7 +56,10 @@ func newGenerateIaCCommand() *Command {
 				return fmt.Errorf("unknown backend %q: %w", *backend, err)
 			}
 
-			configs := resolveServiceConfigs(*services)
+			configs, err := resolveServiceConfigs(*services)
+			if err != nil {
+				return err
+			}
 
 			out, err := renderer.RenderAll(configs)
 			if err != nil {
@@ -65,7 +70,7 @@ func newGenerateIaCCommand() *Command {
 				fmt.Fprintf(os.Stdout, "Backend: %s\n", out.Backend)
 				fmt.Fprintf(os.Stdout, "Files (%d):\n", len(out.Files))
 				for path := range out.Files {
-					fmt.Fprintf(os.Stdout, "  %s\n", filepath.Join(*outDir, path))
+					fmt.Fprintf(os.Stdout, "  %s\n", filepath.Join(*outDir, string(out.Backend), path))
 				}
 				return nil
 			}
@@ -125,7 +130,7 @@ func backendDescription(b iac.Backend) string {
 }
 
 // resolveServiceConfigs builds ServiceConfig list from comma-separated names.
-func resolveServiceConfigs(services string) []iac.ServiceConfig {
+func resolveServiceConfigs(services string) ([]iac.ServiceConfig, error) {
 	type svcDef struct {
 		name string
 		port int
@@ -143,7 +148,9 @@ func resolveServiceConfigs(services string) []iac.ServiceConfig {
 	if services != "" {
 		wanted = make(map[string]bool)
 		for _, s := range strings.Split(services, ",") {
-			wanted[strings.TrimSpace(s)] = true
+			if s = strings.TrimSpace(s); s != "" {
+				wanted[s] = true
+			}
 		}
 	}
 
@@ -152,7 +159,11 @@ func resolveServiceConfigs(services string) []iac.ServiceConfig {
 		if wanted != nil && !wanted[s.name] {
 			continue
 		}
+		delete(wanted, s.name)
 		configs = append(configs, iac.DefaultServiceConfig(s.name, s.port))
 	}
-	return configs
+	if len(wanted) > 0 {
+		return nil, fmt.Errorf("--services: unknown service %q", slices.Sorted(maps.Keys(wanted)))
+	}
+	return configs, nil
 }

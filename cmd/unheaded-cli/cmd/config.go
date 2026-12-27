@@ -64,6 +64,18 @@ func NewConfigCommand() *Command {
 	cmd.AddCommand(newConfigCurrentContextCommand())
 	cmd.AddCommand(newConfigUseContextCommand())
 	cmd.AddCommand(newConfigViewCommand())
+
+	// None of these may answer from, or save, the defaults that stand in for
+	// a file that could not be read.
+	for _, sub := range cmd.SubCommands {
+		run := sub.RunFunc
+		sub.RunFunc = func(ctx *Context, args []string) error {
+			if ctx.ConfigErr != nil {
+				return fmt.Errorf("%w (mend the file, or start again with: unheaded config init --force)", ctx.ConfigErr)
+			}
+			return run(ctx, args)
+		}
+	}
 	cmd.AddCommand(newConfigInitCommand())
 
 	return cmd
@@ -300,7 +312,7 @@ func newConfigInitCommand() *Command {
 #
 
 `
-			if err := os.WriteFile(configPath, []byte(header+string(data)), 0600); err != nil {
+			if err := writeConfigFile(configPath, []byte(header+string(data))); err != nil {
 				return fmt.Errorf("failed to write config: %w", err)
 			}
 
@@ -397,6 +409,9 @@ func setConfigValue(config *Config, key, value string) error {
 				return fmt.Errorf("unknown context field: %s", field)
 			}
 
+			if config.Contexts == nil { // a file without contexts
+				config.Contexts = map[string]Cluster{}
+			}
 			config.Contexts[ctxName] = ctx
 		} else {
 			return fmt.Errorf("unknown configuration key: %s", key)

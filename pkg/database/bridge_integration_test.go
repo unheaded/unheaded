@@ -73,6 +73,27 @@ func TestIntegrationHealthBridge(t *testing.T) {
 	if _, last := state(); !last.Equal(t0.Add(3 * time.Minute)) {
 		t.Errorf("last_check %v is not the newest report's time", last)
 	}
+	// A report from a clock an hour ahead is not the last word for an hour.
+	now := time.Now().UTC().Truncate(time.Second)
+	for i, step := range []struct {
+		service string
+		healthy bool
+		at      time.Time
+		status  string
+	}{
+		{"bridge-ahead", true, now.Add(time.Hour), "healthy"},
+		{"bridge-ahead", false, now, "unhealthy"},
+		{"bridge-ahead", true, now.Add(-time.Minute), "unhealthy"}, // and from there on, order counts again
+	} {
+		p, _ := json.Marshal(HealthReport{Service: step.service, Reporter: "west", Healthy: step.healthy, Error: "e\x00\xff", Timestamp: step.at})
+		if err := b.HandleHealthReport(ctx, p); err != nil {
+			t.Fatalf("clock ahead, step %d: %v", i, err)
+		}
+		var st string
+		if err := db.QueryRowContext(ctx, `SELECT status FROM service_health_current WHERE service_name = $1`, step.service).Scan(&st); err != nil || st != step.status {
+			t.Errorf("clock ahead, step %d: %s, %v; want %s", i, st, err, step.status)
+		}
+	}
 	h, err := b.QueryHealthHistory(ctx, "bridge-test", 10)
 	if err != nil || len(h) != 2 || h[0].NewStatus != "healthy" || h[1].NewStatus != "unhealthy" || !h[1].TransitionAt.Equal(t0.Add(2*time.Minute)) {
 		t.Errorf("history %+v %v", h, err)

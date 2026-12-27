@@ -11,7 +11,7 @@ The living roadmap. Tracks the Unheaded journey through Ages, Epochs, Features, 
 | `GET /metrics` | Prometheus metrics |
 | `GET /api/v1/timeline`, `/timeline` | Current timeline; `?format=` or `Accept` picks JSON, YAML or Markdown (TOML was dropped 2026-12-07: one config format, and BurntSushi/toml's verdict is cut) |
 | `POST /api/v1/timeline/sync` | Write the JSON and YAML mirrors to `SYNC_DIR` (503 if unset) |
-| `POST /api/v1/timeline/import` | Replace the timeline from a JSON or YAML body; `?format=toml` answers 400 |
+| `POST /api/v1/timeline/import` | Replace the timeline from a JSON or YAML body; `?format=toml` answers 400, and so does a timeline with no phase and no milestone; a body over 10 MiB answers 413 |
 | `GET /api/v1/timeline/tasks` | Milestones as Kanban tasks |
 | `GET /api/v1/timeline/stream` | SSE stream of timeline updates |
 | `GET /api/v1/milestones`, `/milestones` | Milestones |
