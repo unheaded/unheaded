@@ -653,7 +653,23 @@ func tailLines(s string, n int) string {
 
 var sevRe = regexp.MustCompile(`(?i)\b(CRITICAL|HIGH|MEDIUM|LOW|INFO)\b`)
 
+// sevCountRe is a line of crash-triage.sh's "Severity Distribution", which
+// names every severity whatever was found.
+var sevCountRe = regexp.MustCompile(`(?m)^\s*(CRITICAL|HIGH|MEDIUM|LOW|INFO):\s+(\d+)\s*$`)
+
+// extractSeverity is the worst severity a triage report found. The report's
+// own counts decide; without them (another report, or one cut short) it is
+// the worst severity word in the text.
 func extractSeverity(out string) string {
+	if counts := sevCountRe.FindAllStringSubmatch(out, -1); len(counts) > 0 {
+		found := ""
+		for _, m := range counts {
+			if strings.Trim(m[2], "0") != "" {
+				found += m[1] + "\n"
+			}
+		}
+		out = found
+	}
 	order := map[string]int{"CRITICAL": 5, "HIGH": 4, "MEDIUM": 3, "LOW": 2, "INFO": 1}
 	best := ""
 	for _, m := range sevRe.FindAllString(out, -1) {

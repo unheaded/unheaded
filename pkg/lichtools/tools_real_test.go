@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -236,6 +237,22 @@ func registerIDs(t *testing.T, raw []byte) []string {
 	return ids
 }
 
+// The report's distribution names every severity, so the word CRITICAL is in
+// each one; what counts is the number beside it.
+func TestExtractSeverity_ReadsTheReportsCounts(t *testing.T) {
+	report := func(c, h, m, l, i int) string {
+		return fmt.Sprintf("Analyzing log files for findings...\n  Severity Distribution\n\n  CRITICAL: %d\n  HIGH:     %d\n  MEDIUM:   %d\n  LOW:      %d\n  INFO:     %d\n\n  Total findings: 0\n  RISK: UNKNOWN\n", c, h, m, l, i)
+	}
+	for want, out := range map[string]string{
+		"none": report(0, 0, 0, 0, 0), "INFO": report(0, 0, 0, 0, 3), "MEDIUM": report(0, 0, 10, 1, 0),
+		"HIGH": report(0, 1, 0, 0, 0), "CRITICAL": report(2, 0, 0, 0, 0),
+	} {
+		if got := extractSeverity(out); got != want {
+			t.Errorf("extractSeverity = %q, want %q:\n%s", got, want, out)
+		}
+	}
+}
+
 func TestExtractSeverityAndDedup(t *testing.T) {
 	out := "crash 1: MEDIUM\ncrash 2: CRITICAL panic nil deref\nsummary HIGH"
 	if got := extractSeverity(out); got != "CRITICAL" {
@@ -442,6 +459,9 @@ func TestCrashTriage_ReadsNoLinkedLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := triage(t, real)
+	if got := extractSeverity(out); got == "CRITICAL" {
+		t.Errorf("a log with a plain error is CRITICAL:\n%s", out)
+	}
 	if strings.Contains(out, "OUTSIDE-THE-TREE") {
 		t.Fatalf("a linked log reached the report:\n%s", out)
 	}
