@@ -76,12 +76,13 @@ case "$CLAUDE" in live | fake | off) ;; *) usage ;; esac
 
 AGENT_WT_ROOT="${AGENT_WT_ROOT:-${ZHEN_AGENT_WT_ROOT:-$HOME/.cache/unheaded/zhen-worktrees}}"
 mkdir -p "$AGENT_WT_ROOT" && chmod 700 "$AGENT_WT_ROOT"
+AGENT_WT_ROOT="$(realpath "$AGENT_WT_ROOT")"
 export ZHEN_AGENT_WT_ROOT="$AGENT_WT_ROOT"
 mkdir -p "$CAPTURE" && chmod 700 "$CAPTURE"
 REL="runbooks/$CAT/$NAME.yaml"
 if [[ -n "$RESUME" ]]; then
-	WT="$(cd "$RESUME" && pwd)" WORK="$WT.d"
-	[[ -f "$WT/$REL" && -f "$WORK/findings.json" ]] || { echo "--resume-patch: no $REL or findings.json in $RESUME" >&2; exit 2; }
+	WT="$(realpath "$RESUME")" WORK="$WT.d"
+	[[ -f "$WT/$REL" && -f "$WORK/findings.json" && -d "$WORK/git" ]] || { echo "--resume-patch: no $REL, findings.json or git directory for $RESUME" >&2; exit 2; }
 else
 	stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 	WT="$AGENT_WT_ROOT/runbook-$NAME-$stamp"
@@ -94,7 +95,18 @@ log() { printf '[author-runbook %s] %s\n' "$NAME" "$*" >&2; }
 if [[ -n "${ZHEN_CLAUDE:-}" ]]; then ZC=("$ZHEN_CLAUDE"); else ZC=(go run "$R/cmd/zhen-claude"); fi
 ledger_args=()
 [[ -n "$LEDGER" ]] && ledger_args=(-ledger "$LEDGER")
-gitq() { git -C "$WT" -c user.name=zhen -c user.email=zhen@localhost -c commit.gpgsign=false "$@"; }
+# A check runs with the whole worktree writable, .git included, so the git
+# directory is beside it and named here: what a check leaves in $WT/.git is
+# never read by this script's git, whose config could run a program.
+gitq() { git --git-dir="$WORK/git" --work-tree="$WT" -C "$WT" -c core.hooksPath=/dev/null -c user.name=zhen -c user.email=zhen@localhost -c commit.gpgsign=false "$@"; }
+# A check could also put a link where the draft was; everything below reads and
+# writes the draft on the host.
+draft_in_place() {
+	[[ ! -e "$WT/$REL" && ! -L "$WT/$REL" ]] && return 0
+	[[ -f "$WT/$REL" && "$(realpath "$WT/$REL")" == "$WT/$REL" ]] && return 0
+	log "refused: $REL in $WT is a link or no regular file"
+	exit 1
+}
 snap() { # commit the draft in the agent worktree (its history is the review record)
 	gitq add "$REL" 2>/dev/null || return 0
 	gitq commit -q --no-gpg-sign -m "$1" >/dev/null 2>&1 || true
@@ -113,7 +125,7 @@ if [[ -z "$RESUME" ]]; then
 	if [[ -f "$R/$TEST" ]]; then cp "$R/$TEST" "$WT/$TEST"; else
 		printf '# dry-run test stub for %s (the executing session writes the real one)\n' "$REL" >"$WT/$TEST"
 	fi
-	gitq init -q -b "zhen/runbook-$NAME"
+	git init -q -b "zhen/runbook-$NAME" --separate-git-dir="$WORK/git" "$WT"
 	gitq add .
 	gitq commit -q --no-gpg-sign -m "base: brief, schema, exemplars for $REL"
 	cp "$R/scripts/check-runbooks.py" "$WT/scripts/check-runbooks.py"
@@ -207,6 +219,7 @@ if [[ -n "$RESUME" ]]; then
 else
 	log "worktree $WT; local draft"
 	a1="$(local_run "$TASK" local-draft)"
+	draft_in_place
 	revisions=$((a1 > 0 ? a1 - 1 : 0))
 	[[ -f "$WT/$REL" ]] || log "no draft written (see $WORK/local-draft.log)"
 	set_meta zhen-local "" 2>/dev/null || true
@@ -267,6 +280,7 @@ $findings
 The original task, for reference:
 $TASK"
 			a2="$(local_run "$apply_prompt" local-apply)"
+			draft_in_place
 			revisions=$((revisions + (a2 > 0 ? a2 : 0)))
 			set_meta zhen-local "$reviewer" 2>/dev/null || true
 			if cmp -s <(grep -v '^  reviewed_by:' "$WORK/reviewed.yaml") <(grep -v '^  reviewed_by:' "$WT/$REL"); then
@@ -306,6 +320,7 @@ $(harness >/dev/null 2>&1; cat "$WORK/harness.txt")"
 		-routing "$WORK/routing.yaml" -checks "$R/configs/zhen-checks.yaml" -effort low -max-tokens 4096 \
 		-daily-cap-usd "$CAP" "${ledger_args[@]}" -capture "$CAPTURE" -p "$patch_prompt") >"$WORK/claude-patch.json" 2>"$WORK/claude-patch.log"
 	set -e
+	draft_in_place
 	if cmp -s "$WORK/before-patch.yaml" "$WT/$REL"; then
 		log "Claude changed nothing (see $WORK/claude-patch.log)"
 	else
