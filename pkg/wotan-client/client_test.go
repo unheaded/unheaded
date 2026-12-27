@@ -1504,7 +1504,7 @@ func TestConcurrentCloseAndStreamMessages(t *testing.T) {
 	defer cancel()
 
 	// Start streaming.
-	_, err := c.StreamMessages(ctx, "chat")
+	ch, err := c.StreamMessages(ctx, "chat")
 	if err != nil {
 		t.Fatalf("StreamMessages: %v", err)
 	}
@@ -1523,41 +1523,46 @@ func TestConcurrentCloseAndStreamMessages(t *testing.T) {
 		c.Close()
 	}()
 	wg.Wait()
+	for {
+		select {
+		case _, open := <-ch:
+			if !open {
+				return
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the stream's channel was never closed")
+		}
+	}
 }
 
 // ============================================================================
 // BACKPRESSURE HANDLING TESTS
 // ============================================================================
 
+// A slow reader holds the stream up; nothing is dropped.
 func TestBackpressureOnFullChannel(t *testing.T) {
-	// The channel buffer is 100. Verify behavior when channel is full.
-	c, _ := NewClient("localhost:9090", WithHTTPPollStreams())
-
-	sc := newSafeChannel(100)
-	c.chanMu.Lock()
-	c.channels["chat"] = sc
-	c.chanMu.Unlock()
-
-	// Fill the channel.
-	for i := 0; i < 100; i++ {
-		sc.ch <- &Message{
-			MessageID: fmt.Sprintf("msg-%d", i),
-			Seq:       int64(i + 1),
-			Payload:   fmt.Sprintf("payload-%d", i),
+	sc := newSafeChannel(2)
+	sent := make(chan bool, 3)
+	go func() {
+		for seq := range int64(3) {
+			sent <- sc.send(context.Background(), &Message{Seq: seq + 1})
+		}
+	}()
+	if !<-sent || !<-sent {
+		t.Fatal("a send with room in the buffer failed")
+	}
+	select {
+	case <-sent:
+		t.Fatal("the third send went through a full buffer")
+	case <-time.After(50 * time.Millisecond):
+	}
+	for want := range int64(3) {
+		if m := <-sc.ch; m.Seq != want+1 {
+			t.Errorf("read seq %d, want %d", m.Seq, want+1)
 		}
 	}
-
-	// Verify channel is full.
-	if len(sc.ch) != 100 {
-		t.Fatalf("channel len = %d, want 100", len(sc.ch))
-	}
-
-	// Now verify the channel is at capacity.
-	select {
-	case sc.ch <- &Message{Payload: "overflow"}:
-		t.Fatal("should not be able to send to a full channel without blocking")
-	default:
-		// Expected: channel is full, send would block.
+	if !<-sent {
+		t.Error("the third send failed after the reader made room")
 	}
 }
 
@@ -1833,12 +1838,15 @@ func TestClientHTTPTimeout(t *testing.T) {
 }
 
 func TestPublishWithLargePayload(t *testing.T) {
-	var receivedSize int
+	var received string
 
 	_, c := newTestServer(t, map[string]http.HandlerFunc{
 		"/api/v1/topics/large/publish": func(w http.ResponseWriter, r *http.Request) {
-			body, _ := io.ReadAll(r.Body)
-			receivedSize = len(body)
+			var body struct {
+				Payload string `json:"payload"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			received = body.Payload
 			w.WriteHeader(http.StatusCreated)
 		},
 	})
@@ -1856,8 +1864,8 @@ func TestPublishWithLargePayload(t *testing.T) {
 		t.Fatalf("Publish large payload: %v", err)
 	}
 
-	if receivedSize == 0 {
-		t.Error("server received empty body")
+	if received != string(payload) {
+		t.Errorf("the server got %d bytes of payload, want the %d sent", len(received), len(payload))
 	}
 }
 
@@ -2227,9 +2235,8 @@ func TestGetOrCreateGRPCClient_ConcurrentInit(t *testing.T) {
 		}
 	}
 
-	// Exactly one initialization should have occurred (sync.Once guarantees this).
-	if firstClient == nil && firstErr == nil {
-		t.Error("expected either a client or an error")
+	if firstClient == nil || firstErr != nil {
+		t.Errorf("client %p, error %v, want a client", firstClient, firstErr)
 	}
 }
 

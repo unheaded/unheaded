@@ -5,64 +5,99 @@ package wotanClient
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func TestOrderedPublisher_FIFODelivery(t *testing.T) {
-	// Track the order messages arrive at the server.
-	var mu sync.Mutex
-	var received []string
-
+// orderedClient is a client subscribed to topic on a server that hands each
+// publish's body to handle.
+func orderedClient(t *testing.T, topic string, handle func(body string)) *Client {
+	t.Helper()
 	_, c := newTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/topics/ordered/publish": func(w http.ResponseWriter, r *http.Request) {
-			// Small delay to make ordering observable.
-			time.Sleep(5 * time.Millisecond)
-
-			body := readRequestBody(t, r)
-			mu.Lock()
-			received = append(received, body)
-			mu.Unlock()
-
+		"/api/v1/topics/" + topic + "/publish": func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			handle(string(b))
 			w.WriteHeader(http.StatusCreated)
 		},
 	})
-
 	c.mu.Lock()
-	c.subscribers["ordered"] = &Subscriber{
-		SubscriberID: "sub-ordered",
-		Topic:        "ordered",
-		Status:       "approved",
-	}
+	c.subscribers[topic] = &Subscriber{SubscriberID: "sub", Topic: topic, Status: "approved"}
 	c.mu.Unlock()
+	return c
+}
 
-	op := NewOrderedPublisher(c)
-	defer op.Close()
-
-	// Send 5 messages — they must arrive in order.
-	messages := []string{"msg-A", "msg-B", "msg-C", "msg-D", "msg-E"}
-	for _, msg := range messages {
-		err := op.Publish(context.Background(), "service-x", "ordered", []byte(msg))
-		if err != nil {
-			t.Fatalf("Publish(%s): %v", msg, err)
+func waitDepth(t *testing.T, op *OrderedPublisher, destination string, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); op.QueueDepth(destination) != n; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("queue depth %d, want %d", op.QueueDepth(destination), n)
 		}
 	}
+}
 
+// Messages that wait behind a slow one go out one at a time, in the order
+// they came.
+func TestOrderedPublisher_FIFODelivery(t *testing.T) {
+	const n = 6
+	gate := make(chan struct{})
+	var mu sync.Mutex
+	var received []string
+	var inFlight, most int
+	op := NewOrderedPublisher(orderedClient(t, "ordered", func(body string) {
+		mu.Lock()
+		received = append(received, body)
+		inFlight++
+		most = max(most, inFlight)
+		mu.Unlock()
+		<-gate
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+	}))
+	defer op.Close()
+
+	errs := make(chan error, n)
+	for i := range n {
+		go func() {
+			errs <- op.Publish(context.Background(), "service-x", "ordered", fmt.Appendf(nil, "msg-%d", i))
+		}()
+		if i == 0 { // until the queue has taken it out, a second would count as the first
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+				mu.Lock()
+				got := len(received)
+				mu.Unlock()
+				if got == 1 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the first message never reached the server")
+				}
+			}
+			continue
+		}
+		waitDepth(t, op, "service-x", i)
+	}
+	close(gate)
+	for range n {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
-
-	if len(received) != 5 {
-		t.Fatalf("expected 5 messages, got %d", len(received))
+	if len(received) != n || most != 1 {
+		t.Fatalf("%d messages, %d at once; want %d, one at a time", len(received), most, n)
 	}
-
-	// Verify order: each received body should contain the payload in order.
-	for i, msg := range messages {
-		if !containsPayload(received[i], msg) {
-			t.Errorf("message %d: expected payload containing %q, got %q", i, msg, received[i])
+	for i, body := range received {
+		if want := fmt.Sprintf("msg-%d", i); !strings.Contains(body, want) {
+			t.Errorf("message %d: %q, want %s", i, body, want)
 		}
 	}
 }
@@ -104,14 +139,18 @@ func TestOrderedPublisher_DifferentDestinations_Independent(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 3; i++ {
-			op.Publish(context.Background(), "dest-a", "dest-a", []byte("a-msg"))
+			if err := op.Publish(context.Background(), "dest-a", "dest-a", []byte("a-msg")); err != nil {
+				t.Error(err)
+			}
 		}
 	}()
 
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 3; i++ {
-			op.Publish(context.Background(), "dest-b", "dest-b", []byte("b-msg"))
+			if err := op.Publish(context.Background(), "dest-b", "dest-b", []byte("b-msg")); err != nil {
+				t.Error(err)
+			}
 		}
 	}()
 
@@ -120,16 +159,6 @@ func TestOrderedPublisher_DifferentDestinations_Independent(t *testing.T) {
 	count := atomic.LoadInt64(&callCount)
 	if count != 6 {
 		t.Errorf("expected 6 total publishes, got %d", count)
-	}
-}
-
-func TestOrderedPublisher_QueueDepth(t *testing.T) {
-	op := NewOrderedPublisher(nil)
-	defer op.Close()
-
-	// No queue created yet.
-	if depth := op.QueueDepth("unknown"); depth != 0 {
-		t.Errorf("QueueDepth for unknown = %d, want 0", depth)
 	}
 }
 
@@ -164,43 +193,54 @@ func TestOrderedPublisher_ContextCancellation(t *testing.T) {
 	defer cancel()
 
 	err := op.Publish(ctx, "slow-dest", "slow", []byte("data"))
-	if err == nil {
-		t.Fatal("expected error from context cancellation")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Publish past its deadline: %v, want DeadlineExceeded", err)
 	}
 }
 
+// Close answers what still waits, and nothing is taken after it. A Publish
+// after Close used to open a new queue and send.
 func TestOrderedPublisher_CloseErrorsRemaining(t *testing.T) {
-	op := NewOrderedPublisher(nil)
-
-	// Create a queue but don't process anything.
-	_ = op.getOrCreateQueue("test-dest")
-
+	arrived, gate := make(chan struct{}, 8), make(chan struct{})
+	op := NewOrderedPublisher(orderedClient(t, "ordered", func(string) { arrived <- struct{}{}; <-gate }))
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- op.Publish(context.Background(), "d", "ordered", []byte("in flight")) }()
+	<-arrived
+	go func() { second <- op.Publish(context.Background(), "d", "ordered", []byte("waiting")) }()
+	waitDepth(t, op, "d", 1)
 	op.Close()
-
-	// Double close is safe.
-	op.Close()
-}
-
-// containsPayload checks if the JSON body contains the expected payload string.
-func containsPayload(body, payload string) bool {
-	return len(body) > 0 && (body == payload || // direct match
-		len(body) > len(payload) && // JSON wrapping
-			indexOfSubstring(body, payload) >= 0)
-}
-
-func indexOfSubstring(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
+	op.Close() // twice is safe
+	for _, destination := range []string{"d", "new"} {
+		if err := op.Publish(context.Background(), destination, "ordered", []byte("late")); !errors.Is(err, ErrNotConnected) {
+			t.Errorf("Publish to %q after Close: %v, want ErrNotConnected", destination, err)
 		}
 	}
-	return -1
+	close(gate)
+	if err := <-first; err != nil {
+		t.Errorf("the message in flight at Close: %v", err)
+	}
+	// Which of two ready channels the queue takes first is not fixed: the
+	// waiting message is sent or refused, never left without an answer.
+	select {
+	case err := <-second:
+		if err != nil && !errors.Is(err, ErrNotConnected) {
+			t.Errorf("the waiting message: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the waiting message never got an answer")
+	}
 }
 
-// readRequestBody reads the full body of an HTTP request as a string.
-func readRequestBody(t *testing.T, r *http.Request) string {
-	t.Helper()
-	buf := make([]byte, 4096)
-	n, _ := r.Body.Read(buf)
-	return string(buf[:n])
+// A message that goes into the queue after the last drain is answered: its
+// Publish used to wait until its context ended.
+func TestOrderedPublisher_PublishDuringCloseIsAnswered(t *testing.T) {
+	op := NewOrderedPublisher(nil)
+	q := &destinationQueue{destination: "d", ch: make(chan orderedMessage, 1), done: make(chan struct{}), finished: make(chan struct{})}
+	op.queues["d"] = q
+	close(q.finished)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := op.Publish(ctx, "d", "ordered", []byte("x")); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("Publish into a drained queue: %v, want ErrNotConnected", err)
+	}
 }

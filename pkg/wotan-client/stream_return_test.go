@@ -41,6 +41,9 @@ type switchWotan struct {
 	wake  chan struct{} // closed and replaced on every publish
 	gs    *grpc.Server
 	polls map[string]int
+	// streams counts the live streams (negative cursor) that have taken
+	// their start.
+	streams int
 	// server is what accept registers; nil registers w (a wrapper that
 	// adds PublishTopic sets itself here).
 	server chatpb.TopicStreamServer
@@ -117,6 +120,7 @@ func (w *switchWotan) StreamTopics(req *chatpb.TopicStreamRequest, stream chatpb
 		for _, m := range w.msgs {
 			since = max(since, m.Seq)
 		}
+		w.streams++
 		w.mu.Unlock()
 	}
 	for {
@@ -133,6 +137,17 @@ func (w *switchWotan) StreamTopics(req *chatpb.TopicStreamRequest, stream chatpb
 			return stream.Context().Err()
 		}
 	}
+}
+
+// reading says whether a live reader of topic has taken its start: a message
+// published from now on is new to it.
+func (w *switchWotan) reading(topic string, overGRPC bool) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if overGRPC {
+		return w.streams > 0
+	}
+	return w.polls[topic] > 0
 }
 
 func (w *switchWotan) serveHTTP(rw http.ResponseWriter, r *http.Request) {

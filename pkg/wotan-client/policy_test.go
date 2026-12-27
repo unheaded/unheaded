@@ -243,15 +243,20 @@ func clientBuilds(t *testing.T, fset *token.FileSet, path string) []string {
 func TestLibrariesBuildNoClient(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
+	checked := 0
 	for _, path := range goFiles(t, filepath.Join(root, "pkg")) {
 		rel, _ := filepath.Rel(root, path)
 		if strings.HasPrefix(rel, filepath.Join("pkg", "wotan-client")+string(filepath.Separator)) ||
 			strings.HasPrefix(rel, filepath.Join("pkg", "transport")+string(filepath.Separator)) {
 			continue
 		}
+		checked++
 		for _, at := range clientBuilds(t, fset, path) {
 			t.Errorf("%s: a library builds a Wotan client; take the process's instead", at)
 		}
+	}
+	if checked < 200 {
+		t.Errorf("only %d files looked at under pkg/", checked)
 	}
 }
 
