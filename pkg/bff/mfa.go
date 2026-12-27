@@ -195,6 +195,9 @@ type issuerReply struct {
 	// BelowFloor: the password just taken is shorter than the issuer asks
 	// for now. The login stands; the page may say so.
 	BelowFloor bool `json:"password_below_floor"`
+
+	// unanswered: the issuer gave no answer, or a 5xx. Set by issuerPost.
+	unanswered bool
 }
 
 // Bounds on the key names a front passes on: the issuer's own (a user has
@@ -255,7 +258,7 @@ func (b *BFF) issuerPost(ctx context.Context, path, bearer string, body any) (is
 	resp, err := b.client.Do(hr)
 	if err != nil {
 		log.Warn().Err(err).Str("service", b.cfg.ServiceName).Str("issuer", b.issuer).Msg("bff: issuer unreachable")
-		return issuerReply{}, http.StatusBadGateway, ""
+		return issuerReply{unanswered: true}, http.StatusBadGateway, ""
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -265,7 +268,7 @@ func (b *BFF) issuerPost(ctx context.Context, path, bearer string, body any) (is
 	case http.StatusTooManyRequests:
 		return issuerReply{}, resp.StatusCode, resp.Header.Get("Retry-After")
 	default:
-		return issuerReply{}, http.StatusBadGateway, ""
+		return issuerReply{unanswered: resp.StatusCode >= http.StatusInternalServerError}, http.StatusBadGateway, ""
 	}
 	var out issuerReply
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxIssuerReply)).Decode(&out); err != nil {
@@ -331,9 +334,11 @@ func (b *BFF) loginMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The password step's charge stays until this one succeeds: a failed
-	// key step costs what a wrong password costs.
+	// key step costs what a wrong password costs. Only a step the issuer
+	// did not answer gives it back.
 	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login/mfa", "", map[string]any{"ticket": p.ticket, "assertions": req.Assertions})
 	if status != http.StatusOK || reply.AccessToken == "" {
+		b.refundUnanswered(p, reply)
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
@@ -419,6 +424,7 @@ func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login/mfa", "", map[string]any{"ticket": p.ticket, "assertions": req.Assertions})
 	if status != http.StatusOK || reply.AccessToken == "" {
+		b.refundUnanswered(p, reply)
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
@@ -478,6 +484,16 @@ func (b *BFF) keysFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Info().Str("service", b.cfg.ServiceName).Str("user", p.user).Str("key", reply.Enrolled).Msg("bff: security key enrolled")
 	writeJSON(w, http.StatusOK, map[string]string{"enrolled": reply.Enrolled})
+}
+
+// refundUnanswered gives back the charge of a key step the issuer did not
+// answer: a 5xx, or no answer at all. Whatever the issuer refused stays
+// charged, a request it calls malformed included, since the browser writes
+// that. The step was one use, so one charge comes back at most once.
+func (b *BFF) refundUnanswered(p pending, reply issuerReply) {
+	if reply.unanswered {
+		b.failures.refund(p.client, p.user)
+	}
 }
 
 // relayRefusal answers a refused issuer call, keeping or refunding the

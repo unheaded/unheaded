@@ -20,7 +20,7 @@ To switch the second step off: `AUTH_MFA_ROLES=none` and recreate the issuer. Em
 2. The browser asks for the key (`auth.js`), and the front posts the assertions to the issuer's `/login/mfa`.
 3. The token carries `amr` (`pwd`, then `hwk`) and `auth_time`. `/auth/me` shows `amr`.
 
-A failed key step costs what a wrong password costs: the password step's charge stays until the key step succeeds (front budgets and the issuer's lockout, [Service-Auth](Service-Auth)).
+A failed key step costs what a wrong password costs: the password step's charge stays until the key step succeeds (front budgets and the issuer's lockout, [Service-Auth](Service-Auth)). If the issuer does not answer the key step, or answers with an error of its own (5xx), the front gives its charge back.
 
 A user who needs a key and has fewer than `AUTH_MFA_MIN_KEYS` gets a token with no role and `extra.mfa: enrol`: good for enrolling a key and nothing else.
 
