@@ -75,13 +75,9 @@ func (fg *FlowGraph) IngestPacket(e *PacketEvent) {
 			TraceID:   e.TraceID.String(),
 			State:     StateUnknown,
 			FirstSeen: now,
+			LastSeen:  now, // or the eviction takes this one for the oldest
 		}
-		fg.flows[key] = flow
-
-		// LRU eviction if at capacity
-		if len(fg.flows) > fg.config.MaxFlows {
-			fg.evictOldestLocked()
-		}
+		fg.addLocked(key, flow)
 	}
 
 	flow.LastSeen = now
@@ -118,8 +114,9 @@ func (fg *FlowGraph) IngestFlow(e *FlowEvent) {
 			Key:       e.FlowKey,
 			TraceID:   e.FlowState.TraceID.String(),
 			FirstSeen: now,
+			LastSeen:  now,
 		}
-		fg.flows[key] = flow
+		fg.addLocked(key, flow)
 	}
 
 	flow.LastSeen = now
@@ -132,6 +129,14 @@ func (fg *FlowGraph) IngestFlow(e *FlowEvent) {
 	// Remove closed flows; expired flows keep their last state for TTL display
 	if flow.State == StateClosed {
 		delete(fg.flows, key)
+	}
+}
+
+// addLocked tracks a new flow within MaxFlows. Caller must hold fg.mu.
+func (fg *FlowGraph) addLocked(key string, flow *ActiveFlow) {
+	fg.flows[key] = flow
+	if len(fg.flows) > fg.config.MaxFlows {
+		fg.evictOldestLocked()
 	}
 }
 

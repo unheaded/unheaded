@@ -67,7 +67,8 @@ type Ingestor struct {
 	// Phase 10: one subscription per topic, fanned out in the process).
 	msgListeners []func(topic, payload string, at time.Time)
 	listMu       sync.RWMutex
-	created      time.Time // start of the counters' window
+	rejoin       time.Duration // between two tries to join a topic
+	created      time.Time     // start of the counters' window
 
 	// Counters
 	packetsIngested   atomic.Int64
@@ -180,6 +181,7 @@ func NewIngestor(config IngestorConfig, client WotanSubscriber, log *logger.Logg
 			MaxSamples: config.MaxLatencySamples,
 		}),
 		events:  NewEventRing(config.EventBufferSize),
+		rejoin:  5 * time.Second,
 		created: time.Now(),
 	}
 }
@@ -226,20 +228,9 @@ var Topics = []string{
 	"bench.perf.packet",
 }
 
-// Start subscribes to eBPF topics and begins ingesting events.
+// Start begins ingesting events from every topic until ctx ends.
 func (ing *Ingestor) Start(ctx context.Context) error {
-	topics := Topics
-
-	for _, topic := range topics {
-		if _, err := ing.client.Subscribe(ctx, topic, "dashboard-backend"); err != nil {
-			ing.log.Warn().Err(err).Str("topic", topic).Msg("failed to subscribe to ebpf topic")
-			continue
-		}
-		ing.log.Info().Str("topic", topic).Msg("subscribed to ebpf topic")
-	}
-
-	// Start streaming each topic
-	for _, topic := range topics {
+	for _, topic := range Topics {
 		go ing.streamTopic(ctx, topic)
 	}
 
@@ -249,11 +240,34 @@ func (ing *Ingestor) Start(ctx context.Context) error {
 	return nil
 }
 
+// join subscribes to topic and opens its stream, and tries again until it
+// has one: Wotan may come up after the dashboard. nil means ctx ended.
+func (ing *Ingestor) join(ctx context.Context, topic string) <-chan *wotanClient.Message {
+	for failed := false; ; {
+		_, err := ing.client.Subscribe(ctx, topic, "dashboard-backend")
+		if err == nil {
+			var ch <-chan *wotanClient.Message
+			if ch, err = ing.client.StreamMessages(ctx, topic); err == nil {
+				ing.log.Info().Str("topic", topic).Msg("subscribed to ebpf topic")
+				return ch
+			}
+		}
+		if !failed {
+			failed = true
+			ing.log.Warn().Err(err).Str("topic", topic).Msg("cannot stream ebpf topic; retrying")
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(ing.rejoin):
+		}
+	}
+}
+
 // streamTopic streams messages from a single topic and dispatches them.
 func (ing *Ingestor) streamTopic(ctx context.Context, topic string) {
-	ch, err := ing.client.StreamMessages(ctx, topic)
-	if err != nil {
-		ing.log.Error().Err(err).Str("topic", topic).Msg("failed to stream ebpf topic")
+	ch := ing.join(ctx, topic)
+	if ch == nil {
 		return
 	}
 

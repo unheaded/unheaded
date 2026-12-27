@@ -28,8 +28,6 @@ var (
 	ErrInvalidInterval = errors.New("poll interval must be > 0")
 	// ErrServiceNotFound indicates service not found
 	ErrServiceNotFound = errors.New("service not found")
-	// ErrMonitorStopped indicates monitor has been stopped
-	ErrMonitorStopped = errors.New("monitor has been stopped")
 )
 
 // Status represents health status
@@ -601,13 +599,9 @@ func (m *Monitor) processResult(target *ServiceTarget, result CheckResult) {
 	// Update health state
 	m.healthMu.Lock()
 	health, exists := m.health[target.Name]
-	if !exists {
-		health = &ServiceHealth{
-			Name:   target.Name,
-			Status: StatusUnknown,
-			Tags:   target.Tags,
-		}
-		m.health[target.Name] = health
+	if !exists { // removed while it was being checked
+		m.healthMu.Unlock()
+		return
 	}
 
 	oldStatus := health.Status
@@ -833,55 +827,6 @@ func (m *Monitor) IsRunning() bool {
 	m.runMu.RLock()
 	defer m.runMu.RUnlock()
 	return m.running
-}
-
-// ForceCheck forces an immediate health check for a service
-func (m *Monitor) ForceCheck(ctx context.Context, name string) (*CheckResult, error) {
-	m.targetsMu.RLock()
-	target, exists := m.targets[name]
-	m.targetsMu.RUnlock()
-
-	if !exists {
-		return nil, ErrServiceNotFound
-	}
-
-	start := time.Now()
-	result := CheckResult{
-		Service:   target.Name,
-		Timestamp: start,
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "GET", target.HealthURL, nil)
-	if err != nil {
-		result.Status = StatusUnhealthy
-		result.Error = fmt.Sprintf("create request: %v", err)
-		result.Duration = time.Since(start)
-		return &result, nil
-	}
-
-	resp, err := m.client.Do(req)
-	if err != nil {
-		result.Status = StatusUnhealthy
-		result.Error = fmt.Sprintf("request failed: %v", err)
-		result.Duration = time.Since(start)
-		return &result, nil
-	}
-	defer resp.Body.Close()
-
-	result.StatusCode = resp.StatusCode
-	result.Duration = time.Since(start)
-
-	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		result.Status = StatusHealthy
-		result.Healthy = true
-	case resp.StatusCode >= 500:
-		result.Status = StatusUnhealthy
-	default:
-		result.Status = StatusDegraded
-	}
-
-	return &result, nil
 }
 
 // DefaultServiceEndpoints returns the default LXD bridge addresses for Kingdom services.

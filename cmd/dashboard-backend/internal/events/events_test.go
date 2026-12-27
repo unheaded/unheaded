@@ -38,14 +38,6 @@ func makeEvent(id string, typ EventType, sev Severity, source string, ts time.Ti
 	}
 }
 
-// resetTopicCallbacks clears the package-level topicCallbacks so tests do not
-// leak state between each other.
-func resetTopicCallbacks() {
-	topicCallbacks.Lock()
-	defer topicCallbacks.Unlock()
-	topicCallbacks.callbacks = make(map[string][]TopicCallback)
-}
-
 // ---------------------------------------------------------------------------
 // Config tests
 // ---------------------------------------------------------------------------
@@ -614,7 +606,6 @@ func TestStreamerInitialState(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStreamerPublishEvent(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -630,7 +621,7 @@ func TestStreamerPublishEvent(t *testing.T) {
 		t.Errorf("expected 1 event, got %d", s.EventCount())
 	}
 
-	events := s.GetRecentEvents(1)
+	events := s.buffer.GetRecent(1)
 	if len(events) != 1 {
 		t.Fatalf("expected 1 event, got %d", len(events))
 	}
@@ -651,7 +642,6 @@ func TestStreamerPublishEvent(t *testing.T) {
 }
 
 func TestStreamerPublishEventPreservesExplicitFields(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -666,7 +656,7 @@ func TestStreamerPublishEventPreservesExplicitFields(t *testing.T) {
 		Timestamp: ts,
 	})
 
-	events := s.GetRecentEvents(1)
+	events := s.buffer.GetRecent(1)
 	e := events[0]
 
 	if e.ID != "explicit-id" {
@@ -688,7 +678,6 @@ func TestStreamerPublishEventPreservesExplicitFields(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStreamerGetEventsNilFilter(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -706,7 +695,6 @@ func TestStreamerGetEventsNilFilter(t *testing.T) {
 }
 
 func TestStreamerGetEventsWithFilter(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -724,34 +712,10 @@ func TestStreamerGetEventsWithFilter(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Streamer.GetEventsByType tests
-// ---------------------------------------------------------------------------
-
-func TestStreamerGetEventsByType(t *testing.T) {
-	resetTopicCallbacks()
-
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s.PublishEvent(Event{Type: EventTypeHealth, Title: "h1"})
-	s.PublishEvent(Event{Type: EventTypeAlert, Title: "a1"})
-	s.PublishEvent(Event{Type: EventTypeHealth, Title: "h2"})
-	s.PublishEvent(Event{Type: EventTypeHealth, Title: "h3"})
-
-	events := s.GetEventsByType(EventTypeHealth, 2)
-	if len(events) != 2 {
-		t.Errorf("expected 2 health events with limit 2, got %d", len(events))
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Streamer.GetStats tests
 // ---------------------------------------------------------------------------
 
 func TestStreamerGetStats(t *testing.T) {
-	resetTopicCallbacks()
 
 	cfg := DefaultConfig()
 	s, err := NewStreamer(cfg, testLogger())
@@ -783,7 +747,6 @@ func TestStreamerGetStats(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStreamerAddListener(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -813,7 +776,6 @@ func TestStreamerAddListener(t *testing.T) {
 }
 
 func TestStreamerMultipleListeners(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -847,7 +809,6 @@ func TestStreamerMultipleListeners(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStreamerGetSummary(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -879,7 +840,6 @@ func TestStreamerGetSummary(t *testing.T) {
 }
 
 func TestStreamerGetSummaryRecentCappedAt10(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -897,7 +857,6 @@ func TestStreamerGetSummaryRecentCappedAt10(t *testing.T) {
 }
 
 func TestStreamerGetSummaryEmpty(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -910,77 +869,6 @@ func TestStreamerGetSummaryEmpty(t *testing.T) {
 	}
 	if summary.OldestEvent != (time.Time{}) || summary.NewestEvent != (time.Time{}) {
 		t.Error("expected zero time values for empty summary")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Streamer.GetTimeline tests
-// ---------------------------------------------------------------------------
-
-func TestStreamerGetTimeline(t *testing.T) {
-	resetTopicCallbacks()
-
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	now := time.Now()
-	s.PublishEvent(Event{Type: EventTypeMetrics, Timestamp: now.Add(-1 * time.Minute)})
-	s.PublishEvent(Event{Type: EventTypeMetrics, Timestamp: now.Add(-30 * time.Second)})
-	s.PublishEvent(Event{Type: EventTypeMetrics, Timestamp: now.Add(-5 * time.Second)})
-
-	timeline := s.GetTimeline(10*time.Minute, 5)
-
-	if timeline == nil {
-		t.Fatal("GetTimeline returned nil")
-	}
-	if len(timeline.Intervals) != 5 {
-		t.Errorf("expected 5 intervals, got %d", len(timeline.Intervals))
-	}
-
-	// Verify at least some intervals have events.
-	totalCounted := 0
-	for _, interval := range timeline.Intervals {
-		totalCounted += interval.Count
-		if interval.Count != len(interval.Events) {
-			t.Errorf("interval count %d != events len %d", interval.Count, len(interval.Events))
-		}
-	}
-	if totalCounted != 3 {
-		t.Errorf("expected 3 total events across intervals, got %d", totalCounted)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Streamer.GroupEventsBySource tests
-// ---------------------------------------------------------------------------
-
-func TestStreamerGroupEventsBySource(t *testing.T) {
-	resetTopicCallbacks()
-
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s.PublishEvent(Event{Source: "svc-a", Title: "a1", Timestamp: time.Now()})
-	s.PublishEvent(Event{Source: "svc-b", Title: "b1", Timestamp: time.Now()})
-	s.PublishEvent(Event{Source: "svc-a", Title: "a2", Timestamp: time.Now().Add(time.Second)})
-
-	groups := s.GroupEventsBySource()
-
-	if len(groups["svc-a"]) != 2 {
-		t.Errorf("expected 2 events from svc-a, got %d", len(groups["svc-a"]))
-	}
-	if len(groups["svc-b"]) != 1 {
-		t.Errorf("expected 1 event from svc-b, got %d", len(groups["svc-b"]))
-	}
-
-	// Events within each group should be sorted newest-first.
-	aEvents := groups["svc-a"]
-	if len(aEvents) >= 2 && aEvents[0].Timestamp.Before(aEvents[1].Timestamp) {
-		t.Error("expected events sorted newest-first within group")
 	}
 }
 
@@ -1023,127 +911,6 @@ func TestTopicToEventType(t *testing.T) {
 				t.Errorf("topicToEventType(%q) = %q, want %q", tt.topic, got, tt.expected)
 			}
 		})
-	}
-}
-
-// ---------------------------------------------------------------------------
-// matchTopicPattern tests
-// ---------------------------------------------------------------------------
-
-func TestMatchTopicPattern(t *testing.T) {
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	tests := []struct {
-		pattern string
-		topic   string
-		want    bool
-	}{
-		{"*", "anything", true},
-		{"*", "", true},
-		{"metrics.cpu", "metrics.cpu", true},
-		{"metrics.cpu", "metrics.mem", false},
-		{"metrics.*", "metrics.cpu", true},
-		{"metrics.*", "metrics.", true},
-		{"metrics.*", "health.cpu", false},
-		{"metrics.*", "metrics", false}, // "metrics" is shorter than prefix "metrics."
-		{"a", "a", true},
-		{"a", "b", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(fmt.Sprintf("%s/%s", tt.pattern, tt.topic), func(t *testing.T) {
-			got := s.matchTopicPattern(tt.pattern, tt.topic)
-			if got != tt.want {
-				t.Errorf("matchTopicPattern(%q, %q) = %v, want %v", tt.pattern, tt.topic, got, tt.want)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Topic callback tests
-// ---------------------------------------------------------------------------
-
-func TestOnTopicCallbacks(t *testing.T) {
-	resetTopicCallbacks()
-
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var received int64
-	var wg sync.WaitGroup
-	wg.Add(1)
-
-	s.OnTopic("metrics.*", func(topic string, event Event) {
-		atomic.AddInt64(&received, 1)
-		wg.Done()
-	})
-
-	s.PublishEvent(Event{
-		Topic: "metrics.cpu",
-		Title: "cpu event",
-	})
-
-	wg.Wait()
-
-	if atomic.LoadInt64(&received) != 1 {
-		t.Errorf("expected callback to fire once, got %d", atomic.LoadInt64(&received))
-	}
-}
-
-func TestOnTopicCallbackWildcardStar(t *testing.T) {
-	resetTopicCallbacks()
-
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var received int64
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	s.OnTopic("*", func(topic string, event Event) {
-		atomic.AddInt64(&received, 1)
-		wg.Done()
-	})
-
-	s.PublishEvent(Event{Topic: "metrics.cpu", Title: "e1"})
-	s.PublishEvent(Event{Topic: "health.svc", Title: "e2"})
-
-	wg.Wait()
-
-	if atomic.LoadInt64(&received) != 2 {
-		t.Errorf("expected wildcard to match 2 events, got %d", atomic.LoadInt64(&received))
-	}
-}
-
-func TestOnTopicCallbackNoMatch(t *testing.T) {
-	resetTopicCallbacks()
-
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var received int64
-
-	s.OnTopic("health.*", func(topic string, event Event) {
-		atomic.AddInt64(&received, 1)
-	})
-
-	s.PublishEvent(Event{Topic: "metrics.cpu", Title: "e1"})
-
-	// Give goroutines a moment to run (if they were going to).
-	time.Sleep(50 * time.Millisecond)
-
-	if atomic.LoadInt64(&received) != 0 {
-		t.Errorf("expected no callback fires, got %d", atomic.LoadInt64(&received))
 	}
 }
 
@@ -1261,83 +1028,6 @@ func TestParseMessage(t *testing.T) {
 			t.Fatalf("Raw is not valid JSON: %v", err)
 		}
 	})
-}
-
-// ---------------------------------------------------------------------------
-// CreateEvent tests
-// ---------------------------------------------------------------------------
-
-func TestCreateEvent(t *testing.T) {
-	e := CreateEvent(EventTypeAlert, SeverityCritical, "my-service", "Alert Title", "Something broke")
-
-	if e.ID == "" {
-		t.Error("expected non-empty ID")
-	}
-	if e.Type != EventTypeAlert {
-		t.Errorf("expected type alert, got %s", e.Type)
-	}
-	if e.Severity != SeverityCritical {
-		t.Errorf("expected severity critical, got %s", e.Severity)
-	}
-	if e.Source != "my-service" {
-		t.Errorf("expected source my-service, got %s", e.Source)
-	}
-	if e.Title != "Alert Title" {
-		t.Errorf("expected title 'Alert Title', got %s", e.Title)
-	}
-	if e.Message != "Something broke" {
-		t.Errorf("expected message 'Something broke', got %s", e.Message)
-	}
-	if e.Timestamp.IsZero() {
-		t.Error("expected non-zero timestamp")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// PublishToWotan not connected tests
-// ---------------------------------------------------------------------------
-
-func TestStreamerPublishToWotanNotConnected(t *testing.T) {
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = s.PublishToWotan(t.Context(), "test.topic", Event{Title: "test"})
-	if err != ErrNotConnected {
-		t.Errorf("expected ErrNotConnected, got %v", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// SubscribeToTopic not connected tests
-// ---------------------------------------------------------------------------
-
-func TestStreamerSubscribeToTopicNotConnected(t *testing.T) {
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = s.SubscribeToTopic(t.Context(), "new.topic")
-	if err != ErrNotConnected {
-		t.Errorf("expected ErrNotConnected, got %v", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// GetWotanClient tests
-// ---------------------------------------------------------------------------
-
-func TestStreamerGetWotanClientNil(t *testing.T) {
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if s.GetWotanClient() != nil {
-		t.Error("expected nil client when not connected")
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1646,7 +1336,6 @@ func TestGetRecentNegativeN(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestProcessEventIncrementsStats(t *testing.T) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -1667,26 +1356,6 @@ func TestProcessEventIncrementsStats(t *testing.T) {
 
 	if received != 5 {
 		t.Errorf("expected eventsReceived=5, got %d", received)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Exported error sentinel tests
-// ---------------------------------------------------------------------------
-
-func TestSentinelErrors(t *testing.T) {
-	if ErrNilConfig == nil {
-		t.Error("ErrNilConfig should not be nil")
-	}
-	if ErrNotConnected == nil {
-		t.Error("ErrNotConnected should not be nil")
-	}
-	if ErrStreamStopped == nil {
-		t.Error("ErrStreamStopped should not be nil")
-	}
-
-	if ErrNilConfig.Error() != "config cannot be nil" {
-		t.Errorf("unexpected ErrNilConfig message: %s", ErrNilConfig.Error())
 	}
 }
 
@@ -1849,7 +1518,6 @@ func BenchmarkEventBufferConcurrentAddRead(b *testing.B) {
 }
 
 func BenchmarkProcessEvent(b *testing.B) {
-	resetTopicCallbacks()
 
 	s, err := NewStreamer(DefaultConfig(), testLogger())
 	if err != nil {
@@ -1883,27 +1551,4 @@ func BenchmarkTopicToEventType(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		s.topicToEventType(topics[i%len(topics)])
 	}
-}
-
-func BenchmarkMatchTopicPattern(b *testing.B) {
-	s, err := NewStreamer(DefaultConfig(), testLogger())
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	b.Run("exact", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			s.matchTopicPattern("metrics.cpu", "metrics.cpu")
-		}
-	})
-	b.Run("wildcard", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			s.matchTopicPattern("metrics.*", "metrics.cpu")
-		}
-	})
-	b.Run("star", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			s.matchTopicPattern("*", "metrics.cpu")
-		}
-	})
 }

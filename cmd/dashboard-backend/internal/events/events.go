@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,10 +24,6 @@ var eventIDCounter int64
 var (
 	// ErrNilConfig indicates nil configuration
 	ErrNilConfig = errors.New("config cannot be nil")
-	// ErrNotConnected indicates not connected to Wotan
-	ErrNotConnected = errors.New("not connected to wotan")
-	// ErrStreamStopped indicates stream has been stopped
-	ErrStreamStopped = errors.New("stream has been stopped")
 )
 
 // EventType represents the type of event
@@ -394,15 +389,7 @@ func (s *Streamer) Stop() error {
 
 	s.wg.Wait()
 
-	s.connMu.Lock()
-	client := s.client
-	s.client = nil
-	s.connMu.Unlock()
-
-	if client != nil {
-		client.Close() // #nosec G104 -- close on a read/cleanup path; nothing was buffered that a close error could lose
-	}
-
+	s.disconnect()
 	close(s.doneCh)
 
 	s.log.Info().Msg("event streamer stopped")
@@ -486,15 +473,12 @@ func (s *Streamer) connect(ctx context.Context) error {
 	return nil
 }
 
-// disconnect closes Wotan connection
+// disconnect lets go of the process's client; its owner (main) closes it.
 func (s *Streamer) disconnect() {
 	s.connMu.Lock()
 	s.connected = false
-	client := s.client
 	s.client = nil
 	s.connMu.Unlock()
-
-	_ = client // the process's client: its owner (main) closes it
 }
 
 // streamMessages streams messages from subscribed topics.
@@ -525,12 +509,26 @@ func (s *Streamer) streamMessages(ctx context.Context) {
 // The client is captured by the caller to avoid racing with disconnect().
 func (s *Streamer) streamTopicWith(ctx context.Context, client *wotanClient.Client, topic string) {
 	msgCh, err := client.StreamMessages(ctx, topic)
-	if err != nil {
-		s.log.Warn().
-			Err(err).
-			Str("topic", topic).
-			Msg("failed to stream topic")
-		return
+	for failed := false; err != nil; {
+		if !failed {
+			failed = true
+			s.log.Warn().
+				Err(err).
+				Str("topic", topic).
+				Msg("cannot stream topic; retrying")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.stopCh:
+			return
+		case <-time.After(s.config.ReconnectInterval):
+		}
+		// The join was refused, or is pending: the other topics stream
+		// meanwhile, so nothing else asks again.
+		if _, err = client.Subscribe(ctx, topic, s.config.ServiceName); err == nil {
+			msgCh, err = client.StreamMessages(ctx, topic)
+		}
 	}
 
 	for {
@@ -561,6 +559,10 @@ func (s *Streamer) parseMessage(msg *wotanClient.Message) Event {
 		Source:    msg.SenderID,
 		Timestamp: msg.CreatedAt,
 		Raw:       json.RawMessage(msg.Payload),
+	}
+	if !json.Valid(event.Raw) {
+		// As a JSON string: raw, it would fail every answer that lists it.
+		event.Raw, _ = json.Marshal(msg.Payload)
 	}
 
 	// Determine event type from topic
@@ -639,9 +641,6 @@ func (s *Streamer) processEvent(event Event) {
 	for _, listener := range listeners {
 		listener(event)
 	}
-
-	// Notify topic-specific callbacks
-	s.notifyTopicCallbacks(event)
 }
 
 // cleanupLoop runs periodic cleanup of old events
@@ -676,20 +675,6 @@ func (s *Streamer) AddListener(fn func(Event)) {
 func (s *Streamer) GetEvents(filter *EventFilter) []Event {
 	if filter == nil {
 		return s.buffer.GetRecent(100)
-	}
-	return s.buffer.GetFiltered(filter)
-}
-
-// GetRecentEvents returns the most recent N events
-func (s *Streamer) GetRecentEvents(n int) []Event {
-	return s.buffer.GetRecent(n)
-}
-
-// GetEventsByType returns events of a specific type
-func (s *Streamer) GetEventsByType(eventType EventType, limit int) []Event {
-	filter := &EventFilter{
-		Types: []EventType{eventType},
-		Limit: limit,
 	}
 	return s.buffer.GetFiltered(filter)
 }
@@ -750,19 +735,6 @@ func (s *Streamer) PublishEvent(event Event) {
 	s.processEvent(event)
 }
 
-// CreateEvent creates a new event
-func CreateEvent(eventType EventType, severity Severity, source, title, message string) Event {
-	return Event{
-		ID:        fmt.Sprintf("evt-%d-%d", time.Now().Unix(), atomic.AddInt64(&eventIDCounter, 1)),
-		Type:      eventType,
-		Severity:  severity,
-		Source:    source,
-		Title:     title,
-		Message:   message,
-		Timestamp: time.Now(),
-	}
-}
-
 // EventSummary provides a summary of events by type
 type EventSummary struct {
 	TotalEvents  int            `json:"total_events"`
@@ -802,206 +774,4 @@ func (s *Streamer) GetSummary() *EventSummary {
 	}
 
 	return summary
-}
-
-// EventTimeline represents events organized by time
-type EventTimeline struct {
-	Intervals []TimelineInterval `json:"intervals"`
-}
-
-// TimelineInterval represents events in a time interval
-type TimelineInterval struct {
-	Start  time.Time `json:"start"`
-	End    time.Time `json:"end"`
-	Events []Event   `json:"events"`
-	Count  int       `json:"count"`
-}
-
-// GetTimeline returns events organized by time intervals
-func (s *Streamer) GetTimeline(duration time.Duration, intervals int) *EventTimeline {
-	events := s.buffer.GetRecent(s.config.BufferSize)
-
-	now := time.Now()
-	intervalDuration := duration / time.Duration(intervals)
-
-	timeline := &EventTimeline{
-		Intervals: make([]TimelineInterval, intervals),
-	}
-
-	for i := 0; i < intervals; i++ {
-		end := now.Add(-time.Duration(i) * intervalDuration)
-		start := end.Add(-intervalDuration)
-
-		interval := TimelineInterval{
-			Start:  start,
-			End:    end,
-			Events: make([]Event, 0),
-		}
-
-		for _, e := range events {
-			if e.Timestamp.After(start) && e.Timestamp.Before(end) {
-				interval.Events = append(interval.Events, e)
-				interval.Count++
-			}
-		}
-
-		timeline.Intervals[intervals-1-i] = interval
-	}
-
-	return timeline
-}
-
-// GroupEventsBySource groups events by source
-func (s *Streamer) GroupEventsBySource() map[string][]Event {
-	events := s.buffer.GetRecent(s.config.BufferSize)
-
-	groups := make(map[string][]Event)
-	for _, e := range events {
-		groups[e.Source] = append(groups[e.Source], e)
-	}
-
-	// Sort events within each group
-	for _, evts := range groups {
-		sort.Slice(evts, func(i, j int) bool {
-			return evts[i].Timestamp.After(evts[j].Timestamp)
-		})
-	}
-
-	return groups
-}
-
-// TopicCallback represents a callback function for a specific topic
-type TopicCallback func(topic string, event Event)
-
-// topicCallbacks maps topics to their callbacks
-var topicCallbacks = struct {
-	sync.RWMutex
-	callbacks map[string][]TopicCallback
-}{
-	callbacks: make(map[string][]TopicCallback),
-}
-
-// OnTopic registers a callback for a specific topic pattern
-// The pattern can be a specific topic like "metrics.cpu" or a wildcard like "metrics.*"
-func (s *Streamer) OnTopic(topicPattern string, callback TopicCallback) {
-	topicCallbacks.Lock()
-	defer topicCallbacks.Unlock()
-	topicCallbacks.callbacks[topicPattern] = append(topicCallbacks.callbacks[topicPattern], callback)
-}
-
-// notifyTopicCallbacks notifies registered topic-specific callbacks
-func (s *Streamer) notifyTopicCallbacks(event Event) {
-	topicCallbacks.RLock()
-	defer topicCallbacks.RUnlock()
-
-	for pattern, callbacks := range topicCallbacks.callbacks {
-		if s.matchTopicPattern(pattern, event.Topic) {
-			for _, cb := range callbacks {
-				cb(event.Topic, event) // inline for the same reason as listeners
-			}
-		}
-	}
-}
-
-// matchTopicPattern checks if a topic matches a pattern (supports * wildcard)
-func (s *Streamer) matchTopicPattern(pattern, topic string) bool {
-	if pattern == "*" {
-		return true
-	}
-	if pattern == topic {
-		return true
-	}
-	// Support wildcards like "metrics.*"
-	if len(pattern) > 1 && pattern[len(pattern)-1] == '*' {
-		prefix := pattern[:len(pattern)-1]
-		return len(topic) >= len(prefix) && topic[:len(prefix)] == prefix
-	}
-	return false
-}
-
-// PublishToWotan publishes an event to the Wotan message bus
-// Returns error if not connected or publish fails
-func (s *Streamer) PublishToWotan(ctx context.Context, topic string, event Event) error {
-	s.connMu.RLock()
-	connected := s.connected
-	client := s.client
-	s.connMu.RUnlock()
-
-	if !connected || client == nil {
-		return ErrNotConnected
-	}
-
-	// Prepare event payload
-	if event.ID == "" {
-		event.ID = fmt.Sprintf("evt-%d-%d", time.Now().Unix(), atomic.AddInt64(&eventIDCounter, 1))
-	}
-	if event.Timestamp.IsZero() {
-		event.Timestamp = time.Now()
-	}
-	if event.Source == "" {
-		event.Source = s.config.ServiceName
-	}
-
-	payload, err := json.Marshal(event)
-	if err != nil {
-		return fmt.Errorf("marshal event: %w", err)
-	}
-
-	if err := client.Publish(ctx, topic, payload); err != nil {
-		s.log.Warn().
-			Err(err).
-			Str("topic", topic).
-			Msg("failed to publish event to wotan")
-		return fmt.Errorf("publish to wotan: %w", err)
-	}
-
-	s.log.Debug().
-		Str("topic", topic).
-		Str("event_id", event.ID).
-		Msg("published event to wotan")
-
-	return nil
-}
-
-// GetWotanClient returns the underlying Wotan client (if connected)
-// This allows direct access for advanced operations
-func (s *Streamer) GetWotanClient() *wotanClient.Client {
-	s.connMu.RLock()
-	defer s.connMu.RUnlock()
-	return s.client
-}
-
-// SubscribeToTopic subscribes to an additional topic after startup
-func (s *Streamer) SubscribeToTopic(ctx context.Context, topic string) error {
-	s.connMu.RLock()
-	connected := s.connected
-	client := s.client
-	s.connMu.RUnlock()
-
-	if !connected || client == nil {
-		return ErrNotConnected
-	}
-
-	sub, err := client.Subscribe(ctx, topic, s.config.ServiceName)
-	if err != nil {
-		return fmt.Errorf("subscribe to topic %s: %w", topic, err)
-	}
-
-	s.log.Info().
-		Str("topic", topic).
-		Str("subscriber_id", sub.SubscriberID).
-		Str("status", sub.Status).
-		Msg("subscribed to additional topic")
-
-	// Add to topics list
-	s.config.Topics = append(s.config.Topics, topic)
-
-	// Start streaming the new topic (client already captured above)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.streamTopicWith(ctx, client, topic)
-	}()
-
-	return nil
 }

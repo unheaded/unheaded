@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -70,5 +71,52 @@ func TestHostsFromHuginn(t *testing.T) {
 	agent.body.Store("{}")
 	if h := read(); h["online"] != false {
 		t.Errorf("unreachable huginn: online = %v, want false", h["online"])
+	}
+}
+
+// What a huginn answers fills in its host's numbers, not which host it is;
+// and hosts that hang are waited for together, not one after the other: from
+// eight on, their two seconds each outlasted the page's WriteTimeout.
+func TestHosts_AreNamedHereAndAskedTogether(t *testing.T) {
+	liar, url := newFakeAgent(t)
+	liar.body.Store(`{"id":"west","addr":"192.0.2.2","type":"lxd","hostname":"x"}`)
+	srv := newTestServer(t)
+	const n = 8
+	var waiting sync.WaitGroup
+	waiting.Add(n)
+	together := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		waiting.Done()
+		all := make(chan struct{})
+		go func() { waiting.Wait(); close(all) }()
+		select {
+		case <-all: // every host has been asked before one has answered
+			_, _ = io.WriteString(w, westSummary)
+		case <-r.Context().Done():
+		}
+	}))
+	defer together.Close()
+	srv.hosts = []KingdomHost{{ID: "east", Addr: "192.0.2.1", Type: "bare-metal", MetricsURL: url}}
+	for range n {
+		srv.hosts = append(srv.hosts, KingdomHost{ID: "h", MetricsURL: together.URL})
+	}
+
+	w := httptest.NewRecorder()
+	srv.handleHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts", nil))
+	var body struct {
+		Hosts []struct {
+			ID, Addr, Type string
+			Online         bool
+		} `json:"hosts"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Hosts) != n+1 {
+		t.Fatalf("answer %d %s", w.Code, w.Body.String())
+	}
+	if h := body.Hosts[0]; h.ID != "east" || h.Addr != "192.0.2.1" || h.Type != "bare-metal" || !h.Online {
+		t.Errorf("east shows as %+v", h)
+	}
+	for _, h := range body.Hosts[1:] {
+		if !h.Online {
+			t.Fatal("the hosts were asked one after the other")
+		}
 	}
 }
