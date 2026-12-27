@@ -1047,8 +1047,6 @@ func replaceIn(t *testing.T, p, old, new string) {
 	writeFile(t, p, strings.Replace(text, old, new, 1))
 }
 
-// A module's file that no row asks for any more is stale too: it would still
-// be loaded.
 // What the generator writes is read back before it reaches the disk: a file
 // that says something else than its rules is an error and is not written,
 // and --check does not pass it either. Nothing the registry holds can make
@@ -1077,6 +1075,8 @@ func TestWhatIsWrittenIsReadBack(t *testing.T) {
 	}
 }
 
+// A module's file that no row asks for any more is stale too: it would still
+// be loaded.
 func TestALeftoverFileIsStale(t *testing.T) {
 	root := smallTree(t)
 	if code, _, errout := rulesIn(t, root); code != 0 {

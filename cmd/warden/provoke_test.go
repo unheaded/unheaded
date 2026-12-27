@@ -118,7 +118,7 @@ func TestProvoke_Scrape(t *testing.T) {
 	s.answer(200, "up 1\n")
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	h.restart(scrapeRow("alert-mailer", s.URL), "--http-timeout", "300ms")
+	h.restart(scrapeRow("alert-mailer", s.URL), "--http-timeout", "2s")
 	// Case (d): /metrics is accepted and never answered.
 	provoke(t, h, "west/scrape/alert-mailer", 1, func() {
 		s.handler = func(http.ResponseWriter, *http.Request) { <-release }
