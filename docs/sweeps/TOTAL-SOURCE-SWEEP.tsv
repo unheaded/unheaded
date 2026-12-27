@@ -1600,7 +1600,7 @@ ebpf/af-xdp/src/ring.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/src/syscall.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/src/umem.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/src/xsk.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
-ebpf/anomaly-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed; the SAMPLED flag was set and the old CRC left. low: loaded by nothing; the tree depth setting is read and not used; a payload over 32767 reads as negative
+ebpf/anomaly-ebpf/src/main.rs	SWEPT	FLAGGED		2026-12-27: Rust sweep 1; loaded by nothing. Known and not mended: Hop-by-Hop padding is read by IPv4 rules, and SAMPLED is set without a new CRC. Either mend alone takes the program past the verifier limit of 1000000 instructions (405855 without), so it needs a smaller program first
 ebpf/canary-ebpf/src/main.rs	SWEPT	TRIMMED	a1e837ba8	mended: padding read by IPv4's rules, so a Monad behind it was missed; a packet without an endpoint was sent back out instead of passed. Open: loaded by nothing; a corrupt Monad gets a fresh CRC
 ebpf/cartridge-ebpf/build.rs	SWEPT	CLEAN		
 ebpf/cartridge-ebpf/src/main.rs	SWEPT	FLAGGED		Open: FIELD 11 and 12 return latency_hint and mesh_flags, not qos_class and flags, as ADR-108 writes them; a full flow table is uncounted; per-flow state is not atomic
