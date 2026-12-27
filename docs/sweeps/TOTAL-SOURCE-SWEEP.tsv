@@ -2164,69 +2164,71 @@ pkg/certs/store/file.go	SWEPT	DELETED	19b83593	S-REAL-STEEL Phase 1, E1 G10b
 pkg/certs/store/store.go	SWEPT	DELETED	19b83593	S-REAL-STEEL Phase 1, E1 G10b
 pkg/certs/store/store_extended_test.go	SWEPT	DELETED	19b83593	S-REAL-STEEL Phase 1, E1 G10b
 pkg/certs/store/store_test.go	SWEPT	DELETED	19b83593	S-REAL-STEEL Phase 1, E1 G10b
-pkg/champion/adv_branch_test.go	PENDING			
-pkg/champion/adv_runcheck_test.go	PENDING			
-pkg/champion/adv_teach_test.go	PENDING			
-pkg/champion/audit_test.go	PENDING			
+pkg/champion/adv_branch_test.go	SWEPT	TRIMMED	280cee5f4	passed when nothing at all was allowed
+pkg/champion/adv_runcheck_test.go	SWEPT	TRIMMED	280cee5f4	passed when the probe never ran
+pkg/champion/adv_teach_test.go	SWEPT	CLEAN		
+pkg/champion/audit_test.go	SWEPT	CLEAN		
 pkg/champion/branchsandbox.go	SWEPT	CLEAN		
-pkg/champion/branchsandbox_test.go	PENDING			
+pkg/champion/branchsandbox_test.go	SWEPT	TRIMMED	280cee5f4	skipped when git failed
 pkg/champion/chain.go	SWEPT	CLEAN		
 pkg/champion/champion.go	SWEPT	CLEAN		
-pkg/champion/champion_test.go	PENDING			
+pkg/champion/champion_test.go	SWEPT	TRIMMED	280cee5f4	a time bound, a comment twice
 pkg/champion/confirm.go	SWEPT	CLEAN		
-pkg/champion/confirm_test.go	PENDING			
-pkg/champion/confirmbind_test.go	PENDING			
+pkg/champion/confirm_test.go	SWEPT	TRIMMED	280cee5f4	time bounds
+pkg/champion/confirmbind_test.go	SWEPT	CLEAN		
 pkg/champion/confirmcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: a pending call with no deadline never expired
-pkg/champion/confirmcall_fuzz_test.go	PENDING			
-pkg/champion/confirmcall_test.go	PENDING			
+pkg/champion/confirmcall_fuzz_test.go	SWEPT	CLEAN		
+pkg/champion/confirmcall_test.go	SWEPT	TRIMMED	280cee5f4	a skip became a failure; added: only the two confirmable tools can be confirmed
 pkg/champion/dispatch.go	SWEPT	TRIMMED	1c0fcb3e	mended: a dry_run that is not a boolean ran live
-pkg/champion/dispatch_test.go	PENDING			
-pkg/champion/humanhold_test.go	PENDING			
-pkg/champion/integration_test.go	PENDING			
+pkg/champion/dispatch_test.go	SWEPT	TRIMMED	280cee5f4	a skip hid a missing runbooks/; an untrue comment
+pkg/champion/failedstore_test.go	SWEPT	TRIMMED	280cee5f4	new: store and audit refusals, redaction in a memory, output bounds
+pkg/champion/humanhold_test.go	SWEPT	CLEAN		
+pkg/champion/integration_test.go	SWEPT	CLEAN		
 pkg/champion/memory.go	SWEPT	TRIMMED	93c40a16	mended: source and model were cut inside a character; a NUL is refused by name
-pkg/champion/memory_test.go	PENDING			
+pkg/champion/memory_test.go	SWEPT	CLEAN		
 pkg/champion/modelstatus.go	SWEPT	TRIMMED	93c40a16	mended: a child of the script that held its output held the call past its limit
 pkg/champion/modelswap.go	SWEPT	TRIMMED	93c40a16	mended: a swap its caller cut off was not rolled back, and no model served; a read error gave a hash. low: the budgets (4x the load time, 6 min) are fixed in code
 pkg/champion/modelswap_other.go	SWEPT	CLEAN		
-pkg/champion/modelswap_rollback_test.go	PENDING			
-pkg/champion/modelswap_test.go	PENDING			
+pkg/champion/modelswap_rollback_test.go	SWEPT	TRIMMED	280cee5f4	added: a script stopped with its child, no rollback to the model that failed or still serves
+pkg/champion/modelswap_test.go	SWEPT	TRIMMED	280cee5f4	the concurrent swap raced a 2 s sleep; untrue comments
 pkg/champion/modelswap_unix.go	SWEPT	CLEAN		
-pkg/champion/patch_bind_test.go	PENDING			
+pkg/champion/patch_bind_test.go	SWEPT	CLEAN		
 pkg/champion/pgstore/pgstore.go	SWEPT	CLEAN		low: UpdateAction of an id that is not there is no error
-pkg/champion/pgstore/pgstore_test.go	PENDING			
-pkg/champion/pgstore/pgstore_well_integration_test.go	PENDING			
-pkg/champion/pgstore/storable_wellint_test.go	PENDING			
-pkg/champion/protectedpath_test.go	PENDING			
-pkg/champion/revert_test.go	PENDING			
+pkg/champion/pgstore/pgstore_test.go	SWEPT	CLEAN		
+pkg/champion/pgstore/pgstore_well_integration_test.go	SWEPT	CLEAN		
+pkg/champion/pgstore/storable_wellint_test.go	SWEPT	CLEAN		
+pkg/champion/protectedpath_test.go	SWEPT	CLEAN		
+pkg/champion/revert_test.go	SWEPT	CLEAN		
 pkg/champion/revertcall.go	SWEPT	CLEAN		
 pkg/champion/runbookapproval.go	SWEPT	CLEAN		
-pkg/champion/runbookapproval_test.go	PENDING			
+pkg/champion/runbookapproval_test.go	SWEPT	CLEAN		
 pkg/champion/runbookmanifest.go	SWEPT	CLEAN		
-pkg/champion/runbookmanifest_test.go	PENDING			
-pkg/champion/runbookonce_test.go	PENDING			
+pkg/champion/runbookmanifest_test.go	SWEPT	TRIMMED	280cee5f4	added: a run leaves no private copy behind
+pkg/champion/runbookonce_test.go	SWEPT	TRIMMED	280cee5f4	a time bound
 pkg/champion/runbookseal.go	SWEPT	CLEAN		
-pkg/champion/runbookseal_test.go	PENDING			
+pkg/champion/runbookseal_test.go	SWEPT	CLEAN		
+pkg/champion/runbookstop_test.go	SWEPT	TRIMMED	280cee5f4	new: a runbook cut off ends with its children and says so
 pkg/champion/runcheck.go	SWEPT	TRIMMED	1c0fcb3e	mended: a misspelt field in the checks file was dropped
-pkg/champion/runcheck_systemd_test.go	PENDING			
-pkg/champion/runcheck_test.go	PENDING			
+pkg/champion/runcheck_systemd_test.go	SWEPT	TRIMMED	280cee5f4	three probes passed when they never ran; vetted, not run (needs a user systemd)
+pkg/champion/runcheck_test.go	SWEPT	TRIMMED	280cee5f4	added: a check's own time limit, exits other than 1
 pkg/champion/safeopen_linux.go	SWEPT	CLEAN		
 pkg/champion/safeopen_other.go	SWEPT	CLEAN		
-pkg/champion/safeopen_test.go	PENDING			
+pkg/champion/safeopen_test.go	SWEPT	CLEAN		
 pkg/champion/schedule.go	SWEPT	CLEAN		
-pkg/champion/schedule_test.go	PENDING			
-pkg/champion/sweep11_test.go	PENDING			
-pkg/champion/sweep_test.go	PENDING			
-pkg/champion/taint_test.go	PENDING			
+pkg/champion/schedule_test.go	SWEPT	CLEAN		
+pkg/champion/sweep11_test.go	SWEPT	CLEAN		
+pkg/champion/sweep_test.go	SWEPT	CLEAN		
+pkg/champion/taint_test.go	SWEPT	CLEAN		
 pkg/champion/teach.go	SWEPT	CLEAN		
-pkg/champion/teach_test.go	PENDING			
+pkg/champion/teach_test.go	SWEPT	CLEAN		
 pkg/champion/toolcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: Rule 1 passed an argument spelled Path
-pkg/champion/toolcall_test.go	PENDING			
+pkg/champion/toolcall_test.go	SWEPT	CLEAN		
 pkg/champion/tools.go	SWEPT	CLEAN		
-pkg/champion/tools_test.go	PENDING			
-pkg/champion/trust_fuzz_test.go	PENDING			
-pkg/champion/write.go	SWEPT	FLAGGED		a live runbook cut off by its caller or by the 10 min cap: only python3 is killed, the step it was running goes on. low: a card's snapshot that fails does not stop its update
-pkg/champion/write_atomic_test.go	PENDING			
-pkg/champion/write_test.go	PENDING			
+pkg/champion/tools_test.go	SWEPT	CLEAN		
+pkg/champion/trust_fuzz_test.go	SWEPT	CLEAN		
+pkg/champion/write.go	SWEPT	TRIMMED	280cee5f4	mended: a runbook cut off by its caller or the 10 min limit left its step running. low: a card is updated when its snapshot could not be saved
+pkg/champion/write_atomic_test.go	SWEPT	CLEAN		
+pkg/champion/write_test.go	SWEPT	TRIMMED	280cee5f4	a time bound
 pkg/claudebridge/adv_describe_test.go	PENDING			
 pkg/claudebridge/audit.go	SWEPT	CLEAN		
 pkg/claudebridge/audit_sinks.go	SWEPT	CLEAN		
@@ -2289,67 +2291,68 @@ pkg/compliance/controls/control_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phas
 pkg/compliance/controls/evidence.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/controls/evidence_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/crosswalk/catalog.go	SWEPT	TRIMMED	2729796a	mended: a catalog with no control, or a second YAML document, loaded
-pkg/compliance/crosswalk/catalog_test.go	PENDING			
-pkg/compliance/crosswalk/claims_test.go	PENDING			
+pkg/compliance/crosswalk/catalog_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/claims_test.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/agent.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/collect/agent_test.go	PENDING			
+pkg/compliance/crosswalk/collect/agent_test.go	SWEPT	TRIMMED	d4673fb8a	added: a mode that could not be read
 pkg/compliance/crosswalk/collect/baseline.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/collect/baseline_test.go	PENDING			
+pkg/compliance/crosswalk/collect/baseline_test.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/cisprobes.go	SWEPT	TRIMMED	2729796a	mended: sudo settings judged by the first line, four rsyslog network inputs not looked for, a banner passed with no OS name. Open: sudoers.d files sudo ignores are read as in force; the order of pwquality.conf and its .d files is not verified; no interactive user, or an empty /etc/shells, passes two probes
-pkg/compliance/crosswalk/collect/collect.go	SWEPT	TRIMMED	2729796a	mended: an attestation edited after its signed commit counted as signed
-pkg/compliance/crosswalk/collect/collect_test.go	PENDING			
+pkg/compliance/crosswalk/collect/collect.go	SWEPT	TRIMMED	d4673fb8a	mended: an attestation edited after its signed commit counted as signed; a hung probe held the collector past its limit
+pkg/compliance/crosswalk/collect/collect_test.go	SWEPT	TRIMMED	d4673fb8a	added: a hung probe, no commit read, the last day of an attestation
 pkg/compliance/crosswalk/collect/cryptoprobes.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/collect/cryptoprobes_test.go	PENDING			
+pkg/compliance/crosswalk/collect/cryptoprobes_test.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/expectations.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/collect/expectations_test.go	PENDING			
+pkg/compliance/crosswalk/collect/expectations_test.go	SWEPT	TRIMMED	d4673fb8a	time bounds
 pkg/compliance/crosswalk/collect/journal.go	SWEPT	TRIMMED	3f56a201	mended: a journal emptied or taken away was not compared with The Well
-pkg/compliance/crosswalk/collect/journal_test.go	PENDING			
+pkg/compliance/crosswalk/collect/journal_test.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/plannedstop.go	SWEPT	TRIMMED	3090e9083	mended: a mark far in the future overflowed the bound
-pkg/compliance/crosswalk/collect/plannedstop_test.go	PENDING			
+pkg/compliance/crosswalk/collect/plannedstop_test.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/procgroup_other.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/procgroup_unix.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/service.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/collect/service_test.go	PENDING			
+pkg/compliance/crosswalk/collect/service_test.go	SWEPT	TRIMMED	d4673fb8a	added: a redirect is not a 401, a reading of the wrong kind
 pkg/compliance/crosswalk/collect/slo.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/collect/slo_test.go	PENDING			
-pkg/compliance/crosswalk/collect/sweep12_test.go	PENDING			
-pkg/compliance/crosswalk/edgetls_script_test.go	PENDING			
-pkg/compliance/crosswalk/evidence.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/evidence_test.go	PENDING			
+pkg/compliance/crosswalk/collect/slo_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/collect/sweep12_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/edgetls_script_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/evidence.go	SWEPT	TRIMMED	35ee7df90	mended: what followed the document was dropped
+pkg/compliance/crosswalk/evidence_test.go	SWEPT	TRIMMED	35ee7df90	added: two documents
 pkg/compliance/crosswalk/findings.go	SWEPT	TRIMMED	2729796a	mended: a failing host-service source had no host, so enforce-ready left it out
-pkg/compliance/crosswalk/findings_test.go	PENDING			
-pkg/compliance/crosswalk/hipaa_test.go	PENDING			
+pkg/compliance/crosswalk/findings_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/hipaa_test.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/hostservice.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/hostservice_test.go	PENDING			
-pkg/compliance/crosswalk/register_text_test.go	PENDING			
-pkg/compliance/crosswalk/repo_catalog_test.go	PENDING			
-pkg/compliance/crosswalk/serviceauth_script_test.go	PENDING			
-pkg/compliance/crosswalk/sourcemaps_test.go	PENDING			
-pkg/compliance/crosswalk/sshd_idle_test.go	PENDING			
+pkg/compliance/crosswalk/hostservice_test.go	SWEPT	TRIMMED	35ee7df90	a skip hid a missing entry
+pkg/compliance/crosswalk/register_text_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/repo_catalog_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/serviceauth_script_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/sourcemaps_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/sshd_idle_test.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/status.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/status_declared_order_test.go	PENDING			
-pkg/compliance/crosswalk/status_test.go	PENDING			
+pkg/compliance/crosswalk/status_declared_order_test.go	SWEPT	TRIMMED	35ee7df90	added: a source two controls share
+pkg/compliance/crosswalk/status_test.go	SWEPT	TRIMMED	35ee7df90	added: a second past the window
 pkg/compliance/crosswalk/varlog.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/varlog_test.go	PENDING			
+pkg/compliance/crosswalk/varlog_test.go	SWEPT	CLEAN		
 pkg/compliance/engine.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/engine_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
-pkg/compliance/executor/check.go	SWEPT	TRIMMED	df890df5	mended: diversions were not looked at, and aide-install could not be checked
-pkg/compliance/executor/executor.go	SWEPT	TRIMMED	df890df5	mended: undo removed a package and switched a unit that were there before; undo of a mode followed a link. Open: a setting whose key the file lacks is reported as set; two applies at once could fork the journal
-pkg/compliance/executor/executor_test.go	PENDING			
-pkg/compliance/executor/hardening_test.go	PENDING			
+pkg/compliance/executor/check.go	SWEPT	TRIMMED	4042cb453	mended: diversions were not looked at, and aide-install could not be checked; a fix that only runs commands could be recorded as in place
+pkg/compliance/executor/executor.go	SWEPT	TRIMMED	4042cb453	mended: undo removed a package and switched a unit that were there before; undo of a mode followed a link. Open: a setting whose key the file lacks is reported as set; two applies at once could fork the journal; the undo after a time limit failed at once, and dpkg worked on beside it
+pkg/compliance/executor/executor_test.go	SWEPT	CLEAN		
+pkg/compliance/executor/hardening_test.go	SWEPT	TRIMMED	4042cb453	added: a fix that cannot be checked, a changed mode, a halting auditd
 pkg/compliance/executor/journal.go	SWEPT	CLEAN		
-pkg/compliance/executor/journal_test.go	PENDING			
-pkg/compliance/remediation/aide_test.go	PENDING			
-pkg/compliance/remediation/journal.go	SWEPT	CLEAN		
-pkg/compliance/remediation/journal_test.go	PENDING			
+pkg/compliance/executor/journal_test.go	SWEPT	TRIMMED	4042cb453	added: undo and record on a broken journal, a failed undo
+pkg/compliance/executor/timelimit_test.go	SWEPT	TRIMMED	4042cb453	new: an apply cut off is undone
+pkg/compliance/remediation/aide_test.go	SWEPT	CLEAN		
+pkg/compliance/remediation/journal.go	SWEPT	TRIMMED	35ee7df90	mended: a second entry on a line was dropped
+pkg/compliance/remediation/journal_test.go	SWEPT	TRIMMED	35ee7df90	added: two entries on a line, another host and a gap sealed again
 pkg/compliance/remediation/model.go	SWEPT	TRIMMED	df890df5	mended: a second YAML document was dropped without a word
-pkg/compliance/remediation/model_test.go	PENDING			
+pkg/compliance/remediation/model_test.go	SWEPT	CLEAN		
 pkg/compliance/remediation/profiles.go	SWEPT	CLEAN		
 pkg/compliance/report/export.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/report/report.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/report/report_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/snapshot/snapshot.go	SWEPT	CLEAN		
-pkg/compliance/snapshot/snapshot_test.go	PENDING			
+pkg/compliance/snapshot/snapshot_test.go	SWEPT	TRIMMED	35ee7df90	added: what a good seal does not make up for
 pkg/compliance/standards/gdpr.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/standards/gdpr_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/standards/hipaa.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
@@ -2363,17 +2366,18 @@ pkg/compliance/standards/soc2_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 
 pkg/compliance/standards/standard.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/standards/standard_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/well/adopt.go	SWEPT	CLEAN		
-pkg/compliance/well/adopt_test.go	PENDING			
+pkg/compliance/well/adopt_test.go	SWEPT	CLEAN		
 pkg/compliance/well/expectations.go	SWEPT	CLEAN		low: a finding stamped by a clock that ran ahead cannot be closed until that time
-pkg/compliance/well/expectations_test.go	PENDING			
+pkg/compliance/well/expectations_test.go	SWEPT	CLEAN		
 pkg/compliance/well/export.go	SWEPT	CLEAN		
-pkg/compliance/well/export_test.go	PENDING			
+pkg/compliance/well/export_test.go	SWEPT	TRIMMED	35ee7df90	the refusal was that of an empty directory
 pkg/compliance/well/lazy.go	SWEPT	CLEAN		low: the lock is held during a connect, and a caller who hung up leaves "context canceled" as the answer for one retry interval
 pkg/compliance/well/ops.go	SWEPT	TRIMMED	3f56a201	mended: an empty journal was not compared with what is held. Low: ResolveFinding of an unknown key says nothing
+pkg/compliance/well/ops_test.go	SWEPT	TRIMMED	35ee7df90	new: ingest and evidence on a recording driver
 pkg/compliance/well/store.go	SWEPT	CLEAN		
-pkg/compliance/well/store_test.go	PENDING			
+pkg/compliance/well/store_test.go	SWEPT	TRIMMED	35ee7df90	used the host's port 5432. Open: the findings parity test (needs a database) compares nothing when var/compliance/evidence.json is absent
 pkg/compliance/well/sync.go	SWEPT	CLEAN		low: a dry run returns before the sort
-pkg/compliance/well/sync_test.go	PENDING			
+pkg/compliance/well/sync_test.go	SWEPT	CLEAN		
 pkg/config/config.go	SWEPT	DELETED	ad7e4635	S-REAL-STEEL Phase 1, E1 G10f
 pkg/config/config_extended_test.go	SWEPT	DELETED	ad7e4635	S-REAL-STEEL Phase 1, E1 G10f
 pkg/config/config_test.go	SWEPT	DELETED	ad7e4635	S-REAL-STEEL Phase 1, E1 G10f
@@ -2435,46 +2439,47 @@ pkg/crypto/pqc/withdrawn_test.go	PENDING
 pkg/cryptopolicy/policy.go	SWEPT	CLEAN		
 pkg/cryptopolicy/policy_test.go	PENDING			
 pkg/database/bridge.go	SWEPT	TRIMMED	d0ed9c7c	mended: one report with a NUL, bad UTF-8, a cut rune or a time ahead was refused or stuck
-pkg/database/bridge_contract_test.go	PENDING			
-pkg/database/bridge_integration_test.go	PENDING			
+pkg/database/bridge_contract_test.go	SWEPT	CLEAN		
+pkg/database/bridge_integration_test.go	SWEPT	CLEAN		
 pkg/database/chaos_store.go	SWEPT	TRIMMED	d0ed9c7c	mended: text cut inside a rune was refused by the Well
-pkg/database/chaos_store_test.go	PENDING			
+pkg/database/chaos_store_test.go	SWEPT	TRIMMED	4e6901150	added: a target that is no object, no time
 pkg/database/config.go	SWEPT	CLEAN		
 pkg/database/config_store.go	SWEPT	DELETED	d0ed9c7c	nothing reached it
 pkg/database/config_store_test.go	SWEPT	DELETED	d0ed9c7c	nothing reached it
-pkg/database/config_test.go	PENDING			
+pkg/database/config_test.go	SWEPT	TRIMMED	4e6901150	added: the logins of timeguru, Tyrin and the issuer, and what they do not inherit
 pkg/database/connect.go	SWEPT	TRIMMED	d0ed9c7c	a comment that was not so
 pkg/database/deadline.go	SWEPT	CLEAN		
-pkg/database/deadline_test.go	PENDING			
+pkg/database/deadline_test.go	SWEPT	TRIMMED	4e6901150	time bounds
 pkg/database/deploy_store.go	SWEPT	TRIMMED	d0ed9c7c	mended: text cut inside a rune was refused by the Well
-pkg/database/deploy_store_test.go	PENDING			
+pkg/database/deploy_store_test.go	SWEPT	TRIMMED	4e6901150	added: each required field
 pkg/database/health.go	SWEPT	DELETED	d0ed9c7c	nothing reached it
 pkg/database/heartbeat.go	SWEPT	TRIMMED	d0ed9c7c	a method nothing called
-pkg/database/heartbeat_test.go	PENDING			
-pkg/database/iolimit_policy_test.go	PENDING			
-pkg/database/iolimit_test.go	PENDING			
+pkg/database/heartbeat_test.go	SWEPT	CLEAN		
+pkg/database/iolimit_policy_test.go	SWEPT	CLEAN		
+pkg/database/iolimit_test.go	SWEPT	TRIMMED	4e6901150	time bounds
 pkg/database/kanban_store.go	SWEPT	TRIMMED	e6d149fd	removed: ArchiveTask, HardDeleteTask; low: the digest and a look-up by guid scan the table
-pkg/database/kanban_store_test.go	PENDING			
+pkg/database/kanban_store_test.go	SWEPT	CLEAN		
 pkg/database/ledger.go	SWEPT	CLEAN		
-pkg/database/ledger_grant_policy_test.go	PENDING			
-pkg/database/ledger_test.go	PENDING			
+pkg/database/ledger_grant_policy_test.go	SWEPT	CLEAN		
+pkg/database/ledger_test.go	SWEPT	CLEAN		
 pkg/database/migrate/manifest.go	SWEPT	CLEAN		
-pkg/database/migrate/migrate_test.go	PENDING			
-pkg/database/migrate/missing_test.go	PENDING			
+pkg/database/migrate/migrate_test.go	SWEPT	CLEAN		
+pkg/database/migrate/missing_test.go	SWEPT	CLEAN		
 pkg/database/migrate/plan.go	SWEPT	CLEAN		
 pkg/database/migrate/runner.go	SWEPT	CLEAN		
 pkg/database/migrate/split.go	SWEPT	CLEAN		
-pkg/database/pool_test.go	PENDING			
+pkg/database/pool_test.go	SWEPT	TRIMMED	4e6901150	a time bound
 pkg/database/slo_store.go	SWEPT	TRIMMED	d0ed9c7c	mended: text cut inside a rune was refused by the Well
-pkg/database/slo_store_test.go	PENDING			
+pkg/database/slo_store_test.go	SWEPT	CLEAN		
 pkg/database/startwait.go	SWEPT	CLEAN		
-pkg/database/startwait_test.go	PENDING			
+pkg/database/startwait_test.go	SWEPT	CLEAN		
 pkg/database/text.go	SWEPT	CLEAN		
-pkg/database/text_test.go	PENDING			
+pkg/database/text_test.go	SWEPT	CLEAN		
 pkg/database/timeline.go	SWEPT	CLEAN		
-pkg/database/tls_verify_test.go	PENDING			
+pkg/database/timeline_test.go	SWEPT	TRIMMED	31a8d6efc	new: the timeline store and the state of a health report
+pkg/database/tls_verify_test.go	SWEPT	TRIMMED	4e6901150	time bounds
 pkg/database/validate.go	SWEPT	CLEAN		
-pkg/database/validate_test.go	PENDING			
+pkg/database/validate_test.go	SWEPT	CLEAN		
 pkg/database/zhen.go	SWEPT	DELETED	d0ed9c7c	nothing reached it
 pkg/deploy/artifact/artifact.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/artifact/artifact_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
@@ -4169,36 +4174,36 @@ services/telemetry/telemetry.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 
 services/telemetry/telemetry_coverage_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/telemetry/telemetry_extended_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/telemetry/telemetry_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
-services/timeguru/cmd/timeguru/auth_e2e_test.go	PENDING			
-services/timeguru/cmd/timeguru/listen_test.go	PENDING			
-services/timeguru/cmd/timeguru/main.go	SWEPT	TRIMMED	2642b7a7	mended: a refused file was announced as loaded; a file that came later or older was not read; one failed Well read was fatal
-services/timeguru/cmd/timeguru/metrics_test.go	PENDING			
-services/timeguru/cmd/timeguru/reload_test.go	PENDING			
-services/timeguru/cmd/timeguru/routes_test.go	PENDING			
-services/timeguru/cmd/timeguru/wotan_test.go	PENDING			
+services/timeguru/cmd/timeguru/auth_e2e_test.go	SWEPT	CLEAN		
+services/timeguru/cmd/timeguru/listen_test.go	SWEPT	CLEAN		
+services/timeguru/cmd/timeguru/main.go	SWEPT	TRIMMED	ca9c9ae98	mended: a refused file was announced as loaded; a file that came later or older was not read; one failed Well read was fatal; a change between load and watch was never served
+services/timeguru/cmd/timeguru/metrics_test.go	SWEPT	CLEAN		
+services/timeguru/cmd/timeguru/reload_test.go	SWEPT	TRIMMED	ca9c9ae98	added: a change between load and watch
+services/timeguru/cmd/timeguru/routes_test.go	SWEPT	TRIMMED	ca9c9ae98	passed on any answer but one
+services/timeguru/cmd/timeguru/wotan_test.go	SWEPT	CLEAN		
 services/timeguru/internal/api/handlers.go	SWEPT	TRIMMED	2642b7a7	mended: import cut at 10 MiB, streams ended after 15 s and held the shutdown. Open: sync answers 200 when a format failed; no limit on streams
-services/timeguru/internal/api/handlers_test.go	PENDING			
-services/timeguru/internal/api/notfound_test.go	PENDING			
-services/timeguru/internal/api/stream_test.go	PENDING			
-services/timeguru/internal/api/well_test.go	PENDING			
-services/timeguru/internal/parser/bullet_milestones_test.go	PENDING			
-services/timeguru/internal/parser/markdown.go	SWEPT	TRIMMED	2642b7a7	mended: one odd percentage or status made the whole file invalid
-services/timeguru/internal/parser/markdown_b9review_test.go	PENDING			
-services/timeguru/internal/parser/markdown_fuzz_test.go	PENDING			
-services/timeguru/internal/parser/markdown_test.go	PENDING			
-services/timeguru/internal/parser/refused_test.go	PENDING			
-services/timeguru/internal/storage/empty_test.go	PENDING			
+services/timeguru/internal/api/handlers_test.go	SWEPT	TRIMMED	ca9c9ae98	"get after update fails" had no failing get; loose counts, sleeps
+services/timeguru/internal/api/notfound_test.go	SWEPT	TRIMMED	ca9c9ae98	added: what an import stores, and each refusal of the store
+services/timeguru/internal/api/stream_test.go	SWEPT	TRIMMED	ca9c9ae98	added: the mirrors follow the API
+services/timeguru/internal/api/well_test.go	SWEPT	CLEAN		
+services/timeguru/internal/parser/bullet_milestones_test.go	SWEPT	CLEAN		
+services/timeguru/internal/parser/markdown.go	SWEPT	TRIMMED	ca9c9ae98	mended: one odd percentage or status made the whole file invalid; two equal lines shared an id and one was lost; a heading with no name refused the file; "incomplete" read as completed
+services/timeguru/internal/parser/markdown_b9review_test.go	SWEPT	TRIMMED	ca9c9ae98	added: words that contain a status
+services/timeguru/internal/parser/markdown_fuzz_test.go	SWEPT	TRIMMED	ca9c9ae98	now: no line makes a timeline the store refuses
+services/timeguru/internal/parser/markdown_test.go	SWEPT	TRIMMED	ca9c9ae98	the date was not checked
+services/timeguru/internal/parser/refused_test.go	SWEPT	TRIMMED	ca9c9ae98	added: doubles, a heading with no name
+services/timeguru/internal/storage/empty_test.go	SWEPT	CLEAN		
 services/timeguru/internal/storage/storage.go	SWEPT	TRIMMED	2642b7a7	mended: an empty file deleted every milestone row. Open: a failed Well write at load is tried again only at the next change; of two equal IDs the last wins
 services/timeguru/internal/storage/storage_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-services/timeguru/internal/storage/wellstore_test.go	PENDING			
-services/timeguru/internal/sync/replace_test.go	PENDING			
+services/timeguru/internal/storage/wellstore_test.go	SWEPT	TRIMMED	ca9c9ae98	added: what the Well refuses is not served; a walk that could read nothing
+services/timeguru/internal/sync/replace_test.go	SWEPT	TRIMMED	ca9c9ae98	the message of a failure
 services/timeguru/internal/sync/sync.go	SWEPT	TRIMMED	2642b7a7	mended: mirrors rewritten in place by several writers
-services/timeguru/internal/sync/sync_test.go	PENDING			
-services/timeguru/internal/timeline/hasdate_test.go	PENDING			
-services/timeguru/internal/timeline/timeline.go	SWEPT	TRIMMED	2642b7a7	mended: an empty timeline was valid
-services/timeguru/internal/timeline/timeline_test.go	PENDING			
+services/timeguru/internal/sync/sync_test.go	SWEPT	TRIMMED	ca9c9ae98	a helper strings.Contains replaces
+services/timeguru/internal/timeline/hasdate_test.go	SWEPT	CLEAN		
+services/timeguru/internal/timeline/timeline.go	SWEPT	TRIMMED	ca9c9ae98	mended: an empty timeline was valid; a milestone named twice was valid
+services/timeguru/internal/timeline/timeline_test.go	SWEPT	TRIMMED	ca9c9ae98	phase cases failed on their status alone; added: a milestone named twice
 services/timeguru/main.go	SWEPT	FLAGGED		the older service: a race on its timeline, reads Markdown as YAML; nix/packages/timeguru.nix still builds it. Proposal: build ./cmd/timeguru there and delete this
-services/timeguru/router_test.go	PENDING			
+services/timeguru/router_test.go	SWEPT	CLEAN		
 services/vambraces/vambraces.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/vambraces/vambraces_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/version/version.go	PENDING			
