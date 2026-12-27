@@ -27,7 +27,8 @@
 //! per EMIT, `queue flow=L f0..f7` per QUEUE, then `final flow=L hash=H` per
 //! flow (sorted). `pkg/cartridge` compares BPF runs against this.
 //!
-//! Exit status: 0 ok, 1 refused (decode or validation error), 2 usage.
+//! Exit status: 0 ok, 1 refused (decode or validation error, nothing to
+//! compare), 2 usage, 3 divergence (replay, diff).
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
@@ -141,6 +142,8 @@ fn build(args: &[String]) -> Result<(), String> {
     };
     let report = validate(&img).map_err(|e| format!("{asm}: {e}"))?;
     let bytes = img.encode();
+    // What the loader will do first; --entry is only checked there.
+    Image::decode(&bytes).map_err(|e| format!("{asm}: {e}"))?;
     std::fs::write(&out, &bytes).map_err(|e| format!("{out}: {e}"))?;
     println!(
         "{out}: stage={} rom={} data={} max_insn={} back_edges={} syscalls={:?} bytes={} sha256={}",
@@ -224,7 +227,8 @@ fn run_log(img_path: &str, log_path: &str) -> Result<(), String> {
             ..PacketInput::default()
         };
         for (i, f) in inp.fields.iter_mut().enumerate() {
-            *f = num(t[2 + i])? as u32;
+            *f = u32::try_from(num(t[2 + i])?)
+                .map_err(|_| format!("{log_path}:{}: f{i} is over 32 bits", n + 1))?;
         }
         let st = states
             .entry(t[0].to_string())
@@ -341,7 +345,8 @@ fn parse_watch(s: &str) -> Result<Watch, String> {
 /// ran `img_path` and check every state hash.
 ///
 /// `cart replay X.cart TRACE [--slot S] [--run K] [--to N] [--watch rN|mem[A]] [--steps]`
-/// Exit status: 0 every complete run bit-exact, 3 a divergence, 1/2 errors.
+/// Exit status: 0 every complete run bit-exact, 3 a divergence, 1 an error or
+/// no complete run, 2 usage.
 fn replay_cmd(args: &[String]) -> Result<bool, String> {
     use sha2::{Digest, Sha256};
     use upc_cartridge::replay::{disasm, replay, Trace};
@@ -354,7 +359,7 @@ fn replay_cmd(args: &[String]) -> Result<bool, String> {
     while let Some(a) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("{a} needs a value"));
         match a.as_str() {
-            "--slot" => slot = Some(parse_u16(Some(val()?), "--slot")? as u8),
+            "--slot" => slot = Some(parse_u16(Some(val()?), "--slot")?),
             "--run" => only = Some(parse_u16(Some(val()?), "--run")? as usize),
             "--to" => to = Some(parse_u16(Some(val()?), "--to")? as usize),
             "--watch" => watch = Some(parse_watch(val()?)?),
@@ -376,7 +381,7 @@ fn replay_cmd(args: &[String]) -> Result<bool, String> {
     };
     let slot =
         match slot {
-            Some(s) if (s as usize) < 4 => s,
+            Some(s) if s < 4 => s as u8,
             Some(s) => return Err(format!("--slot {s} outside 0..3")),
             None => trace.slot_sha.iter().position(|s| *s == file_sha).ok_or(
                 "this image is not the one any slot ran in the trace (use --slot to force)",
@@ -467,6 +472,9 @@ fn replay_cmd(args: &[String]) -> Result<bool, String> {
         exact + diverged + incomplete,
         trace.orphans
     );
+    if exact + diverged == 0 {
+        return Err("no complete run to compare".into());
+    }
     Ok(diverged == 0)
 }
 
@@ -494,6 +502,9 @@ fn diff_cmd(args: &[String]) -> Result<bool, String> {
             "--now-base" => now_base = num(it.next(), "--now-base")?,
             other => return Err(format!("unknown argument {other:?}")),
         }
+    }
+    if count == 0 {
+        return Err("--count 0 compares nothing".into());
     }
     if out.is_some() && sport_base + count > 65_536 {
         return Err("--sport-base + --count must stay within the UDP port range".into());
