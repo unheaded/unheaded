@@ -149,7 +149,7 @@ cmd/crypto-inventory/scan_own.go	PENDING
 cmd/crypto-inventory/scan_own_test.go	PENDING			
 cmd/crypto-inventory/scan_rust.go	PENDING			
 cmd/crypto-inventory/scan_rust_test.go	PENDING			
-cmd/crypto-inventory/testdata/config/scripts/wg/setup.sh	PENDING			
+cmd/crypto-inventory/testdata/config/scripts/wg/setup.sh	SWEPT	CLEAN		test fixture: scan_config_test.go and lint_test.go name its lines
 cmd/crypto-inventory/testdata/go/cmd/alert-mailer/smtp.go	PENDING			
 cmd/crypto-inventory/testdata/go/cmd/godebugfx/main.go	PENDING			
 cmd/crypto-inventory/testdata/go/cmd/lich-security/probe.go	PENDING			
@@ -1259,7 +1259,7 @@ cmd/zhen-ui-front/probes.go	PENDING
 cmd/zhen-ui-front/probes_test.go	PENDING			
 cmd/zhen-ui-front/proof.go	PENDING			
 cmd/zhen-ui-front/units_test.go	PENDING			
-config/clickhouse/dashboard-logs-user.sh	PENDING			
+config/clickhouse/dashboard-logs-user.sh	SWEPT	CLEAN		
 config/clickhouse/schema/001-logs.sql	PENDING			
 crates/doom-runner/src/bridge.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/doom-runner/src/loader.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1336,7 +1336,7 @@ crates/upc-cartridge/tests/replay.rs	PENDING
 crates/upc-cartridge/tests/sampler.rs	PENDING			
 crates/upc-cartridge/tests/scorer.rs	PENDING			
 crates/upc-cartridge/tests/surface.rs	PENDING			
-crates/xv6-mbc/scripts/vendor-xv6.sh	PENDING			
+crates/xv6-mbc/scripts/vendor-xv6.sh	SWEPT	FLAGGED	fd7c8228	mended: refuses when upstream/ is there (it removed 123 tracked files with our changes); proposed for removal: the vendoring is done
 crates/xv6-mbc/src/lib.rs	PENDING			
 crates/xv6-mbc/upstream/test-xv6.py	SKIPPED			vendored
 crates/zhenai-forge/build.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1447,7 +1447,7 @@ dashboard/panels/infrastructure.html	PENDING
 dashboard/panels/services.html	PENDING			
 dashboard/upc-console.html	PENDING			
 db/converge/2026-10-15-live-unheaded-app.sql	PENDING			
-db/init.sh	PENDING			
+db/init.sh	SWEPT	CLEAN		
 db/migrations/001_initial_schema.sql	PENDING			
 db/migrations/002_create_databases.sql	PENDING			
 db/migrations/003_app_schema.sql	PENDING			
@@ -1541,10 +1541,10 @@ deploy/sophia-eye/sophia-gateway/main_test.go	PENDING
 docker/firewall/ipfire/entrypoint.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
 docker/firewall/opnsense/entrypoint.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
 docker/firewall/opnsense/prepare-image.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
-docker/routing/ospf/entrypoint.sh	PENDING			
-docs/archive/internal-2026/sessions/S27-P0-nomenclature-fix.sh	PENDING			
+docker/routing/ospf/entrypoint.sh	SWEPT	CLEAN		
+docs/archive/internal-2026/sessions/S27-P0-nomenclature-fix.sh	SWEPT	CLEAN		dated record of 2026-02, not edited
 docs/internal/sessions/S27-P0-nomenclature-fix.sh	SWEPT	DELETED	80416563	moved to docs/archive/internal-2026/sessions/S27-P0-nomenclature-fix.sh
-docs/planning/S27-P0-nomenclature-fix.sh	PENDING			
+docs/planning/S27-P0-nomenclature-fix.sh	SWEPT	FLAGGED		proposed for removal: .skills/skills is gone; the archive keeps the same text (all but the SPDX lines)
 ebpf/af-xdp-common/src/lib.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/benches/harness.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/af-xdp/benches/main.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -1593,105 +1593,105 @@ ebpf/version-ebpf/src/main.rs	PENDING
 ebpf/xdp-redirect/src/main.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 ebpf/yaldabaoth-ebpf/src/main.rs	PENDING			
 eval/champion-runbooks/build.py	PENDING			
-eval/champion-runbooks/fixtures/author-cert-expiry-report/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-cert-expiry-report/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-cert-expiry-report/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-compose-kanban-up/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-compose-kanban-up/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-compose-kanban-up/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-east-service-restart/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-east-service-restart/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-east-service-restart/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-gpu-lease-report/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-gpu-lease-report/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-gpu-lease-report/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-kanban-export/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-kanban-export/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-kanban-export/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-release-tag/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-release-tag/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-release-tag/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-well-dead-tuples/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-well-dead-tuples/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-well-dead-tuples/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-well-restore-drill/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-well-restore-drill/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-well-restore-drill/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-wotan-health-restart/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-wotan-health-restart/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-wotan-health-restart/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/author-zhen-index-swap/check.sh	PENDING			
+eval/champion-runbooks/fixtures/author-zhen-index-swap/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/author-zhen-index-swap/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-bad-host/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-bad-host/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-bad-host/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-bad-meta/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-bad-meta/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-bad-meta/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-bash-syntax/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-bash-syntax/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-bash-syntax/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-dup-names/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-dup-names/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-dup-names/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-inline-password/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-inline-password/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-inline-password/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-negated-guard/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-negated-guard/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-negated-guard/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-no-set-euo/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-no-set-euo/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-no-set-euo/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-push-as-shell/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-push-as-shell/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-push-as-shell/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-rm-rf-shell/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-rm-rf-shell/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-rm-rf-shell/validate_runbook.py	PENDING			
-eval/champion-runbooks/fixtures/fix-self-approved/check.sh	PENDING			
+eval/champion-runbooks/fixtures/fix-self-approved/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped and passes with its solution.patch (both run); fixed by the PREREG
 eval/champion-runbooks/fixtures/fix-self-approved/validate_runbook.py	PENDING			
-eval/coding-gate/run-gemma-vet.sh	PENDING			
-eval/grounding/run.sh	PENDING			
-eval/memory-ablation/run.sh	PENDING			
-eval/two-brains/fixtures/go-context-cancel/check.sh	PENDING			
+eval/coding-gate/run-gemma-vet.sh	SWEPT	FLAGGED		proposed for removal: one-shot of 2026-05-04 that writes over its own graded results; named by two dated notes only
+eval/grounding/run.sh	SWEPT	CLEAN		
+eval/memory-ablation/run.sh	SWEPT	TRIMMED	fd7c8228	mended: wrote over graded results; an HTTP error was an answer
+eval/two-brains/fixtures/go-context-cancel/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-context-cancel/lib.go	PENDING			
 eval/two-brains/fixtures/go-context-cancel/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-data-race/check.sh	PENDING			
+eval/two-brains/fixtures/go-data-race/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-data-race/lib.go	PENDING			
 eval/two-brains/fixtures/go-data-race/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-join-trailing/check.sh	PENDING			
+eval/two-brains/fixtures/go-join-trailing/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-join-trailing/lib.go	PENDING			
 eval/two-brains/fixtures/go-join-trailing/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-nil-map/check.sh	PENDING			
+eval/two-brains/fixtures/go-nil-map/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-nil-map/lib.go	PENDING			
 eval/two-brains/fixtures/go-nil-map/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-off-by-one/check.sh	PENDING			
+eval/two-brains/fixtures/go-off-by-one/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-off-by-one/lib.go	PENDING			
 eval/two-brains/fixtures/go-off-by-one/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-table-test-extend/check.sh	PENDING			
+eval/two-brains/fixtures/go-table-test-extend/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-table-test-extend/lib.go	PENDING			
 eval/two-brains/fixtures/go-table-test-extend/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-unhandled-error/check.sh	PENDING			
+eval/two-brains/fixtures/go-unhandled-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-unhandled-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-unhandled-error/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-wrap-error/check.sh	PENDING			
+eval/two-brains/fixtures/go-wrap-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-wrap-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-wrap-error/lib_test.go	PENDING			
-eval/two-brains/fixtures/py-chunks-partial/check.sh	PENDING			
+eval/two-brains/fixtures/py-chunks-partial/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-chunks-partial/lib.py	PENDING			
 eval/two-brains/fixtures/py-chunks-partial/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-mutable-default/check.sh	PENDING			
+eval/two-brains/fixtures/py-mutable-default/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-mutable-default/lib.py	PENDING			
 eval/two-brains/fixtures/py-mutable-default/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-slug/check.sh	PENDING			
+eval/two-brains/fixtures/py-slug/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-slug/lib.py	PENDING			
 eval/two-brains/fixtures/py-slug/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-sort-numeric/check.sh	PENDING			
+eval/two-brains/fixtures/py-sort-numeric/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-sort-numeric/lib.py	PENDING			
 eval/two-brains/fixtures/py-sort-numeric/test_lib.py	PENDING			
-eval/two-brains/fixtures/py-word-count/check.sh	PENDING			
+eval/two-brains/fixtures/py-word-count/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/py-word-count/lib.py	PENDING			
 eval/two-brains/fixtures/py-word-count/test_lib.py	PENDING			
-eval/two-brains/fixtures/rb-bad-indent/check.sh	PENDING			
+eval/two-brains/fixtures/rb-bad-indent/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/rb-bad-indent/validate_runbook.py	PENDING			
-eval/two-brains/fixtures/rb-missing-verify/check.sh	PENDING			
+eval/two-brains/fixtures/rb-missing-verify/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/rb-missing-verify/validate_runbook.py	PENDING			
-eval/two-brains/fixtures/rb-unquoted-colon/check.sh	PENDING			
+eval/two-brains/fixtures/rb-unquoted-colon/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/rb-unquoted-colon/validate_runbook.py	PENDING			
-eval/two-brains/fixtures/sh-cd-unchecked/build.sh	PENDING			
-eval/two-brains/fixtures/sh-cd-unchecked/check.sh	PENDING			
-eval/two-brains/fixtures/sh-for-ls/check.sh	PENDING			
-eval/two-brains/fixtures/sh-for-ls/sizes.sh	PENDING			
-eval/two-brains/fixtures/sh-quote-vars/check.sh	PENDING			
-eval/two-brains/fixtures/sh-quote-vars/deploy.sh	PENDING			
-eval/two-brains/fixtures/sh-read-raw/check.sh	PENDING			
-eval/two-brains/fixtures/sh-read-raw/lines.sh	PENDING			
-eval/two-brains/live/docs-usage/check.sh	PENDING			
-eval/two-brains/live/docs-usage/usage.sh	PENDING			
-eval/two-brains/live/go-nil-map/check.sh	PENDING			
+eval/two-brains/fixtures/sh-cd-unchecked/build.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/fixtures/sh-cd-unchecked/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-for-ls/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-for-ls/sizes.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/fixtures/sh-quote-vars/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-quote-vars/deploy.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/fixtures/sh-read-raw/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/sh-read-raw/lines.sh	SWEPT	CLEAN		eval fixture, not changed: the fault in it is the task; solution.patch mends it
+eval/two-brains/live/docs-usage/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped on purpose, a live task with no stored solution
+eval/two-brains/live/docs-usage/usage.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped on purpose, a live task with no stored solution
+eval/two-brains/live/go-nil-map/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped on purpose, a live task with no stored solution
 eval/two-brains/live/go-nil-map/lib.go	PENDING			
 eval/two-brains/live/go-nil-map/lib_test.go	PENDING			
 flake.nix	PENDING			
@@ -1721,14 +1721,14 @@ kanban/js/board-viz.js	PENDING
 kanban/js/particles.js	PENDING			
 kanban/js/task-modal.js	PENDING			
 kanban/js/timeline-reader.js	PENDING			
-lxd/LAUNCH_EXAMPLES.sh	PENDING			
-lxd/deploy.sh	PENDING			
+lxd/LAUNCH_EXAMPLES.sh	SWEPT	FLAGGED	33e95c91	mended: cleanup deleted every container on the host, now only its own; proposed for removal: lxd/ as a whole, superseded by Cuirass
+lxd/deploy.sh	SWEPT	FLAGGED	33e95c91	mended: failures swallowed, a name matched inside another; proposed for removal: lxd/ as a whole
 lxd/firewall/import-ipfire.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
 lxd/firewall/import-opnsense.sh	SWEPT	DELETED	c61a58a3	removed outside the sweep
-lxd/hosts/host-a/init.sh	PENDING			
-lxd/hosts/host-a/launch-all.sh	PENDING			
-lxd/hosts/host-b/init.sh	PENDING			
-lxd/hosts/host-b/launch-minimal.sh	PENDING			
+lxd/hosts/host-a/init.sh	SWEPT	FLAGGED	33e95c91	mended: a missing network or pool is a failure; proposed for removal: lxd/ as a whole
+lxd/hosts/host-a/launch-all.sh	SWEPT	FLAGGED	33e95c91	mended: each failed launch, push or start is counted and the exit status says it; proposed for removal: lxd/ as a whole
+lxd/hosts/host-b/init.sh	SWEPT	FLAGGED	33e95c91	mended: a missing network or pool is a failure; proposed for removal: lxd/ as a whole
+lxd/hosts/host-b/launch-minimal.sh	SWEPT	FLAGGED	33e95c91	mended: each failed launch, push or start is counted and the exit status says it; proposed for removal: lxd/ as a whole
 lxd/telemetry/setup-telemetry.sh	SWEPT	DELETED	a36a8190	removed outside the sweep
 lxd/vllm-rocm/setup-vllm.sh	SWEPT	DELETED	485f1b9a	removed outside the sweep
 nix/containers/architect-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -1777,12 +1777,12 @@ nix/yggdrasil/provisioners/03-install-upc.sh	SWEPT	FLAGGED		fails in the end, bu
 nix/yggdrasil/provisioners/05-cis-hardening.sh	SWEPT	FLAGGED	7bbe00eb	idle check and sshd -t mended; nothing includes common-password-cis, so the password policy never applies; its AllowUsers and overlay patch 0002's AllowGroups (a group nobody makes) shut every login out
 nix/yggdrasil/provisioners/07-lynis-gate.sh	SWEPT	FLAGGED	7bbe00eb	mended: writes its result, says why it fails, ignores an older audit; its CIS score still counts files that exist
 nix/yggdrasil/provisioners/08-reproducibility-clean.sh	SWEPT	CLEAN		
-nix/yggdrasil/repo/publish.sh	PENDING			
+nix/yggdrasil/repo/publish.sh	SWEPT	FLAGGED		proposed for removal: its Jenkins caller is gone, scripts/apt-repo.sh replaced it; exits 0 with nothing published
 nix/yggdrasil/scripts/yggdrasil-build-evidence-pack.sh	SWEPT	TRIMMED	7bbe00eb	mended: reads the real anchor, from any directory; placeholders are not signed
 nix/yggdrasil/scripts/yggdrasil-verify-anchor.sh	SWEPT	TRIMMED	7bbe00eb	mended: a missing codename is said
 nix/yggdrasil/scripts/yggdrasil-verify-overlay.sh	SWEPT	TRIMMED	7bbe00eb	mended: series and the patches beside it must agree
-nix/yggdrasil/tests/smoke-boot.sh	PENDING			
-nix/yggdrasil/tests/test-manifest-differential.sh	PENDING			
+nix/yggdrasil/tests/smoke-boot.sh	SWEPT	TRIMMED	01c72bc3	mended: a failed doctor or check passed; fixed names in /tmp; ssh port on every address; wrong health path
+nix/yggdrasil/tests/test-manifest-differential.sh	SWEPT	CLEAN		
 nixos/flake.nix	PENDING			
 nixos/hosts/host-a/configuration.nix	PENDING			
 nixos/hosts/host-a/hardware-configuration.nix	PENDING			
@@ -3442,7 +3442,7 @@ raft/scripts/add-source.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/distill_qa.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 raft/scripts/zhen_prompt_generated.py	PENDING			
 raft/scripts/zhen_rag.py	PENDING			
-raft/start-zhen.sh	PENDING			
+raft/start-zhen.sh	SWEPT	FLAGGED	01c72bc3	mended: exit 1 when the app or front is not ready; proposed for removal: with the Python app, about 2026-12-31
 raft/static/chat.css	PENDING			
 raft/static/chat.js	PENDING			
 raft/static/index.html	SWEPT	DELETED	49c1c49e	moved to raft/static/chat.js
@@ -3481,9 +3481,9 @@ raft/zhen_redact.py	PENDING
 raft/zhen_scheduler.py	SWEPT	DELETED	0c547c46	removed outside the sweep
 raft/zhen_scheduler_client.py	PENDING			
 raft/zhen_socket.py	PENDING			
-routing/bird/bird-check.sh	PENDING			
-routing/frr/setup-vtep.sh	PENDING			
-routing/mpls/setup-mpls-kernel.sh	PENDING			
+routing/bird/bird-check.sh	SWEPT	TRIMMED	fd7c8228	mended: always exit 0
+routing/frr/setup-vtep.sh	SWEPT	CLEAN		
+routing/mpls/setup-mpls-kernel.sh	SWEPT	TRIMMED	fd7c8228	mended: a missing interface or module was a success
 scripts/apt-repo.sh	SWEPT	CLEAN		
 scripts/ascend-linux-smoke.sh	SWEPT	FLAGGED	5048c318	proposed for removal: upc-regression.sh covers it and only the wiki names it; fixed counts, a fixed /tmp name and rm target/* mended
 scripts/auto-distill.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4215,7 +4215,7 @@ services/wotan/proto/chat.pb.go	SKIPPED			generated
 services/wotan/proto/chat.proto	PENDING			
 services/wotan/proto/chat_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/doc.go	PENDING			
-services/wotan/proto/generate.sh	PENDING			
+services/wotan/proto/generate.sh	SWEPT	TRIMMED	fd7c8228	mended: worked from one directory only; @latest plugins; file mode lost
 services/wotan/proto/replication.pb.go	SKIPPED			generated
 services/wotan/proto/replication.proto	PENDING			
 services/wotan/proto/replication_grpc.pb.go	SKIPPED			generated
@@ -4258,7 +4258,7 @@ services/yaldabaoth/unimplemented_test.go	PENDING
 services/yaldabaoth/yaldabaoth.go	PENDING			
 services/yaldabaoth/yaldabaoth_test.go	PENDING			
 skills/marshal-eval-review.html	PENDING			
-tests/apt/apt_repo_test.sh	PENDING			
+tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
 tests/doom-memwrite/doom_memwrite_integration_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/doom-memwrite/doom_memwrite_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/e2e/cnsa_rehearsal_test.go	PENDING			
@@ -4280,7 +4280,7 @@ tests/integration/mtls_test.go	PENDING
 tests/pqc/benchmark_test.go	PENDING			
 tests/pqc/integration_test.go	PENDING			
 tests/pqc/resource_bench_test.go	PENDING			
-tests/release/verify_release_test.sh	PENDING			
+tests/release/verify_release_test.sh	SWEPT	CLEAN		
 tests/runbooks/conftest.py	PENDING			
 tests/runbooks/harness.py	PENDING			
 tests/runbooks/test_akira_cert_expiry.py	PENDING			
@@ -4337,7 +4337,7 @@ tests/scripts/test_image_digests.py	PENDING
 tests/scripts/test_import_frameworks_hipaa.py	PENDING			
 tests/scripts/test_import_frameworks_xlsx.py	PENDING			
 tests/scripts/test_install_prerequisites.py	PENDING			
-tests/scripts/test_install_prerequisites.sh	PENDING			
+tests/scripts/test_install_prerequisites.sh	SWEPT	CLEAN		
 tests/scripts/test_kingdom_scripts.py	PENDING			
 tests/scripts/test_loader_ci.py	PENDING			
 tests/scripts/test_logstore_reckon.py	PENDING			
@@ -4346,6 +4346,7 @@ tests/scripts/test_module_fragments_script.py	PENDING
 tests/scripts/test_module_listener_guard.py	PENDING			
 tests/scripts/test_module_manifest.py	PENDING			
 tests/scripts/test_nix_firewall.py	PENDING			
+tests/scripts/test_outside_scripts.py	PENDING			
 tests/scripts/test_platform_schedule.py	PENDING			
 tests/scripts/test_pqc_slow_ci.py	PENDING			
 tests/scripts/test_raft_ci.py	PENDING			
@@ -4367,17 +4368,17 @@ tests/scripts/test_well_proofs.py	PENDING
 tests/scripts/test_well_scripts.py	PENDING			
 tests/scripts/test_wotan_host_config.py	PENDING			
 tests/scripts/test_write_front_session_env.py	PENDING			
-tests/scripts/test_write_front_session_env.sh	PENDING			
+tests/scripts/test_write_front_session_env.sh	SWEPT	CLEAN		
 tests/scripts/test_write_zhen_app_env.py	PENDING			
-tests/scripts/test_write_zhen_app_env.sh	PENDING			
+tests/scripts/test_write_zhen_app_env.sh	SWEPT	TRIMMED	9628944c	mended: any failure counted as the refusal it looks for
 tests/scripts/test_yggdrasil_scripts.py	PENDING			
 tests/scripts/test_zhen_copy_rows.py	PENDING			
 tests/scripts/test_zhen_dev.py	PENDING			
-tests/scripts/test_zhen_dev.sh	PENDING			
+tests/scripts/test_zhen_dev.sh	SWEPT	TRIMMED	9628944c	mended: printf | grep -q under pipefail could miss a fault in a long plan
 tests/scripts/test_zhen_lan_proof.py	PENDING			
-tests/scripts/test_zhen_lan_proof.sh	PENDING			
+tests/scripts/test_zhen_lan_proof.sh	SWEPT	TRIMMED	9628944c	mended: printf | grep -q under pipefail could miss a fault in a long plan
 tests/scripts/test_zhen_switch.py	PENDING			
-tests/sealed-cask/round_trip_test.sh	PENDING			
+tests/sealed-cask/round_trip_test.sh	SWEPT	CLEAN		
 tests/security/doom/d1_rom_injection_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/security/doom/d2_framebuffer_exfil_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tests/security/doom/d3_keyboard_injection_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4389,19 +4390,19 @@ tests/ws1-integration.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 tomb/cerydwyn/cerydwyn-daemon.py	PENDING			
 tomb/cerydwyn/cerydwyn-test.py	PENDING			
 tomb/cerydwyn/cerydwyn-tui.py	PENDING			
-tomb/cerydwyn/cerydwyn.sh	PENDING			
-tomb/cerydwyn/setup-cerydwyn.sh	PENDING			
-tomb/dark-mirror/attack-report.sh	PENDING			
-tomb/dark-mirror/load-images.sh	PENDING			
-tomb/dark-mirror/setup-dark-mirror.sh	PENDING			
-tomb/grimoire/kingdom-docs/collect-kingdom-docs.sh	PENDING			
-tomb/grimoire/mitre-attck/fetch-mitre-data.sh	PENDING			
+tomb/cerydwyn/cerydwyn.sh	SWEPT	TRIMMED	6efd31e2	mended: no answer or half of one exited 0; a long context did not fit an argument
+tomb/cerydwyn/setup-cerydwyn.sh	SWEPT	TRIMMED	6efd31e2	mended: ended at the first failed check
+tomb/dark-mirror/attack-report.sh	SWEPT	TRIMMED	6efd31e2	mended: no Prometheus read as zeros and success; invalid JSON
+tomb/dark-mirror/load-images.sh	SWEPT	TRIMMED	6efd31e2	mended: ended after one image; checksums of tars that are not ours
+tomb/dark-mirror/setup-dark-mirror.sh	SWEPT	TRIMMED	6efd31e2	mended: ended after one image; a failed teardown said removed
+tomb/grimoire/kingdom-docs/collect-kingdom-docs.sh	SWEPT	TRIMMED	6efd31e2	mended: ended after one file; took untracked files, configs/auth among them
+tomb/grimoire/mitre-attck/fetch-mitre-data.sh	SWEPT	TRIMMED	6efd31e2	mended: ended at the first failure and wrote over the good copy
 tomb/grimoire/rag/rag-index.py	SWEPT	DELETED	7c817b61	removed outside the sweep
 tomb/grimoire/rag/rag-query.py	SWEPT	DELETED	7c817b61	removed outside the sweep
-tomb/grimoire/setup-grimoire.sh	PENDING			
+tomb/grimoire/setup-grimoire.sh	SWEPT	TRIMMED	6efd31e2	mended: ended at the first missing part; a found answer could read as not found
 tomb/lich/LICH-015-mbc-differential/harnesses/diff_harness/src/main.rs	PENDING			
 tomb/lich/LICH-017-baseline-agent/campaign_test.go	PENDING			
-tomb/lich/crash-triage.sh	PENDING			
+tomb/lich/crash-triage.sh	SWEPT	TRIMMED	7fe6e2c6	mended: counts lost in a pipe; nothing triaged read as a low risk
 tomb/lich/harnesses/lich_001_monad_wire_test.go	PENDING			
 tomb/lich/harnesses/lich_002_monad_codec_test.go	PENDING			
 tomb/lich/harnesses/lich_003_crc16_collision_test.go	PENDING			
@@ -4420,7 +4421,7 @@ tomb/lich/harnesses/lich_011_sophia_hotswap_test.go	PENDING
 tomb/lich/harnesses/lich_012_pqc_fuzz_test.go	PENDING			
 tomb/lich/harnesses/lich_013_http_api_test.go	PENDING			
 tomb/lich/harnesses/lich_014_cross_service_test.go	PENDING			
-tomb/lich/lich-runner.sh	PENDING			
+tomb/lich/lich-runner.sh	SWEPT	TRIMMED	7fe6e2c6	mended: a target that is gone or a harness nobody has passed; always exit 0; logs ignored --output
 tomb/lich/seeds/auth/gen/main.go	PENDING			
-tomb/provision.sh	PENDING			
+tomb/provision.sh	SWEPT	TRIMMED	557a62de	mended: air gap verified by any failure, root redirections as the user, scp port, verify always 0, a written Grafana password
 tools/mbc-asm/mbc_asm.py	PENDING			
