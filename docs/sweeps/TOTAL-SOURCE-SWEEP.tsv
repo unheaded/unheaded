@@ -1027,13 +1027,13 @@ cmd/yggdrasil-evidence/sign.go	PENDING
 cmd/yggdrasil-evidence/sign_test.go	PENDING			
 cmd/yggdrasil-evidence/verify.go	PENDING			
 cmd/yggdrasil-evidence/verify_test.go	PENDING			
-cmd/zhen-agent/main.go	PENDING			
+cmd/zhen-agent/main.go	SWEPT	TRIMMED	91040373	mended: the answer, the trace and the action log reached the terminal with their control characters
 cmd/zhen-agent/main_test.go	PENDING			
 cmd/zhen-agentd/adv_vor_test.go	PENDING			
 cmd/zhen-agentd/ask_tokens_test.go	PENDING			
-cmd/zhen-agentd/asklimits.go	PENDING			
+cmd/zhen-agentd/asklimits.go	SWEPT	CLEAN		
 cmd/zhen-agentd/asklimits_test.go	PENDING			
-cmd/zhen-agentd/audit.go	PENDING			
+cmd/zhen-agentd/audit.go	SWEPT	CLEAN		
 cmd/zhen-agentd/audit_test.go	PENDING			
 cmd/zhen-agentd/audit_wellint_test.go	PENDING			
 cmd/zhen-agentd/auth_e2e_test.go	PENDING			
@@ -1050,12 +1050,12 @@ cmd/zhen-agentd/executor_test.go	PENDING
 cmd/zhen-agentd/executor_well_integration_test.go	PENDING			
 cmd/zhen-agentd/integration_test.go	PENDING			
 cmd/zhen-agentd/kanban_test.go	PENDING			
-cmd/zhen-agentd/kanbanstore.go	PENDING			
+cmd/zhen-agentd/kanbanstore.go	SWEPT	CLEAN		low: the seen-version map is the daemon's, so one person's list refreshes what another's update is judged by
 cmd/zhen-agentd/kanbanstore_wellint_test.go	PENDING			
 cmd/zhen-agentd/main.go	SWEPT	TRIMMED	936139d7	mended: a caller who hung up made /ready false for all; a late shutdown lost audit rows; a call's own error was taken for the token's. Open: max_turns, k and max_tokens of /ask have no upper limit
 cmd/zhen-agentd/memory.go	SWEPT	CLEAN		
 cmd/zhen-agentd/memory_test.go	PENDING			
-cmd/zhen-agentd/metrics.go	PENDING			
+cmd/zhen-agentd/metrics.go	SWEPT	TRIMMED	33341d52	mended: a panicking request was in no metric, and a 1xx was taken for the answer
 cmd/zhen-agentd/middleware_test.go	PENDING			
 cmd/zhen-agentd/models.go	SWEPT	CLEAN		
 cmd/zhen-agentd/modelswap_json_test.go	PENDING			
@@ -1074,10 +1074,10 @@ cmd/zhen-agentd/pools_test.go	PENDING
 cmd/zhen-agentd/principal_test.go	PENDING			
 cmd/zhen-agentd/ratelimit.go	SWEPT	CLEAN		
 cmd/zhen-agentd/ratelimit_peer_test.go	PENDING			
-cmd/zhen-agentd/ready_gauge.go	PENDING			
+cmd/zhen-agentd/ready_gauge.go	SWEPT	CLEAN		
 cmd/zhen-agentd/ready_gauge_test.go	PENDING			
 cmd/zhen-agentd/redteam_test.go	PENDING			
-cmd/zhen-agentd/revert_api.go	PENDING			
+cmd/zhen-agentd/revert_api.go	SWEPT	CLEAN		
 cmd/zhen-agentd/revert_api_test.go	PENDING			
 cmd/zhen-agentd/review_note.go	SWEPT	TRIMMED	936139d7	mended: terminal escapes in the note
 cmd/zhen-agentd/scheduler.go	SWEPT	TRIMMED	86ac44c1	mended: pause, remove and stop did not reach jobs already due; a huge interval wrapped round; an unsaved change read as not made
@@ -1088,7 +1088,7 @@ cmd/zhen-agentd/start_wait_test.go	PENDING
 cmd/zhen-agentd/sweep_test.go	PENDING			
 cmd/zhen-agentd/toolexec.go	SWEPT	FLAGGED		tools run on the request's context: a client that goes away cuts a live runbook off part-way. Proposal: detach runbook_execute
 cmd/zhen-agentd/toolexec_justification_test.go	PENDING			
-cmd/zhen-agentd/uifronts.go	PENDING			
+cmd/zhen-agentd/uifronts.go	SWEPT	CLEAN		
 cmd/zhen-agentd/uifronts_test.go	PENDING			
 cmd/zhen-agentd/usage_test.go	PENDING			
 cmd/zhen-agentd/whoami_test.go	PENDING			
@@ -1103,70 +1103,70 @@ cmd/zhen-agentd/worker_prune_test.go	PENDING
 cmd/zhen-agentd/worker_test.go	PENDING			
 cmd/zhen-app/caps_test.go	PENDING			
 cmd/zhen-app/chat_test.go	PENDING			
-cmd/zhen-app/config.go	PENDING			
+cmd/zhen-app/config.go	SWEPT	CLEAN		
 cmd/zhen-app/config_test.go	PENDING			
 cmd/zhen-app/fakewell_test.go	PENDING			
-cmd/zhen-app/internal/agentd/ask.go	PENDING			
+cmd/zhen-app/internal/agentd/ask.go	SWEPT	CLEAN		low: k, max_tokens and max_turns are fixed in code
 cmd/zhen-app/internal/agentd/ask_test.go	PENDING			
-cmd/zhen-app/internal/agentd/client.go	PENDING			
+cmd/zhen-app/internal/agentd/client.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/agentd/client_test.go	PENDING			
-cmd/zhen-app/internal/agentd/room.go	PENDING			
+cmd/zhen-app/internal/agentd/room.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/agentd/room_test.go	PENDING			
-cmd/zhen-app/internal/agentd/tools.go	PENDING			
+cmd/zhen-app/internal/agentd/tools.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/agentd/tools_test.go	PENDING			
 cmd/zhen-app/internal/chat/bench_test.go	PENDING			
-cmd/zhen-app/internal/chat/chat.go	PENDING			
+cmd/zhen-app/internal/chat/chat.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/chat/chat_test.go	PENDING			
-cmd/zhen-app/internal/chat/commands.go	PENDING			
+cmd/zhen-app/internal/chat/commands.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/chat/commands_status_test.go	PENDING			
 cmd/zhen-app/internal/chat/commands_test.go	PENDING			
 cmd/zhen-app/internal/chat/held_test.go	PENDING			
-cmd/zhen-app/internal/chat/history.go	PENDING			
-cmd/zhen-app/internal/chat/live.go	PENDING			
+cmd/zhen-app/internal/chat/history.go	SWEPT	CLEAN		
+cmd/zhen-app/internal/chat/live.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/chat/poison_test.go	PENDING			
-cmd/zhen-app/internal/chat/retrieve.go	PENDING			
+cmd/zhen-app/internal/chat/retrieve.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/chat/retrieve_test.go	PENDING			
-cmd/zhen-app/internal/chat/status.go	PENDING			
-cmd/zhen-app/internal/front/person.go	PENDING			
+cmd/zhen-app/internal/chat/status.go	SWEPT	CLEAN		
+cmd/zhen-app/internal/front/person.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/front/person_test.go	PENDING			
 cmd/zhen-app/internal/gate/caps_test.go	PENDING			
-cmd/zhen-app/internal/gate/csrf.go	PENDING			
+cmd/zhen-app/internal/gate/csrf.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/gate/csrf_test.go	PENDING			
-cmd/zhen-app/internal/gate/gate.go	PENDING			
+cmd/zhen-app/internal/gate/gate.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/gate/gate_test.go	PENDING			
-cmd/zhen-app/internal/gate/gatetest/person.go	PENDING			
+cmd/zhen-app/internal/gate/gatetest/person.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/gate/lanproof_test.go	PENDING			
-cmd/zhen-app/internal/gate/log.go	PENDING			
+cmd/zhen-app/internal/gate/log.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/gate/log_test.go	PENDING			
-cmd/zhen-app/internal/highlight/handler.go	PENDING			
+cmd/zhen-app/internal/highlight/handler.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/highlight/handler_test.go	PENDING			
 cmd/zhen-app/internal/highlight/highlight.css	PENDING			
-cmd/zhen-app/internal/highlight/highlight.go	PENDING			
+cmd/zhen-app/internal/highlight/highlight.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/highlight/highlight_test.go	PENDING			
-cmd/zhen-app/internal/highlight/languages.go	PENDING			
-cmd/zhen-app/internal/highlight/lines.go	PENDING			
-cmd/zhen-app/internal/highlight/scan.go	PENDING			
-cmd/zhen-app/internal/listen/listen.go	PENDING			
+cmd/zhen-app/internal/highlight/languages.go	SWEPT	CLEAN		
+cmd/zhen-app/internal/highlight/lines.go	SWEPT	CLEAN		
+cmd/zhen-app/internal/highlight/scan.go	SWEPT	CLEAN		
+cmd/zhen-app/internal/listen/listen.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/listen/listen_test.go	PENDING			
 cmd/zhen-app/internal/ops/bench_test.go	PENDING			
-cmd/zhen-app/internal/ops/confirm.go	PENDING			
+cmd/zhen-app/internal/ops/confirm.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/ops/confirm_test.go	PENDING			
-cmd/zhen-app/internal/ops/ops.go	PENDING			
+cmd/zhen-app/internal/ops/ops.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/ops/ops_test.go	PENDING			
-cmd/zhen-app/internal/ops/runbooks.go	PENDING			
+cmd/zhen-app/internal/ops/runbooks.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/ops/runbooks_test.go	PENDING			
-cmd/zhen-app/internal/ops/status.go	PENDING			
-cmd/zhen-app/internal/outbound/outbound.go	PENDING			
+cmd/zhen-app/internal/ops/status.go	SWEPT	CLEAN		low: a Well that does not answer leaves a goroutine until its check ends
+cmd/zhen-app/internal/outbound/outbound.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/outbound/outbound_test.go	PENDING			
-cmd/zhen-app/internal/runbooks/runbooks.go	PENDING			
+cmd/zhen-app/internal/runbooks/runbooks.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/runbooks/runbooks_test.go	PENDING			
-cmd/zhen-app/internal/slots/slots.go	PENDING			
+cmd/zhen-app/internal/slots/slots.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/slots/slots_test.go	PENDING			
 cmd/zhen-app/internal/source/race_off_test.go	PENDING			
 cmd/zhen-app/internal/source/race_on_test.go	PENDING			
-cmd/zhen-app/internal/source/render.go	PENDING			
+cmd/zhen-app/internal/source/render.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/source/render_test.go	PENDING			
-cmd/zhen-app/internal/source/source.go	PENDING			
+cmd/zhen-app/internal/source/source.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/source/source_test.go	PENDING			
 cmd/zhen-app/internal/web/pages/chat.html	PENDING			
 cmd/zhen-app/internal/web/pages/source-view.html	PENDING			
@@ -1174,28 +1174,28 @@ cmd/zhen-app/internal/web/static/chat.css	PENDING
 cmd/zhen-app/internal/web/static/chat.js	PENDING			
 cmd/zhen-app/internal/web/static/source-view.css	PENDING			
 cmd/zhen-app/internal/web/static/source-view.js	PENDING			
-cmd/zhen-app/internal/web/web.go	PENDING			
+cmd/zhen-app/internal/web/web.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/web/web_test.go	PENDING			
 cmd/zhen-app/internal/well/caps_test.go	PENDING			
-cmd/zhen-app/internal/well/chat.go	PENDING			
+cmd/zhen-app/internal/well/chat.go	SWEPT	CLEAN		
 cmd/zhen-app/internal/well/fake_test.go	PENDING			
-cmd/zhen-app/internal/well/http.go	PENDING			
+cmd/zhen-app/internal/well/http.go	SWEPT	FLAGGED		serves every person's conversations to every logged-in person (statements.go). low: the board's address is fixed at localhost
 cmd/zhen-app/internal/well/http_test.go	PENDING			
-cmd/zhen-app/internal/well/statements.go	PENDING			
+cmd/zhen-app/internal/well/statements.go	SWEPT	FLAGGED		every saved conversation is shown to every logged-in person, and anyone with write may forget any memory: the tables have no owner column
 cmd/zhen-app/internal/well/store_test.go	PENDING			
-cmd/zhen-app/internal/well/well.go	PENDING			
+cmd/zhen-app/internal/well/well.go	SWEPT	CLEAN		low: the question and the answer are two inserts without a transaction
 cmd/zhen-app/internal/well/well_wellint_test.go	PENDING			
 cmd/zhen-app/lanproof_test.go	PENDING			
-cmd/zhen-app/main.go	PENDING			
+cmd/zhen-app/main.go	SWEPT	CLEAN		
 cmd/zhen-app/main_test.go	PENDING			
 cmd/zhen-app/main_well_test.go	PENDING			
 cmd/zhen-app/nowell_test.go	PENDING			
 cmd/zhen-app/ops_test.go	PENDING			
 cmd/zhen-app/parity_test.go	PENDING			
-cmd/zhen-app/ready.go	PENDING			
+cmd/zhen-app/ready.go	SWEPT	CLEAN		
 cmd/zhen-app/ready_test.go	PENDING			
 cmd/zhen-app/secrets_test.go	PENDING			
-cmd/zhen-app/source.go	PENDING			
+cmd/zhen-app/source.go	SWEPT	CLEAN		
 cmd/zhen-app/source_test.go	PENDING			
 cmd/zhen-app/stop_test.go	PENDING			
 cmd/zhen-app/structure_test.go	PENDING			
@@ -1211,7 +1211,7 @@ cmd/zhen-claude/config.go	SWEPT	CLEAN
 cmd/zhen-claude/confirm_cmd.go	SWEPT	TRIMMED	bc4e5e8f	mended: 8-bit controls, direction overrides and a cut rune reached the terminal; a failed call's row could stay approved without a word
 cmd/zhen-claude/confirm_cmd_test.go	PENDING			
 cmd/zhen-claude/confirm_device.go	SWEPT	CLEAN		
-cmd/zhen-claude/confirm_revert.go	PENDING			
+cmd/zhen-claude/confirm_revert.go	SWEPT	CLEAN		
 cmd/zhen-claude/confirm_revert_test.go	PENDING			
 cmd/zhen-claude/confirm_well_integration_test.go	PENDING			
 cmd/zhen-claude/main.go	SWEPT	TRIMMED	bc4e5e8f	mended: a model's text could steer the terminal; input was cut at 1 MiB
@@ -1228,26 +1228,26 @@ cmd/zhen-claude/routed_test.go	PENDING
 cmd/zhen-claude/seal_cmd.go	SWEPT	CLEAN		
 cmd/zhen-claude/seal_cmd_test.go	PENDING			
 cmd/zhen-claude/terminal_test.go	PENDING			
-cmd/zhen-cli/agentd.go	PENDING			
-cmd/zhen-cli/apikey.go	PENDING			
+cmd/zhen-cli/agentd.go	SWEPT	TRIMMED	df2eae25	mended: a memory or a model name reached the terminal with its control characters. Open: the API key goes over plain http to any ZHEN_AGENTD_URL, and X-API-Key follows a redirect
+cmd/zhen-cli/apikey.go	SWEPT	CLEAN		
 cmd/zhen-cli/color_test.go	PENDING			
-cmd/zhen-cli/lineedit.go	PENDING			
-cmd/zhen-cli/lineedit_linux.go	PENDING			
+cmd/zhen-cli/lineedit.go	SWEPT	CLEAN		
+cmd/zhen-cli/lineedit_linux.go	SWEPT	CLEAN		
 cmd/zhen-cli/lineedit_other.go	PENDING			
 cmd/zhen-cli/lineedit_test.go	PENDING			
-cmd/zhen-cli/main.go	PENDING			
+cmd/zhen-cli/main.go	SWEPT	TRIMMED	df2eae25	mended: an answer, a topic or a refusal reached the terminal with its control characters; the model server's reply had no bound. low: an empty or truncated answer is not said
 cmd/zhen-cli/main_test.go	PENDING			
 cmd/zhen-cli/phase3_test.go	PENDING			
-cmd/zhen-cli/session.go	PENDING			
-cmd/zhen-codeindex/main.go	PENDING			
+cmd/zhen-cli/session.go	SWEPT	CLEAN		low: the signal handler reads the turns while the main loop may add one
+cmd/zhen-codeindex/main.go	SWEPT	CLEAN		
 cmd/zhen-codeindex/main_test.go	PENDING			
 cmd/zhen-codeindex/tomb_test.go	PENDING			
-cmd/zhen-eval/brains.go	PENDING			
+cmd/zhen-eval/brains.go	SWEPT	TRIMMED	86b133fb	mended: no bridge for the runbook prompt, so each runbook-draft task failed on Claude. low: its temporary project root is not removed
 cmd/zhen-eval/champion_runbooks_test.go	PENDING			
-cmd/zhen-eval/judge.go	PENDING			
-cmd/zhen-eval/main.go	PENDING			
+cmd/zhen-eval/judge.go	SWEPT	CLEAN		
+cmd/zhen-eval/main.go	SWEPT	TRIMMED	86b133fb	mended: -skip-done took a results file with a cut line for empty and paid for every task again
 cmd/zhen-eval/main_test.go	PENDING			
-cmd/zhen-eval/runbook.go	PENDING			
+cmd/zhen-eval/runbook.go	SWEPT	CLEAN		low: a runbook tool that leaves a child with its output is waited for
 cmd/zhen-eval/runbook_test.go	PENDING			
 cmd/zhen-flywheel/export.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/zhen-flywheel/export_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1266,10 +1266,10 @@ cmd/zhen-flywheel/store_mem_test.go	SWEPT	DELETED	ba3bdbab	removed outside the s
 cmd/zhen-flywheel/store_pg.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/zhen-flywheel/well_integration_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/zhen-mcp/enablement_runbook_test.go	PENDING			
-cmd/zhen-mcp/main.go	PENDING			
+cmd/zhen-mcp/main.go	SWEPT	CLEAN		
 cmd/zhen-mcp/main_test.go	PENDING			
-cmd/zhen-mcp/tools.go	PENDING			
-cmd/zhen-rag/main.go	PENDING			
+cmd/zhen-mcp/tools.go	SWEPT	CLEAN		low: the addresses service_health asks are fixed in code
+cmd/zhen-rag/main.go	SWEPT	TRIMMED	df2eae25	mended: the answer reached the terminal with its control characters; the model server's reply had no bound
 cmd/zhen-rag/main_test.go	PENDING			
 cmd/zhen-ui-front/login.go	SWEPT	CLEAN		
 cmd/zhen-ui-front/login_test.go	PENDING			
@@ -1854,7 +1854,7 @@ nixos/tests/observability.nix	PENDING
 nixos/tests/wireguard.nix	PENDING			
 pkg/afxdp/afxdp.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/afxdp/afxdp_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
-pkg/agent/agent.go	PENDING			
+pkg/agent/agent.go	SWEPT	CLEAN		
 pkg/agent/agent_test.go	PENDING			
 pkg/agent/prompt_golden_test.go	PENDING			
 pkg/alerting/alerting.go	SWEPT	DELETED	7354f0f0	S-REAL-STEEL Phase 1, E1 G10a
@@ -2123,7 +2123,7 @@ pkg/champion/branchsandbox_test.go	PENDING
 pkg/champion/chain.go	SWEPT	CLEAN		
 pkg/champion/champion.go	SWEPT	CLEAN		
 pkg/champion/champion_test.go	PENDING			
-pkg/champion/confirm.go	PENDING			
+pkg/champion/confirm.go	SWEPT	CLEAN		
 pkg/champion/confirm_test.go	PENDING			
 pkg/champion/confirmbind_test.go	PENDING			
 pkg/champion/confirmcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: a pending call with no deadline never expired
@@ -2133,25 +2133,25 @@ pkg/champion/dispatch.go	SWEPT	TRIMMED	1c0fcb3e	mended: a dry_run that is not a 
 pkg/champion/dispatch_test.go	PENDING			
 pkg/champion/humanhold_test.go	PENDING			
 pkg/champion/integration_test.go	PENDING			
-pkg/champion/memory.go	PENDING			
+pkg/champion/memory.go	SWEPT	TRIMMED	93c40a16	mended: source and model were cut inside a character; a NUL is refused by name
 pkg/champion/memory_test.go	PENDING			
-pkg/champion/modelstatus.go	PENDING			
-pkg/champion/modelswap.go	PENDING			
+pkg/champion/modelstatus.go	SWEPT	TRIMMED	93c40a16	mended: a child of the script that held its output held the call past its limit
+pkg/champion/modelswap.go	SWEPT	TRIMMED	93c40a16	mended: a swap its caller cut off was not rolled back, and no model served; a read error gave a hash. low: the budgets (4x the load time, 6 min) are fixed in code
 pkg/champion/modelswap_other.go	PENDING			
 pkg/champion/modelswap_rollback_test.go	PENDING			
 pkg/champion/modelswap_test.go	PENDING			
-pkg/champion/modelswap_unix.go	PENDING			
+pkg/champion/modelswap_unix.go	SWEPT	CLEAN		
 pkg/champion/patch_bind_test.go	PENDING			
-pkg/champion/pgstore/pgstore.go	PENDING			
+pkg/champion/pgstore/pgstore.go	SWEPT	CLEAN		low: UpdateAction of an id that is not there is no error
 pkg/champion/pgstore/pgstore_test.go	PENDING			
 pkg/champion/pgstore/pgstore_well_integration_test.go	PENDING			
 pkg/champion/pgstore/storable_wellint_test.go	PENDING			
 pkg/champion/protectedpath_test.go	PENDING			
 pkg/champion/revert_test.go	PENDING			
-pkg/champion/revertcall.go	PENDING			
-pkg/champion/runbookapproval.go	PENDING			
+pkg/champion/revertcall.go	SWEPT	CLEAN		
+pkg/champion/runbookapproval.go	SWEPT	CLEAN		
 pkg/champion/runbookapproval_test.go	PENDING			
-pkg/champion/runbookmanifest.go	PENDING			
+pkg/champion/runbookmanifest.go	SWEPT	CLEAN		
 pkg/champion/runbookmanifest_test.go	PENDING			
 pkg/champion/runbookonce_test.go	PENDING			
 pkg/champion/runbookseal.go	SWEPT	CLEAN		
@@ -2162,69 +2162,69 @@ pkg/champion/runcheck_test.go	PENDING
 pkg/champion/safeopen_linux.go	SWEPT	CLEAN		
 pkg/champion/safeopen_other.go	PENDING			
 pkg/champion/safeopen_test.go	PENDING			
-pkg/champion/schedule.go	PENDING			
+pkg/champion/schedule.go	SWEPT	CLEAN		
 pkg/champion/schedule_test.go	PENDING			
 pkg/champion/sweep_test.go	PENDING			
 pkg/champion/taint_test.go	PENDING			
-pkg/champion/teach.go	PENDING			
+pkg/champion/teach.go	SWEPT	CLEAN		
 pkg/champion/teach_test.go	PENDING			
 pkg/champion/toolcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: Rule 1 passed an argument spelled Path
 pkg/champion/toolcall_test.go	PENDING			
-pkg/champion/tools.go	PENDING			
+pkg/champion/tools.go	SWEPT	CLEAN		
 pkg/champion/tools_test.go	PENDING			
 pkg/champion/trust_fuzz_test.go	PENDING			
-pkg/champion/write.go	PENDING			
+pkg/champion/write.go	SWEPT	FLAGGED		a live runbook cut off by its caller or by the 10 min cap: only python3 is killed, the step it was running goes on. low: a card's snapshot that fails does not stop its update
 pkg/champion/write_atomic_test.go	PENDING			
 pkg/champion/write_test.go	PENDING			
 pkg/claudebridge/adv_describe_test.go	PENDING			
 pkg/claudebridge/audit.go	SWEPT	CLEAN		
-pkg/claudebridge/audit_sinks.go	PENDING			
+pkg/claudebridge/audit_sinks.go	SWEPT	CLEAN		
 pkg/claudebridge/audit_sinks_test.go	PENDING			
-pkg/claudebridge/autoroute.go	PENDING			
+pkg/claudebridge/autoroute.go	SWEPT	CLEAN		
 pkg/claudebridge/autoroute_test.go	PENDING			
-pkg/claudebridge/bridge.go	PENDING			
+pkg/claudebridge/bridge.go	SWEPT	TRIMMED	b2804d06	mended: a request sent and not answered was not charged; a failed confirmed call skipped the privacy filter; the audit did not say who decided. low: the SDK's 2 retries share one reservation
 pkg/claudebridge/bridge_test.go	PENDING			
-pkg/claudebridge/confirm.go	PENDING			
+pkg/claudebridge/confirm.go	SWEPT	TRIMMED	b2804d06	mended: a long argument was cut in what the approver saw. low: a write_file diff over 400 lines is not shown whole; a prompt that timed out swallows the next line typed
 pkg/claudebridge/confirm_exec_audit_test.go	PENDING			
-pkg/claudebridge/confirm_sql.go	PENDING			
+pkg/claudebridge/confirm_sql.go	SWEPT	CLEAN		
 pkg/claudebridge/confirm_test.go	PENDING			
 pkg/claudebridge/confirm_well_integration_test.go	PENDING			
-pkg/claudebridge/credentials.go	PENDING			
+pkg/claudebridge/credentials.go	SWEPT	CLEAN		
 pkg/claudebridge/fake_api_test.go	PENDING			
 pkg/claudebridge/familycap_test.go	PENDING			
-pkg/claudebridge/filter.go	PENDING			
+pkg/claudebridge/filter.go	SWEPT	CLEAN		
 pkg/claudebridge/gate.go	SWEPT	CLEAN		
-pkg/claudebridge/local.go	PENDING			
+pkg/claudebridge/local.go	SWEPT	CLEAN		low: a check that times out leaves its children running; a cancelled one reads as timed out
 pkg/claudebridge/local_test.go	PENDING			
-pkg/claudebridge/prices.go	PENDING			
-pkg/claudebridge/privacy/bite_off.go	PENDING			
+pkg/claudebridge/prices.go	SWEPT	TRIMMED	b2804d06	mended: a table without cache prices counted cached tokens as free
+pkg/claudebridge/privacy/bite_off.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/bite_on.go	PENDING			
 pkg/claudebridge/privacy/classify.go	SWEPT	TRIMMED	fcb740b2	mended: a file name read as a git pattern made an untracked file repository text. Open: uncommitted edits to a tracked file count as repository text
 pkg/claudebridge/privacy/filter.go	SWEPT	TRIMMED	fcb740b2	mended: an unknown privacy mode was treated as standard
 pkg/claudebridge/privacy/filter_test.go	PENDING			
-pkg/claudebridge/privacy/privacy.go	PENDING			
+pkg/claudebridge/privacy/privacy.go	SWEPT	TRIMMED	3e7b960a	mended: a secret named in JSON, in quotes or at the end of a longer name was left. Open: an IPv4-mapped IPv6 address keeps its last three octets; a MAC with dashes is kept
 pkg/claudebridge/privacy/privacy_test.go	PENDING			
 pkg/claudebridge/privacy/sweep_test.go	PENDING			
 pkg/claudebridge/privacy_bridge_test.go	PENDING			
-pkg/claudebridge/route.go	PENDING			
-pkg/claudebridge/router.go	PENDING			
+pkg/claudebridge/route.go	SWEPT	CLEAN		
+pkg/claudebridge/router.go	SWEPT	TRIMMED	b2804d06	mended: check output was cut before it was redacted, so half a secret passed. low: Run with a nil Config panics
 pkg/claudebridge/router_test.go	PENDING			
 pkg/claudebridge/routerseam_test.go	PENDING			
-pkg/claudebridge/spend.go	PENDING			
+pkg/claudebridge/spend.go	SWEPT	TRIMMED	b2804d06	mended: a clock set back forgot the spend of the later day
 pkg/claudebridge/spend_test.go	PENDING			
-pkg/claudebridge/tools.go	PENDING			
+pkg/claudebridge/tools.go	SWEPT	CLEAN		
 pkg/claudebridge/well_integration_test.go	PENDING			
 pkg/cmdline/cmdline.go	SWEPT	CLEAN		
 pkg/cmdline/cmdline_test.go	PENDING			
 pkg/cmdline/man.go	SWEPT	CLEAN		
 pkg/cmdline/man_test.go	PENDING			
 pkg/cmdline/policy_test.go	PENDING			
-pkg/codeindex/chunk.go	PENDING			
-pkg/codeindex/codeindex.go	PENDING			
+pkg/codeindex/chunk.go	SWEPT	CLEAN		
+pkg/codeindex/codeindex.go	SWEPT	CLEAN		low: Save takes no lock itself; the callers do
 pkg/codeindex/codeindex_test.go	PENDING			
-pkg/codeindex/corpus.go	PENDING			
+pkg/codeindex/corpus.go	SWEPT	CLEAN		
 pkg/codeindex/corpus_test.go	PENDING			
-pkg/codeindex/refresh.go	PENDING			
+pkg/codeindex/refresh.go	SWEPT	CLEAN		
 pkg/compliance/audit/audit.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/audit/audit_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/audit/trail.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
@@ -2563,7 +2563,7 @@ pkg/ebpf/ring_consume_linux.go	SWEPT	CLEAN
 pkg/ebpf/ring_consume_stub.go	SWEPT	CLEAN		
 pkg/ebpf/ringbuf_consume.go	SWEPT	CLEAN		
 pkg/ebpf/ringbuf_consume_test.go	PENDING			
-pkg/energy/energy.go	PENDING			
+pkg/energy/energy.go	SWEPT	CLEAN		
 pkg/energy/energy_test.go	PENDING			
 pkg/enkrateia/enkrateia.go	SWEPT	TRIMMED	0f32ce72	mended: an alert dropped on a full buffer was not reported
 pkg/enkrateia/enkrateia_test.go	PENDING			
@@ -2596,7 +2596,7 @@ pkg/expectations/seen_test.go	PENDING
 pkg/expectations/tree_test.go	PENDING			
 pkg/gjallarhorn/types.go	SWEPT	CLEAN		
 pkg/gjallarhorn/types_test.go	PENDING			
-pkg/gpulease/gpulease.go	PENDING			
+pkg/gpulease/gpulease.go	SWEPT	CLEAN		
 pkg/gpulease/gpulease_test.go	PENDING			
 pkg/grpcstop/grpcstop.go	PENDING			
 pkg/grpcstop/grpcstop_test.go	PENDING			
@@ -2763,7 +2763,7 @@ pkg/loadbalancer/pq_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/loadbalancer/session.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/loadbalancer/session_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/localllm/lease_test.go	PENDING			
-pkg/localllm/localllm.go	PENDING			
+pkg/localllm/localllm.go	SWEPT	CLEAN		
 pkg/localllm/localllm_test.go	PENDING			
 pkg/logagg/fields_test.go	PENDING			
 pkg/logagg/flush_test.go	PENDING			
@@ -2788,15 +2788,15 @@ pkg/logsources/logsources_test.go	PENDING
 pkg/lxd/client.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 pkg/lxd/lxd_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 pkg/lxd/real_client.go.dev	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
-pkg/markdown/block.go	PENDING			
-pkg/markdown/inline.go	PENDING			
-pkg/markdown/limits.go	PENDING			
+pkg/markdown/block.go	SWEPT	CLEAN		
+pkg/markdown/inline.go	SWEPT	CLEAN		
+pkg/markdown/limits.go	SWEPT	CLEAN		
 pkg/markdown/limits_test.go	PENDING			
 pkg/markdown/markdown_test.go	PENDING			
-pkg/markdown/node.go	PENDING			
+pkg/markdown/node.go	SWEPT	CLEAN		
 pkg/markdown/race_off_test.go	PENDING			
 pkg/markdown/race_on_test.go	PENDING			
-pkg/markdown/render.go	PENDING			
+pkg/markdown/render.go	SWEPT	CLEAN		
 pkg/mcpclient/client.go	SWEPT	CLEAN		low: with no Env the server gets the caller's whole environment, and zhen-claude gives none
 pkg/mcpclient/client_test.go	PENDING			
 pkg/mcpclient/fakeserver_test.go	PENDING			
@@ -2805,7 +2805,7 @@ pkg/mcpclient/protocol.go	SWEPT	CLEAN
 pkg/mcpclient/sanitize.go	SWEPT	CLEAN		
 pkg/mcpclient/sanitize_test.go	PENDING			
 pkg/mcpclient/tools.go	SWEPT	CLEAN		
-pkg/mcpserver/mcpserver.go	PENDING			
+pkg/mcpserver/mcpserver.go	SWEPT	CLEAN		
 pkg/mcpserver/mcpserver_test.go	PENDING			
 pkg/mesh/circuit.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
 pkg/mesh/config.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
@@ -3025,15 +3025,15 @@ pkg/protocol/sophiasync/sophiasync_test.go	PENDING
 pkg/protocol/tlv/tlv.go	PENDING			
 pkg/protocol/tlv/tlv_fuzz_test.go	PENDING			
 pkg/protocol/tlv/tlv_test.go	PENDING			
-pkg/repolink/repolink.go	PENDING			
+pkg/repolink/repolink.go	SWEPT	CLEAN		
 pkg/repolink/repolink_test.go	PENDING			
 pkg/retrieval/adv_poison_test.go	PENDING			
 pkg/retrieval/adv_test.go	PENDING			
-pkg/retrieval/code.go	PENDING			
+pkg/retrieval/code.go	SWEPT	CLEAN		
 pkg/retrieval/code_test.go	PENDING			
-pkg/retrieval/corpus.go	PENDING			
+pkg/retrieval/corpus.go	SWEPT	CLEAN		
 pkg/retrieval/corpus_test.go	PENDING			
-pkg/retrieval/federated.go	PENDING			
+pkg/retrieval/federated.go	SWEPT	CLEAN		
 pkg/retrieval/federated_test.go	PENDING			
 pkg/runtime/cgroups.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/runtime/cgroups_stub.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
@@ -3267,9 +3267,9 @@ pkg/validation/syscall_validator.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1,
 pkg/validation/syscall_validator_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/vmquery/vmquery.go	SWEPT	CLEAN		
 pkg/vmquery/vmquery_test.go	PENDING			
-pkg/vorclient/vorclient.go	PENDING			
+pkg/vorclient/vorclient.go	SWEPT	CLEAN		
 pkg/vorclient/vorclient_test.go	PENDING			
-pkg/vorquery/vorquery.go	PENDING			
+pkg/vorquery/vorquery.go	SWEPT	CLEAN		low: the lock is held over the topic listing (5 s), and waiters do not see their own context end
 pkg/vorquery/vorquery_test.go	PENDING			
 pkg/waf/detection/bot.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/detection/bot_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -3429,14 +3429,14 @@ pkg/zhencapture/capture.go	SWEPT	TRIMMED	25513afa	mended: a secret in a tool's i
 pkg/zhencapture/capture_test.go	PENDING			
 pkg/zhencapture/keyed_test.go	PENDING			
 pkg/zhencapture/redact.go	SWEPT	CLEAN		
-pkg/zhenmemory/zhenmemory.go	PENDING			
+pkg/zhenmemory/zhenmemory.go	SWEPT	CLEAN		
 pkg/zhenrag/doc.go	SWEPT	CLEAN		
 pkg/zhenrag/gen/main.go	SWEPT	CLEAN		
-pkg/zhenrag/oneline.go	PENDING			
+pkg/zhenrag/oneline.go	SWEPT	CLEAN		
 pkg/zhenrag/oneline_test.go	PENDING			
 pkg/zhenrag/prompt.go	SWEPT	CLEAN		
 pkg/zhenrag/python.go	SWEPT	CLEAN		
-pkg/zhenrag/strip.go	PENDING			
+pkg/zhenrag/strip.go	SWEPT	CLEAN		
 pkg/zhenrag/strip_test.go	PENDING			
 pkg/zhenrag/verbs.go	SWEPT	CLEAN		
 pkg/zhenrag/zhenrag_test.go	PENDING			
