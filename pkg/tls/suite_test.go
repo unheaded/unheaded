@@ -31,6 +31,7 @@ var stdSuitesTLS13NoAES []uint16
 
 func withGoSuiteOrder(t *testing.T) {
 	t.Helper()
+	pqtls.ObserveProcess() // once a process: not while the order is Go's
 	a, b := append([]uint16(nil), stdSuitesTLS13...), append([]uint16(nil), stdSuitesTLS13NoAES...)
 	copy(stdSuitesTLS13, []uint16{tls.TLS_AES_128_GCM_SHA256, tls.TLS_AES_256_GCM_SHA384, tls.TLS_CHACHA20_POLY1305_SHA256})
 	copy(stdSuitesTLS13NoAES, []uint16{tls.TLS_CHACHA20_POLY1305_SHA256, tls.TLS_AES_128_GCM_SHA256, tls.TLS_AES_256_GCM_SHA384})
