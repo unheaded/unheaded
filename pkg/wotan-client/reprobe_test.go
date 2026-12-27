@@ -4,34 +4,22 @@
 package wotanClient
 
 import (
-	"net"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	"unheaded/pkg/testport"
 )
 
-// refusedAddr returns a loopback address nothing listens on: bound, then
-// closed, so a connect is refused rather than left hanging.
-func refusedAddr(t *testing.T) string {
+// healthServerAt starts grpc.health.v1 (SERVING) on port, as Wotan does.
+func healthServerAt(t *testing.T, port *testport.Port) {
 	t.Helper()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	lis, err := port.Listen()
 	if err != nil {
-		t.Fatal(err)
-	}
-	addr := lis.Addr().String()
-	_ = lis.Close()
-	return addr
-}
-
-// healthServerAt starts grpc.health.v1 (SERVING) on addr, as Wotan does.
-func healthServerAt(t *testing.T, addr string) {
-	t.Helper()
-	lis, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatalf("listen %s: %v", addr, err)
+		t.Fatalf("listen %s: %v", port.Addr, err)
 	}
 	gs := grpc.NewServer()
 	healthpb.RegisterHealthServer(gs, health.NewServer())
@@ -61,8 +49,8 @@ func reprobeWait(t *testing.T, within time.Duration, cond func() bool) bool {
 // polling and promotes itself back to gRPC once Wotan is SERVING, without
 // any caller re-probing (client.go used to ask callers to, and none did).
 func TestReprobe_PromotesToGRPC(t *testing.T) {
-	addr := refusedAddr(t)
-	c, err := newClientWithGRPC("127.0.0.1:1", addr, 20*time.Millisecond)
+	port := testport.Hold(t)
+	c, err := newClientWithGRPC("127.0.0.1:1", port.Addr, 20*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +62,7 @@ func TestReprobe_PromotesToGRPC(t *testing.T) {
 		t.Fatal("no re-probe running after a failed startup probe")
 	}
 
-	healthServerAt(t, addr)
+	healthServerAt(t, port)
 
 	if !reprobeWait(t, 2*time.Second, func() bool { return c.Transport() == TransportGRPC }) {
 		t.Fatalf("transport still %v 2 s after Wotan came up", c.Transport())
@@ -121,7 +109,7 @@ func TestReprobe_RuntimeDegradeRecovers(t *testing.T) {
 // Close stops the loop and returns promptly; a closed client never starts
 // another one.
 func TestReprobe_StopsOnClose(t *testing.T) {
-	c, err := newClientWithGRPC("127.0.0.1:1", refusedAddr(t), 20*time.Millisecond)
+	c, err := newClientWithGRPC("127.0.0.1:1", testport.Unheard(t), 20*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +144,7 @@ func TestReprobe_StopsOnClose(t *testing.T) {
 
 // The production default is 30 s.
 func TestReprobe_DefaultInterval(t *testing.T) {
-	c, err := NewClientWithGRPC("127.0.0.1:1", refusedAddr(t))
+	c, err := NewClientWithGRPC("127.0.0.1:1", testport.Unheard(t))
 	if err != nil {
 		t.Fatal(err)
 	}

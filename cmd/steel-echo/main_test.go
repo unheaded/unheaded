@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"unheaded/pkg/testport"
 )
 
 func envMap(m map[string]string) func(string) string {
@@ -372,7 +374,8 @@ func TestDiscover_FailedRefreshKeepsLastTargets(t *testing.T) {
 	fc := &fakeCuirass{state: map[string]any{
 		"steel-echo-v1-0": inst("10.10.10.21", "steel-echo", "running", "healthy", true),
 	}}
-	srv := httptest.NewServer(fc)
+	srv := testport.Server(t, fc)
+	srv.Start()
 	d := newDiscoverer(srv.URL, "steel-echo", 8080, srv.Client())
 	if err := d.refresh(context.Background()); err != nil {
 		t.Fatal(err)
@@ -465,9 +468,7 @@ func TestLoad_AgainstSteelEcho(t *testing.T) {
 }
 
 func TestLoad_ConnectionErrorsCounted(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	url := srv.URL + "/"
-	srv.Close()
+	url := "http://" + testport.Unheard(t) + "/"
 	cfg := loadConfig{target: url, rps: 20, duration: 500 * time.Millisecond, timeout: 200 * time.Millisecond}
 	sum, err := runLoad(context.Background(), cfg, io.Discard, http.DefaultClient)
 	if err != nil {
@@ -561,9 +562,7 @@ func TestDiscover_ProbeNeedsA2xx(t *testing.T) {
 	defer ok.Close()
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
 	defer bad.Close()
-	gone := httptest.NewServer(http.NotFoundHandler())
-	goneURL := gone.URL + "/"
-	gone.Close()
+	goneURL := "http://" + testport.Unheard(t) + "/"
 	d := newDiscoverer("http://127.0.0.1:1", "steel-echo", 8080, http.DefaultClient)
 	ctx := context.Background()
 	if !d.probe(ctx, ok.URL+"/") {

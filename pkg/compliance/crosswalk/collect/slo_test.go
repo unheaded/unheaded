@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"unheaded/pkg/compliance/crosswalk"
+	"unheaded/pkg/testport"
 )
 
 // fakeVictoria answers /api/v1/query for slo:error_budget_remaining{slo="<name>"}
@@ -158,10 +159,7 @@ func TestSLOCollectErrors(t *testing.T) {
 		})
 	}
 	// Unreachable: an error, so the caller says the evidence is unavailable.
-	srv := httptest.NewServer(http.NotFoundHandler())
-	url := srv.URL
-	srv.Close()
-	if _, err := (&SLO{BaseURL: url}).Collect(ctx, sloSources("wotan")); err == nil {
+	if _, err := (&SLO{BaseURL: "http://" + testport.Unheard(t)}).Collect(ctx, sloSources("wotan")); err == nil {
 		t.Fatal("unreachable Victoria: want an error")
 	}
 }

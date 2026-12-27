@@ -1,27 +1,10 @@
-{ buildGoModule }:
+{ lib, buildGo127Module }:
 
-buildGoModule rec {
+import ./go-service.nix { inherit lib buildGo127Module; } {
   pname = "cuirass";
   version = "0.1.0";
-
-  # cmd/cuirass has never existed. Cuirass is the armour-name for the control
-  # plane, and the binary that implements it is unheaded-daemon — the same one
-  # the Dockerfile's `cuirass` stage installs.
-  src = ../../cmd/unheaded-daemon;
-
-  vendorHash = null;
-
-  subPackages = [ "." ];
-
-  ldflags = [ "-s" "-w" "-X main.version=${version}" ];
-
-  # buildGoModule names the binary after the package directory, so this
-  # builds bin/unheaded-daemon; the container unit execs bin/cuirass.
-  postInstall = ''
-    mv $out/bin/unheaded-daemon $out/bin/cuirass
-  '';
-
-  meta = {
-    description = "Control plane for Unheaded container orchestration";
-  };
+  # Cuirass is the armour-name of the control plane; the program is
+  # unheaded-daemon, the one the Dockerfile's `cuirass` stage installs.
+  command = "cmd/unheaded-daemon";
+  description = "Control plane for Unheaded container orchestration";
 }

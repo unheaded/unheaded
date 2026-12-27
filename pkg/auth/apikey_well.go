@@ -181,7 +181,7 @@ func (w *wellAPIKeys) all(ctx context.Context) ([]APIKeyRecord, error) {
 
 func (w *wellAPIKeys) revoke(ctx context.Context, id string, at time.Time) (APIKeyRecord, error) {
 	recs, err := w.query(ctx,
-		`UPDATE api_keys SET revoked_at = coalesce(revoked_at, $2) WHERE id = $1::uuid RETURNING `+apiKeyColumns, id, at)
+		`UPDATE api_keys SET revoked_at = coalesce(revoked_at, greatest($2, created_at)) WHERE id = $1::uuid RETURNING `+apiKeyColumns, id, at)
 	if err != nil {
 		return APIKeyRecord{}, fmt.Errorf("auth: API key store revoke: %w", err)
 	}

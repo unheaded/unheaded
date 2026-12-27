@@ -1310,7 +1310,7 @@ cmd/zhen-ui-front/probes_test.go	PENDING
 cmd/zhen-ui-front/proof.go	SWEPT	CLEAN		low: a whoami answer cut in its body reads as "not the person"; confirmed() holds its lock during the ask, up to 5 s
 cmd/zhen-ui-front/units_test.go	PENDING			
 config/clickhouse/dashboard-logs-user.sh	SWEPT	CLEAN		
-config/clickhouse/schema/001-logs.sql	PENDING			
+config/clickhouse/schema/001-logs.sql	SWEPT	CLEAN		
 crates/doom-runner/src/bridge.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/doom-runner/src/loader.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/doom-runner/src/main.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1418,9 +1418,9 @@ crates/zhenai-forge/src/tokenizer.rs	SWEPT	DELETED	ba3bdbab	removed outside the 
 crates/zhenai-forge/src/train.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 crates/zhend/benches/fragment_ops.rs	PENDING			
 crates/zhend/build.rs	PENDING			
-crates/zhend/flake.nix	PENDING			
-crates/zhend/nix/default.nix	PENDING			
-crates/zhend/nix/module.nix	PENDING			
+crates/zhend/flake.nix	SWEPT	FLAGGED		nothing builds it: zhend is not run (ADR-021's note); no flake.lock
+crates/zhend/nix/default.nix	SWEPT	CLEAN		
+crates/zhend/nix/module.nix	SWEPT	TRIMMED	684b654c5	mended: a watchdog zhend never feeds, a data directory nothing made, the gossip port fixed in the firewall
 crates/zhend/proto/zhen.proto	SWEPT	FLAGGED		the daemon answers total_bytes and every gossip figure as 0, and nothing says they are not measured. Proposal: say so in the comments
 crates/zhend/src/api/grpc.rs	PENDING			
 crates/zhend/src/api/mod.rs	PENDING			
@@ -1496,86 +1496,87 @@ dashboard/panels/ai-inference.html	SWEPT	FLAGGED		served by nothing. no page inc
 dashboard/panels/infrastructure.html	SWEPT	FLAGGED		served by nothing. no page includes it; says operational when nothing said so. Proposal: remove
 dashboard/panels/services.html	SWEPT	FLAGGED		served by nothing. no page includes it; dependency names unescaped. Proposal: remove
 dashboard/upc-console.html	SWEPT	TRIMMED	2320bc67	mended: a socket let go took the next one with it. Open: xterm from cdn.jsdelivr.net, no content policy; 0xDE is read as instance 0. Proposal: vendor xterm
-db/converge/2026-10-15-live-unheaded-app.sql	PENDING			
+db/converge/2026-10-15-live-unheaded-app.sql	SWEPT	CLEAN		
 db/init.sh	SWEPT	CLEAN		
-db/migrations/001_initial_schema.sql	PENDING			
-db/migrations/002_create_databases.sql	PENDING			
-db/migrations/003_app_schema.sql	PENDING			
-db/migrations/004_ops_schema.sql	PENDING			
-db/migrations/005_config_schema.sql	PENDING			
-db/migrations/006_seed_data.sql	PENDING			
-db/migrations/007_grants.sql	PENDING			
-db/migrations/008_zhen_memories.sql	PENDING			
-db/migrations/009_zhen_actions.sql	PENDING			
-db/migrations/010_zhen_conversations.sql	PENDING			
-db/migrations/011_zhen_actions_relax_constraints.sql	PENDING			
-db/migrations/012_huginn_reader.sql	PENDING			
-db/migrations/013_compliance_config.sql	PENDING			
-db/migrations/014_compliance_ops.sql	PENDING			
-db/migrations/015_ops_history_append_only.sql	PENDING			
-db/migrations/016_config_history_append_only.sql	PENDING			
-db/migrations/017_app_drop_duplicate_indexes.sql	PENDING			
-db/migrations/018_config_bindings_profile_index.sql	PENDING			
-db/migrations/019_config_history_all_changes.sql	PENDING			
-db/migrations/020_app_adopt_startup_ddl.sql	PENDING			
-db/migrations/021_app_drop_zhen_actions_duplicate_indexes.sql	PENDING			
-db/migrations/022_ops_audit_events_one_taxonomy.sql	PENDING			
-db/migrations/023_well_backup_role.sql	PENDING			
-db/migrations/024_ops_drop_health_hourly.sql	PENDING			
-db/migrations/025_well_owner_roles.sql	PENDING			
-db/migrations/026_owner_takes_objects.sql	PENDING			
-db/migrations/027_stats_and_backup_settings.sql	PENDING			
-db/migrations/028_config_change_reason_required.sql	PENDING			
-db/migrations/029_template1_no_public_connect.sql	PENDING			
-db/migrations/030_ops_llm_requests.sql	PENDING			
-db/migrations/031_app_zhen_pending_confirmations.sql	PENDING			
-db/migrations/032_app_zhen_agent_runs.sql	PENDING			
-db/migrations/033_app_zhen_captures.sql	PENDING			
-db/migrations/034_app_kanban_genesis.sql	PENDING			
-db/migrations/035_app_auth_role.sql	PENDING			
-db/migrations/036_app_api_keys.sql	PENDING			
-db/migrations/037_app_zhen_agent_runs_scheduled.sql	PENDING			
-db/migrations/038_app_ledger_read.sql	PENDING			
-db/migrations/039_ops_deploy_chaos.sql	PENDING			
-db/migrations/040_ops_slo_definitions.sql	PENDING			
-db/migrations/041_app_kanban_reads_agent_runs.sql	PENDING			
-db/migrations/042_retention_runner.sql	PENDING			
-db/migrations/043_ops_retention.sql	PENDING			
-db/migrations/044_ops_llm_requests_energy.sql	PENDING			
-db/migrations/045_app_zhen_conversations_client.sql	PENDING			
-db/migrations/046_app_zhen_confirm_teach_write.sql	PENDING			
-db/migrations/047_app_zhen_actions_gate_status.sql	PENDING			
-db/migrations/048_ops_log_events.sql	PENDING			
-db/migrations/049_app_kanban_zhen_optin.sql	PENDING			
-db/migrations/050_app_timeline_milestones.sql	PENDING			
-db/migrations/051_zhen_database.sql	PENDING			
-db/migrations/052_zhen_schema.sql	PENDING			
-db/migrations/053_app_drop_zhen.sql	PENDING			
-db/migrations/054_app_ledger_read_timeguru.sql	PENDING			
-db/migrations/055_bff_session_roles.sql	PENDING			
-db/migrations/056_app_bff_sessions.sql	PENDING			
-db/migrations/057_zhen_confirm_blank.sql	PENDING			
-db/migrations/058_ops_retention_blanked.sql	PENDING			
-db/migrations/060_zhen_confirm_expire.sql	PENDING			
-db/migrations/061_ops_health_transitions_partitions.sql	PENDING			
-db/migrations/062_zhen_confirm_signed.sql	PENDING			
-db/migrations/063_ops_health_transitions_archive.sql	PENDING			
-db/migrations/064_zhen_exec_role.sql	PENDING			
-db/migrations/065_tyrin_roles.sql	PENDING			
-db/migrations/066_config_tyrin.sql	PENDING			
-db/migrations/067_zhen_confirm_revert.sql	PENDING			
-db/migrations/068_identity_roles.sql	PENDING			
-db/migrations/069_config_identity.sql	PENDING			
-db/migrations/070_app_identity_revoke.sql	PENDING			
-db/migrations/071_zhen_approval_sig_mldsa87.sql	PENDING			
-db/migrations/072_api_keys_sha384.sql	PENDING			
-db/migrations/073_config_identity_issuer.sql	PENDING			
-db/migrations/074_ops_llm_energy_daily.sql	PENDING			
-db/migrations/075_config_tyrin_verdict_audit.sql	PENDING			
-db/migrations/076_app_bff_front_roles.sql	PENDING			
-db/migrations/077_ops_expectation_findings.sql	PENDING			
-db/migrations/078_ops_audit_chain_v2.sql	PENDING			
-db/migrations/LEDGER.sql	PENDING			
+db/migrations/001_initial_schema.sql	SWEPT	CLEAN		
+db/migrations/002_create_databases.sql	SWEPT	CLEAN		
+db/migrations/003_app_schema.sql	SWEPT	FLAGGED		grants nothing uses: app_kanban DELETE and app_timeguru SELECT on kanban_tasks. SQL in the report
+db/migrations/004_ops_schema.sql	SWEPT	CLEAN		
+db/migrations/005_config_schema.sql	SWEPT	FLAGGED		config_admin can write the config history by hand; no code reads kingdom_config or service_registry
+db/migrations/006_seed_data.sql	SWEPT	FLAGGED		seeds retired services as enabled, the author's hosts and auth_default noop into every new Well
+db/migrations/007_grants.sql	SWEPT	FLAGGED		app roles may read unheaded_config, and nothing of theirs does
+db/migrations/008_zhen_memories.sql	SWEPT	CLEAN		
+db/migrations/009_zhen_actions.sql	SWEPT	CLEAN		
+db/migrations/010_zhen_conversations.sql	SWEPT	CLEAN		
+db/migrations/011_zhen_actions_relax_constraints.sql	SWEPT	CLEAN		
+db/migrations/012_huginn_reader.sql	SWEPT	CLEAN		
+db/migrations/013_compliance_config.sql	SWEPT	FLAGGED		config_admin can write the binding history by hand. SQL in the report
+db/migrations/014_compliance_ops.sql	SWEPT	FLAGGED		ops_writer can write the findings history by hand; compliance_evidence has no retention class
+db/migrations/015_ops_history_append_only.sql	SWEPT	CLEAN		
+db/migrations/016_config_history_append_only.sql	SWEPT	CLEAN		
+db/migrations/017_app_drop_duplicate_indexes.sql	SWEPT	CLEAN		
+db/migrations/018_config_bindings_profile_index.sql	SWEPT	CLEAN		
+db/migrations/019_config_history_all_changes.sql	SWEPT	CLEAN		
+db/migrations/020_app_adopt_startup_ddl.sql	SWEPT	CLEAN		
+db/migrations/021_app_drop_zhen_actions_duplicate_indexes.sql	SWEPT	CLEAN		
+db/migrations/022_ops_audit_events_one_taxonomy.sql	SWEPT	CLEAN		
+db/migrations/023_well_backup_role.sql	SWEPT	CLEAN		
+db/migrations/024_ops_drop_health_hourly.sql	SWEPT	CLEAN		
+db/migrations/025_well_owner_roles.sql	SWEPT	CLEAN		
+db/migrations/026_owner_takes_objects.sql	SWEPT	CLEAN		
+db/migrations/027_stats_and_backup_settings.sql	SWEPT	CLEAN		
+db/migrations/028_config_change_reason_required.sql	SWEPT	FLAGGED		the history trigger runs as the caller, so the caller needs INSERT on the history. SQL in the report
+db/migrations/029_template1_no_public_connect.sql	SWEPT	CLEAN		
+db/migrations/030_ops_llm_requests.sql	SWEPT	CLEAN		
+db/migrations/031_app_zhen_pending_confirmations.sql	SWEPT	CLEAN		
+db/migrations/032_app_zhen_agent_runs.sql	SWEPT	CLEAN		
+db/migrations/033_app_zhen_captures.sql	SWEPT	CLEAN		
+db/migrations/034_app_kanban_genesis.sql	SWEPT	CLEAN		
+db/migrations/035_app_auth_role.sql	SWEPT	CLEAN		
+db/migrations/036_app_api_keys.sql	SWEPT	FLAGGED		a key cannot be revoked from a host whose clock is behind its creation; mend is in pkg/auth
+db/migrations/037_app_zhen_agent_runs_scheduled.sql	SWEPT	CLEAN		
+db/migrations/038_app_ledger_read.sql	SWEPT	CLEAN		
+db/migrations/039_ops_deploy_chaos.sql	SWEPT	CLEAN		
+db/migrations/040_ops_slo_definitions.sql	SWEPT	CLEAN		
+db/migrations/041_app_kanban_reads_agent_runs.sql	SWEPT	CLEAN		
+db/migrations/042_retention_runner.sql	SWEPT	FLAGGED		retention_runner can delete a card or a conversation of any age; nothing in the Well holds it to the policy
+db/migrations/043_ops_retention.sql	SWEPT	CLEAN		
+db/migrations/044_ops_llm_requests_energy.sql	SWEPT	CLEAN		
+db/migrations/045_app_zhen_conversations_client.sql	SWEPT	CLEAN		
+db/migrations/046_app_zhen_confirm_teach_write.sql	SWEPT	CLEAN		
+db/migrations/047_app_zhen_actions_gate_status.sql	SWEPT	CLEAN		
+db/migrations/048_ops_log_events.sql	SWEPT	CLEAN		
+db/migrations/049_app_kanban_zhen_optin.sql	SWEPT	CLEAN		
+db/migrations/050_app_timeline_milestones.sql	SWEPT	CLEAN		
+db/migrations/051_zhen_database.sql	SWEPT	CLEAN		
+db/migrations/052_zhen_schema.sql	SWEPT	FLAGGED		app_zhen can rewrite finished rows of zhen_actions; indexes that repeat others. SQL in the report
+db/migrations/053_app_drop_zhen.sql	SWEPT	CLEAN		
+db/migrations/054_app_ledger_read_timeguru.sql	SWEPT	CLEAN		
+db/migrations/055_bff_session_roles.sql	SWEPT	CLEAN		
+db/migrations/056_app_bff_sessions.sql	SWEPT	CLEAN		
+db/migrations/057_zhen_confirm_blank.sql	SWEPT	CLEAN		
+db/migrations/058_ops_retention_blanked.sql	SWEPT	CLEAN		
+db/migrations/060_zhen_confirm_expire.sql	SWEPT	CLEAN		
+db/migrations/061_ops_health_transitions_partitions.sql	SWEPT	CLEAN		
+db/migrations/062_zhen_confirm_signed.sql	SWEPT	CLEAN		
+db/migrations/063_ops_health_transitions_archive.sql	SWEPT	CLEAN		
+db/migrations/064_zhen_exec_role.sql	SWEPT	CLEAN		
+db/migrations/065_tyrin_roles.sql	SWEPT	CLEAN		
+db/migrations/066_config_tyrin.sql	SWEPT	CLEAN		
+db/migrations/067_zhen_confirm_revert.sql	SWEPT	CLEAN		
+db/migrations/068_identity_roles.sql	SWEPT	CLEAN		
+db/migrations/069_config_identity.sql	SWEPT	CLEAN		
+db/migrations/070_app_identity_revoke.sql	SWEPT	TRIMMED	92ac57602	mended by 079 (not applied yet): a login front's clock ahead of the Well's kept a disabled person's sessions open
+db/migrations/071_zhen_approval_sig_mldsa87.sql	SWEPT	CLEAN		
+db/migrations/072_api_keys_sha384.sql	SWEPT	CLEAN		
+db/migrations/073_config_identity_issuer.sql	SWEPT	FLAGGED		says an issuer never changes once set; only the program holds that. SQL in the report
+db/migrations/074_ops_llm_energy_daily.sql	SWEPT	CLEAN		
+db/migrations/075_config_tyrin_verdict_audit.sql	SWEPT	CLEAN		
+db/migrations/076_app_bff_front_roles.sql	SWEPT	CLEAN		
+db/migrations/077_ops_expectation_findings.sql	SWEPT	CLEAN		
+db/migrations/078_ops_audit_chain_v2.sql	SWEPT	CLEAN		
+db/migrations/079_app_identity_revoke_clock.sql	SWEPT	CLEAN		
+db/migrations/LEDGER.sql	SWEPT	CLEAN		
 debian/rules	PENDING			
 demos/doom/index.html	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 demos/mbc/boot_demo/build.go	PENDING			
@@ -1746,7 +1747,7 @@ eval/two-brains/live/docs-usage/usage.sh	SWEPT	CLEAN		eval fixture, not changed:
 eval/two-brains/live/go-nil-map/check.sh	SWEPT	CLEAN		eval fixture, not changed: fails as shipped on purpose, a live task with no stored solution
 eval/two-brains/live/go-nil-map/lib.go	PENDING			
 eval/two-brains/live/go-nil-map/lib_test.go	PENDING			
-flake.nix	PENDING			
+flake.nix	SWEPT	TRIMMED	684b654c5	mended: Go 1.24, and packages nixpkgs has not got. Open: no flake.lock; the flake check and the build app cannot work
 internal/bpf/bpf.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 internal/bpf/bpf_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 internal/bpfmap/abi_layout_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -1785,43 +1786,44 @@ lxd/telemetry/setup-telemetry.sh	SWEPT	DELETED	a36a8190	removed outside the swee
 lxd/vllm-rocm/setup-vllm.sh	SWEPT	DELETED	485f1b9a	removed outside the sweep
 nix/containers/architect-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/containers/architect.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nix/containers/base.nix	PENDING			
+nix/containers/base.nix	SWEPT	FLAGGED		outbound DROP is commented out; allowedSources is void, as the firewall opens the port to all first
 nix/containers/captain-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/containers/captain.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nix/containers/cuirass.nix	PENDING			
-nix/containers/dashboard-app.nix	PENDING			
-nix/containers/developer-service.nix	PENDING			
-nix/containers/gateway.nix	PENDING			
-nix/containers/kanban-app.nix	PENDING			
+nix/containers/cuirass.nix	SWEPT	FLAGGED		does not evaluate; the program reads none of its ports and serves 17000, not 19006
+nix/containers/dashboard-app.nix	SWEPT	FLAGGED		does not evaluate; the program reads none of its DASHBOARD_ variables, no login is set up
+nix/containers/developer-service.nix	SWEPT	FLAGGED		nothing imports it; services/developer is gone. Proposal: delete
+nix/containers/gateway.nix	SWEPT	FLAGGED		does not evaluate (sslCiphers is no option); /control/ and /metrics are public without a login
+nix/containers/kanban-app.nix	SWEPT	FLAGGED		does not evaluate; the program reads none of its KANBAN_ variables, no login is set up
 nix/containers/micromanager-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/containers/micromanager.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/containers/monad-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nix/containers/sophia-eye.nix	PENDING			
+nix/containers/sophia-eye.nix	SWEPT	FLAGGED		nothing imports it, does not evaluate; opens Qdrant without a login to all. Proposal: delete
 nix/containers/sophia-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nix/containers/timeguru-service.nix	PENDING			
-nix/containers/timeguru.nix	PENDING			
-nix/containers/wotan-service.nix	PENDING			
-nix/containers/wotan.nix	PENDING			
-nix/east-flake.nix	PENDING			
-nix/flake.nix	PENDING			
-nix/modules/common.nix	PENDING			
-nix/modules/hardening.nix	PENDING			
-nix/modules/health-monitor.nix	PENDING			
-nix/modules/networking.nix	PENDING			
-nix/modules/tls.nix	PENDING			
-nix/modules/wireguard.nix	PENDING			
+nix/containers/timeguru-service.nix	SWEPT	FLAGGED		does not evaluate; the program reads none of its TIMEGURU_ variables, no login is set up
+nix/containers/timeguru.nix	SWEPT	FLAGGED		nothing imports it; no User=, so root. timeguru-service.nix is the used one. Proposal: delete
+nix/containers/wotan-service.nix	SWEPT	FLAGGED		a second Wotan with its own state, described as an alias. Proposal: delete
+nix/containers/wotan.nix	SWEPT	FLAGGED		does not evaluate; the program reads none of its WOTAN_ variables, no login is set up
+nix/east-flake.nix	SWEPT	FLAGGED		a module, not a flake; imports nothing it sets, does not evaluate; east runs Ubuntu. Proposal: delete
+nix/flake.nix	SWEPT	TRIMMED	684b654c5	mended: Go 1.21, and packages nixpkgs has not got. Open: its lock is from March, no container evaluates
+nix/modules/common.nix	SWEPT	FLAGGED		stops every evaluation (firewallFilter without openFirewall)
+nix/modules/hardening.nix	SWEPT	FLAGGED		every service runs as the one user; the port list opens to all before the 10.10.10.0/24 rule
+nix/modules/health-monitor.nix	SWEPT	CLEAN		
+nix/modules/networking.nix	SWEPT	FLAGGED		allowedSources is void, as the firewall opens the port to all first; stops every evaluation
+nix/modules/tls.nix	SWEPT	TRIMMED	5087ed7e3	mended: keys made readable by others, fixed names in /tmp. Open: the service cannot read its key (0600 root)
+nix/modules/wireguard.nix	SWEPT	FLAGGED		nothing imports it; its tunnel addresses are the live ones, its routed prefixes are not; the hosts import nixos/modules/wireguard.nix
 nix/packages/architect.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/packages/captain.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nix/packages/cuirass.nix	PENDING			
-nix/packages/dashboard-app.nix	PENDING			
-nix/packages/developer.nix	PENDING			
-nix/packages/kanban-app.nix	PENDING			
+nix/packages/cuirass.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod. Needs a nixpkgs with Go 1.27
+nix/packages/dashboard-app.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod, the binary another name than the unit runs. Needs a nixpkgs with Go 1.27
+nix/packages/developer.nix	SWEPT	FLAGGED		nothing imports it; services/developer is gone. Proposal: delete
+nix/packages/go-service.nix	SWEPT	CLEAN		
+nix/packages/kanban-app.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod. Needs a nixpkgs with Go 1.27
 nix/packages/micromanager.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nix/packages/timeguru.nix	PENDING			
-nix/packages/wotan.nix	PENDING			
-nix/tests/container-tests.nix	PENDING			
+nix/packages/timeguru.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod and was the older main.go. Needs a nixpkgs with Go 1.27
+nix/packages/wotan.nix	SWEPT	TRIMMED	684b654c5	mended: its source was a path that does not exist; licence said MIT. Needs a nixpkgs with Go 1.27
+nix/tests/container-tests.nix	SWEPT	TRIMMED	684b654c5	mended: Go 1.21. Open: needs LXD, which left nixpkgs
 nix/tests/container_test.go	PENDING			
-nix/yggdrasil/anchor.nix	PENDING			
+nix/yggdrasil/anchor.nix	SWEPT	FLAGGED		Debian 12 is in long-term support only since June 2026; the anchor is a Round Table decision
 nix/yggdrasil/bin/yggdrasil-doctor-upc	PENDING			
 nix/yggdrasil/provisioners/01-ssh-and-sudo.sh	SWEPT	TRIMMED	7bbe00eb	mended: no key or a page that is no key fails the build; sshd -t before the restart
 nix/yggdrasil/provisioners/02-apply-overlay.sh	SWEPT	TRIMMED	7bbe00eb	mended: a missing or empty series fails the build; added lines count against the budget
@@ -1835,54 +1837,54 @@ nix/yggdrasil/scripts/yggdrasil-verify-anchor.sh	SWEPT	TRIMMED	7bbe00eb	mended: 
 nix/yggdrasil/scripts/yggdrasil-verify-overlay.sh	SWEPT	TRIMMED	7bbe00eb	mended: series and the patches beside it must agree
 nix/yggdrasil/tests/smoke-boot.sh	SWEPT	TRIMMED	01c72bc3	mended: a failed doctor or check passed; fixed names in /tmp; ssh port on every address; wrong health path
 nix/yggdrasil/tests/test-manifest-differential.sh	SWEPT	CLEAN		
-nixos/flake.nix	PENDING			
-nixos/hosts/host-a/configuration.nix	PENDING			
-nixos/hosts/host-a/hardware-configuration.nix	PENDING			
-nixos/hosts/host-b/configuration.nix	PENDING			
-nixos/hosts/host-b/hardware-configuration.nix	PENDING			
-nixos/modules/bird.nix	PENDING			
+nixos/flake.nix	SWEPT	FLAGGED		neither host evaluates, and its checks call the tests with the wrong arguments
+nixos/hosts/host-a/configuration.nix	SWEPT	FLAGGED		does not evaluate; opens Prometheus, VictoriaMetrics and Loki to all; the services' user is a login user in wheel
+nixos/hosts/host-a/hardware-configuration.nix	SWEPT	FLAGGED		a stub for aarch64, and the flake says x86_64
+nixos/hosts/host-b/configuration.nix	SWEPT	FLAGGED		does not evaluate; the services' user is a login user in wheel
+nixos/hosts/host-b/hardware-configuration.nix	SWEPT	FLAGGED		a stub for aarch64, and the flake says x86_64
+nixos/modules/bird.nix	SWEPT	FLAGGED		does not evaluate (its fixed ids are taken); source in a home directory; BGP open to all without a password
 nixos/modules/ebpf-exporter.nix	SWEPT	DELETED	485f1b9a	removed outside the sweep
-nixos/modules/firewall-bridge.nix	PENDING			
-nixos/modules/frr-mpls.nix	PENDING			
-nixos/modules/frr-ospf.nix	PENDING			
-nixos/modules/frr.nix	PENDING			
+nixos/modules/firewall-bridge.nix	SWEPT	FLAGGED		input policy accept, so its SSH rule holds nobody out; any packet with a hop-by-hop header is forwarded
+nixos/modules/frr-mpls.nix	SWEPT	FLAGGED		nothing imports it; CAP_SYS_ADMIN, and watchfrr is not at the path it runs
+nixos/modules/frr-ospf.nix	SWEPT	FLAGGED		nothing imports it; CAP_SYS_ADMIN, and watchfrr is not at the path it runs
+nixos/modules/frr.nix	SWEPT	FLAGGED		does not evaluate without a checkout in a home directory; CAP_SYS_ADMIN
 nixos/modules/ipfire-vm.nix	SWEPT	DELETED	c61a58a3	removed outside the sweep
-nixos/modules/observability.nix	PENDING			
+nixos/modules/observability.nix	SWEPT	TRIMMED	684b654c5	mended: Grafana's admin password was in the store. Open: does not evaluate, opens four ports without a login to all
 nixos/modules/opnsense-vm.nix	SWEPT	DELETED	c61a58a3	removed outside the sweep
-nixos/modules/services/anamnesis.nix	PENDING			
+nixos/modules/services/anamnesis.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
 nixos/modules/services/architect.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nixos/modules/services/blackmage.nix	PENDING			
-nixos/modules/services/busboy.nix	PENDING			
+nixos/modules/services/blackmage.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
+nixos/modules/services/busboy.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
 nixos/modules/services/captain.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nixos/modules/services/dashboard-backend.nix	PENDING			
-nixos/modules/services/default.nix	PENDING			
-nixos/modules/services/developer.nix	PENDING			
+nixos/modules/services/dashboard-backend.nix	SWEPT	FLAGGED		weaker than its twin (user, system calls, login); its variables are read by nothing
+nixos/modules/services/default.nix	SWEPT	FLAGGED		nothing imports it
+nixos/modules/services/developer.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
 nixos/modules/services/doom.nix	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-nixos/modules/services/gateway.nix	PENDING			
-nixos/modules/services/kanban.nix	PENDING			
-nixos/modules/services/kingdom.nix	PENDING			
-nixos/modules/services/lich.nix	PENDING			
-nixos/modules/services/lore.nix	PENDING			
+nixos/modules/services/gateway.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
+nixos/modules/services/kanban.nix	SWEPT	FLAGGED		the program is kanban-app; weaker than its twin (user, system calls, login)
+nixos/modules/services/kingdom.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
+nixos/modules/services/lich.nix	SWEPT	FLAGGED		no such program in the tree; CAP_SYS_ADMIN and new privileges allowed
+nixos/modules/services/lore.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
 nixos/modules/services/micromanager.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nixos/modules/services/moatghost.nix	PENDING			
+nixos/modules/services/moatghost.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
 nixos/modules/services/monad.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nixos/modules/services/protocol-api.nix	PENDING			
-nixos/modules/services/service-discovery.nix	PENDING			
-nixos/modules/services/shield.nix	PENDING			
+nixos/modules/services/protocol-api.nix	SWEPT	FLAGGED		opens a port to all; its variables are read by nothing
+nixos/modules/services/service-discovery.nix	SWEPT	FLAGGED		no such program in the tree, and it opens its port to all
+nixos/modules/services/shield.nix	SWEPT	FLAGGED		CAP_SYS_ADMIN and new privileges allowed; no twin to compare with
 nixos/modules/services/sophia.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nixos/modules/services/timeguru.nix	PENDING			
-nixos/modules/services/trace-collector.nix	PENDING			
-nixos/modules/services/unheaded-daemon.nix	PENDING			
-nixos/modules/services/wotan.nix	PENDING			
-nixos/modules/telemetry.nix	PENDING			
-nixos/modules/unheaded-base.nix	PENDING			
+nixos/modules/services/timeguru.nix	SWEPT	FLAGGED		weaker than its twin (user, system calls, login); its variables are read by nothing
+nixos/modules/services/trace-collector.nix	SWEPT	FLAGGED		has not CAP_BPF, which its twin has: it cannot load its program
+nixos/modules/services/unheaded-daemon.nix	SWEPT	TRIMMED	684b654c5	mended: CAP_SYS_ADMIN and CAP_BPF, and new privileges allowed; its twin has none
+nixos/modules/services/wotan.nix	SWEPT	FLAGGED		there is no NATS in the program; opens both ports to all without a login
+nixos/modules/telemetry.nix	SWEPT	TRIMMED	684b654c5	mended: Grafana's admin password and key were in the store. Open: ports without a login open to all, fd00:dead:beef:wg:: is no address
+nixos/modules/unheaded-base.nix	SWEPT	FLAGGED		does not evaluate (enableUnifiedCgroupHierarchy is refused); a unit named unheaded-* is no pattern
 nixos/modules/vllm-rocm.nix	SWEPT	DELETED	485f1b9a	removed outside the sweep
-nixos/modules/wireguard.nix	PENDING			
-nixos/tests/default.nix	PENDING			
-nixos/tests/firewall-bridge.nix	PENDING			
-nixos/tests/frr.nix	PENDING			
-nixos/tests/observability.nix	PENDING			
-nixos/tests/wireguard.nix	PENDING			
+nixos/modules/wireguard.nix	SWEPT	FLAGGED		fd00:dead:beef:wg:: is no IPv6 address: the tunnel cannot come up
+nixos/tests/default.nix	SWEPT	FLAGGED		nothing imports it; the four tests are called with the wrong arguments
+nixos/tests/firewall-bridge.nix	SWEPT	FLAGGED		tests a ruleset of its own, not the module; passes when nftables is not loaded
+nixos/tests/frr.nix	SWEPT	FLAGGED		tests nixpkgs' FRR, not the module; two checks cannot fail
+nixos/tests/observability.nix	SWEPT	FLAGGED		tests nixpkgs' services, not the module; passes when nftables is not loaded
+nixos/tests/wireguard.nix	SWEPT	FLAGGED		tests an interface of its own, not the module
 pkg/afxdp/afxdp.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/afxdp/afxdp_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/agent/agent.go	SWEPT	CLEAN		
@@ -2766,6 +2768,7 @@ pkg/lichtools/lifecycle.go	SWEPT	FLAGGED		only tests call it. Proposal: remove o
 pkg/lichtools/lifecycle_test.go	PENDING			
 pkg/lichtools/localllm.go	SWEPT	CLEAN		low: the day's counter starts again if the clock goes back
 pkg/lichtools/localllm_test.go	PENDING			
+pkg/lichtools/pids_test.go	PENDING			
 pkg/lichtools/provider.go	SWEPT	CLEAN		low: the lich_file_finding schema leaves out campaign_id and repro_hex
 pkg/lichtools/provider_test.go	PENDING			
 pkg/lichtools/register_bridge_test.go	PENDING			
@@ -3226,6 +3229,8 @@ pkg/testing/mock.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/mock_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
+pkg/testport/testport.go	PENDING			
+pkg/testport/testport_test.go	PENDING			
 pkg/threatfeed/feedhttp/feedhttp.go	SWEPT	CLEAN		
 pkg/threatfeed/feedhttp/feedhttp_test.go	PENDING			
 pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced module was matched as the one it replaces
@@ -3816,11 +3821,11 @@ scripts/monitoring/wait-container.sh	SWEPT	CLEAN
 scripts/node-guard.sh	SWEPT	TRIMMED	9269a927	mended: a renewal never shows the loop an empty deadline; disarm fails when the guard still runs
 scripts/pihole-add-list.sh	SWEPT	TRIMMED	5048c318	mended: a failed read was 'already there', exit 0; no names in use meant nothing was checked; a quote went into the SQL
 scripts/pihole-history.sh	SWEPT	CLEAN		
-scripts/pihole-history/check.sql	PENDING			
-scripts/pihole-history/export-queries.sql	PENDING			
-scripts/pihole-history/load-lines.sql	PENDING			
-scripts/pihole-history/load-rebuilt.sql	PENDING			
-scripts/pihole-history/transform.sql	PENDING			
+scripts/pihole-history/check.sql	SWEPT	CLEAN		
+scripts/pihole-history/export-queries.sql	SWEPT	CLEAN		
+scripts/pihole-history/load-lines.sql	SWEPT	CLEAN		
+scripts/pihole-history/load-rebuilt.sql	SWEPT	CLEAN		
+scripts/pihole-history/transform.sql	SWEPT	CLEAN		
 scripts/pre-commit.sh	SWEPT	FLAGGED		proposed for removal: a wrong REPO_ROOT, never works; scripts/git-hooks/pre-commit replaced it
 scripts/pre-flight-check.sh	SWEPT	FLAGGED		proposed for removal: checks a host before nixos-rebuild, only the wiki names it
 scripts/probe-auto-grade.py	SWEPT	FLAGGED		nothing runs it: fixed home paths, a missing file is graded "?" with exit 0. Proposal: delete
@@ -3927,6 +3932,7 @@ scripts/well-reconcile-kanban.sh	SWEPT	FLAGGED		proposed for removal: one-shot o
 scripts/well/batch-apply.sh	SWEPT	CLEAN		
 scripts/well/batch-rollback.sh	SWEPT	TRIMMED	546881d8	mended: says which batch file is not there to read roles from
 scripts/well/index-drops-after-2026-11-15.sh	SWEPT	TRIMMED	546881d8	mended: a failed query was printed as no candidates
+scripts/well/lib/throwaway.sh	PENDING			
 scripts/well/make-tls.sh	SWEPT	TRIMMED	546881d8	mended: refuses a directory in the repo before making it, and through a link
 scripts/well/offsite-check.sh	SWEPT	TRIMMED	546881d8	mended: a listing cut short by an error fails and prunes nothing; east's copy to renew
 scripts/well/offsite-copy.sh	SWEPT	TRIMMED	546881d8	mended: LATEST on east names the set that was copied; installed copy to renew
@@ -3967,7 +3973,7 @@ scripts/well/test-zhen-conversations.sh	SWEPT	TRIMMED	9c91b56f	mended: the unkno
 scripts/well/test-zhen-database.sh	SWEPT	TRIMMED	9c91b56f	mended: a Go step that ran nothing fails
 scripts/well/well_lint.py	SWEPT	TRIMMED	579a848b	mended: a path that does not exist passed; an unreadable file was a note. Low: a backtick in a Go comment can hide DDL
 scripts/well/zhen-copy-rows.sh	SWEPT	CLEAN		
-scripts/well/zhen-schema-fingerprint.sql	PENDING			
+scripts/well/zhen-schema-fingerprint.sql	SWEPT	CLEAN		
 scripts/well/zhen_schema_diff.py	SWEPT	CLEAN		
 scripts/wireguard/psk-gate.sh	SWEPT	CLEAN		
 scripts/wireguard/rotate-psk.sh	SWEPT	TRIMMED	e204c21c	mended: a signal during the rollback left west on the new PSK
@@ -4451,6 +4457,7 @@ tests/scripts/test_module_fragments_script.py	PENDING
 tests/scripts/test_module_listener_guard.py	PENDING			
 tests/scripts/test_module_manifest.py	PENDING			
 tests/scripts/test_nix_firewall.py	PENDING			
+tests/scripts/test_nix_packages.py	SWEPT	CLEAN		
 tests/scripts/test_outside_scripts.py	PENDING			
 tests/scripts/test_person_run_scripts.py	PENDING			
 tests/scripts/test_platform_schedule.py	PENDING			

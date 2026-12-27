@@ -8,6 +8,9 @@ services:
   wireguard:
     image: lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls129
     container_name: unheaded-wireguard
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     # Root by necessity (pkg/uids pendingHardening: a non-root uid gets CapEff 0
     # and EPERM creating the link). Bounded instead: measured 2026-10-20 on west
     # with this image, the tunnel needs NET_ADMIN, and s6's init needs CHOWN,

@@ -49,6 +49,11 @@
         mode: "0644"
       failed_when: false
 
+    # Made on the Tomb and never leaves it, as provision.sh does.
+    - name: "Make Grafana's admin password, once"
+      ansible.builtin.shell:
+        cmd: "umask 077; test -s {{ mirror_root }}/grafana/admin-password || head -c 24 /dev/urandom | base64 > {{ mirror_root }}/grafana/admin-password"
+
     - name: "Deploy Grafana configuration"
       ansible.builtin.template:
         src: "templates/grafana.ini.j2"

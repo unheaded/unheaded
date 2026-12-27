@@ -31,6 +31,8 @@ The LICH is the automated adversary: fuzz harnesses, offensive campaign modules,
 
 `tomb/lich/LICH-012-config-convergence/` is a separate red-team scenario for Mímir's Law (ADR-043) that reuses the 012 number; older docs also use LICH-001/005 for "network recon" and "credential brute-force" scenarios. The harness file names above are authoritative.
 
+Through the MCP server (`cmd/lich-mcp`) a harness runs in a sandbox, whose limits are `limits:` in `configs/lich-mcp.yaml`. `pids` (default 1024) is how many processes and threads one sandbox may have: a cold Go build needs more than 256. The rest: `tomb/lich/LICH-MCP-README.md`.
+
 ## Campaign modules (lich-security)
 
 | Module | Tests |

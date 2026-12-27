@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -23,6 +22,7 @@ import (
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge/privacy"
+	"unheaded/pkg/testport"
 	"unheaded/pkg/zhencapture"
 )
 
@@ -52,12 +52,7 @@ func TestSend_ARequestThatWentOutUnansweredIsCounted(t *testing.T) {
 }
 
 func TestSend_ARequestThatNeverWentOutIsFree(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	url := "http://" + ln.Addr().String()
-	_ = ln.Close()
+	url := "http://" + testport.Unheard(t)
 	h := newHarness(t, nil, nil, func(c *Config) { c.ClientOptions = append(c.ClientOptions, option.WithBaseURL(url)) })
 	if _, err := h.bridge.NewConversation().Send(context.Background(), "x"); err == nil {
 		t.Fatal("want an error")

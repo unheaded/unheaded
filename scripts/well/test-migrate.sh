@@ -25,7 +25,10 @@
 #   8. owners (025/026): every object but the ledger belongs to its
 #      database's owner role, init.sh and apply create new objects as that
 #      owner unless the entry is flagged superuser, PUBLIC cannot connect
-#      and each service role reaches only its databases.
+#      and each service role reaches only its databases;
+#  11. no SECURITY DEFINER function without a fixed search_path or open to
+#      PUBLIC, no login that owns an object, holds TEMPORARY, is a member of
+#      a role the ledger does not name, or has an attribute beyond LOGIN.
 #
 #   scripts/well/test-migrate.sh [image]   # default postgres:16.15-alpine
 set -euo pipefail
@@ -151,6 +154,23 @@ want_reach="app_kanban>unheaded_app app_kanban>unheaded_config app_kanban>unhead
 	pass "unheaded_app ledger holds timeguru's required file (050) and 054" || fail "timeguru's required file or 054 not in the ledger"
 [[ "$(sq postgres "SELECT has_database_privilege('public', 'template1', 'CONNECT') OR has_database_privilege('public', 'template1', 'TEMPORARY') OR has_database_privilege('app_kanban', 'template1', 'CONNECT')")" == f ]] &&
 	pass "template1: PUBLIC has no CONNECT/TEMPORARY" || fail "template1: PUBLIC can connect"
+
+# 11. What no migration may leave behind. A function that runs as its owner
+# has a fixed search_path and is not PUBLIC's to call; no login owns anything,
+# is a member of another role (but 012's and 023's) or holds TEMPORARY.
+for db in unheaded_app unheaded_ops unheaded_config unheaded_zhen; do
+	loose=$(sq "$db" "SELECT string_agg(p.oid::regprocedure::text, ' ') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname !~ '^(pg_|information_schema)' AND p.prosecdef AND (NOT EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c LIKE 'search_path=%') OR EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0))")
+	[[ -z "$loose" ]] && pass "$db: every SECURITY DEFINER function has a fixed search_path and no PUBLIC EXECUTE" || fail "$db: $loose"
+	owns=$(sq "$db" "SELECT string_agg(DISTINCT r.rolname, ' ') FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid WHERE d.refclassid = 'pg_authid'::regclass AND d.deptype = 'o' AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database())) AND r.rolcanlogin AND NOT r.rolsuper")
+	temp=$(sq "$db" "SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolcanlogin AND NOT rolsuper AND has_database_privilege(oid, current_database(), 'TEMPORARY')")
+	[[ -z "$owns$temp" ]] && pass "$db: no login owns an object or holds TEMPORARY" || fail "$db: owners [$owns], TEMPORARY [$temp]"
+	open=$(sq "$db" "SELECT string_agg(c.oid::regclass::text, ' ') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(c.relacl) a WHERE n.nspname !~ '^(pg_|information_schema)' AND a.grantee = 0")
+	[[ -z "$open" ]] && pass "$db: nothing granted to PUBLIC on a table, view or sequence" || fail "$db: PUBLIC on $open"
+done
+members=$(sq postgres "SELECT string_agg(m.rolname || '<' || g.rolname, ' ' ORDER BY m.rolname) FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles g ON g.oid = a.roleid WHERE m.rolname !~ '^pg_'")
+[[ "$members" == "huginn_reader<pg_monitor well_backup<pg_read_all_data" ]] && pass "role memberships: huginn_reader and well_backup only" || fail "role memberships: $members"
+[[ "$(sq postgres "SELECT count(*) FROM pg_roles WHERE rolcanlogin AND rolname <> 'unheaded' AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)")" == 0 ]] &&
+	pass "no login but the superuser has a role attribute beyond LOGIN" || fail "a login with an attribute beyond LOGIN"
 
 # 028: a kingdom_config change without a reason is refused; with one, history keeps it.
 refused "kingdom_config change without a reason" unheaded_config "UPDATE kingdom_config SET value = '\"x\"' WHERE key = 'kingdom.mode'"

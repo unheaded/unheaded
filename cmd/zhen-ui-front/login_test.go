@@ -27,6 +27,7 @@ import (
 	"unheaded/pkg/bff"
 	"unheaded/pkg/bff/bfftest"
 	"unheaded/pkg/bff/sessions"
+	"unheaded/pkg/testport"
 	pqtls "unheaded/pkg/tls"
 	"unheaded/pkg/tls/pqtest"
 )
@@ -870,12 +871,7 @@ func TestLogin_NobodyIsLoggedInUntilTheDaemonConfirms(t *testing.T) {
 		if mode == daemonUnready {
 			w.daemon.mode.Store(daemonUnready)
 		} else {
-			ln, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			url = "http://" + ln.Addr().String()
-			_ = ln.Close()
+			url = "http://" + testport.Unheard(t)
 		}
 		lg, err := newLogin(w.config(w.mem.Front(serviceName)), w.keyFile(), url)
 		if err != nil {

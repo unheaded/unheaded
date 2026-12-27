@@ -11,6 +11,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	"unheaded/pkg/testport"
 )
 
 // healthServer starts a gRPC server on 127.0.0.1:0 with grpc.health.v1, as
@@ -69,17 +71,11 @@ func TestProbeGRPC_NotServingIsUnhealthy(t *testing.T) {
 
 // Nothing listening fails, and within the probe's deadline.
 func TestProbeGRPC_NothingListeningFailsWithinDeadline(t *testing.T) {
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := lis.Addr().String()
-	_ = lis.Close()
-	c := probeClient(t, addr)
+	c := probeClient(t, testport.Unheard(t))
 	c.transport, c.grpcHealthy = TransportGRPC, true
 
 	start := time.Now()
-	err = c.ProbeGRPC()
+	err := c.ProbeGRPC()
 	took := time.Since(start)
 	if err == nil {
 		t.Fatal("ProbeGRPC with nothing listening returned nil")

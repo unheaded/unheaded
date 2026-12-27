@@ -18,6 +18,7 @@ import (
 	"github.com/lib/pq"
 
 	"unheaded/pkg/database"
+	"unheaded/pkg/testport"
 )
 
 var (
@@ -230,12 +231,7 @@ func TestOpenWell_WithoutAPasswordRefusesToStart(t *testing.T) {
 // A Well that is not listening does not stop the start, and nothing is
 // accepted meanwhile.
 func TestOpenWell_AWellThatIsNotListeningIsWaitedFor(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	ln.Close() // nothing listens there now
+	_, port, _ := net.SplitHostPort(testport.Unheard(t))
 	t.Setenv("AUTH_SESSION_WELL_PASSWORD", "not-a-real-password")
 	t.Setenv("WELL_HOST", "127.0.0.1")
 	t.Setenv("WELL_PORT", port)

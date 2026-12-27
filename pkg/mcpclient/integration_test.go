@@ -6,13 +6,14 @@ package mcpclient
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/testport"
 )
 
 // buildZhenMCP builds cmd/zhen-mcp into a temp dir and returns the binary.
@@ -49,12 +50,7 @@ func TestRealZhenMCPServer(t *testing.T) {
 	server := buildZhenMCP(t)
 
 	// local_llm must find nothing listening; captures stay off.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadURL := "http://" + ln.Addr().String()
-	_ = ln.Close()
+	deadURL := "http://" + testport.Unheard(t)
 	var env []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "ZHEN_LOCAL_LLM_") && !strings.HasPrefix(kv, "ZHEN_CAPTURE_DIR=") && !strings.HasPrefix(kv, "ZHEN_MCP_PROJECT_ROOT=") {
