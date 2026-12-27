@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"unheaded/pkg/statefile"
 )
 
 // The cartridge registry (ADR-108 D-C4). A record names an image by its
@@ -100,11 +102,11 @@ func (r *FileRegistry) putBlobs(sha string, raw, seal []byte) error {
 	if err := os.Chmod(r.Dir, 0o700); err != nil { // #nosec G302 -- a directory needs x; 0700 is owner-only
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(r.blobDir(), sha+".cart"), raw, 0o600); err != nil {
+	if err := statefile.WriteFile(filepath.Join(r.blobDir(), sha+".cart"), raw, 0o600); err != nil {
 		return err
 	}
 	if seal != nil {
-		return os.WriteFile(filepath.Join(r.blobDir(), sha+".cart.seal"), seal, 0o600)
+		return statefile.WriteFile(filepath.Join(r.blobDir(), sha+".cart.seal"), seal, 0o600)
 	}
 	return nil
 }
@@ -139,7 +141,7 @@ func (r *FileRegistry) Put(rec Record, raw, seal []byte) error {
 	if err := os.MkdirAll(r.recordDir(), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(r.recordDir(), rec.Name+".json"), append(b, '\n'), 0o600)
+	return statefile.WriteFile(filepath.Join(r.recordDir(), rec.Name+".json"), append(b, '\n'), 0o600)
 }
 
 // Get returns the record, its image bytes and seal (nil if unsigned).

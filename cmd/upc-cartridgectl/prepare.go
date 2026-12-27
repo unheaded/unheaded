@@ -108,7 +108,8 @@ func cartValidator(cartBin string) Validator {
 		cmd.Stdin = bytes.NewReader(raw)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			return fmt.Errorf("%s", bytes.TrimSpace(out))
+			// Without the error, a validator that cannot be started gave no reason.
+			return fmt.Errorf("%s: %w: %s", cartBin, err, bytes.TrimSpace(out))
 		}
 		return nil
 	}
