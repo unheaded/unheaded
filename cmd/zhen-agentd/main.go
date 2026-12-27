@@ -467,13 +467,26 @@ func main() {
 			fmt.Fprintf(os.Stderr, "zhen-agentd: %s did not stop in time\n", name)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	if err := httpSrv.Shutdown(ctx); err != nil {
+	if err := stopListener(httpSrv, shutdownTimeout); err != nil {
 		fmt.Fprintf(os.Stderr, "zhen-agentd: shutdown: %v\n", err)
+		// os.Exit runs no deferred call, and the audit sinks hold records
+		// that are not written yet.
+		aud.close()
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "zhen-agentd: clean shutdown")
+}
+
+// stopListener lets the requests in flight end within limit, then ends them:
+// an answer can take minutes, and one left running would go on calling tools
+// while the audit sinks close.
+func stopListener(srv *http.Server, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		return errors.Join(err, srv.Close())
+	}
+	return nil
 }
 
 // buildKanbanStore selects the kanban backend per the -kanban-store
@@ -999,6 +1012,7 @@ func (s *server) handleAskStream(w http.ResponseWriter, r *http.Request) {
 		return emit("turn", entry)
 	})
 	if err != nil {
+		agentRunsTotal.WithLabelValues("error").Inc()
 		emit("error", map[string]string{"error": err.Error()})
 		return
 	}
@@ -1162,17 +1176,19 @@ func classifyConfirmError(err error) string {
 	if errors.Is(err, champion.ErrConfirmerNotAllowed) {
 		return "denied"
 	}
+	// The token's own errors, whole: the confirmed call's error can say
+	// "unknown" or "expired" too, and then the token is spent.
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "expired"):
+	case msg == "confirmation token expired":
 		return "expired"
-	case strings.Contains(msg, "already used"):
+	case msg == "confirmation token already used":
 		return "used"
-	case strings.Contains(msg, "unknown"):
+	case msg == "unknown confirmation token":
 		return "unknown"
 	// A nil confirmStore (no token has ever been issued for this Champion)
 	// is indistinguishable from "unknown token" from the client's POV.
-	case strings.Contains(msg, "no pending confirmations"):
+	case msg == "no pending confirmations":
 		return "unknown"
 	case strings.Contains(msg, "destructive"):
 		return "denied"
@@ -1241,6 +1257,9 @@ func (rt *readyTracker) Status(ctx context.Context) readyStatus {
 	}
 	rt.mu.Unlock()
 
+	// The answer is everybody's for the cache's life, so a caller who hangs
+	// up must not make it "unreachable". pingHTTP has its own limit.
+	ctx = context.WithoutCancel(ctx)
 	vorOk := pingHTTP(ctx, rt.httpClient, rt.vorURL+"/api/health")
 	llamaOk := pingHTTP(ctx, rt.httpClient, rt.llamaURL+"/health")
 	st := readyStatus{
