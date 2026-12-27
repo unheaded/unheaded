@@ -87,6 +87,8 @@ for db in "${DBS[@]}"; do
 	echo
 	echo "-- ═══ $db ═══"
 	n=0
+	# Read whole first: a query that failed is not a database without candidates.
+	rows="$(q "$db" "$CANDIDATES")" || { echo "[index-drops] $db: the candidates query failed" >&2; exit 1; }
 	while IFS=$'\t' read -r schema table idx size def; do
 		[[ -n "$idx" ]] || continue
 		[[ "$schema" =~ ^[a-z_][a-z0-9_]*$ && "$idx" =~ ^[a-z_][a-z0-9_]*$ ]] ||
@@ -94,7 +96,7 @@ for db in "${DBS[@]}"; do
 		echo "-- $table.$idx ($size): $def"
 		echo "DROP INDEX CONCURRENTLY IF EXISTS $schema.$idx;"
 		n=$((n + 1))
-	done < <(q "$db" "$CANDIDATES")
+	done <<<"$rows"
 	((n > 0)) || echo "-- (none)"
 	total=$((total + n))
 done

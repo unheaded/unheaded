@@ -29,14 +29,15 @@ fail=0
 # --untracked: a new file is caught before it is committed, and the
 # meta-gate (which provokes by writing a new file) sees this gate bite.
 # Plain git grep searches tracked files only and passed a planted import.
-imports="$(git grep --untracked -nE "\"${FAMILY}[\"/]" -- '*.go' || true)"
+# Exit 1 is "no match"; anything above it is a search that did not run.
+imports="$(git grep --untracked -nE "\"${FAMILY}[\"/]" -- '*.go' || [ $? -eq 1 ])"
 if [[ -n "${imports}" ]]; then
     echo "check-no-client-golang: FAIL — Go files import the client_golang family:" >&2
     echo "${imports}" | sed 's/^/  /' >&2
     fail=1
 fi
 
-requires="$(grep -nE "^\s*${FAMILY}\s" go.mod || true)"
+requires="$(grep -nE "^\s*${FAMILY}\s" go.mod || [ $? -eq 1 ])"
 if [[ -n "${requires}" ]]; then
     echo "check-no-client-golang: FAIL — go.mod requires the client_golang family:" >&2
     echo "${requires}" | sed 's/^/  /' >&2

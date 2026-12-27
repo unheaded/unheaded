@@ -11,7 +11,7 @@
 # key's name instead of the value's shape.
 #
 # A secret-named key is one whose name ends in PASSWORD, PASSWD, PASSPHRASE,
-# SECRET, TOKEN or KEY (any case). It is read in each service's environment
+# SECRET, TOKEN, KEY, CREDENTIAL(S), or in _PASS, _PWD or _PW (any case). It is read in each service's environment
 # (map and list form, anchors and merge keys resolved) and build args. Its
 # value passes when it is:
 #   - absent or empty (list form "- NAME" passes the caller's value through);
@@ -48,7 +48,7 @@ import os, re, sys, yaml
 
 root, files = sys.argv[1], sys.argv[2:]
 
-SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|KEY)$", re.IGNORECASE)
+SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|KEY|CREDENTIALS?|(?:^|_)(?:PASS|PWD|PW))$", re.IGNORECASE)
 NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 # A variable that brings no text of its own: ${X}, ${X:?msg}, ${X?msg},
 # ${X:-}, ${X-}, $X. A message may not hold a closing brace.

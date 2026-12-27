@@ -179,7 +179,8 @@ else
 fi
 before="$(su "SELECT count(*) FROM audit_events")"
 if (cd "$R" && go test -tags wellint -run '^$' -fuzz '^FuzzChain_EveryEventIsOneRow$' -fuzztime "${WELL_TEST_FUZZ:-4000x}" -parallel 2 ./pkg/audit/storage/ >"$TMP/fuzz.out" 2>&1); then
-	pass "whatever an event holds, it is one row ($(($(su "SELECT count(*) FROM audit_events") - before)) events)"
+	events=$(($(su "SELECT count(*) FROM audit_events") - before))
+	((events > 0)) && pass "whatever an event holds, it is one row ($events events)" || fail "the fuzz run wrote no event"
 else
 	fail "an event kept itself out"; tail -25 "$TMP/fuzz.out" | cut -c1-300 | sed 's/^/    /'
 fi

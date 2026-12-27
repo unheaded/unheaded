@@ -32,6 +32,14 @@ if ! go build -o "${bin}" ./cmd/yggdrasil-evidence; then
 fi
 
 fail=0
+# An empty directory leaves the pattern as a file name, which validate rejects:
+# for invalid/ that would read as every fixture refused.
+for kind in valid invalid; do
+    if ! compgen -G "${fixtures}/${kind}/*.yaml" >/dev/null; then
+        echo "check-evidence-pack: FAIL — no fixture in ${fixtures}/${kind}/" >&2
+        exit 1
+    fi
+done
 for f in "${fixtures}"/valid/*.yaml; do
     if ! "${bin}" validate "${f}" >/dev/null 2>"${tmp}/err"; then
         echo "check-evidence-pack: FAIL — valid fixture rejected: ${f}" >&2

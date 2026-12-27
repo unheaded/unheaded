@@ -367,6 +367,9 @@ def main(argv=None):
     except FileNotFoundError as e:
         print(f"check-runbooks: no such file or directory: {e}", file=sys.stderr)
         return 2
+    if not files:
+        print("check-runbooks: no runbook there; refusing to pass on nothing", file=sys.stderr)
+        return 2
     findings = []
     for f in files:
         findings.extend(check_file(f, relpath(f, root), root, one=a.one))

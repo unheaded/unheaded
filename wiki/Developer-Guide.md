@@ -63,15 +63,15 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | Script | Fails when |
 |---|---|
 | `check-actions-pinned.sh` | a GitHub Action is not pinned to a full commit SHA (ADR-095) |
-| `check-cargo-locked.sh` | a cargo build, test, clippy or run in a Makefile or workflow lacks `--locked` |
+| `check-cargo-locked.sh` | a cargo command that resolves dependencies (build, test, check, clippy, run, bench, doc, rustc) in a Makefile or workflow lacks `--locked` |
 | `check-ci-verdicts.sh` | a workflow verdict reports more than its step checked; shell verdicts run against fixture results |
 | `check-clippy.sh` | clippy finds something in any Rust workspace (roots found by `Cargo.lock`; bare-metal workspaces without `--all-targets`) |
-| `check-compose-bind-nesting.sh` | a compose bind mount sits inside another's mountpoint (ADR-091) |
+| `check-compose-bind-nesting.sh` | a bind mount in any compose file sits inside another's mountpoint (ADR-091) |
 | `check-dep-staleness.sh` | a direct Go module's latest release is over 24 months old with no row in `docs/policy/dependency-watch.md`, or over 36 months with no findings-register entry; runs `cmd/depaudit`, needs the module proxy |
 | `check-evidence-pack.sh` | `yggdrasil-evidence` accepts a tampered fixture pack or refuses a valid one (ADR-105) |
 | `check-go-env.sh` | `GOFLAGS=-mod=readonly`, `GOSUMDB` or `GOTOOLCHAIN` differ from go.mod in the Makefile or `ci.yml` |
 | `check-http-auth.sh` | an HTTP listener's package does not use `pkg/auth` and the file is not in `docs/policy/http-auth-baseline.txt` |
-| `check-http-timeouts.sh` | an `http.Server` literal lacks `ReadHeaderTimeout` |
+| `check-http-timeouts.sh` | an `http.Server` literal lacks `ReadHeaderTimeout`, or a server is made without one (`http.ListenAndServe`, `http.Serve`, `new(http.Server)`) |
 | `check-image-digests.sh` | a third-party compose image has no `@sha256:` digest and is not in `docs/policy/image-digest-baseline.txt` (shrink-only) |
 | `check-image-drift.sh` | a host check: a running compose container's image differs from its pin, or a container has no service in the files any more (ADR-117) |
 | `check-json-responses.sh` | a handler encodes JSON straight to its ResponseWriter instead of `httputil.WriteJSON` |

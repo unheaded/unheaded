@@ -89,8 +89,11 @@ cat >"$T/bin/docker" <<FAKE
 #!/usr/bin/env bash
 [[ -n "\${FAKE_DOCKER_FAIL:-}" ]] && exit 1
 case "\$1" in
-  ps) printf '%s\n' a b c d e f g h ;;
-  inspect) cat "$T/inspect.json" ;;
+  ps) printf '%s\n' a b c d e f g h; echo ps >>"$T/ps" ;;
+  inspect)
+    cat "$T/inspect.json"
+    # A container was removed since the list, on the first FAKE_GONE looks.
+    [[ "\$(wc -l <"$T/ps")" -gt "\${FAKE_GONE:-0}" ]] || exit 1 ;;
   *) exit 1 ;;
 esac
 FAKE
@@ -98,10 +101,11 @@ cat >"$T/bin/systemctl" <<FAKE
 #!/usr/bin/env bash
 [[ "\$1" == show ]] || exit 1
 cat "$T/show.txt"
+[[ -z "\${FAKE_SYSTEMD_FAIL:-}" ]] # half a list, then the failure
 FAKE
 chmod +x "$T/bin/docker" "$T/bin/systemctl"
 
-run() { PATH="$T/bin:$PATH" bash "$SCRIPT" "$T/out"; }
+run() { : >"$T/ps"; PATH="$T/bin:$PATH" bash "$SCRIPT" "$T/out"; }
 F="$T/out/host_state.prom"
 has() { grep -qxF "$1" "$F"; }
 hasnt() { ! grep -qF "$1" "$F"; }
@@ -161,6 +165,20 @@ check "10 file mode 0644" bash -c "[[ \"\$(stat -c %a '$F')\" == 644 ]]"
 FAKE_DOCKER_FAIL=1 run || true
 check "8 docker down: units still written, docker_ok 0, no container lines" bash -c "grep -qxF 'unheaded_host_state_docker_ok 0' '$F' &&
     grep -qF 'unheaded_unit_failed{unit=\"unheaded-wiki-server.service\"} 1' '$F' && ! grep -q '^unheaded_container_' '$F'"
+
+FAKE_GONE=2 run && st=0 || st=$?
+check "18 a container removed during the look: asked again, nothing lost" bash -c "[[ $st == 0 ]] && grep -qxF 'unheaded_host_state_docker_ok 1' '$F' && grep -q '^unheaded_container_running{name=.unheaded-wotan' '$F'"
+FAKE_GONE=99 run && st=0 || st=$?
+check "18 but not for ever: docker_ok 0" bash -c "[[ $st == 0 && \$(wc -l <'$T/ps') == 3 ]] && grep -qxF 'unheaded_host_state_docker_ok 0' '$F'"
+
+# No unit line and a fresh time would read as "no unit has failed".
+sed -i 's/^\(unheaded_host_state_last_run_timestamp_seconds\) .*/\1 1700000000/' "$F"
+FAKE_SYSTEMD_FAIL=1 run 2>"$T/err" && st=0 || st=$?
+check "19 systemd down: exit 1, said, containers still written, the last run keeps its old time" bash -c "[[ $st == 1 ]] && grep -q 'systemctl does not answer' '$T/err' &&
+    grep -q '^unheaded_container_running{name=.unheaded-wotan' '$F' && ! grep -q '^unheaded_unit_' '$F' && grep -qxF 'unheaded_host_state_last_run_timestamp_seconds 1700000000' '$F'"
+rm "$F"
+FAKE_SYSTEMD_FAIL=1 run 2>/dev/null || true
+check "19 with no run before it: 0, which is stale at once" has 'unheaded_host_state_last_run_timestamp_seconds 0'
 
 HOST_STATE_PROJECTS='bad;rm' run >/dev/null 2>&1 && st=0 || st=$?
 check "a bad setting is refused with exit 2" test "$st" -eq 2

@@ -42,12 +42,15 @@ cd "${REPO_ROOT}" || exit 1
 # Cargo.toml. Do not "simplify" this back to Cargo.toml.
 # A Cargo.lock under testdata/ is a scanner fixture, not a workspace
 # (cmd/crypto-inventory/testdata/rust has a lockfile and no Cargo.toml).
-WORKSPACES="$(git ls-files '*/Cargo.lock' | grep -v '/testdata/' | xargs -n1 dirname | sort -u)"
+WORKSPACES="$(git ls-files '*/Cargo.lock' | grep -v '/testdata/' | xargs -rn1 dirname | sort -u)"
+if [ -z "${WORKSPACES}" ]; then
+    echo "check-clippy: git lists no Rust workspace here; refusing to pass on nothing" >&2
+    exit 2
+fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
 
-total=0
 : > "${TMP}/all.txt"
 
 for d in ${WORKSPACES}; do
@@ -62,7 +65,7 @@ for d in ${WORKSPACES}; do
 
     echo "::group::clippy ${d} (${target:-host}${targets_flag:+ ${targets_flag}})"
     # shellcheck disable=SC2086 # targets_flag is intentionally word-split
-    (cd "${d}" && cargo clippy ${targets_flag} --message-format=short 2>&1) \
+    (cd "${d}" && cargo clippy --locked ${targets_flag} --message-format=short 2>&1) \
         > "${TMP}/raw.txt"
     rc=$?
 
@@ -134,7 +137,6 @@ if [ "${MODE}" = "--report" ]; then
 fi
 
 if [ "${MODE}" = "--update" ]; then
-    cp "${TMP}/all.txt" "${TMP}/keep.txt"
     {
         echo "# clippy baseline — regenerate with ./scripts/check-clippy.sh --update"
         echo "# Ratchet: this count may only SHRINK. See scripts/check-clippy.sh."

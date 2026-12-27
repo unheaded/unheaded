@@ -4,15 +4,14 @@
 #
 # check-tmp-log-baseline.sh — the set of /tmp log paths may only SHRINK.
 #
-# ADR-092 moves every service log to /var/log/unheaded/<service>/. 31 executable
-# call sites still write to /tmp, which is world-writable (any local user can
-# pre-create or truncate a log a privileged process later opens), cleared on
-# reboot (post-mortem evidence destroyed exactly when it is wanted), tmpfs on
+# ADR-092 moves every service log to /var/log/unheaded/<service>/, off /tmp,
+# which is world-writable (any local user can pre-create or truncate a log a
+# privileged process later opens), cleared on reboot (post-mortem evidence destroyed exactly when it is wanted), tmpfs on
 # some hosts (logs consume RAM), and covered by no rotation.
 #
-# Migrating all 31 at once is not the plan — ADR-092 orders it per service,
-# after each service's /var/log directory exists. This holds the line in the
-# meantime: existing paths may be removed, none may be added.
+# Existing paths may be removed, none may be added. The three in the list were
+# there all along: until 2026-12-27 this gate did not read a path with a
+# variable in its name.
 #
 # COMPARES THE PATH SET, NOT A COUNT.
 #
@@ -35,11 +34,28 @@ cd "$REPO_ROOT" || exit 2
 
 # Executable and config surfaces only — the things that actually run.
 # references/timeline.{yaml,json} mirror the timeline's prose (a record).
-current="$(git ls-files '*.sh' '*.py' '*.go' '*.yaml' '*.yml' '*.service' '*.nix' ':!references/timeline.*' \
-    | xargs grep -oh '/tmp/[A-Za-z0-9_*.-]*\.log' 2>/dev/null \
-    | sort -u)"
+# A path may go through directories and hold a variable, $svc or ${KEY}.
+files="$(git ls-files '*.sh' '*.py' '*.go' '*.yaml' '*.yml' '*.service' '*.nix' ':!references/timeline.*')"
+[[ -n "$files" ]] || { echo "check-tmp-log-baseline: git lists no file here; refusing to pass on nothing" >&2; exit 2; }
+# xargs exits 123 when some batch has no match, which is no error.
+current="$(tr '\n' '\0' <<<"$files" \
+    | { xargs -0r grep -ohE '/tmp/([A-Za-z0-9_*./-]|\$\w+|\$?\{\w+\})*\.log\b' || [[ $? -eq 123 ]]; } \
+    | sort -u)" || { echo "check-tmp-log-baseline: the search failed; no verdict" >&2; exit 2; }
+
+baseline=""
+if [[ -f "$MANIFEST" ]]; then
+    baseline="$(grep -vE '^(#|[[:space:]]*$)' "$MANIFEST" | sort -u)"
+fi
+# Anything present now that is not in the baseline is a NEW /tmp log path.
+added="$(set_comm -23 "$current" "$baseline")" || exit 2
+removed="$(set_comm -13 "$current" "$baseline")" || exit 2
 
 if [[ "${1:-}" == "--update" ]]; then
+    if [[ -f "$MANIFEST" && -n "$added" ]]; then
+        echo "[REFUSED] --update only shrinks. New /tmp log path(s):" >&2
+        printf '%s\n' "$added" | sed 's/^/         /' >&2
+        exit 1
+    fi
     mkdir -p "$(dirname "$MANIFEST")"
     {
         echo "# /tmp log paths remaining, per ADR-092. This set may only SHRINK."
@@ -55,12 +71,6 @@ if [[ ! -f "$MANIFEST" ]]; then
     echo "[FAIL] $MANIFEST is missing; create it with: $0 --update" >&2
     exit 1
 fi
-
-baseline="$(grep -v '^#' "$MANIFEST" | grep -v '^[[:space:]]*$' | sort -u)"
-
-# Anything present now that is not in the baseline is a NEW /tmp log path.
-added="$(set_comm -23 "$current" "$baseline")"
-removed="$(set_comm -13 "$current" "$baseline")"
 
 if [[ -n "$added" ]]; then
     echo "[FAIL] new /tmp log path(s) added (ADR-092):" >&2

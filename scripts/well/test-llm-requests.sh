@@ -91,9 +91,14 @@ ok() { # label cmd... : must succeed
 	local label=$1; shift
 	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
 }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 refused() { # label cmd... : must fail
 	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"; else pass "$label refused"; fi
+	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
+	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
 }
 
 ROW="INSERT INTO llm_requests (occurred_at, source_service, backend, model_requested, conversation_id, iteration, duration_ms, sent, cost_nano_usd)"
@@ -201,7 +206,10 @@ if ((GO)); then
 	export WELL_TEST_DSN="postgres://ops_writer:$OPS_PW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable"
 	export WELL_TEST_AUDIT_DSN="postgres://audit_writer_claude:$OPS_PW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable"
 	export WELL_TEST_AUDIT_READ_DSN="postgres://audit_verifier:$RD_PW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable"
-	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run Well -v >"$TMP/go.out" 2>&1); then
+	# By name: "Well" also matches tests that need no server, and the queue's,
+	# which test-zhen-confirm.sh runs.
+	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run Well -v >"$TMP/go.out" 2>&1) &&
+		grep -q '^--- PASS: TestWellIntegration_OneTurnTwoToolCalls ' "$TMP/go.out"; then
 		pass "go test -tags wellint ./pkg/claudebridge -run Well"
 	else
 		fail "go integration test"; tail -25 "$TMP/go.out" | sed 's/^/    /'

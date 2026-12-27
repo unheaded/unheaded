@@ -27,7 +27,8 @@
 # Usage: scripts/check-unit-start-limits.sh [UNIT_FILE...]
 #   default: systemd/*.service deploy/systemd/*.service
 # Units with no Restart= or Restart=no are not checked.
-# Exit 0 all pass, 1 a unit cannot trip, 2 a value cannot be parsed.
+# Exit 0 all pass, 1 a unit cannot trip, 2 a value cannot be parsed or no unit
+# that restarts itself was found.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -96,6 +97,10 @@ for f in "${files[@]}"; do
     fi
 done
 
+if [[ "$checked" -eq 0 ]]; then
+    echo "check-unit-start-limits: no unit with Restart= in ${#files[@]} file(s); refusing to pass vacuously" >&2
+    exit 2
+fi
 if [[ "$failed" -gt 0 ]]; then
     echo "[FAIL] ${failed} of ${checked} restarting units either never trip their start limit or trip inside the boot window (in [Unit]: StartLimitBurst = ${BOOT_WINDOW} / RestartSec, StartLimitIntervalSec=30min; ADR-147 SS3)"
     exit 1

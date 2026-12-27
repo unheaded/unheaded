@@ -62,6 +62,7 @@ floating() {
 	done < <(refs)
 }
 
+[[ -n "$(refs)" ]] || { echo "check-image-tags: git lists no image here; refusing to pass vacuously" >&2; exit 2; }
 current="$(floating | sort -u)"
 if [[ "${1:-}" == "--list" ]]; then
 	printf '%s\n' "$current"
@@ -69,8 +70,8 @@ if [[ "${1:-}" == "--list" ]]; then
 fi
 baseline=""
 [[ -f "$BASELINE" ]] && baseline="$(grep -v '^#' "$BASELINE" | grep -v '^[[:space:]]*$' | sort -u)"
-added="$(set_comm -23 "$current" "$baseline")"
-removed="$(set_comm -13 "$current" "$baseline")"
+added="$(set_comm -23 "$current" "$baseline")" || exit 2
+removed="$(set_comm -13 "$current" "$baseline")" || exit 2
 
 if [[ "${1:-}" == "--update" ]]; then
 	if [[ -f "$BASELINE" && -n "$added" ]]; then

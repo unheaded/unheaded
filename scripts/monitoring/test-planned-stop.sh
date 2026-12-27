@@ -154,5 +154,42 @@ check "13 the repository's own first" test "$(found_max)" = 10d
 out="$(PLANNED_STOP_MAX=1h AM_URL=http://127.0.0.1:1 bash "$(dirname "$SCRIPT")/maintenance.sh" --planned 2h test 2>&1 || true)"
 check "14 maintenance --planned refuses first" grep -q 'nothing silenced' <<<"$out"
 
+# 15. The durations and a half-made silence, against a curl on PATH that asks
+# nobody: it writes down what it was sent, and refuses from FAKE_POSTS on.
+mkdir "$T/bin"
+cat >"$T/bin/curl" <<FAKE
+#!/usr/bin/env bash
+printf '%s\n' "\${!#}" >>"$T/posts"
+[[ "\$(wc -l <"$T/posts")" -le "\${FAKE_POSTS:-9}" ]] || exit 22
+echo '{"silenceID": "id-1"}'
+FAKE
+chmod +x "$T/bin/curl"
+maintain() { : >"$T/posts"; PATH="$T/bin:$PATH" AM_URL=http://127.0.0.1:1 bash "$(dirname "$SCRIPT")/maintenance.sh" "$@" >"$T/log" 2>&1; }
+page_minutes() { python3 -c '
+import datetime, json, sys
+s = json.loads(open(sys.argv[1]).readline())
+f = datetime.datetime.fromisoformat
+print(round((f(s["endsAt"]) - f(s["startsAt"])).total_seconds() / 60))' "$T/posts"; }
+st=0; maintain 030m test || st=$?
+check "15 030m is 30 minutes and the tail, not 24" bash -c "[[ $st == 0 && '$(page_minutes)' == 60 ]]"
+st=0; maintain 9223372036854775807h test || st=$?
+check "15 a duration past any number is refused, nothing is sent" bash -c "[[ $st == 1 && ! -s '$T/posts' ]]"
+st=0; FAKE_POSTS=1 maintain 30m test || st=$?
+check "15 tickets that are not silenced after pages were: exit 1, and said" bash -c "[[ $st == 1 ]] && grep -q 'pages are silenced (id-1), tickets are not' '$T/log'"
+
+# 16. Marks that cannot be read are not written over, and nothing is left.
+if [[ "$(id -u)" -ne 0 ]]; then
+    bash "$SCRIPT" wotan 1h >/dev/null
+    cp "$F" "$T/before"
+    chmod 000 "$F"
+    st=0; bash "$SCRIPT" all 5m >/dev/null 2>&1 || st=$?
+    st2=0; bash "$SCRIPT" --end all >/dev/null 2>&1 || st2=$?
+    chmod 644 "$F"
+    check "16 a file that cannot be read: exit 2, and it stays" bash -c "[[ $st == 2 && $st2 == 2 ]] && cmp -s '$F' '$T/before'"
+fi
+mkdir "$T/tmp"
+st=0; TMPDIR="$T/tmp" PLANNED_STOP_DIR="$T/none" bash "$SCRIPT" all 5m >/dev/null 2>&1 || st=$?
+check "16 a directory that is not there: exit 1, no file left in TMPDIR" bash -c "[[ $st == 1 && -z \"\$(ls -A '$T/tmp')\" ]]"
+
 echo "planned-stop: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

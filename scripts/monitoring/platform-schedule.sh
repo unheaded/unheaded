@@ -15,7 +15,8 @@
 # alert counts from the install, not from 1970.
 #
 # Usage: platform-schedule.sh <name> <runbook.yaml> <textfile-dir>
-#   name: [a-z0-9-]{1,64}. Exit: the runner's code; 2 on a usage error.
+#   name: [a-z0-9-]{1,64}. Exit: the runner's code; 2 on a usage error; 1 when
+#   the runner passed and the series could not be written.
 #   PLATFORM_SCHEDULE_RUNNER overrides the runner (tests use a stub).
 #
 # It runs as its own nologin account (unheaded-health-sweep,
@@ -75,7 +76,9 @@ trap 'rm -f "$tmp"' EXIT
     echo "# HELP unheaded_schedule_last_success_timestamp_seconds When the platform schedule last succeeded."
     echo "# TYPE unheaded_schedule_last_success_timestamp_seconds gauge"
     echo "unheaded_schedule_last_success_timestamp_seconds{schedule=\"${name}\"} ${success}"
-} > "$tmp"
-chmod 0644 "$tmp"
-mv -f "$tmp" "$out"
+} > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$out" || {
+    # The old file stays, and with it the old times.
+    echo "platform-schedule: cannot write $out: run ${name} ended with ${rc}, which is not recorded" >&2
+    [ "$rc" -ne 0 ] || rc=1
+}
 exit "$rc"

@@ -12,6 +12,8 @@ User=well-backup-copy
 Group=well-backup-copy
 Environment=WELL_OFFSITE_DIR=/var/backups/unheaded-well-west
 Environment=WELL_OFFSITE_KEEP=14
+Environment=WELL_OFFSITE_KEEP_DAYS=30
+Environment=WELL_OFFSITE_MIN_FREE_MB=1024
 Environment=WELL_OFFSITE_MAX_AGE_H=36
 ExecStart=/usr/local/lib/unheaded/well/offsite-check.sh
 Nice=10
@@ -20,6 +22,9 @@ IOSchedulingClass=idle
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/backups/unheaded-well-west/sets
+# How long east has held each set, outside the sender's chroot.
+StateDirectory=unheaded-well-offsite-check
+StateDirectoryMode=0700
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

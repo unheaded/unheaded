@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Well: copy the newest backup set to east (ERDA 1.2), after every
 # successful unheaded-well-backup.service (its OnSuccess=). Root, because
-# the sets are root-only; the credential is a key that can only add files
+# the sets are root-only; the credential is a key that can only write files
 # under east's chroot (deploy/east/sshd-well-offsite.conf).
 #
 # Install (west):

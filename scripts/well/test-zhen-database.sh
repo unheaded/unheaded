@@ -233,7 +233,7 @@ dsn() { echo "postgres://$1:$2@127.0.0.1:$PORT_A/$3?sslmode=disable"; }
 if (cd "$R" && WELL_TEST_ZHEN_DSN="$(dsn app_zhen "$ZPW" unheaded_zhen)" WELL_TEST_APP_DSN="$(dsn app_zhen "$ZPW" unheaded_app)" \
 	WELL_TEST_KANBAN_DSN="$(dsn app_kanban "$KPW" unheaded_app)" \
 	go test -tags wellint -count=1 -v -run Split ./pkg/zhenagent/) >"$TMP/go" 2>&1 \
-	&& ! grep -q -- '--- SKIP' "$TMP/go"; then
+	&& ! grep -q -- '--- SKIP' "$TMP/go" && grep -q -- '--- PASS' "$TMP/go"; then
 	pass "pkg/zhenagent split store (wellint) against unheaded_zhen + unheaded_app"
 else
 	fail "pkg/zhenagent split store"; grep -E -- '--- (FAIL|SKIP)|FAIL|panic' "$TMP/go" | head -10 | sed 's/^/    /'

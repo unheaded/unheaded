@@ -62,17 +62,25 @@ files=$(spdx_files "$langs") || exit 2
 total=0
 missing=0
 forbidden=0
+present=()
 while IFS= read -r f; do
-	if [ -z "$f" ] || [ ! -f "$f" ]; then continue; fi
-	total=$((total + 1))
-	if ! spdx_has_header "$f"; then
-		echo "$f"
-		missing=$((missing + 1))
-	elif [ -n "$forbid" ] && head -n "$SPDX_HEAD_LINES" -- "$f" | grep -qE "$forbid_re" && ! keep_listed "$f"; then
-		echo "$f	declares $forbid"
-		forbidden=$((forbidden + 1))
-	fi
+	if [ -n "$f" ] && [ -f "$f" ]; then present+=("$f"); fi
 done <<<"$files"
+total=${#present[@]}
+[ "$total" -gt 0 ] || { echo "check-spdx: git lists no such file here (langs: $langs); refusing to pass on nothing" >&2; exit 2; }
+bare=$(printf '%s\n' "${present[@]}" | spdx_missing)
+if [ -n "$bare" ]; then
+	printf '%s\n' "$bare"
+	missing=$(grep -c . <<<"$bare")
+fi
+if [ -n "$forbid" ]; then
+	for f in "${present[@]}"; do
+		if head -n "$SPDX_HEAD_LINES" -- "$f" | grep -qE "$forbid_re" && ! keep_listed "$f"; then
+			echo "$f	declares $forbid"
+			forbidden=$((forbidden + 1))
+		fi
+	done
+fi
 
 if [ "$missing" -gt 0 ] || [ "$forbidden" -gt 0 ]; then
 	echo "check-spdx: FAIL $missing of $total file(s) missing an SPDX header${forbid:+, $forbidden declaring $forbid} (langs: $langs); fix: scripts/spdx-backfill.sh --apply --langs $langs"

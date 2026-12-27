@@ -12,10 +12,14 @@ fail=0
 if ! out=$(go mod verify 2>&1); then
 	echo "FAIL go mod verify:"; echo "$out" | head -20; fail=1
 fi
-mapfile -t locks < <(git ls-files go.mod go.sum '*Cargo.lock')
-if ! git diff --quiet -- "${locks[@]}"; then
+tracked=$(git ls-files go.mod go.sum '*Cargo.lock')
+mapfile -t locks <<<"$tracked"
+[[ -n $tracked ]] || { echo "FAIL: git lists no lock file here"; exit 1; }
+# Against HEAD, not the index: a rewritten lock file that was staged on the way
+# differs from the commit all the same.
+if ! git diff --quiet HEAD -- "${locks[@]}"; then
 	echo "FAIL: lock files differ from the commit:"
-	git diff --stat -- "${locks[@]}"
+	git diff --stat HEAD -- "${locks[@]}"
 	fail=1
 fi
 (( fail )) && exit 1

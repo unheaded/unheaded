@@ -5,8 +5,11 @@
 # Copies the newest backup set of The Well to east (ERDA 1.2), over SFTP
 # as east's well-backup-copy account: nologin, key only, chrooted to
 # /var/backups/unheaded-well-west, and unable to delete or rename anything
-# there (deploy/east/sshd-well-offsite.conf). So a compromised west can add
-# sets but never remove the copies; east prunes its own (offsite-check.sh).
+# there (deploy/east/sshd-well-offsite.conf). It can add sets, and it can
+# overwrite a file in place. east prunes its own (offsite-check.sh), and only
+# sets it has held for WELL_OFFSITE_KEEP_DAYS, so newer sets from a
+# compromised west do not push the real ones out before that. What such a
+# west can still do: wiki/Well-Backups.md.
 #
 # Run by unheaded-well-offsite.service after every successful backup. The
 # set is verified against its SHA256SUMS before it leaves; on success the
@@ -25,13 +28,20 @@ SET="$(cat "$DIR/LATEST")"
 (cd "$DIR/$SET" && sha256sum --quiet --strict -c SHA256SUMS) || { echo "[offsite] $SET fails its SHA256SUMS; not copied" >&2; exit 1; }
 day="${SET%%/*}"
 
+# LATEST on east names the set copied here: a backup that ends meanwhile
+# rewrites $DIR/LATEST, and east holds no copy of that one yet.
+LATEST="$(mktemp)"
+trap 'rm -f -- "$LATEST"' EXIT
+printf '%s\n' "$SET" >"$LATEST"
+chmod 0644 "$LATEST"
+
 # '-' before mkdir: an existing day directory is not an error.
 sftp -q -b - -i "$KEYDIR/id_ed25519" \
 	-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
 	-o UserKnownHostsFile="$KEYDIR/known_hosts" "$DEST" <<EOF
 -mkdir /sets/$day
 put -r $DIR/$SET /sets/$day/
-put $DIR/LATEST /sets/LATEST
+put $LATEST /sets/LATEST
 EOF
 
 now="$(date +%s)"

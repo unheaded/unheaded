@@ -18,8 +18,8 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${REPO_ROOT}" || exit 1
 
 if ! command -v python3 >/dev/null 2>&1; then
-    echo "SKIP: python3 not available"
-    exit 0
+    echo "FAIL: python3 not found; this gate does not pass by skipping" >&2
+    exit 2
 fi
 
 python3 - <<'PY'
@@ -27,12 +27,16 @@ import subprocess, sys
 try:
     import yaml
 except ImportError:
-    print("SKIP: PyYAML not installed")
-    sys.exit(0)
+    print("FAIL: PyYAML not installed; this gate does not pass by skipping", file=sys.stderr)
+    sys.exit(2)
 
-files = subprocess.run(
-    ['git', 'ls-files', '*.yaml', '*.yml'],
-    capture_output=True, text=True).stdout.split()
+try:
+    listed = subprocess.run(['git', 'ls-files', '-z', '*.yaml', '*.yml'],
+                            capture_output=True, text=True, check=True).stdout
+except (OSError, subprocess.CalledProcessError) as e:
+    print(f"FAIL: git ls-files: {e}", file=sys.stderr)
+    sys.exit(2)
+files = [f for f in listed.split('\0') if f]
 
 # Helm templates are Go templates, not YAML, until rendered. helm lint covers
 # those; parsing them here would only produce noise. The two-brains eval
@@ -70,5 +74,8 @@ if bad:
     print("=" * 60)
     sys.exit(1)
 
+if not checked:
+    print("FAIL: git lists no YAML file here; refusing to pass on nothing", file=sys.stderr)
+    sys.exit(2)
 print(f"PASS: {checked} tracked YAML files parse cleanly.")
 PY

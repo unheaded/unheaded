@@ -99,5 +99,11 @@ if [ "${STATUS}" -ne 0 ]; then
     exit 1
 fi
 
+# ruff exits 0 with a warning when it finds no file to read.
+if grep -q 'No Python files found' <<<"${OUTPUT}"; then
+    echo "FAIL: ruff read no Python file (wrong directory, or an exclusion that takes them all)" >&2
+    exit 2
+fi
+
 echo "PASS: ruff 0 findings (with the exclusions above)."
 exit 0

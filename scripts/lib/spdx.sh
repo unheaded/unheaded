@@ -60,6 +60,17 @@ spdx_has_header() {
 	head -n "$SPDX_HEAD_LINES" -- "$1" | grep -qE 'SPDX-License-Identifier: *[A-Za-z0-9]'
 }
 
+# spdx_missing: of the paths on stdin, those with no SPDX identifier near the
+# top, in one pass (spdx_has_header for a whole tree).
+spdx_missing() {
+	tr '\n' '\0' | xargs -0r awk -v max="$SPDX_HEAD_LINES" '
+		FNR == 1 { has[FILENAME] = 0 }
+		FNR <= max && /SPDX-License-Identifier: *[A-Za-z0-9]/ { has[FILENAME] = 1 }
+		FNR > max { nextfile }
+		END { for (i = 1; i < ARGC; i++) if (!has[ARGV[i]]) print ARGV[i] }
+	'
+}
+
 # spdx_id_for PATH: the identifier a header for PATH should carry.
 spdx_id_for() {
 	if [[ $1 =~ $SPDX_GPL2_RE ]]; then

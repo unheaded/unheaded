@@ -56,18 +56,25 @@ for f in "${files[@]}"; do
 		echo "[FAIL] pip-audit could not audit $f (exit $rc)" >&2
 		exit 2
 	fi
-	found+="$(python3 -I -c '
+	# A package pip-audit skipped (not on PyPI, no such version) was not audited.
+	if ! got="$(python3 -I -c '
 import json, sys
 for dep in json.load(sys.stdin)["dependencies"]:
+    if dep.get("skip_reason"):
+        sys.exit("not audited: " + dep["name"] + ": " + dep["skip_reason"])
     for v in dep.get("vulns", []):
         print(dep["name"].lower(), v["id"])
-' <<<"$json")"$'\n'
+' <<<"$json")"; then
+		echo "[FAIL] pip-audit's report on $f gives no verdict (above)" >&2
+		exit 2
+	fi
+	found+="$got"$'\n'
 done
 current="$(printf '%s' "$found" | grep . | sort -u)"
 accepted="$(sed 's/#.*//' "$ACCEPTED" | awk 'NF >= 2 { print tolower($1), $2 }' | sort -u)"
 
-new="$(set_comm -23 "$current" "$accepted")"
-gone="$(set_comm -13 "$current" "$accepted")"
+new="$(set_comm -23 "$current" "$accepted")" || exit 2
+gone="$(set_comm -13 "$current" "$accepted")" || exit 2
 rc=0
 if [[ -n "$new" ]]; then
 	echo "[FAIL] known vulnerabilities in pinned Python requirements (${files[*]}):" >&2

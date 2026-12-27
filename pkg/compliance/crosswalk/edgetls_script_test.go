@@ -94,4 +94,30 @@ func TestEdgeTLSCheck(t *testing.T) {
 	if out, err := run(camel); err != nil {
 		t.Errorf("--entryPoints spelling (same traefik flag) rejected: %v\n%s", err, out)
 	}
+
+	// The long form of a volume mounts the same file, and is read the same.
+	long := strings.Replace(string(body), "      - ./traefik:/etc/traefik:ro\n",
+		"      - type: bind\n        source: ./traefik\n        target: /etc/traefik\n        read_only: true\n", 1)
+	if long == string(body) {
+		t.Fatal("the volume line was not replaced")
+	}
+	if out, err := run(write("long.yml", long)); err != nil {
+		t.Errorf("long-form volume rejected: %v\n%s", err, out)
+	}
+	static = write("traefik/traefik.yml", "api:\n  insecure: true\n")
+	if out, err := run(write("long.yml", long)); err == nil {
+		t.Errorf("static traefik.yml in a directory mounted in the long form: accepted\n%s", out)
+	}
+	if err := os.Remove(static); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another option set can be named by any router; without a minVersion
+	// traefik gives it TLS 1.2.
+	for _, set := range []string{"    old:\n      minVersion: VersionTLS12\n", "    bare:\n      sniStrict: true\n"} {
+		write("traefik/dynamic.yml", "tls:\n  options:\n    default:\n      minVersion: VersionTLS13\n"+set)
+		if out, err := run(good); err == nil {
+			t.Errorf("a weaker option set beside the default: accepted\n%s%s", set, out)
+		}
+	}
 }

@@ -10,11 +10,11 @@
 # after a finished run). Here `log_events` is a view whose every read takes
 # SLEEP seconds, so each of the three queries is "slow" by a known amount:
 #
-#   1. budget 5 s, runs of 0.9 s: five finish, the sixth is cut by the server
-#      at the deadline and is not counted (a time psql prints for it would
-#      make six); p50 and p95 are about one run; the three sessions together
+#   1. budget 11 s, runs of 2 s: five finish with a second to spare on a
+#      busy host, the sixth is cut by the server at the deadline and is not
+#      counted (a time psql prints for it would make six); p50 and p95 are about one run; the three sessions together
 #      end about when their budgets do; no statement is left running;
-#   2. budget 2 s: two runs at most finish, so the query is NA with its run count
+#   2. budget 5 s: two runs at most finish, so the query is NA with its run count
 #      beside it;
 #   3. the probe (unheaded_app.kanban_tasks, fast) runs all its RUNS, before
 #      the queries and after them.
@@ -24,7 +24,7 @@
 #
 #   scripts/well/test-logstore-budget.sh [image]   # default postgres:16.15-alpine
 #
-# Needs docker (sudo if not in the group). About a minute.
+# Needs docker (sudo if not in the group). Under two minutes.
 set -euo pipefail
 
 IMAGE="${1:-postgres:16.15-alpine}"
@@ -35,7 +35,7 @@ REAL_DOCKER="$(command -v docker)"
 N="qa-logstore-budget-$$"
 TMP="$(mktemp -d)"
 PW="throwaway-$RANDOM$RANDOM"
-SLEEP=0.9
+SLEEP=2
 cleanup() {
 	timeout 60 "${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
 	rm -rf -- "$TMP"
@@ -113,18 +113,18 @@ reading() { # reading <RUNS> <QUERY_BUDGET_S>; sets TSV, TOOK
 	TOOK=$((SECONDS - t0))
 }
 
-# 1. Five runs fit in 5 s; the sixth is cut and is not a run.
-reading 8 5
+# 1. Five runs fit in 11 s; the sixth is cut and is not a run.
+reading 8 11
 for q in q1_last_hour q2_text_24h q3_units_7d; do
-	if [[ "$(val "pg_${q}_runs")" == 5 ]]; then pass "1 $q: five runs finished inside 5 s"; else fail "1 $q: runs is '$(val "pg_${q}_runs")', want 5 (six: the run the server cut was counted, or it was not cut)"; fi
-	if between "$(val "pg_${q}_p50_ms")" 880 1300 && between "$(val "pg_${q}_p95_ms")" 880 1300; then
+	if [[ "$(val "pg_${q}_runs")" == 5 ]]; then pass "1 $q: five runs finished inside 11 s"; else fail "1 $q: runs is '$(val "pg_${q}_runs")', want 5 (six: the run the server cut was counted, or it was not cut)"; fi
+	if between "$(val "pg_${q}_p50_ms")" 1980 2900 && between "$(val "pg_${q}_p95_ms")" 1980 2900; then
 		pass "1 $q: p50 and p95 are about one run"
 	else
-		fail "1 $q: p50 '$(val "pg_${q}_p50_ms")' p95 '$(val "pg_${q}_p95_ms")', want about 900 ms each"
+		fail "1 $q: p50 '$(val "pg_${q}_p50_ms")' p95 '$(val "pg_${q}_p95_ms")', want about 2000 ms each"
 	fi
 done
-# Three sessions of 5 s, four counts through the slow view, two fast probes.
-if ((TOOK >= 15 && TOOK <= 40)); then pass "1 the reading took ${TOOK}s: each session ended at its budget"; else fail "1 the reading took ${TOOK}s, want 15 to 40"; fi
+# Three sessions of 11 s, four counts through the slow view, two fast probes.
+if ((TOOK >= 33 && TOOK <= 90)); then pass "1 the reading took ${TOOK}s: each session ended at its budget"; else fail "1 the reading took ${TOOK}s, want 33 to 90"; fi
 left="$(sq unheaded_ops "SELECT count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND state <> 'idle' AND query LIKE '%log_events%'")"
 if [[ "$left" == 0 ]]; then pass "1 no statement outlives the reading"; else fail "1 $left statement(s) still running after the reading"; fi
 # 3. The probe ran all its runs both times.
@@ -134,10 +134,10 @@ else
 	fail "3 the probes read '$(val well_probe_first_p95_ms)' and '$(val well_probe_p95_ms)'"
 fi
 
-# 2. Two runs at most fit in 2 s: NA, with the count.
-reading 8 2
+# 2. Two runs at most fit in 5 s: NA, with the count.
+reading 8 5
 if [[ "$(val pg_q3_units_7d_runs)" =~ ^[0-2]$ && "$(val pg_q3_units_7d_p50_ms) $(val pg_q3_units_7d_p95_ms)" == "NA NA" ]]; then
-	pass "2 a budget of 2 s: $(val pg_q3_units_7d_runs) run(s), p50 and p95 NA"
+	pass "2 a budget of 5 s: $(val pg_q3_units_7d_runs) run(s), p50 and p95 NA"
 else
 	fail "2 runs '$(val pg_q3_units_7d_runs)' p50 '$(val pg_q3_units_7d_p50_ms)' p95 '$(val pg_q3_units_7d_p95_ms)', want at most 2 runs and NA NA"
 fi

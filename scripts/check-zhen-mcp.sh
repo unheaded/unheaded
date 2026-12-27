@@ -29,8 +29,9 @@ cat >"$tmp/in.jsonl" <<'JSON'
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"file_read","arguments":{"path":"/etc/shadow"}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"file_write","arguments":{"path":"/tmp/check-zhen-mcp","content":"x"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"file_write","arguments":{"path":"@TMP@/written","content":"x"}}}
 JSON
+sed -i "s|@TMP@|$tmp|" "$tmp/in.jsonl"
 
 # The env is cleared of the opt-ins and of anything that points at a live
 # service: local_llm and corpus_search are not called, but nothing here
@@ -61,8 +62,8 @@ check "file_read /etc/shadow is isError ACCESS DENIED" \
 check "file_write without the flag is isError" \
     '.[] | select(.id == 4) | .result.isError == true and (.result.content[0].text | contains("disabled"))'
 
-if [[ -e /tmp/check-zhen-mcp ]]; then
-    echo "FAIL: a disabled file_write wrote /tmp/check-zhen-mcp" >&2
+if [[ -e "$tmp/written" ]]; then
+    echo "FAIL: a disabled file_write wrote its file" >&2
     fail=1
 fi
 if (( fail )); then

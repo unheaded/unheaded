@@ -40,7 +40,9 @@
 #   unheaded_host_state_last_run_timestamp_seconds, unheaded_host_state_docker_ok
 #
 # Docker unreachable: units are still written, docker_ok is 0, no container
-# lines (HostStateStale fires on docker_ok 0). The file is replaced
+# lines (HostStateStale fires on docker_ok 0). systemctl not answering:
+# containers are still written, no unit lines, and the last run keeps its old
+# time (HostStateStale fires on its age); exit 1. The file is replaced
 # atomically (temp file in the same directory, then mv), mode 0644.
 set -euo pipefail
 
@@ -57,45 +59,51 @@ command -v jq >/dev/null || { echo "host-state: jq is required" >&2; exit 2; }
 # A label value: backslash, quote and newline escaped (jq side: esc below).
 docker_ok=1
 containers=""
-if ids="$(docker ps -aq --filter label=com.docker.compose.project 2>/dev/null)"; then
-    if [[ -n "$ids" ]]; then
-        # shellcheck disable=SC2086 # one id per word
-        if json="$(docker inspect $ids 2>/dev/null)"; then
-            containers="$(jq -r --arg projects "$projects" --arg oneshot "$oneshot" '
-              def esc: tostring | gsub("\\\\"; "\\\\") | gsub("\""; "\\\"") | gsub("\n"; "\\n");
-              ($projects | split(" ") | map(select(. != ""))) as $p
-              | ($oneshot | split(" ") | map(select(. != ""))) as $o
-              | .[]
-              | (.Config.Labels["com.docker.compose.project"] // "") as $proj
-              | (.Config.Labels["com.docker.compose.service"] // "") as $svc
-              | select(($p | index($proj)) != null and ($o | index($svc)) == null)
-              | (.Name | ltrimstr("/") | esc) as $n
-              # The state Docker names. One that names none (an old Docker) is
-              # read from the boolean; a word that is none of its seven never
-              # reaches a label. (No apostrophe in here: this is a quoted program.)
-              | (.State.Status // (if .State.Running then "running" else "exited" end)) as $said
-              | (["created", "running", "paused", "restarting", "removing", "exited", "dead"] | index($said)) as $known
-              | (if $known == null then "other" else $said end) as $st
-              | "unheaded_container_running{name=\"\($n)\",project=\"\($proj | esc)\",service=\"\($svc | esc)\"} \(if $st == "running" then 1 else 0 end)",
-                "unheaded_container_state{name=\"\($n)\",state=\"\($st)\"} 1",
-                "unheaded_container_restart_count{name=\"\($n)\"} \((.RestartCount // 0) | if type == "number" and . >= 0 then floor else 0 end)",
-                "unheaded_container_exit_code{name=\"\($n)\"} \(.State.ExitCode // 0)",
-                "unheaded_container_oom_killed{name=\"\($n)\"} \(if .State.OOMKilled then 1 else 0 end)",
-                (if .State.Health then "unheaded_container_healthy{name=\"\($n)\"} \(if .State.Health.Status == "healthy" then 1 else 0 end)" else empty end),
-                ((.State.StartedAt // "" | sub("\\.[0-9]+"; "") | (try fromdateiso8601 catch 0)) as $s
-                  | if $s > 0 then "unheaded_container_started_timestamp_seconds{name=\"\($n)\"} \($s)" else empty end),
-                "unheaded_container_info{name=\"\($n)\",container_id=\"\(.Id[0:12] | esc)\"} 1"
-            ' <<<"$json")" || docker_ok=0
-        else
-            docker_ok=0
-        fi
+# A container removed between the list and the look fails the whole look, so
+# both are done again, three times at most.
+json=""
+for _ in 1 2 3; do
+    ids="$(docker ps -aq --filter label=com.docker.compose.project 2>/dev/null)" || { docker_ok=0; break; }
+    [[ -n "$ids" ]] || break
+    # shellcheck disable=SC2086 # one id per word
+    json="$(docker inspect $ids 2>/dev/null)" && break
+    json=""
+done
+if [[ "$docker_ok" == 1 && -n "$ids" ]]; then
+    if [[ -n "$json" ]]; then
+        containers="$(jq -r --arg projects "$projects" --arg oneshot "$oneshot" '
+          def esc: tostring | gsub("\\\\"; "\\\\") | gsub("\""; "\\\"") | gsub("\n"; "\\n");
+          ($projects | split(" ") | map(select(. != ""))) as $p
+          | ($oneshot | split(" ") | map(select(. != ""))) as $o
+          | .[]
+          | (.Config.Labels["com.docker.compose.project"] // "") as $proj
+          | (.Config.Labels["com.docker.compose.service"] // "") as $svc
+          | select(($p | index($proj)) != null and ($o | index($svc)) == null)
+          | (.Name | ltrimstr("/") | esc) as $n
+          # The state Docker names. One that names none (an old Docker) is
+          # read from the boolean; a word that is none of its seven never
+          # reaches a label. (No apostrophe in here: this is a quoted program.)
+          | (.State.Status // (if .State.Running then "running" else "exited" end)) as $said
+          | (["created", "running", "paused", "restarting", "removing", "exited", "dead"] | index($said)) as $known
+          | (if $known == null then "other" else $said end) as $st
+          | "unheaded_container_running{name=\"\($n)\",project=\"\($proj | esc)\",service=\"\($svc | esc)\"} \(if $st == "running" then 1 else 0 end)",
+            "unheaded_container_state{name=\"\($n)\",state=\"\($st)\"} 1",
+            "unheaded_container_restart_count{name=\"\($n)\"} \((.RestartCount // 0) | if type == "number" and . >= 0 then floor else 0 end)",
+            "unheaded_container_exit_code{name=\"\($n)\"} \(.State.ExitCode // 0)",
+            "unheaded_container_oom_killed{name=\"\($n)\"} \(if .State.OOMKilled then 1 else 0 end)",
+            (if .State.Health then "unheaded_container_healthy{name=\"\($n)\"} \(if .State.Health.Status == "healthy" then 1 else 0 end)" else empty end),
+            ((.State.StartedAt // "" | sub("\\.[0-9]+"; "") | (try fromdateiso8601 catch 0)) as $s
+              | if $s > 0 then "unheaded_container_started_timestamp_seconds{name=\"\($n)\"} \($s)" else empty end),
+            "unheaded_container_info{name=\"\($n)\",container_id=\"\(.Id[0:12] | esc)\"} 1"
+        ' <<<"$json")" || docker_ok=0
+    else
+        docker_ok=0
     fi
-else
-    docker_ok=0
 fi
 [[ "$docker_ok" == 1 ]] || containers=""
 
 # systemctl show: blocks of Key=Value separated by blank lines.
+units_ok=1
 # shellcheck disable=SC2086 # the patterns are words
 unit_lines="$(systemctl show --property=Id,Type,LoadState,ActiveState,NRestarts $units 2>/dev/null | awk '
   function flush() {
@@ -113,7 +121,14 @@ unit_lines="$(systemctl show --property=Id,Type,LoadState,ActiveState,NRestarts 
   k == "Id" { id = v } k == "Type" { type = v } k == "LoadState" { load = v }
   k == "ActiveState" { active = v } k == "NRestarts" { restarts = v }
   END { flush() }
-')" || unit_lines=""
+')" || units_ok=0
+last_run="$(date +%s)"
+if [[ "$units_ok" == 0 ]]; then
+    echo "host-state: systemctl does not answer: no unit is known" >&2
+    unit_lines=""
+    # The time of the last run that saw everything stays: HostStateStale.
+    last_run="$(awk '$1 == "unheaded_host_state_last_run_timestamp_seconds" && $2 ~ /^[0-9]+$/ { v = $2 } END { print v + 0 }' "${dir}/host_state.prom" 2>/dev/null)" || last_run=0
+fi
 
 tmp="$(mktemp "${dir}/.host_state.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
@@ -124,9 +139,9 @@ trap 'rm -f "$tmp"' EXIT
     echo "# HELP unheaded_unit_failed 1 if the unit is in the failed state"
     echo "# TYPE unheaded_unit_failed gauge"
     [[ -n "$unit_lines" ]] && printf '%s\n' "$unit_lines"
-    echo "# HELP unheaded_host_state_last_run_timestamp_seconds When host-state-textfile.sh last ran"
+    echo "# HELP unheaded_host_state_last_run_timestamp_seconds When host-state-textfile.sh last ran and systemd answered"
     echo "# TYPE unheaded_host_state_last_run_timestamp_seconds gauge"
-    echo "unheaded_host_state_last_run_timestamp_seconds $(date +%s)"
+    echo "unheaded_host_state_last_run_timestamp_seconds $last_run"
     echo "# HELP unheaded_host_state_docker_ok 1 if Docker answered"
     echo "# TYPE unheaded_host_state_docker_ok gauge"
     echo "unheaded_host_state_docker_ok $docker_ok"
@@ -134,3 +149,4 @@ trap 'rm -f "$tmp"' EXIT
 chmod 0644 "$tmp"
 mv -f "$tmp" "${dir}/host_state.prom"
 trap - EXIT
+[[ "$units_ok" == 1 ]]

@@ -92,9 +92,14 @@ ok() { # label cmd...
 	local label=$1; shift
 	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
 }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 refused() { # label cmd...
 	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"; else pass "$label refused"; fi
+	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
+	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
 }
 is() { # label want got
 	if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: want [$2] got [$3]"; fi
@@ -211,7 +216,7 @@ if ((GO)); then
 	export WELL_TEST_SESSION_DSN_A="postgres://bff_dashboard_backend:$DPW@127.0.0.1:$PORT/unheaded_app?sslmode=disable"
 	export WELL_TEST_SESSION_DSN_B="postgres://bff_kanban_app:$BPW@127.0.0.1:$PORT/unheaded_app?sslmode=disable"
 	export WELL_TEST_SESSION_ADMIN_DSN="postgres://app_auth:$APW@127.0.0.1:$PORT/unheaded_app?sslmode=disable"
-	if (cd "$R" && go test -count=1 -tags wellint ./pkg/bff/sessions/ -run 'Well' -v >"$TMP/go.out" 2>&1); then
+	if (cd "$R" && go test -count=1 -tags wellint ./pkg/bff/sessions/ -run 'Well' -v >"$TMP/go.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go.out" && grep -q -- '--- PASS' "$TMP/go.out"; then
 		pass "go test -tags wellint ./pkg/bff/sessions -run Well ($(grep -c '^    --- PASS' "$TMP/go.out") subtests)"
 	else
 		fail "go Well-store test"; tail -25 "$TMP/go.out" | sed 's/^/    /'

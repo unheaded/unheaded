@@ -95,7 +95,7 @@ for db in "${DBS[@]}"; do [[ "$db" == postgres ]] && ORDER+=("$db"); done
 # absent from the backup's globals.
 ROLES=()
 for f in "${FILES[@]}"; do
-	[[ -f "$DIR/$f" ]] || continue
+	[[ -f "$DIR/$f" ]] || { echo "[rollback] $f is not in $DIR: a role it created is not found here and stays" >&2; continue; }
 	while read -r role; do
 		[[ "$role" =~ ^[a-z_][a-z0-9_]*$ ]] || continue
 		grep -qE "^CREATE ROLE \"?$role\"?;" "$SET/globals.sql" && continue

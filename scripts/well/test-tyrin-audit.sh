@@ -85,9 +85,14 @@ ok() { # label cmd...
 	local label=$1; shift
 	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
 }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 refused() { # label cmd...
 	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"; else pass "$label refused"; fi
+	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
+	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
 }
 denied() { # label cmd...: refused, and for want of the privilege, not by a constraint or a trigger
 	local label=$1; shift

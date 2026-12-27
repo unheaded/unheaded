@@ -25,7 +25,6 @@ N="qa-zhen-conversations-$$"
 TMP="$(mktemp -d)"
 PW="throwaway-$RANDOM$RANDOM"
 ZPW="zhen-$RANDOM$RANDOM"
-KPW="kanban-$RANDOM$RANDOM"
 cleanup() {
 	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
 	rm -rf -- "$TMP"
@@ -49,10 +48,8 @@ done
 sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_app -c "$1"; }
 sz() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_zhen -c "$1"; }
 zh() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$ZPW" "$N" psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U app_zhen -d unheaded_zhen -c "$1"; }
-kb() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$KPW" "$N" psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U app_kanban -d unheaded_app -c "$1"; }
-own() { sq "SET ROLE well_app_owner; $1"; }
 # The passwords exist only inside this throwaway container.
-sq "ALTER ROLE app_zhen PASSWORD '$ZPW'; ALTER ROLE app_kanban PASSWORD '$KPW';" >/dev/null
+sq "ALTER ROLE app_zhen PASSWORD '$ZPW';" >/dev/null
 
 fails=0
 pass() { echo "[PASS] $*"; }
@@ -68,10 +65,12 @@ zh "INSERT INTO zhen_conversations (session_id, role, content, model) VALUES ('s
 zh "INSERT INTO zhen_conversations (session_id, role, content, model, client) VALUES ('s2', 'user', 'hi', 'qa', 'cli')" &&
 	[[ "$(sz "SELECT client FROM zhen_conversations WHERE session_id = 's2'")" == cli ]] &&
 	pass "app_zhen writes a cli row" || fail "cli row"
-if zh "INSERT INTO zhen_conversations (session_id, role, content, model, client) VALUES ('s3', 'user', 'x', 'qa', 'gui')" 2>/dev/null; then
+if zh "INSERT INTO zhen_conversations (session_id, role, content, model, client) VALUES ('s3', 'user', 'x', 'qa', 'gui')" 2>"$TMP/err"; then
 	fail "unknown client was allowed"
-else
+elif grep -q 'violates check constraint' "$TMP/err"; then
 	pass "unknown client refused"
+else
+	fail "unknown client: failed, but not by the CHECK: $(head -1 "$TMP/err")"
 fi
 ((fails == 0)) || { echo "$fails check(s) failed"; exit 1; }
 echo "all checks passed"

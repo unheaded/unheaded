@@ -5,7 +5,8 @@
 # ADR-092 gate: every compose service must declare its own log cap.
 #
 # Two ways to satisfy it:
-#   json-file   options.max-size set (and the cap is in the compose file)
+#   json-file   options.max-size set to a size above zero (Docker reads -1 as
+#               no limit), and the cap is in the compose file
 #   journald    the host journal is the cap, so the profile every host in
 #               compliance/hosts/*.yaml is bound to must apply the
 #               journald-caps fix (SystemMaxUse/RuntimeMaxUse,
@@ -39,7 +40,7 @@ else
 fi
 
 printf '%s' "$RESOLVED" | COMPLIANCE_DIR="$COMPLIANCE_DIR" python3 -c '
-import glob, os, sys, yaml
+import glob, os, re, sys, yaml
 
 doc = yaml.safe_load(sys.stdin) or {}
 services = doc.get("services") or {}
@@ -82,6 +83,8 @@ for name, spec in sorted(services.items()):
         missing.append(f"{name} (driver {driver!r}: only json-file with max-size, or journald)")
     elif not opts.get("max-size"):
         missing.append(name)
+    elif not re.fullmatch(r"0*[1-9][0-9]*[bkmg]?b?", str(opts["max-size"]).lower()):
+        missing.append(name + " (max-size " + str(opts["max-size"]) + ": no limit)")
 
 if missing:
     print(f"[FAIL] {len(missing)} of {len(services)} services have no log cap (ADR-092):")

@@ -61,8 +61,8 @@ done <<<"$all_go"
 
 current="$(printf '%s' "$listeners" | sort -u)"
 baseline="$({ grep -vE '^[[:space:]]*(#|$)' "$BASELINE" || true; } | sort -u)"
-new="$(set_comm -23 "$current" "$baseline")"
-stale="$(set_comm -13 "$current" "$baseline")"
+new="$(set_comm -23 "$current" "$baseline")" || exit 2
+stale="$(set_comm -13 "$current" "$baseline")" || exit 2
 
 if [[ -n "$new" ]]; then
 	echo "[FAIL] HTTP listeners with no pkg/auth in their package, not in $BASELINE:"

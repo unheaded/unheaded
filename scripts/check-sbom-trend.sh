@@ -17,7 +17,10 @@ cd "$(dirname "$0")/.."
 baseline=docs/policy/sbom-count-baseline.txt
 
 go_n=$(go list -m all | tail -n +2 | wc -l)
-mapfile -t locks < <(git ls-files '*Cargo.lock' | grep -v '/testdata/')
+# A list git did not give is not an empty one: every count would read as lower.
+tracked=$(git ls-files '*Cargo.lock')
+mapfile -t locks < <(grep -v '/testdata/' <<<"$tracked")
+[[ -n ${locks[0]:-} ]] || { echo "FAIL: git lists no Cargo.lock here"; exit 1; }
 rust_n=$(awk '
 	function emit() { if (n != "" && s) print n "@" v; n = ""; v = ""; s = 0 }
 	FNR == 1 || /^\[\[package\]\]/ { emit() }
@@ -26,9 +29,10 @@ rust_n=$(awk '
 	/^source = /  { s = 1 }
 	END           { emit() }
 ' "${locks[@]}" | sort -u | wc -l)
-mapfile -t reqs < <(git ls-files '*requirements*.txt')
+tracked=$(git ls-files '*requirements*.txt')
+mapfile -t reqs <<<"$tracked"
 py_n=0
-if (( ${#reqs[@]} )); then
+if [[ -n $tracked ]]; then
 	py_n=$(cat "${reqs[@]}" | grep -vE '^\s*(#|$|-)' | sed -E 's/[<>=!~;[ ].*//' | tr 'A-Z_' 'a-z-' | sort -u | grep -c . || true)
 fi
 

@@ -93,9 +93,14 @@ ok() { # label cmd...
 	local label=$1; shift
 	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
 }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 refused() { # label cmd...
 	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"; else pass "$label refused"; fi
+	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
+	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
 }
 
 H64=$(printf 'a%.0s' $(seq 1 64))
@@ -320,7 +325,7 @@ refused "the executor deletes a snapshot" zx "DELETE FROM zhen_action_snapshots 
 if ((GO)); then
 	export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"
 	export WELL_TEST_ZHEN_EXEC_DSN="postgres://app_zhen_exec:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"
-	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run WellConfirm -v >"$TMP/go.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go.out"; then
+	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run WellConfirm -v >"$TMP/go.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go.out" && grep -q -- '--- PASS' "$TMP/go.out"; then
 		pass "go test -tags wellint ./pkg/claudebridge -run WellConfirm"
 	else
 		fail "go queue-store test"; tail -25 "$TMP/go.out" | sed 's/^/    /'
@@ -337,7 +342,7 @@ if ((GO)); then
 	else
 		fail "snapshots against the Well"; tail -25 "$TMP/go4.out" | sed 's/^/    /'
 	fi
-	if (cd "$R" && go test -count=1 -tags wellint ./cmd/zhen-claude/ -run TestAdv_QueueRoundTrip -v >"$TMP/go2.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go2.out"; then
+	if (cd "$R" && go test -count=1 -tags wellint ./cmd/zhen-claude/ -run TestAdv_QueueRoundTrip -v >"$TMP/go2.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go2.out" && grep -q -- '--- PASS' "$TMP/go2.out"; then
 		pass "go test -tags wellint ./cmd/zhen-claude -run TestAdv_QueueRoundTrip"
 	else
 		fail "teach queue round trip"; tail -25 "$TMP/go2.out" | sed 's/^/    /'

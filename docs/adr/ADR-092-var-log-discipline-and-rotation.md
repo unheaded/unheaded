@@ -233,7 +233,7 @@ batches). This one is checkable:
 | step | state | where |
 |---|---|---|
 | 1. compose `logging:` caps | done; **amended 2026-10-27**: first-party services use the journald driver, capped by journald (`journald-caps`) | `0e956af8`, `e9ed9783` |
-| 3. call sites off `/tmp` | **done 2026-10-13**: 31 → 0 | `scripts/lib/logpath.sh`; ratchet at 0 in `docs/policy/tmp-log-baseline.txt` |
+| 3. call sites off `/tmp` | **done 2026-10-13**: 31 → 0 | `scripts/lib/logpath.sh`; ratchet at 0 in `docs/policy/tmp-log-baseline.txt`; three more found 2026-12-27, when the gate learned to read a path with a variable in its name (`switch-model.sh`, `three-crowns/phase3b-nixos-lxd.sh`, the retired `full-stack-deploy` runbook) |
 | 6. `log-rotation.yaml` | **rewritten to verify** (2026-10-13): reads sizes, parses `unheaded-*` stanzas, fails on `copytruncate`, reports journald caps; installs nothing | `runbooks/observe/log-rotation.yaml` |
 | 2, 4 | **no subject yet** (checked 2026-10-13) | every deploy/systemd unit logs to journald (stdout); no deployed service opens its own log file. `unheaded-daemon`'s `AuditPath: /var/log/unheaded/audit.log` is a config field nothing reads, and `pkg/audit/storage`'s file backend (its own daily rotation) has no caller. Directories and stanzas land with the first service that owns a file handle, per the order above: a stanza for a path nothing writes is the ADR-091 shape |
 | 5 | open | CI check; today only the compose half exists (`check-compose-log-caps.sh`) |

@@ -133,7 +133,7 @@ jobs:
 
       - name: Check eBPF programs
         working-directory: ebpf
-        run: cargo check --target=bpfel-unknown-none
+        run: cargo check --locked --target=bpfel-unknown-none
 
       - name: Format check
         working-directory: ebpf

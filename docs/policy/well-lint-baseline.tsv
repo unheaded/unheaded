@@ -10,8 +10,6 @@ conf-no-archive	db/postgresql.conf	1
 conf-random-page-cost	db/postgresql.conf	1
 constraint-without-not-valid	db/converge/2026-10-15-live-unheaded-app.sql	3
 constraint-without-not-valid	db/migrations/019_config_history_all_changes.sql	1
-ddl-in-code-sqlite	cmd/kanban-app/store.go	1
-ddl-in-code-sqlite	services/timeguru/internal/storage/storage.go	1
 ddl-outside-ledger	cmd/lich-security/campaigns/d2_injection.go	1
 destructive	db/migrations/022_ops_audit_events_one_taxonomy.sql	1
 destructive	db/migrations/024_ops_drop_health_hourly.sql	1
@@ -26,14 +24,11 @@ index-not-concurrent	db/migrations/001_initial_schema.sql	2
 index-not-concurrent	db/migrations/010_zhen_conversations.sql	3
 index-not-concurrent	db/migrations/018_config_bindings_profile_index.sql	1
 index-not-concurrent	db/migrations/020_app_adopt_startup_ddl.sql	3
-index-on-empty-default	cmd/kanban-app/store.go	1
 index-on-empty-default	db/converge/2026-10-15-live-unheaded-app.sql	1
 index-on-empty-default	db/migrations/001_initial_schema.sql	1
-index-on-empty-default	db/migrations/009_zhen_actions.sql	1
 index-on-empty-default	db/migrations/014_compliance_ops.sql	1
 ip-as-text	db/migrations/022_ops_audit_events_one_taxonomy.sql	1
 ledger-naming	db/migrations/LEDGER.sql	1
-low-cardinality-index	cmd/kanban-app/store.go	2
 low-cardinality-index	db/converge/2026-10-15-live-unheaded-app.sql	2
 low-cardinality-index	db/migrations/001_initial_schema.sql	4
 low-cardinality-index	db/migrations/003_app_schema.sql	1

@@ -453,6 +453,7 @@ cmd/kanban-app/genesis_test.go	PENDING
 cmd/kanban-app/handlers_fallback_test.go	PENDING			
 cmd/kanban-app/handlers_test.go	PENDING			
 cmd/kanban-app/hidden_attr_ui_test.go	PENDING			
+cmd/kanban-app/listen_test.go	PENDING			
 cmd/kanban-app/logagg_metrics_test.go	PENDING			
 cmd/kanban-app/main.go	PENDING			
 cmd/kanban-app/main_test.go	PENDING			
@@ -462,6 +463,7 @@ cmd/kanban-app/pgstore.go	PENDING
 cmd/kanban-app/pgstore_ledger_test.go	PENDING			
 cmd/kanban-app/production_wiring_test.go	PENDING			
 cmd/kanban-app/production_wiring_wellint_test.go	PENDING			
+cmd/kanban-app/ratelimit_probe_test.go	PENDING			
 cmd/kanban-app/ready.go	PENDING			
 cmd/kanban-app/ready_test.go	PENDING			
 cmd/kanban-app/runbooks.go	PENDING			
@@ -2245,6 +2247,7 @@ pkg/compliance/crosswalk/register_text_test.go	PENDING
 pkg/compliance/crosswalk/repo_catalog_test.go	PENDING			
 pkg/compliance/crosswalk/serviceauth_script_test.go	PENDING			
 pkg/compliance/crosswalk/sourcemaps_test.go	PENDING			
+pkg/compliance/crosswalk/sshd_idle_test.go	PENDING			
 pkg/compliance/crosswalk/status.go	PENDING			
 pkg/compliance/crosswalk/status_declared_order_test.go	PENDING			
 pkg/compliance/crosswalk/status_test.go	PENDING			
@@ -3510,80 +3513,81 @@ scripts/build-sealed-cask.sh	PENDING
 scripts/build.sh	PENDING			
 scripts/bulk_inject.py	PENDING			
 scripts/capture-baseline.sh	PENDING			
-scripts/check-actions-pinned.sh	PENDING			
-scripts/check-artifact-freshness.sh	PENDING			
-scripts/check-cargo-locked.sh	PENDING			
-scripts/check-ci-verdicts.sh	PENDING			
-scripts/check-clippy.sh	PENDING			
-scripts/check-compose-bind-nesting.sh	PENDING			
-scripts/check-compose-hardening.sh	PENDING			
-scripts/check-compose-log-caps.sh	PENDING			
-scripts/check-compose-pids.sh	PENDING			
-scripts/check-compose-publish-bind.sh	PENDING			
-scripts/check-compose-secrets.sh	PENDING			
-scripts/check-crypto-inventory.sh	PENDING			
-scripts/check-dep-staleness.sh	PENDING			
-scripts/check-dependency-baseline.sh	PENDING			
-scripts/check-ebpf-insns.sh	PENDING			
-scripts/check-ebpf-loads.sh	PENDING			
-scripts/check-ebpf-size-pin.sh	PENDING			
-scripts/check-evidence-pack.sh	PENDING			
-scripts/check-expectations.sh	PENDING			
-scripts/check-gates-can-fail.sh	PENDING			
-scripts/check-gitleaks.sh	PENDING			
-scripts/check-go-env.sh	PENDING			
-scripts/check-gosec-ratchet.sh	PENDING			
-scripts/check-hadolint.sh	PENDING			
-scripts/check-haproxy-cfg.sh	PENDING			
+scripts/check-actions-pinned.sh	SWEPT	TRIMMED	d4b204c6	mended: flow and quoted uses were unseen, a trailing comment exempted a line
+scripts/check-argv-secrets.sh	SWEPT	CLEAN		
+scripts/check-artifact-freshness.sh	SWEPT	CLEAN		
+scripts/check-cargo-locked.sh	SWEPT	TRIMMED	d4b204c6	mended: check, bench, doc, rustc and +toolchain were unseen; three unlocked cargo check now --locked
+scripts/check-ci-verdicts.sh	SWEPT	TRIMMED	d4b204c6	mended: .yaml workflows were unread; more shapes of fetch-to-shell
+scripts/check-clippy.sh	SWEPT	TRIMMED	d4b204c6	mended: no workspace passed; --locked
+scripts/check-compose-bind-nesting.sh	SWEPT	TRIMMED	d4b204c6	mended: one compose file and 8 of 78 binds were read; now every tracked compose file
+scripts/check-compose-hardening.sh	SWEPT	TRIMMED	d4b204c6	mended: a user of ${X:-1000} passed on its text; overlays were unread
+scripts/check-compose-log-caps.sh	SWEPT	TRIMMED	d4b204c6	mended: a cap of -1 or 0 passed; reads docker-compose.yml only (proposal)
+scripts/check-compose-pids.sh	SWEPT	CLEAN		
+scripts/check-compose-publish-bind.sh	SWEPT	CLEAN		
+scripts/check-compose-secrets.sh	SWEPT	TRIMMED	d4b204c6	mended: _PASS, _PWD, _PW and CREDENTIAL names were unseen
+scripts/check-crypto-inventory.sh	SWEPT	CLEAN		
+scripts/check-dep-staleness.sh	SWEPT	TRIMMED	d4b204c6	mended: an unreadable or empty report passed
+scripts/check-dependency-baseline.sh	SWEPT	TRIMMED	d4b204c6	mended: a reader that failed was an empty list; unknown arguments refused
+scripts/check-ebpf-insns.sh	SWEPT	TRIMMED	d4b204c6	mended: comm on two pipes misreads on west, now files
+scripts/check-ebpf-loads.sh	SWEPT	TRIMMED	d4b204c6	mended: --locked; a comparison that failed was no difference
+scripts/check-ebpf-size-pin.sh	SWEPT	CLEAN		
+scripts/check-evidence-pack.sh	SWEPT	TRIMMED	d4b204c6	mended: an empty invalid/ fixture directory passed
+scripts/check-expectations.sh	SWEPT	CLEAN		
+scripts/check-gates-can-fail.sh	SWEPT	TRIMMED	a8849146	mended: a failed provocation left its change for the next row; a row without its script, a failed git status and a run of nothing passed
+scripts/check-gitleaks.sh	SWEPT	CLEAN		
+scripts/check-go-env.sh	SWEPT	CLEAN		
+scripts/check-gosec-ratchet.sh	SWEPT	TRIMMED	d4b204c6	mended: missing python or git passed; other forms of -exclude and names with spaces unseen
+scripts/check-hadolint.sh	SWEPT	CLEAN		
+scripts/check-haproxy-cfg.sh	SWEPT	TRIMMED	d4b204c6	mended: every leg skipped was a PASS
 scripts/check-helm-security.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/check-host-settings.sh	PENDING			
-scripts/check-http-auth.sh	PENDING			
-scripts/check-http-timeouts.sh	PENDING			
-scripts/check-image-digests.sh	PENDING			
-scripts/check-image-drift.sh	PENDING			
-scripts/check-image-tags.sh	PENDING			
-scripts/check-js-lint.sh	PENDING			
-scripts/check-json-responses.sh	PENDING			
+scripts/check-host-settings.sh	SWEPT	CLEAN		
+scripts/check-http-auth.sh	SWEPT	TRIMMED	d4b204c6	mended: a comparison that failed was no difference
+scripts/check-http-timeouts.sh	SWEPT	TRIMMED	d4b204c6	mended: a neighbour's field within 15 lines counted; ListenAndServe, Serve, new(http.Server) and a zero timeout unseen
+scripts/check-image-digests.sh	SWEPT	TRIMMED	d4b204c6	mended: a missing file or no image passed
+scripts/check-image-drift.sh	SWEPT	CLEAN		
+scripts/check-image-tags.sh	SWEPT	TRIMMED	d4b204c6	mended: no image passed
+scripts/check-js-lint.sh	SWEPT	CLEAN		
+scripts/check-json-responses.sh	SWEPT	CLEAN		
 scripts/check-k8s-well-initdb.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/check-kanban-genesis.sh	PENDING			
-scripts/check-log-sources.sh	PENDING			
-scripts/check-manifest-yaml.sh	PENDING			
-scripts/check-mod-integrity.sh	PENDING			
-scripts/check-module-binds.sh	PENDING			
+scripts/check-kanban-genesis.sh	SWEPT	CLEAN		
+scripts/check-log-sources.sh	SWEPT	CLEAN		
+scripts/check-manifest-yaml.sh	SWEPT	TRIMMED	d4b204c6	mended: no python or PyYAML was a SKIP with exit 0; a git failure passed
+scripts/check-mod-integrity.sh	SWEPT	TRIMMED	d4b204c6	mended: compared with the index, so a staged change passed; now HEAD
+scripts/check-module-binds.sh	SWEPT	CLEAN		
 scripts/check-monitors-can-fail.py	PENDING			
-scripts/check-monitors-can-fail.sh	PENDING			
-scripts/check-netip.sh	PENDING			
-scripts/check-no-client-golang.sh	PENDING			
-scripts/check-nosec-ratchet.sh	PENDING			
-scripts/check-perf-regression.sh	PENDING			
-scripts/check-pq-kex.sh	PENDING			
-scripts/check-prometheus-rules.sh	PENDING			
-scripts/check-python-audit.sh	PENDING			
-scripts/check-python-syntax.sh	PENDING			
-scripts/check-root-in-container-dirs.sh	PENDING			
-scripts/check-ruff.sh	PENDING			
+scripts/check-monitors-can-fail.sh	SWEPT	CLEAN		
+scripts/check-netip.sh	SWEPT	CLEAN		
+scripts/check-no-client-golang.sh	SWEPT	TRIMMED	d4b204c6	mended: a search that failed passed
+scripts/check-nosec-ratchet.sh	SWEPT	TRIMMED	d4b204c6	mended: -exclude-rules, -include, -severity, -confidence and -no-fail were ways round it
+scripts/check-perf-regression.sh	SWEPT	TRIMMED	d4b204c6	mended: nothing compared passed; a missing error_ratio passed
+scripts/check-pq-kex.sh	SWEPT	CLEAN		
+scripts/check-prometheus-rules.sh	SWEPT	CLEAN		
+scripts/check-python-audit.sh	SWEPT	TRIMMED	d4b204c6	mended: skipped packages and an unreadable report passed
+scripts/check-python-syntax.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed; deleted every __pycache__ of the checkout; 5.3 s to 0.2 s
+scripts/check-root-in-container-dirs.sh	SWEPT	CLEAN		
+scripts/check-ruff.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed
 scripts/check-runbooks.py	PENDING			
-scripts/check-runbooks.sh	PENDING			
-scripts/check-sbom-trend.sh	PENDING			
-scripts/check-sbom-version.sh	PENDING			
-scripts/check-scrape-publish.sh	PENDING			
-scripts/check-secrets-baseline.sh	PENDING			
-scripts/check-spdx.sh	PENDING			
-scripts/check-systemd-units.sh	PENDING			
-scripts/check-test-scripts-run.sh	PENDING			
-scripts/check-timeline-freshness.sh	PENDING			
-scripts/check-tmp-log-baseline.sh	PENDING			
-scripts/check-tool-freshness.sh	PENDING			
-scripts/check-trivy-misconfig.sh	PENDING			
-scripts/check-unit-binaries.sh	PENDING			
-scripts/check-unit-ceilings.sh	PENDING			
-scripts/check-unit-flags.sh	PENDING			
-scripts/check-unit-start-limits.sh	PENDING			
-scripts/check-usage-errors.sh	PENDING			
-scripts/check-version-flag.sh	PENDING			
-scripts/check-well-lint.sh	PENDING			
-scripts/check-well-migrations.sh	PENDING			
-scripts/check-zhen-mcp.sh	PENDING			
+scripts/check-runbooks.sh	SWEPT	TRIMMED	d4b204c6	mended in check-runbooks.py: no runbook passed
+scripts/check-sbom-trend.sh	SWEPT	TRIMMED	d4b204c6	mended: a dependency file that could not be listed counted as fewer
+scripts/check-sbom-version.sh	SWEPT	CLEAN		
+scripts/check-scrape-publish.sh	SWEPT	CLEAN		
+scripts/check-secrets-baseline.sh	SWEPT	TRIMMED	d4b204c6	mended: fingerprints beginning with a dot, an underscore or a blank were unseen
+scripts/check-spdx.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed; 5.1 s to 0.1 s
+scripts/check-systemd-units.sh	SWEPT	TRIMMED	d4b204c6	mended: a systemd-analyze that judges nothing passed; faults that name only the unit were unseen; 9.5 s to 0.6 s
+scripts/check-test-scripts-run.sh	SWEPT	CLEAN		
+scripts/check-timeline-freshness.sh	SWEPT	TRIMMED	d4b204c6	mended: a shallow clone looked fresh
+scripts/check-tmp-log-baseline.sh	SWEPT	TRIMMED	d4b204c6	mended: paths with a directory or a variable were unseen; --update could grow the list
+scripts/check-tool-freshness.sh	SWEPT	TRIMMED	d4b204c6	mended: a pin with no row and an unreadable == passed
+scripts/check-trivy-misconfig.sh	SWEPT	CLEAN		
+scripts/check-unit-binaries.sh	SWEPT	CLEAN		
+scripts/check-unit-ceilings.sh	SWEPT	CLEAN		
+scripts/check-unit-flags.sh	SWEPT	CLEAN		
+scripts/check-unit-start-limits.sh	SWEPT	TRIMMED	d4b204c6	mended: no unit passed
+scripts/check-usage-errors.sh	SWEPT	TRIMMED	d4b204c6	mended: a failed go list passed
+scripts/check-version-flag.sh	SWEPT	TRIMMED	d4b204c6	mended: a failed go list passed; a binary that hangs is ended
+scripts/check-well-lint.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed
+scripts/check-well-migrations.sh	SWEPT	CLEAN		
+scripts/check-zhen-mcp.sh	SWEPT	TRIMMED	d4b204c6	mended: a fixed name in /tmp, now a directory of its own
 scripts/ci-fetch-doomgeneric.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/ci-install-tools.sh	PENDING			
 scripts/ci-local.sh	PENDING			
@@ -3592,11 +3596,11 @@ scripts/clean-artifacts.sh	PENDING
 scripts/coding-gate-agent.sh	PENDING			
 scripts/coding-gate-ci.sh	PENDING			
 scripts/coding-gate-probe.sh	PENDING			
-scripts/compliance/check-edge-tls.sh	PENDING			
-scripts/compliance/check-findings-register.sh	PENDING			
-scripts/compliance/check-service-auth.sh	PENDING			
+scripts/compliance/check-edge-tls.sh	SWEPT	TRIMMED	e4d0b311	mended: long-form volumes are read, and an option set beside the default must ask for TLS 1.3 too
+scripts/compliance/check-findings-register.sh	SWEPT	CLEAN		
+scripts/compliance/check-service-auth.sh	SWEPT	CLEAN		
 scripts/compliance/import-frameworks.py	PENDING			
-scripts/compliance/sign-attestation.sh	PENDING			
+scripts/compliance/sign-attestation.sh	SWEPT	CLEAN		
 scripts/coverage-trend.sh	PENDING			
 scripts/cross-compile.sh	PENDING			
 scripts/cuirass-lxd-trust.sh	PENDING			
@@ -3647,12 +3651,12 @@ scripts/gen-haproxy-dev-cert.sh	PENDING
 scripts/gen-man.sh	PENDING			
 scripts/gen-prom-keep-list.py	PENDING			
 scripts/generate-sbom.sh	PENDING			
-scripts/git-hooks/commit-msg	PENDING			
-scripts/git-hooks/post-commit	PENDING			
-scripts/git-hooks/pre-commit	PENDING			
-scripts/git-hooks/test-commit-msg.sh	PENDING			
-scripts/git-hooks/test-post-commit.sh	PENDING			
-scripts/git-hooks/test-pre-commit.sh	PENDING			
+scripts/git-hooks/commit-msg	SWEPT	CLEAN		
+scripts/git-hooks/post-commit	SWEPT	CLEAN		
+scripts/git-hooks/pre-commit	SWEPT	TRIMMED	0e747a62	mended: gofmt, rustfmt, SPDX and workflow YAML judge the staged content; a git that fails blocks
+scripts/git-hooks/test-commit-msg.sh	SWEPT	CLEAN		
+scripts/git-hooks/test-post-commit.sh	SWEPT	TRIMMED	0e747a62	mended: waits up to 30 s for a background job at nice 19
+scripts/git-hooks/test-pre-commit.sh	SWEPT	TRIMMED	0e747a62	mended: runs in a throwaway repository, not in the caller's index; new cases for staged content and a failing git
 scripts/host/executor_diff_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/host/model_parity_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/host/nft-apply-confirm.sh	PENDING			
@@ -3706,27 +3710,27 @@ scripts/load_rom_fast.py	PENDING
 scripts/logstore-measure.sh	PENDING			
 scripts/logstore-reckon.py	PENDING			
 scripts/modules/module-fragments.sh	PENDING			
-scripts/monitoring/audit-chain-check.sh	PENDING			
-scripts/monitoring/boot-event.sh	PENDING			
-scripts/monitoring/ci-status-textfile.sh	PENDING			
-scripts/monitoring/daily-report.sh	PENDING			
-scripts/monitoring/heartbeat.sh	PENDING			
-scripts/monitoring/host-state-textfile.sh	PENDING			
-scripts/monitoring/maintenance.sh	PENDING			
-scripts/monitoring/module-listener-guard.sh	PENDING			
-scripts/monitoring/planned-stop.sh	PENDING			
-scripts/monitoring/platform-schedule.sh	PENDING			
-scripts/monitoring/test-alert-path.sh	PENDING			
-scripts/monitoring/test-boot-event.sh	PENDING			
-scripts/monitoring/test-ci-status-textfile.sh	PENDING			
-scripts/monitoring/test-daily-report.sh	PENDING			
-scripts/monitoring/test-expect-report.sh	PENDING			
-scripts/monitoring/test-host-state-textfile.sh	PENDING			
-scripts/monitoring/test-planned-stop.sh	PENDING			
-scripts/monitoring/test-user-units-textfile.sh	PENDING			
-scripts/monitoring/test-wait-container.sh	PENDING			
-scripts/monitoring/user-units-textfile.sh	PENDING			
-scripts/monitoring/wait-container.sh	PENDING			
+scripts/monitoring/audit-chain-check.sh	SWEPT	CLEAN		
+scripts/monitoring/boot-event.sh	SWEPT	CLEAN		
+scripts/monitoring/ci-status-textfile.sh	SWEPT	CLEAN		
+scripts/monitoring/daily-report.sh	SWEPT	CLEAN		
+scripts/monitoring/heartbeat.sh	SWEPT	CLEAN		
+scripts/monitoring/host-state-textfile.sh	SWEPT	TRIMMED	f60d2deb	mended: a systemctl that fails no longer keeps the last-run time fresh; a container removed during the look no longer drops all; installed copy to renew
+scripts/monitoring/maintenance.sh	SWEPT	TRIMMED	f60d2deb	mended: 030m was 24 minutes (octal); an overflowing duration is refused; pages silenced without tickets is said
+scripts/monitoring/module-listener-guard.sh	SWEPT	CLEAN		
+scripts/monitoring/planned-stop.sh	SWEPT	TRIMMED	f60d2deb	mended: marks that cannot be read are no longer written over; no temp file left
+scripts/monitoring/platform-schedule.sh	SWEPT	TRIMMED	f60d2deb	mended: a run whose series was not written fails; installed copy to renew
+scripts/monitoring/test-alert-path.sh	SWEPT	TRIMMED	f60d2deb	mended: an image tag of its own per run; the no-token check fails when the sink says nothing
+scripts/monitoring/test-boot-event.sh	SWEPT	CLEAN		
+scripts/monitoring/test-ci-status-textfile.sh	SWEPT	CLEAN		
+scripts/monitoring/test-daily-report.sh	SWEPT	CLEAN		
+scripts/monitoring/test-expect-report.sh	SWEPT	CLEAN		
+scripts/monitoring/test-host-state-textfile.sh	SWEPT	TRIMMED	f60d2deb	cases added: systemctl down, a container gone during the look
+scripts/monitoring/test-planned-stop.sh	SWEPT	TRIMMED	f60d2deb	cases added: unreadable marks, durations, a half-made silence
+scripts/monitoring/test-user-units-textfile.sh	SWEPT	CLEAN		
+scripts/monitoring/test-wait-container.sh	SWEPT	CLEAN		
+scripts/monitoring/user-units-textfile.sh	SWEPT	CLEAN		
+scripts/monitoring/wait-container.sh	SWEPT	CLEAN		
 scripts/node-guard.sh	SWEPT	TRIMMED	9269a927	mended: a renewal never shows the loop an empty deadline; disarm fails when the guard still runs
 scripts/pihole-add-list.sh	PENDING			
 scripts/pihole-history.sh	PENDING			
@@ -3838,49 +3842,49 @@ scripts/wait-for-healthy.sh	PENDING
 scripts/wave14-rag-baseline.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/wave14-score-runB.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/well-reconcile-kanban.sh	PENDING			
-scripts/well/batch-apply.sh	PENDING			
-scripts/well/batch-rollback.sh	PENDING			
-scripts/well/index-drops-after-2026-11-15.sh	PENDING			
-scripts/well/make-tls.sh	PENDING			
-scripts/well/offsite-check.sh	PENDING			
-scripts/well/offsite-copy.sh	PENDING			
+scripts/well/batch-apply.sh	SWEPT	CLEAN		
+scripts/well/batch-rollback.sh	SWEPT	TRIMMED	546881d8	mended: says which batch file is not there to read roles from
+scripts/well/index-drops-after-2026-11-15.sh	SWEPT	TRIMMED	546881d8	mended: a failed query was printed as no candidates
+scripts/well/make-tls.sh	SWEPT	TRIMMED	546881d8	mended: refuses a directory in the repo before making it, and through a link
+scripts/well/offsite-check.sh	SWEPT	TRIMMED	546881d8	mended: a listing cut short by an error fails and prunes nothing; east's copy to renew
+scripts/well/offsite-copy.sh	SWEPT	TRIMMED	546881d8	mended: LATEST on east names the set that was copied; installed copy to renew
 scripts/well/render-k8s-initdb.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/well/restore-drill.sh	PENDING			
-scripts/well/set-role-limits.sh	PENDING			
-scripts/well/set-role-passwords.sh	PENDING			
-scripts/well/test-api-keys.sh	PENDING			
-scripts/well/test-audit-chain.sh	PENDING			
-scripts/well/test-audit-stream.sh	PENDING			
-scripts/well/test-backup-restore.sh	PENDING			
-scripts/well/test-batch-apply.sh	PENDING			
-scripts/well/test-bff-front-roles.sh	PENDING			
-scripts/well/test-bff-sessions.sh	PENDING			
-scripts/well/test-board-writers.sh	PENDING			
-scripts/well/test-compliance-schema.sh	PENDING			
-scripts/well/test-config.sh	PENDING			
-scripts/well/test-converge-live-app.sh	PENDING			
-scripts/well/test-deploy-journal.sh	PENDING			
-scripts/well/test-expectation-findings.sh	PENDING			
-scripts/well/test-health-bridge.sh	PENDING			
-scripts/well/test-health-partitions.sh	PENDING			
-scripts/well/test-identity.sh	PENDING			
-scripts/well/test-llm-requests.sh	PENDING			
-scripts/well/test-log-events.sh	PENDING			
-scripts/well/test-logstore-budget.sh	PENDING			
-scripts/well/test-migrate.sh	PENDING			
-scripts/well/test-offsite-check.sh	PENDING			
-scripts/well/test-pq-groups.sh	PENDING			
-scripts/well/test-retention.sh	PENDING			
-scripts/well/test-slo-definitions.sh	PENDING			
-scripts/well/test-tyrin-audit.sh	PENDING			
-scripts/well/test-zhen-agent-runs.sh	PENDING			
-scripts/well/test-zhen-app.sh	PENDING			
-scripts/well/test-zhen-captures.sh	PENDING			
-scripts/well/test-zhen-confirm.sh	PENDING			
-scripts/well/test-zhen-conversations.sh	PENDING			
-scripts/well/test-zhen-database.sh	PENDING			
+scripts/well/restore-drill.sh	SWEPT	TRIMMED	546881d8	mended: refuses a container name that is taken, waits 300 s, a set without a table is no pass; installed copy to renew
+scripts/well/set-role-limits.sh	SWEPT	CLEAN		
+scripts/well/set-role-passwords.sh	SWEPT	CLEAN		
+scripts/well/test-api-keys.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-audit-chain.sh	SWEPT	TRIMMED	9c91b56f	mended: a fuzz run that wrote no event fails
+scripts/well/test-audit-stream.sh	SWEPT	TRIMMED	9c91b56f	mended: a Go step that ran nothing or skipped fails
+scripts/well/test-backup-restore.sh	SWEPT	TRIMMED	9c91b56f	mended: a server log that cannot be read is not free of passwords; two refusals need their reason
+scripts/well/test-batch-apply.sh	SWEPT	CLEAN		
+scripts/well/test-bff-front-roles.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-bff-sessions.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-board-writers.sh	SWEPT	TRIMMED	9c91b56f	mended: waits a loaded host can meet, and an event seen twice counts
+scripts/well/test-compliance-schema.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-config.sh	SWEPT	TRIMMED	9c91b56f	mended: says when the server is not ready; a taken subnet is drawn again; not run here (needs sudo)
+scripts/well/test-converge-live-app.sh	SWEPT	FLAGGED		its converge script was applied in October; two sealed runbooks call --live: remove the SET_DIR mode when they are next sealed
+scripts/well/test-deploy-journal.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-expectation-findings.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-health-bridge.sh	SWEPT	CLEAN		
+scripts/well/test-health-partitions.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; waits for the reader's lock
+scripts/well/test-identity.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-llm-requests.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-log-events.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-logstore-budget.sh	SWEPT	TRIMMED	9c91b56f	mended: one second to spare in the budget instead of half of one
+scripts/well/test-migrate.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; waits up to 30 s for the held lock
+scripts/well/test-offsite-check.sh	SWEPT	TRIMMED	546881d8	new cases: age, LATEST naming an absent set, an unreadable directory
+scripts/well/test-pq-groups.sh	SWEPT	TRIMMED	9c91b56f	mended: clean-up also took containers of a run whose pid begins with this one's; a taken subnet is drawn again; not run here (needs sudo)
+scripts/well/test-retention.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; the second run must name its purges
+scripts/well/test-slo-definitions.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-tyrin-audit.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-zhen-agent-runs.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-zhen-app.sh	SWEPT	CLEAN		
+scripts/well/test-zhen-captures.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-zhen-confirm.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-zhen-conversations.sh	SWEPT	TRIMMED	9c91b56f	mended: the unknown client must fail by the CHECK; two unused helpers and a login out
+scripts/well/test-zhen-database.sh	SWEPT	TRIMMED	9c91b56f	mended: a Go step that ran nothing fails
 scripts/well/well_lint.py	PENDING			
-scripts/well/zhen-copy-rows.sh	PENDING			
+scripts/well/zhen-copy-rows.sh	SWEPT	CLEAN		
 scripts/well/zhen-schema-fingerprint.sql	PENDING			
 scripts/well/zhen_schema_diff.py	PENDING			
 scripts/wireguard/psk-gate.sh	SWEPT	CLEAN		
@@ -4059,6 +4063,7 @@ services/telemetry/telemetry_coverage_test.go	SWEPT	DELETED	876438a7	S-REAL-STEE
 services/telemetry/telemetry_extended_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/telemetry/telemetry_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/timeguru/cmd/timeguru/auth_e2e_test.go	PENDING			
+services/timeguru/cmd/timeguru/listen_test.go	PENDING			
 services/timeguru/cmd/timeguru/main.go	PENDING			
 services/timeguru/cmd/timeguru/metrics_test.go	PENDING			
 services/timeguru/cmd/timeguru/routes_test.go	PENDING			
@@ -4171,6 +4176,7 @@ services/wotan/internal/middleware/ratelimit.go	PENDING
 services/wotan/internal/middleware/ratelimit_caller_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_fuzz_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_ip_test.go	PENDING			
+services/wotan/internal/middleware/ratelimit_probe_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_test.go	PENDING			
 services/wotan/internal/ringbuffer/ringbuffer.go	PENDING			
 services/wotan/internal/ringbuffer/ringbuffer_test.go	PENDING			
@@ -4312,6 +4318,8 @@ tests/runbooks/test_zhen_overnight_abort.py	PENDING
 tests/s77/s77_verification_test.go	PENDING			
 tests/scripts/test_alert_mailer_wotan_compose.py	PENDING			
 tests/scripts/test_cerydwyn_url_scheme.py	PENDING			
+tests/scripts/test_check_argv_secrets.py	PENDING			
+tests/scripts/test_check_gates.py	PENDING			
 tests/scripts/test_check_module_binds.py	PENDING			
 tests/scripts/test_check_root_in_container_dirs.py	PENDING			
 tests/scripts/test_check_scrape_publish.py	PENDING			
@@ -4354,6 +4362,8 @@ tests/scripts/test_two_brains_ci.py	PENDING
 tests/scripts/test_two_brains_scripts.py	PENDING			
 tests/scripts/test_upc_mbc_patch_opcode.py	PENDING			
 tests/scripts/test_well_lint_manifest.py	PENDING			
+tests/scripts/test_well_proofs.py	PENDING			
+tests/scripts/test_well_scripts.py	PENDING			
 tests/scripts/test_wotan_host_config.py	PENDING			
 tests/scripts/test_write_front_session_env.py	PENDING			
 tests/scripts/test_write_front_session_env.sh	PENDING			

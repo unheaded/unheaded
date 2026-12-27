@@ -134,6 +134,8 @@ until_is() {
 	done
 	return 1
 }
+# seen <text> <file>: "yes" once the file holds it, however often.
+seen() { grep -q -- "$1" "$2" && echo yes; }
 title() { get "" | field 'next(t["title"] for t in d["tasks"] if t["id"] == "prog")'; }
 readonly_now() { get "" | field 'd["board"]["read_only"]'; }
 
@@ -146,11 +148,11 @@ SEEN="$(get /prog | field 'd["updated_at"]')"
 # whoever asks.
 curl -s -N "http://127.0.0.1:$HTTP/api/v1/stream" >"$TMP/stream.out" &
 PAGE=$!
-until_is 5 1 grep -c '"type":"board.state"' "$TMP/stream.out" || true
+until_is 30 yes seen '"type":"board.state"' "$TMP/stream.out" || fail "the page's stream opens"
 sa "UPDATE kanban_tasks SET title = 'by SQL' WHERE id = 'prog'" >/dev/null
-if until_is 5 1 grep -c '"title":"by SQL"' "$TMP/stream.out"; then pass "a change by SQL reaches an open page"; else fail "a change by SQL reaches an open page"; fi
+if until_is 30 yes seen '"title":"by SQL"' "$TMP/stream.out"; then pass "a change by SQL reaches an open page"; else fail "a change by SQL reaches an open page"; fi
 kill "$PAGE" 2>/dev/null || true
-if until_is 5 "by SQL" title; then pass "a change by SQL shows without a restart"; else fail "a change by SQL shows without a restart"; fi
+if until_is 30 "by SQL" title; then pass "a change by SQL shows without a restart"; else fail "a change by SQL shows without a restart"; fi
 code="$(put prog "{\"title\": \"old page\", \"updated_at\": \"$SEEN\"}")"
 if [[ "$code" == 409 && "$(sa "SELECT title FROM kanban_tasks WHERE id = 'prog'")" == "by SQL" && "$(field 'd["task"]["title"]' <"$TMP/put.out")" == "by SQL" ]]; then
 	pass "an edit made on the old card is 409, with the card as it is"

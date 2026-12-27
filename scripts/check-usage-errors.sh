@@ -15,15 +15,18 @@ cd "$(dirname "$0")/.."
 
 mains() { go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./cmd/... | sed 's#.*/##'; }
 
+# One list, taken once: a `go list` that fails inside < <( ) leaves nothing to
+# check, and nothing to check is no pass.
 bins=()
+if [[ $# -eq 0 || $1 == --bin-dir ]]; then names=$(mains); fi
 if [[ $# -eq 0 ]]; then
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
 	go build -trimpath -o "$tmp/" ./cmd/...
-	while read -r n; do bins+=("$tmp/$n"); done < <(mains)
+	while read -r n; do bins+=("$tmp/$n"); done <<<"$names"
 elif [[ $1 == --bin-dir ]]; then
 	dir=${2:?--bin-dir needs a directory}
-	while read -r n; do bins+=("$dir/$n"); done < <(mains)
+	while read -r n; do bins+=("$dir/$n"); done <<<"$names"
 else
 	bins=("$@")
 fi

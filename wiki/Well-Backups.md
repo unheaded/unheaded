@@ -10,7 +10,7 @@ How [[The Well|The-Well]] is backed up, where every copy lives, and how to resto
 |---|---|---|---|---|
 | Live data | west | `/var/lib/docker/volumes/unheaded-dev_postgres-data` | sdb (`/var`) | n/a |
 | Backup sets | west | `/srv/backups/unheaded-well/<YYYY-MM-DD>/well-<HHMMSS>Z/` | NVMe (`/`) | newest 14 |
-| Offsite copies | east | `/var/backups/unheaded-well-west/sets/` | sda | newest 14 |
+| Offsite copies | east | `/var/backups/unheaded-well-west/sets/` | sda | newest 14, and every set held 30 days or less |
 | Legacy DB archive | west | `~/backups/well/2026-10-15/unheaded-legacy-final.dump` | NVMe | kept |
 
 The volume `unheaded-well-data` (a Postgres cluster of March 2026 that nothing mounted, 77M) was deleted on west on 2026-11-21 (ADR-147 decision 24). The Well's only data volume is `unheaded-dev_postgres-data`.
@@ -23,7 +23,7 @@ The sets are kept on a different physical disk from the data, so one dead disk c
 
 `globals.sql` (roles, **no password hashes**), one `pg_dump -Fc` per database, `cluster.env` (superuser name, server version), `rowcounts.tsv` (exact counts in each dump's snapshot), `SHA256SUMS`. A set appears only when every step passed. One backup runs at a time per root (a lock on the directory); what a killed run left (`.partial-well-*`, a whole dump) is removed by the next one.
 
-**Training captures are in it.** Once migration 033 is applied, `unheaded_app.zhen_captures` holds the prompts and answers of both brains (Kingdom data, T0/T1, redacted and re-scanned at ingest; only `app_zhen` and the owner can read them) and `zhen_capture_labels` their outcomes. Both are in the nightly `unheaded_app` dump and so in the east offsite copy, for 14 sets. A capture removed by `zhen_captures_purge()` (retention: 180 days unless an export references it; quarantined captures at once) is still in the sets taken before the purge until they rotate out, two weeks later. To get one out of the backups sooner, the set has to be deleted. See [[Zhen Training Data|Zhen-Training-Data]].
+**Training captures are in it.** Once migration 033 is applied, `unheaded_app.zhen_captures` holds the prompts and answers of both brains (Kingdom data, T0/T1, redacted and re-scanned at ingest; only `app_zhen` and the owner can read them) and `zhen_capture_labels` their outcomes. Both are in the nightly `unheaded_app` dump and so in the east offsite copy. A capture removed by `zhen_captures_purge()` (retention: 180 days unless an export references it; quarantined captures at once) is still in the sets taken before the purge until they rotate out: two weeks later on west, 30 days on east (`WELL_OFFSITE_KEEP_DAYS`). To get one out of the backups sooner, the set has to be deleted. See [[Zhen Training Data|Zhen-Training-Data]].
 
 ## Schedule
 
@@ -34,9 +34,18 @@ West is not up 24/7. Every timer is `Persistent=`, so a run missed while west wa
 | `unheaded-well-backup.timer` | nightly 03:30 | `db-backup.sh` as `well_backup` |
 | `unheaded-well-offsite.service` | after each good backup | verifies the set, SFTPs it to east |
 | `unheaded-well-drill.timer` | Sundays 05:00 | restores the newest set into a throwaway container, compares every row count |
-| `unheaded-well-offsite-check.timer` (east) | daily 06:00 | verifies every set's SHA256SUMS (a set without one is bad), newest < 36 h, keeps the newest 14 that verify |
+| `unheaded-well-offsite-check.timer` (east) | daily 06:00 | verifies every set's SHA256SUMS (a set without one is bad), newest < 36 h, enough room on the disk; prunes a set only beyond the newest 14 that verify and held for more than 30 days |
 
-East's account `well-backup-copy` is nologin, key-only and chrooted, and it can add files but never delete or rename them. A compromised west cannot wipe east. East's check fails while west has been off for more than 36 h, because the offsite copy really is stale.
+East's account `well-backup-copy` is nologin, key-only and chrooted, and it can add files but never delete or rename them. East's check fails while west has been off for more than 36 h, because the offsite copy really is stale.
+
+**Pruning on east.** `offsite-check.sh` removes a set only when both hold: `WELL_OFFSITE_KEEP` (14) newer sets verified, and east has held it for more than `WELL_OFFSITE_KEEP_DAYS` (30). By the count alone, 14 newer sets from a compromised west would have pushed the real ones out.
+
+- "Held" starts when east first verified the set and is counted from run to run by east's uptime, in `/var/lib/unheaded-well-offsite-check/held`, outside the sender's chroot. Names and mtimes are west's to write, and east's clock follows west's NTP server, so none of them is used. Time east was off does not count. If the record is lost, every set starts again at 0; if it is damaged, the check fails and prunes nothing.
+- The record has the hash of each set's `SHA256SUMS` as first verified. A set overwritten later is `BAD`, also when its new sums fit.
+- With less than `WELL_OFFSITE_MIN_FREE_MB` (1024) free, the check prints `DISK FULL` and fails. It never removes a set to make room. A set is about 45 MB (2026-12-26).
+- A copy cut short stays `BAD`, and the unit red, until it too is beyond both limits. Remove it by hand on east once a later set is good.
+
+**What a compromised west can still do.** Overwrite or empty the files of sets already on east (the SFTP server refuses remove and rename, not a write to an existing file): the next check says `BAD`, but that copy is gone. Fill east's disk, so that no later set fits. Send bad data in sets that verify: if nobody notices for 30 days, the last real set is pruned. Slow the check's days a little through NTP (chrony slews by at most about 8%). The first of these needs a change on east that is not made: files the sending account cannot write again once the check has passed them.
 
 **Zhen's set (ADR-149, since 2026-11-22).** `unheaded_zhen` is left out of the platform's set (`WELL_BACKUP_EXCLUDE`) and has its own: `unheaded-zhen-backup.timer` (part of `unheaded-zhen.target`, so only while Zhen is on) writes `/srv/backups/unheaded-zhen/`, local only, no offsite copy; `zhen_backup.prom` carries five `unheaded_zhen_backup_*` series and `ZhenBackupStale` reads them. The first set was drilled 2026-11-22 (1 database, 256 rows).
 
@@ -56,11 +65,11 @@ sudo cat /srv/backups/unheaded-well/LATEST
 ssh govan@east sudo systemctl start unheaded-well-offsite-check.service
 ```
 
-The scripts behind the units (installed as root-owned copies under `/usr/local/lib/unheaded/well/`, never run from the checkout): `scripts/db-backup.sh` (the set), `scripts/well/offsite-copy.sh` (west: verify the newest set against its `SHA256SUMS`, then SFTP it to east as `well-backup-copy`, which can add but not delete), `scripts/well/offsite-check.sh` (east: verify every set, fail if the newest is older than `WELL_OFFSITE_MAX_AGE_H`, keep the newest `WELL_OFFSITE_KEEP`), `scripts/well/restore-drill.sh [SET_DIR]` (restore a set into a throwaway container and prove it).
+The scripts behind the units (installed as root-owned copies under `/usr/local/lib/unheaded/well/`, never run from the checkout): `scripts/db-backup.sh` (the set), `scripts/well/offsite-copy.sh` (west: verify the newest set against its `SHA256SUMS`, then SFTP it to east as `well-backup-copy`, which can write but not delete), `scripts/well/offsite-check.sh` (east: verify every set, fail if the newest is older than `WELL_OFFSITE_MAX_AGE_H`, prune beyond `WELL_OFFSITE_KEEP` and `WELL_OFFSITE_KEEP_DAYS`), `scripts/well/restore-drill.sh [SET_DIR]` (restore a set into a throwaway container and prove it).
 
 ## Restore
 
-1. Prove the set first: `sudo /usr/local/lib/unheaded/well/restore-drill.sh /srv/backups/unheaded-well/<set>`.
+1. Prove the set first: `sudo /usr/local/lib/unheaded/well/restore-drill.sh /srv/backups/unheaded-well/<set>`. `WELL_DRILL_READY_SECS` (default 300) is how long its throwaway server may take to answer.
 2. Restore into a server bootstrapped with the superuser named in the set's `cluster.env` (globals grant `GRANTED BY` it): globals, then `pg_restore` each dump.
 3. Set role passwords again from `.env`: `scripts/well/set-role-passwords.sh` (sets carry none).
 4. If west's disk is gone, copy the set back from east's `/var/backups/unheaded-well-west/sets/` first.

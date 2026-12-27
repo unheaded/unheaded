@@ -193,7 +193,14 @@ def auth_listeners():
 CI_FILES = sorted(glob.glob(".github/workflows/*.yml") + ["Makefile"])
 FETCH_MODULE = re.compile(r"\bgo (?:install|run)\b[^|;&]*?\s([a-z0-9.-]+\.[a-z]+/\S+?)@(\S+)")
 CARGO_INSTALL = re.compile(r"\bcargo install (?:--\S+ )*([A-Za-z0-9_-]+)(@\S+)?(.*)")
-FETCH_TO_SHELL = re.compile(r"\b(?:curl|wget)\b.*\|\s*(?:sudo\s+)?(?:sh|bash)\b")
+# Piped to a shell (by any path, behind sudo or env and their options) or to an
+# interpreter that reads its script from stdin; or handed over as "$(curl ...)"
+# or <(curl ...). `| python3 -c` is a filter and passes.
+SHELL = r"(?:[\w./$-]*/)?(?:ba|z|da|k)?sh\b"
+FETCH_TO_SHELL = re.compile(
+    r"\b(?:curl|wget)\b.*\|\s*(?:(?:sudo|env)\s+(?:-\S+\s+|\w+=\S*\s+)*)*"
+    r"(?:" + SHELL + r"|(?:python3?|perl|ruby|node)\s*(?:-\s*)?(?:$|[;&|)]))"
+    r"|(?:\b(?:eval|source)|(?:^|\s)\.|" + SHELL + r")\s+(?:-\S+\s+)*[\"']?(?:<\(|\$\(|`)\s*(?:curl|wget)\b")
 FETCH_TO_TAR = re.compile(r"\b(?:curl|wget)\b.*\|\s*(?:sudo\s+)?tar\b")
 PIP_INSTALL = re.compile(r"\bpip3? install\b(.*)")
 PIP_EXACT = re.compile(r"[A-Za-z0-9._-]+==\d+(?:\.\d+)+")
@@ -218,6 +225,11 @@ def shell_lines(lines):
             start, parts = None, []
     if parts:
         yield start, " ".join(parts)
+
+# Every rule here reads *.yml. GitHub runs *.yaml as well.
+def workflow_names():
+    for path in sorted(glob.glob(".github/workflows/*.yaml")):
+        bad("workflow-names", f"{path}: name it .yml; the rules of this gate read no other")
 
 def tool_fetches():
     seen = {}
@@ -530,6 +542,7 @@ history_scan()
 bpf_linker()
 trivy_steps()
 auth_listeners()
+workflow_names()
 tool_fetches()
 branch_protection()
 rust_targets()
