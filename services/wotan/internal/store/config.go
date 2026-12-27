@@ -64,6 +64,10 @@ type Config struct {
 	// Format: Go duration string
 	// Default: "1h"
 	CompactionInterval string `json:"compaction_interval" yaml:"compaction_interval"`
+
+	// ReadBack, when set, gets every message a persistent store holds when it
+	// is opened, oldest first, before New returns.
+	ReadBack func(*Message) `json:"-" yaml:"-"`
 }
 
 // DefaultConfig returns a Config with sensible defaults.
@@ -134,7 +138,7 @@ func New(cfg Config) (MessageStore, error) {
 		return NewMemoryStore(capacity), nil
 
 	case WALStoreType:
-		return NewWALStore(cfg.DataDir, capacity)
+		return NewWALStore(cfg.DataDir, capacity, cfg.ReadBack)
 
 	case SQLiteStoreType:
 		// Future: return NewSQLiteStore(cfg)

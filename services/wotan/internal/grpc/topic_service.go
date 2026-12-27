@@ -96,6 +96,11 @@ const eventOverhead = 2048
 // message (the HTTP path uses the same bound).
 const persistTimeout = 10 * time.Second
 
+// signedPersistWait is how long a signed publish waits for that write. It is
+// under the 5 s its publishers give the call: past those, the publisher
+// would send again what has been taken.
+const signedPersistWait = 2 * time.Second
+
 // defaultPublisherDisplayName matches the HTTP path's default for a caller
 // that supplies no name (services/wotan/internal/api/topics.go).
 const defaultPublisherDisplayName = "service"
@@ -272,6 +277,9 @@ func (s *TopicService) StreamTopics(
 	// waits in a buffer of streamBuffer, which a long replay would overrun.
 	since := req.SinceSeq
 	loss := &lossCount{pattern: req.TopicPattern, member: memberName}
+	for _, topicName := range s.matchingTopics(req.TopicPattern) {
+		loss.watch(topicName)
+	}
 	if since >= 0 {
 		for {
 			upper := s.roomManager.LastSeq()
@@ -456,6 +464,7 @@ func (l *liveStream) joinNewTopics(ctx context.Context, ending bool) error {
 			continue
 		}
 		l.wotan.Join(l.sub, topic)
+		l.loss.watch(topic)
 		upper := l.top
 		if !ending {
 			upper = l.roomManager.LastSeq()
@@ -532,6 +541,12 @@ type lossCount struct {
 	said            bool
 }
 
+// watch puts topic's series at zero: one that first shows at 1 is no
+// increase to Prometheus.
+func (c *lossCount) watch(topic string) {
+	metrics.StreamErrors.WithLabelValues(topic, "gone_before_read").Add(0)
+}
+
 func (c *lossCount) count(ctx context.Context, topic string, after int64) {
 	metrics.StreamErrors.WithLabelValues(topic, "gone_before_read").Inc()
 	if !c.said { // once a stream: a reader that stays behind loses in every round
@@ -577,9 +592,6 @@ func (s *TopicService) replay(ctx context.Context, stream chatpb.TopicStream_Str
 		if err != nil {
 			continue
 		}
-		// At zero from a topic's first reader on: a series that first shows
-		// at 1 is no increase to Prometheus.
-		metrics.StreamErrors.WithLabelValues(topic, "gone_before_read").Add(0)
 		buffered, gone := rm.Buffer.ReadAfter(since, 0)
 		if gone && since > 0 {
 			loss.count(ctx, topic, since)
@@ -828,6 +840,10 @@ func (s *TopicService) PublishTopic(
 	// and on a context of its own, because the RPC's is cancelled when this
 	// returns, before the write lands. A store error is logged, not returned:
 	// the message is already in the ring buffer and on its way out.
+	//
+	// A signed message is waited for, up to signedPersistWait: until it is in
+	// the log, a crash would forget that its signature was used, and from
+	// here on every subscriber has it.
 	if s.Store != nil {
 		// The signature is persisted with the message: replication sends
 		// the WAL, and a standby must receive it signed (FND-020).
@@ -835,12 +851,21 @@ func (s *TopicService) PublishTopic(
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), persistTimeout)
 		log := logger.FromContext(ctx)
 		topic := req.Topic
+		written := make(chan struct{})
 		go func() {
+			defer close(written)
 			defer cancel()
 			if _, _, err := s.Store.Push(pctx, storeMsg); err != nil {
 				log.Warn().Err(err).Str("topic", topic).Msg("failed to persist message to store")
 			}
 		}()
+		if signed != nil {
+			select {
+			case <-written:
+			case <-time.After(signedPersistWait):
+				log.Warn().Str("topic", topic).Msg("signed message not in the store yet, going on")
+			}
+		}
 	}
 
 	// Publish event through wotan pub/sub

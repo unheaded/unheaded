@@ -31,8 +31,9 @@ var (
 // MaxSkew is how far a message's signing time may be from Wotan's clock,
 // either way. Inside it, a signature is accepted once (TopicVerifier keeps
 // what it accepted for that long); outside it, never. A Wotan restart
-// forgets what it accepted, so a message signed in the last MaxSkew could
-// be replayed once after a restart.
+// forgets what it accepted; with a message log it is read back from there
+// (Policy.Remember), without one a message signed in the last MaxSkew could
+// be sent again once after a restart.
 const MaxSkew = 5 * time.Minute
 
 // Signed is a topic message's signature and what a verifier needs with it.

@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,9 +19,10 @@ import (
 func TestWALStore_ReopenReadsBack(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
+	var back []string
 	open := func() *WALStore {
 		t.Helper()
-		s, err := NewWALStore(dir, 2)
+		s, err := NewWALStore(dir, 2, func(m *Message) { back = append(back, m.Content) })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,6 +49,9 @@ func TestWALStore_ReopenReadsBack(t *testing.T) {
 
 	s = open()
 	defer func() { _ = s.Close() }()
+	if fmt.Sprint(back) != "[a b c d]" {
+		t.Errorf("the reopen gave %v, want all four, oldest first", back)
+	}
 	for i, want := range []string{"a", "b", "c", "d"} {
 		m, err := s.Get(ctx, ids[i])
 		if err != nil {
@@ -62,7 +67,7 @@ func TestWALStore_ReopenReadsBack(t *testing.T) {
 // store that is closed takes and gives nothing.
 func TestWALStore_BoundAndClosed(t *testing.T) {
 	ctx := context.Background()
-	s, err := NewWALStore(t.TempDir(), 2)
+	s, err := NewWALStore(t.TempDir(), 2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

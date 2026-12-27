@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -27,6 +28,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	"unheaded/pkg/auth/authtest"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
+	"unheaded/pkg/wotansig"
 	"unheaded/services/wotan/internal/metrics"
 	chatpb "unheaded/services/wotan/proto"
 )
@@ -105,15 +108,7 @@ func TestNewManagers_BoundsAreSet(t *testing.T) {
 // are set up in main, so the packages' own tests do not show it.
 func TestAuthE2E_ARunningWotanHoldsTheRules(t *testing.T) {
 	f := authtest.New(t, "wotan", "timeguru", "kanban-app", "akira")
-	port := func() int {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = ln.Close() }()
-		return ln.Addr().(*net.TCPAddr).Port
-	}
-	g, data := port(), t.TempDir()
+	g, data := freePort(t), t.TempDir()
 	file := topicFile(t, `topics:
   auto_approve: [timeguru, kanban-app]
   signed_prefixes:
@@ -131,7 +126,7 @@ func TestAuthE2E_ARunningWotanHoldsTheRules(t *testing.T) {
       akira:
         publish: ["a.*"]
 `)
-	h := port()
+	h := freePort(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$")
 	cmd.Env = append(os.Environ(), "AUTH_ENABLED=true", "AUTH_ALLOW_CALLERS=timeguru,kanban-app,akira", "AUTH_TRUST_DIR="+f.Trust,
 		"WOTAN_TOPIC_CONFIG="+file,
@@ -254,4 +249,64 @@ func TestAuthE2E_ARunningWotanHoldsTheRules(t *testing.T) {
 	if status.Code(err) != codes.PermissionDenied {
 		t.Errorf("after SIGHUP: %v, want PermissionDenied", err)
 	}
+}
+
+// A signed message is taken once, also across a crash of Wotan, when the
+// message log is on. In memory only (the default) a restart forgets it: the
+// wiki says so, and this test shows it.
+func TestRestart_ASignatureIsUsedOnce(t *testing.T) {
+	key := wotansig.NewTopicSigner(mlsigtest.NewKey(t))
+	file := topicFile(t, "topics:\n  auto_approve: [service]\n  legacy_display_names: [service]\n  signing_keys: [\""+base64.StdEncoding.EncodeToString(key.PublicKey())+"\"]\n")
+	for _, c := range []struct {
+		name, args string
+		again      codes.Code
+	}{
+		{"wal", "-store-type wal -store-data-dir " + t.TempDir(), codes.PermissionDenied},
+		{"memory", "", codes.OK},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sg, err := key.Sign("config.x", "service", []byte("v1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := &chatpb.TopicPublishRequest{Topic: "config.x", Payload: []byte("v1"), Signature: sg.Signature, PublicKey: sg.PublicKey, Algorithm: sg.Algorithm, SignedAtUnixMs: sg.SignedAtUnixMs}
+			// run starts Wotan, publishes req and kills Wotan.
+			run := func() error {
+				h, g := freePort(t), freePort(t)
+				cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$")
+				cmd.Env = append(os.Environ(), "AUTH_ENABLED=false", "WOTAN_TOPIC_CONFIG="+file,
+					fmt.Sprintf("WOTAN_TEST_MAIN_ARGS=-bind 127.0.0.1 -http-port %d -grpc-port %d %s", h, g, c.args))
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+				conn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", g), grpc.WithTransportCredentials(insecure.NewCredentials()),
+					grpc.WithDefaultCallOptions(grpc.WaitForReady(true)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = conn.Close() }()
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_, err = chatpb.NewTopicStreamClient(conn).PublishTopic(ctx, req)
+				return err
+			}
+			if err := run(); err != nil {
+				t.Fatalf("the first time: %v", err)
+			}
+			if err := run(); status.Code(err) != c.again {
+				t.Errorf("the same message after a restart: %v, want %v", err, c.again)
+			}
+		})
+	}
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	return ln.Addr().(*net.TCPAddr).Port
 }

@@ -101,7 +101,8 @@ Run it after enrolling or rotating a key, and after any change to
 `configs/wotan.yaml` (a new identity in `auto_approve` or `permissions` does
 not reach the host until the copy is written again). Then restart Wotan: it
 refuses a change of signing keys on SIGHUP, because a reload would reset
-replay protection. The copy is written in place, since the container mounts
+replay protection. A restart resets it as well unless the message log is on
+([[Service: Wotan|Service-Wotan]], "A restart and signed messages"). The copy is written in place, since the container mounts
 that one file. The compose mount is in the host's own
 `docker-compose.override.yml`:
 `- /etc/unheaded/wotan/wotan.yaml:/etc/wotan/wotan.yaml:ro` under `wotan:`.
@@ -290,7 +291,7 @@ Stevie.
 
 ## Trusted keys
 
-`config.*` is accepted only over gRPC, signed by a key listed in `topics.signing_keys`. The `public_key` in the request is used only to pick which trusted key to check; a key not on the list is `ErrUntrustedKey` (PermissionDenied). Replays: the request carries `signed_at_unix_ms`, which the signature covers. Wotan refuses it more than 5 minutes from its own clock and refuses a signature it has already accepted within that window (a restart forgets them, so a message signed in the last 5 minutes could be replayed once after one).
+`config.*` is accepted only over gRPC, signed by a key listed in `topics.signing_keys`. The `public_key` in the request is used only to pick which trusted key to check; a key not on the list is `ErrUntrustedKey` (PermissionDenied). Replays: the request carries `signed_at_unix_ms`, which the signature covers. Wotan refuses it more than 5 minutes from its own clock and refuses a signature it has already accepted within that window (a restart forgets them unless the message log is on: [[Service: Wotan|Service-Wotan]], "A restart and signed messages").
 
 ## Algorithm Lock
 

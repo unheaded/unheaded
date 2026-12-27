@@ -134,6 +134,15 @@ func (p *Policy) RequiresSignature(topic string) bool {
 	return p.PrefixFor(topic) != ""
 }
 
+// Remember records a signature an earlier Wotan process accepted on topic, so
+// that this one refuses it. Call it before serving. It is a no-op once the
+// signature's window has passed and for a topic that is no longer signed.
+func (p *Policy) Remember(topic string, sg Signed) {
+	if v, ok := p.VerifierFor(topic); ok && sg.SignedAtUnixMs+MaxSkew.Milliseconds() >= v.now().UnixMilli() {
+		_ = v.Accept(sg) // refused only when it is known already
+	}
+}
+
 // VerifierFor returns the verifier for topic's signed prefix. ok is false
 // for an unsigned topic, and for every topic on a nil policy.
 func (p *Policy) VerifierFor(topic string) (*TopicVerifier, bool) {
