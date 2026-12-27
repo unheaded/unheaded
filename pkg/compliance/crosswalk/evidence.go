@@ -38,6 +38,9 @@ func ReadEvidence(r io.Reader) ([]Record, error) {
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidEvidence, err)
 	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("%w: more after the document", ErrInvalidEvidence)
+	}
 	if f.Version != 1 {
 		return nil, fmt.Errorf("%w: version %d", ErrInvalidEvidence, f.Version)
 	}

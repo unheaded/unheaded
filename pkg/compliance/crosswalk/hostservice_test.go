@@ -208,9 +208,7 @@ func TestHostServices_MatchTheComposeGate(t *testing.T) {
 	t.Run("token table", func(t *testing.T) {
 		tokens, ok := scriptTable(t, "TOKEN_AUTH")
 		if !ok {
-			// S-EVIDENCE-RUNS Phase 2 adds TOKEN_AUTH to the gate; the two
-			// phases were written in parallel. With both merged this runs.
-			t.Skip("check-service-auth.sh has no TOKEN_AUTH table yet (S-EVIDENCE-RUNS Phase 2)")
+			t.Fatal("check-service-auth.sh has no TOKEN_AUTH table")
 		}
 		for n, svc := range HostServices {
 			if got := tokens[n]; got != svc.AuthVar {

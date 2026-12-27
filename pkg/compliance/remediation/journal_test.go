@@ -31,6 +31,18 @@ func chain(t *testing.T, n int) []JournalEntry {
 	return out
 }
 
+// resealed changes the last entry and seals it onto the one before, so that
+// only what the entry says can give it away.
+func resealed(t *testing.T, c []JournalEntry, change func(*JournalEntry)) []JournalEntry {
+	t.Helper()
+	last := &c[len(c)-1]
+	change(last)
+	if err := last.Seal(c[len(c)-2].Hash); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 func TestJournalChainVerifies(t *testing.T) {
 	if err := VerifyChain(chain(t, 5), GenesisHash); err != nil {
 		t.Fatal(err)
@@ -39,14 +51,18 @@ func TestJournalChainVerifies(t *testing.T) {
 
 func TestJournalChainDetectsTampering(t *testing.T) {
 	for name, mut := range map[string]func([]JournalEntry) []JournalEntry{
-		"edited outcome":  func(c []JournalEntry) []JournalEntry { c[2].Outcome = "failure"; return c },
-		"edited time":     func(c []JournalEntry) []JournalEntry { c[1].At = c[1].At.Add(time.Second); return c },
-		"dropped row":     func(c []JournalEntry) []JournalEntry { return append(c[:2], c[3:]...) },
-		"swapped rows":    func(c []JournalEntry) []JournalEntry { c[1], c[2] = c[2], c[1]; return c },
-		"rehashed alone":  func(c []JournalEntry) []JournalEntry { c[2].Operator = "mallory"; _ = c[2].Seal(c[1].Hash); return c },
-		"wrong genesis":   func(c []JournalEntry) []JournalEntry { return c[1:] },
-		"other host":      func(c []JournalEntry) []JournalEntry { c[3].Host = "west"; return c },
-		"forged previous": func(c []JournalEntry) []JournalEntry { c[0].PreviousHash = strings.Repeat("1", 64); return c },
+		"edited outcome": func(c []JournalEntry) []JournalEntry { c[2].Outcome = "failure"; return c },
+		"edited time":    func(c []JournalEntry) []JournalEntry { c[1].At = c[1].At.Add(time.Second); return c },
+		"dropped row":    func(c []JournalEntry) []JournalEntry { return append(c[:2], c[3:]...) },
+		"swapped rows":   func(c []JournalEntry) []JournalEntry { c[1], c[2] = c[2], c[1]; return c },
+		"rehashed alone": func(c []JournalEntry) []JournalEntry { c[2].Operator = "mallory"; _ = c[2].Seal(c[1].Hash); return c },
+		"wrong genesis":  func(c []JournalEntry) []JournalEntry { return c[1:] },
+		"other host":     func(c []JournalEntry) []JournalEntry { c[3].Host = "west"; return c },
+		"another host's entry, sealed again": func(c []JournalEntry) []JournalEntry {
+			return resealed(t, c, func(e *JournalEntry) { e.Host = "west" })
+		},
+		"a gap in the numbers, sealed again": func(c []JournalEntry) []JournalEntry { return resealed(t, c, func(e *JournalEntry) { e.Seq += 2 }) },
+		"forged previous":                    func(c []JournalEntry) []JournalEntry { c[0].PreviousHash = strings.Repeat("1", 64); return c },
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := VerifyChain(mut(chain(t, 5)), GenesisHash); !errors.Is(err, ErrChainBroken) {
@@ -104,6 +120,7 @@ func TestJournalJSONLRoundTrip(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"host":"east","seq":1,"extra":true}` + "\n",
+		`{"host":"east","seq":1} {"host":"east","seq":2}` + "\n",
 		"not json\n",
 		strings.Repeat("x", maxJournalLine+1) + "\n",
 	} {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,6 +96,45 @@ func TestOpenRefuses(t *testing.T) {
 				t.Fatalf("got %v, want refusal", err)
 			}
 		})
+	}
+}
+
+// A good seal does not make up for what the snapshot says: a mode above
+// audit, another format, a larger file.
+func TestOpenRefusesSealed(t *testing.T) {
+	store, err := well.NewYAMLStore(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, pub := signer(t)
+	for name, c := range map[string]struct {
+		edit func(*Snapshot)
+		pad  int
+		want string // "": opens
+	}{
+		"as built":  {func(*Snapshot) {}, 0, ""},
+		"enforcing": {func(s *Snapshot) { s.Mode = "enforcing" }, 0, "only audit"},
+		"no mode":   {func(s *Snapshot) { s.Mode = "" }, 0, "only audit"},
+		"version 2": {func(s *Snapshot) { s.Version = 2 }, 0, "version 2"},
+		"too large": {func(*Snapshot) {}, 1 << 20, "larger than"},
+	} {
+		snap, err := Build(context.Background(), store, "west", "x", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.edit(snap)
+		raw, err := Seal(snap, s, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw = append(raw, bytes.Repeat([]byte(" "), c.pad)...)
+		_, err = Open(raw, pub, "west")
+		if c.want == "" && err != nil || c.want != "" && (!errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+	if _, err := Build(context.Background(), store, "nowhere", "x", time.Now()); err == nil {
+		t.Error("built a snapshot for a host with no binding")
 	}
 }
 
