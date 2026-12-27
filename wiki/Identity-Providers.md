@@ -86,7 +86,7 @@ providers:
 
 **Roles** come from the `roles` table: a group **ID** (never a name, which can be renamed) to a Kingdom role; an unknown group grants nothing. They are read again at every login, so taking someone out of a group upstream takes the role away at their next login. A person with no mapped group gets `default_role`, or no role at all: they can sign in and see that they are waiting, nothing else, until an administrator grants one (`fed user roles`). `admin` from a mapping still needs the security key. A provider without a `roles` table leaves roles to the administrator.
 
-**Caps:** at most `max_new_per_hour` (default 20) new accounts per provider in any hour, and `max_users` (default 500) in all, counted in the Well under the provider's own lock, so two issuers behind one Well share them. Past either cap the page says the sign-in is not accepting new accounts; people who already have an account keep signing in. Counters: `unheaded_auth_fed_accounts_created_total{provider}`, `unheaded_auth_fed_accounts_refused_total{provider,reason}` (tenant, groups, email, cap_hour, cap_total).
+**Caps:** at most `max_new_per_hour` (default 20) new accounts per provider in any hour, and `max_users` (default 500) in all, counted in the Well under the provider's own lock, so two issuers behind one Well share them. An account stamped later than the Well's clock (made while that clock was ahead) counts against no hour. Past either cap the page says the sign-in is not accepting new accounts; people who already have an account keep signing in. Counters: `unheaded_auth_fed_accounts_created_total{provider}`, `unheaded_auth_fed_accounts_refused_total{provider,reason}` (tenant, groups, email, cap_hour, cap_total).
 
 **E-mail never links two accounts.** The same e-mail at two providers is two people, and an e-mail equal to a local user's name is only an e-mail (nOAuth is closed by keying on the provider's `sub`).
 
@@ -191,7 +191,7 @@ https://<issuer>/scim/v2/<provider id>/
 | Identity | `externalId` is required and is who the person is: it must be the same value the provider's ID tokens carry as `sub` (Okta: the user id; Authentik and Keycloak: the user's id; Microsoft Entra: see below) |
 | A person who signed in first | An account made at first login has no `externalId` yet. The first SCIM call that names it by the subject its tokens carry (a `PUT` to its id, or a `POST`) takes it over as it is: no second account, no cap spent, roles and status untouched, and `active: false` in that same call disables it. Any other `externalId` is refused |
 | Who is provisioned | SCIM creates whoever the provider sends, whatever the `admit` block says (`admit` gates first login only). Limit it at the provider: let it provision only the people who should have accounts |
-| Removal | `DELETE`, or `active: false`, **disables** the person (never erases them), ends their browser sessions at once, and keeps every event. `active: true` enables them again |
+| Removal | `DELETE`, or `active: false`, **disables** the person (never erases them), ends their browser sessions at once, and keeps every event. `active: true` enables them again; `active: null`, or `active` twice in one value, is refused and changes nothing |
 | Caps | creating people counts toward the same caps as first login (429 past them) |
 | Limits | 1 MiB a request, 10 requests a second per provider (429 with `Retry-After`) |
 | Mass removal | more than `scim.max_disables_per_hour` (default 20) disables in an hour **pause** that provider's SCIM writes: reads still work, writes answer 503, `unheaded_auth_scim_paused{provider}` is 1, and nothing more is disabled until someone checks and runs `unheaded-auth scim resume <provider>` |
@@ -211,7 +211,7 @@ When a person signs out at the provider (or an administrator ends their session 
 https://<issuer>/federation/<provider id>/backchannel-logout
 ```
 
-The issuer checks the `logout_token` as it checks an ID token (the provider's signature, `iss`, `aud`, an `iat` under two minutes old, the back-channel logout event, a `sub`, a `jti` it has not seen in ten minutes, and no `nonce`), then ends every browser session of that person and records a `logout` event. A token naming only a `sid` is refused: the Kingdom's sessions belong to the person, not to the provider's session. OAuth-only providers have none. `unheaded_auth_fed_backchannel_logouts_total{provider,result}`.
+The issuer checks the `logout_token` as it checks an ID token (the provider's signature, `iss`, `aud`, an `iat` under two minutes old, the back-channel logout event, a `sub`, a `jti` it has not seen in ten minutes, and no `nonce`), then ends every browser session of that person and records a `logout` event. A token naming only a `sid` is refused: the Kingdom's sessions belong to the person, not to the provider's session. If the sessions could not be ended (the Well does not answer) the answer is 400 and the same token may be sent again. OAuth-only providers have none. `unheaded_auth_fed_backchannel_logouts_total{provider,result}`.
 
 ## What the Kingdom keeps
 

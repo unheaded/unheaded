@@ -108,11 +108,28 @@ func (cb *CircuitBreaker) RecordSuccess() {
 		cb.failures = 0
 
 	case CircuitHalfOpen:
+		cb.leave()
 		cb.successes++
 		if cb.successes >= cb.cfg.SuccessThreshold {
 			cb.transitionTo(CircuitClosed)
 		}
 	}
+}
+
+// leave gives a half-open request's place back. Without it a breaker with
+// fewer places than the successes it wants, or one whose trial requests ended
+// undecided, let nothing through any more.
+func (cb *CircuitBreaker) leave() {
+	if cb.state == CircuitHalfOpen && cb.halfOpenRequests > 0 {
+		cb.halfOpenRequests--
+	}
+}
+
+// RecordCanceled records a request that says nothing of the backend.
+func (cb *CircuitBreaker) RecordCanceled() {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	cb.leave()
 }
 
 // RecordFailure records a failed request.

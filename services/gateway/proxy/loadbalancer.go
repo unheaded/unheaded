@@ -147,14 +147,12 @@ func (lb *RoundRobinLoadBalancer) Next() (string, error) {
 // RandomLoadBalancer implements random load balancing.
 type RandomLoadBalancer struct {
 	*BaseLoadBalancer
-	rng *rand.Rand
 }
 
 // NewRandomLoadBalancer creates a new random load balancer.
 func NewRandomLoadBalancer(backends []string, log *logger.Logger) *RandomLoadBalancer {
 	return &RandomLoadBalancer{
 		BaseLoadBalancer: NewBaseLoadBalancer(backends, log),
-		rng:              rand.New(rand.NewSource(time.Now().UnixNano())), // #nosec G404 -- backend selection, not security-bearing
 	}
 }
 
@@ -167,7 +165,7 @@ func (lb *RandomLoadBalancer) Next() (string, error) {
 		return "", ErrNoAvailableBackends
 	}
 
-	idx := lb.rng.Intn(len(lb.healthy))
+	idx := rand.Intn(len(lb.healthy)) // #nosec G404 -- backend selection, not security-bearing
 	return lb.healthy[idx], nil
 }
 
@@ -266,6 +264,14 @@ func (hc *HealthChecker) RegisterRoute(name string, healthCheckURL string, lb Lo
 	defer hc.mu.Unlock()
 	hc.loadBalancers[name] = lb
 	hc.routes[name] = healthCheckURL
+}
+
+// ForgetRoutes forgets every route: a reload registers the new ones.
+func (hc *HealthChecker) ForgetRoutes() {
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	clear(hc.loadBalancers)
+	clear(hc.routes)
 }
 
 // Start starts the health checker.

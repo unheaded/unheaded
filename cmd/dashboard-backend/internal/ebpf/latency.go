@@ -134,21 +134,30 @@ func (lh *LatencyHistogram) Ingest(e *LatencyEvent) {
 	}
 }
 
+// in reports whether s is of the window that ends now. One stamped after now
+// is from before the clock was set back: it stayed "the last second" until the
+// clock had caught up with it.
+func (s *latencySample) in(window time.Duration, now time.Time) bool {
+	return s.timestamp.After(now.Add(-window)) && !s.timestamp.After(now)
+}
+
 // Expire removes samples outside each window's time range.
 func (lh *LatencyHistogram) Expire() {
-	now := time.Now()
-
 	lh.mu.Lock()
 	defer lh.mu.Unlock()
+	lh.expire(time.Now()) // read under the lock: what Ingest took before is not after it
+}
+
+// expire is Expire at a time; lh.mu is held.
+func (lh *LatencyHistogram) expire(now time.Time) {
 
 	for _, opWindows := range lh.windows {
 		for windowDur, sw := range opWindows {
 			// Filter, not a prefix cut: producer stamps need not arrive in
 			// order (a replayed history, several producers).
-			cutoff := now.Add(-windowDur)
 			kept := sw.samples[:0]
 			for _, s := range sw.samples {
-				if s.timestamp.After(cutoff) {
+				if s.in(windowDur, now) {
 					kept = append(kept, s)
 				}
 			}
@@ -160,11 +169,9 @@ func (lh *LatencyHistogram) Expire() {
 
 // GetPercentiles returns P50/P90/P99 for a given operation and window.
 func (lh *LatencyHistogram) GetPercentiles(op LatencyOperation, window time.Duration) PercentileResult {
-	now := time.Now()
-	cutoff := now.Add(-window)
-
 	lh.mu.RLock()
 	defer lh.mu.RUnlock()
+	now := time.Now()
 
 	opWindows, ok := lh.windows[op]
 	if !ok {
@@ -179,7 +186,7 @@ func (lh *LatencyHistogram) GetPercentiles(op LatencyOperation, window time.Dura
 	// Collect active samples
 	var values []latencySample
 	for _, s := range sw.samples {
-		if s.timestamp.After(cutoff) {
+		if s.in(window, now) {
 			values = append(values, s)
 		}
 	}
@@ -191,10 +198,9 @@ func (lh *LatencyHistogram) GetPercentiles(op LatencyOperation, window time.Dura
 // in the window, taken together: the page's "global" numbers. A mean of
 // per-operation p50s, or the largest per-operation p99, is not one.
 func (lh *LatencyHistogram) GetCombinedPercentiles(window time.Duration) PercentileResult {
-	cutoff := time.Now().Add(-window)
-
 	lh.mu.RLock()
 	defer lh.mu.RUnlock()
+	now := time.Now()
 
 	var values []latencySample
 	for _, opWindows := range lh.windows {
@@ -203,7 +209,7 @@ func (lh *LatencyHistogram) GetCombinedPercentiles(window time.Duration) Percent
 			continue
 		}
 		for _, s := range sw.samples {
-			if s.timestamp.After(cutoff) {
+			if s.in(window, now) {
 				values = append(values, s)
 			}
 		}

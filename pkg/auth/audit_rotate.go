@@ -62,6 +62,7 @@ type rotatingFile struct {
 	size     int64
 	limit    int64 // the size that triggers the next rotation
 	replaced bool  // dir is another directory than the one f is in, not yet said
+	torn     bool  // the last write stopped inside a line
 	closed   bool  // its last user has closed it: nothing is written or opened any more
 }
 
@@ -252,8 +253,17 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 			}
 		}
 	}
+	if r.torn {
+		// The half line keeps its own line, so that this one can be read.
+		if n, err := r.f.Write([]byte{'\n'}); err != nil || n == 0 {
+			return 0, err
+		}
+		r.size++
+		r.torn = false
+	}
 	n, err := r.f.Write(p)
 	r.size += int64(n)
+	r.torn = n > 0 && n < len(p)
 	return n, err
 }
 
@@ -285,7 +295,7 @@ func (r *rotatingFile) rotate() error {
 		return err
 	}
 	_ = r.f.Close()
-	r.f, r.size, r.limit = f, 0, r.max
+	r.f, r.size, r.limit, r.torn = f, 0, r.max, false
 	if info, err := f.Stat(); err == nil {
 		auditTrails.Lock()
 		r.fID = info // the live file is another file now: a hard link is found by this one

@@ -327,9 +327,9 @@ type UserPatch struct {
 // boolValue reads true or false, or the strings "True" and "False" some
 // providers send.
 func boolValue(raw json.RawMessage) (bool, error) {
-	var b bool
-	if err := json.Unmarshal(raw, &b); err == nil {
-		return b, nil
+	var b *bool // null is no value: read as false it would disable somebody
+	if err := json.Unmarshal(raw, &b); err == nil && b != nil {
+		return *b, nil
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
@@ -406,6 +406,10 @@ func ParseUserPatch(raw []byte) (UserPatch, error) {
 			var obj map[string]json.RawMessage
 			if err := json.Unmarshal(o.Value, &obj); err != nil {
 				return UserPatch{}, fmt.Errorf("%w: a value object", ErrInvalidValue)
+			}
+			// Both of "active" and "Active" would hold, in no order.
+			if err := noDuplicateKeys(o.Value); err != nil {
+				return UserPatch{}, err
 			}
 			for k, v := range obj {
 				if err := applyUserAttr(&p, k, v); err != nil {

@@ -166,6 +166,9 @@ func (w *warden) cycle(ctx context.Context) snapshot {
 				w.log.Info().Str("signal", o.Signal).Str("kind", o.Kind).Int64("since", rec.Since).Msg("finding cleared: its module was switched off")
 				rec.Since, rec.Good = 0, 0
 			}
+			if rec != nil { // what was counted while it was on is not counted on when it is on again
+				rec.Unknown, rec.Calm, rec.Streak = 0, 0, 0
+			}
 		default:
 			if rec == nil {
 				rec = &record{}

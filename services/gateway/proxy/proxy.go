@@ -6,6 +6,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -63,7 +64,39 @@ func NewReverseProxy(
 		ResponseHeaderTimeout: cfg.Timeout,
 	}
 
-	// Create metric vectors
+	p := &ReverseProxy{
+		cfg:            cfg,
+		log:            log,
+		loadBalancer:   lb,
+		circuitBreaker: cb,
+		transport:      transport,
+		bufferPool: sync.Pool{
+			New: func() interface{} {
+				buf := make([]byte, 32*1024)
+				return &buf
+			},
+		},
+	}
+	p.SetMetrics(NewMetrics(metricsReg))
+	return p
+}
+
+// Metrics are the backend request metrics. The proxies of one registry share
+// one: a registry refuses a second collector of the same name, and the routes
+// after the first were in no scrape.
+type Metrics struct {
+	requestDuration *metrics.HistogramVec
+	requestsTotal   *metrics.CounterVec
+}
+
+// SetMetrics makes p count into m. Call it before serving.
+func (p *ReverseProxy) SetMetrics(m *Metrics) {
+	p.requestDuration, p.requestsTotal = m.requestDuration, m.requestsTotal
+}
+
+// NewMetrics makes the backend request metrics and registers them; reg may
+// be nil.
+func NewMetrics(reg *metrics.Registry) *Metrics {
 	labelNames := []string{"route", "backend", "method", "status"}
 	requestDuration := metrics.NewHistogramVec(
 		metrics.HistogramOpts{
@@ -80,26 +113,37 @@ func NewReverseProxy(
 		labelNames,
 	)
 
-	// Register metrics if registry provided
-	if metricsReg != nil {
-		_ = metricsReg.Register(requestDuration)
-		_ = metricsReg.Register(requestsTotal)
+	if reg != nil {
+		_ = reg.Register(requestDuration)
+		_ = reg.Register(requestsTotal)
 	}
+	return &Metrics{requestDuration: requestDuration, requestsTotal: requestsTotal}
+}
 
-	return &ReverseProxy{
-		cfg:             cfg,
-		log:             log,
-		requestDuration: requestDuration,
-		requestsTotal:   requestsTotal,
-		loadBalancer:    lb,
-		circuitBreaker:  cb,
-		transport:       transport,
-		bufferPool: sync.Pool{
-			New: func() interface{} {
-				buf := make([]byte, 32*1024)
-				return &buf
-			},
-		},
+// errClientGone is a request that ended because its client did: nothing the
+// backend is to blame for.
+var errClientGone = errors.New("the client went away")
+
+// brokenOff is an answer that failed after it had begun: a second one cannot
+// follow it.
+type brokenOff struct{ error }
+
+func (b brokenOff) Unwrap() error { return b.error }
+
+// repeatable reports whether r may be sent twice: it changes nothing the
+// second time, and has no body, which the first attempt read.
+func repeatable(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace, http.MethodPut, http.MethodDelete:
+		return r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0
+	}
+	return false
+}
+
+// release tells a load balancer that counts connections that one has ended.
+func (p *ReverseProxy) release(backend string) {
+	if lb, ok := p.loadBalancer.(interface{ ReleaseConnection(string) }); ok {
+		lb.ReleaseConnection(backend)
 	}
 }
 
@@ -127,6 +171,7 @@ func (p *ReverseProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Str("backend", backend).
 			Str("trace_id", traceID).
 			Msg("Circuit breaker open")
+		p.release(backend)
 		writeProxyError(w, "Service temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -136,7 +181,11 @@ func (p *ReverseProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for attempt := 0; attempt <= p.cfg.RetryCount; attempt++ {
 		if attempt > 0 {
 			// Wait before retry
-			time.Sleep(p.cfg.RetryDelay)
+			select {
+			case <-time.After(p.cfg.RetryDelay):
+			case <-ctx.Done():
+				return
+			}
 
 			// Get a potentially different backend for retry
 			backend, err = p.loadBalancer.Next()
@@ -146,11 +195,25 @@ func (p *ReverseProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		err = p.proxyRequest(w, r, backend)
+		err = func() error {
+			defer p.release(backend)
+			return p.proxyRequest(w, r, backend)
+		}()
 		if err == nil {
 			// Success - record to circuit breaker
 			if p.circuitBreaker != nil {
 				p.circuitBreaker.RecordSuccess()
+			}
+			return
+		}
+		var begun brokenOff
+		cut := errors.As(err, &begun)
+		if errors.Is(err, errClientGone) {
+			if p.circuitBreaker != nil {
+				p.circuitBreaker.RecordCanceled()
+			}
+			if cut {
+				panic(http.ErrAbortHandler)
 			}
 			return
 		}
@@ -169,8 +232,18 @@ func (p *ReverseProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.circuitBreaker.RecordFailure()
 		}
 
-		// Mark backend as unhealthy
-		p.loadBalancer.MarkUnhealthy(backend)
+		// Only a health check makes it healthy again: without one a single
+		// failure took a backend out until the gateway was restarted.
+		if p.cfg.HealthCheckURL != "" {
+			p.loadBalancer.MarkUnhealthy(backend)
+		}
+		if cut {
+			// The client must not take what it has for the whole answer.
+			panic(http.ErrAbortHandler)
+		}
+		if !repeatable(r) {
+			break
+		}
 	}
 
 	// All retries exhausted
@@ -224,6 +297,9 @@ func (p *ReverseProxy) proxyRequest(w http.ResponseWriter, r *http.Request, back
 	// Make the request
 	resp, err := p.transport.RoundTrip(outReq)
 	if err != nil {
+		if ctx.Err() != nil {
+			return errClientGone
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -261,9 +337,29 @@ func (p *ReverseProxy) proxyRequest(w http.ResponseWriter, r *http.Request, back
 	// Copy response body
 	bufp, _ := p.bufferPool.Get().(*[]byte)
 	defer p.bufferPool.Put(bufp)
-	_, err = io.CopyBuffer(w, resp.Body, *bufp)
+	body := &readError{r: resp.Body}
+	if _, err = io.CopyBuffer(w, body, *bufp); err == nil {
+		return nil
+	}
+	if body.err == nil || ctx.Err() != nil {
+		return brokenOff{errClientGone}
+	}
+	return brokenOff{err}
+}
 
-	return err
+// readError keeps the error a read ended with, to tell a backend that broke
+// off from a client that did.
+type readError struct {
+	r   io.Reader
+	err error
+}
+
+func (e *readError) Read(b []byte) (int, error) {
+	n, err := e.r.Read(b)
+	if err != nil && err != io.EOF {
+		e.err = err
+	}
+	return n, err
 }
 
 // buildTargetURL builds the target URL for the backend.
@@ -332,7 +428,7 @@ func isHopByHopHeader(header string) bool {
 		"Proxy-Authenticate":  true,
 		"Proxy-Authorization": true,
 		"Te":                  true,
-		"Trailers":            true,
+		"Trailer":             true,
 		"Transfer-Encoding":   true,
 		"Upgrade":             true,
 	}

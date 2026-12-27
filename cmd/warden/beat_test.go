@@ -410,6 +410,10 @@ func TestBeatSettings(t *testing.T) {
 func TestTheNewestReceipt(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "receipts.jsonl")
+	newestReceipt := func(file string, wait time.Duration) string {
+		w := &warden{cfg: config{receipts: file, readTimeout: wait}, readText: readCapped, now: func() time.Time { return time.Date(2026, 12, 26, 18, 0, 0, 0, time.UTC) }}
+		return w.newestReceipt()
+	}
 	if d := newestReceipt(file, time.Second); d != "" {
 		t.Errorf("no file: %q", d)
 	}

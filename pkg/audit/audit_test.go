@@ -4,26 +4,14 @@
 package audit_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"testing"
 	"time"
 
 	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/storage"
 )
-
-// stubExporter is the smallest audit.Exporter; the registry test only needs
-// something to register and look up by format.
-type stubExporter struct{}
-
-func (stubExporter) Export(_ context.Context, _ []*audit.AuditEvent, _ *audit.AuditFilter) (io.Reader, error) {
-	return bytes.NewReader(nil), nil
-}
-
-func (stubExporter) Format() string { return "json" }
 
 func TestAuditEvent(t *testing.T) {
 	t.Run("validate event", func(t *testing.T) {
@@ -95,33 +83,6 @@ func TestAuditEvent(t *testing.T) {
 			t.Error("expected hash verification to fail after modification")
 		}
 	})
-}
-
-func TestEventBuilder(t *testing.T) {
-	event := audit.NewEventBuilder().
-		WithID("test-1").
-		WithType(audit.EventTypeAuthentication).
-		WithSeverity(audit.SeverityInfo).
-		WithAction("login").
-		WithOutcome(audit.OutcomeSuccess).
-		WithActor(&audit.Actor{ID: "user-1", Type: "user", Name: "Test User"}).
-		WithResource(&audit.Resource{ID: "app-1", Type: "application"}).
-		WithSource(&audit.Source{IP: "192.168.1.1", Service: "auth-service"}).
-		WithDetail("method", "password").
-		Build()
-
-	if event.ID != "test-1" {
-		t.Errorf("expected ID 'test-1', got '%s'", event.ID)
-	}
-	if event.Type != audit.EventTypeAuthentication {
-		t.Errorf("expected type '%s', got '%s'", audit.EventTypeAuthentication, event.Type)
-	}
-	if event.Actor == nil || event.Actor.ID != "user-1" {
-		t.Error("expected actor with ID 'user-1'")
-	}
-	if event.Details["method"] != "password" {
-		t.Error("expected detail 'method' to be 'password'")
-	}
 }
 
 func TestMemoryStorage(t *testing.T) {
@@ -210,45 +171,6 @@ func TestMemoryStorage(t *testing.T) {
 
 		if hash == "" {
 			t.Error("expected non-empty last hash")
-		}
-	})
-}
-
-func TestRegistry(t *testing.T) {
-	registry := audit.NewRegistry()
-
-	t.Run("register and get storage", func(t *testing.T) {
-		registry.RegisterStorage("memory", func(config map[string]interface{}) (audit.Storage, error) {
-			return storage.NewMemoryStorage(), nil
-		})
-
-		store, err := registry.GetStorage("memory", nil)
-		if err != nil {
-			t.Fatalf("failed to get storage: %v", err)
-		}
-
-		if store == nil {
-			t.Error("expected non-nil storage")
-		}
-	})
-
-	t.Run("get unknown storage", func(t *testing.T) {
-		_, err := registry.GetStorage("unknown", nil)
-		if err == nil {
-			t.Error("expected error for unknown storage")
-		}
-	})
-
-	t.Run("register and get exporter", func(t *testing.T) {
-		registry.RegisterExporter(stubExporter{})
-
-		exp, ok := registry.GetExporter("json")
-		if !ok {
-			t.Error("expected to find json exporter")
-		}
-
-		if exp.Format() != "json" {
-			t.Errorf("expected format 'json', got '%s'", exp.Format())
 		}
 	})
 }

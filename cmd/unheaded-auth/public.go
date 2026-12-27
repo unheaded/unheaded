@@ -108,7 +108,7 @@ func (s *issuer) sweepPublic(ctx context.Context) {
 			continue
 		}
 		for _, u := range gone {
-			s.revokeFederated(ctx, u, "fed:"+p.ID)
+			_ = s.revokeFederated(ctx, u, "fed:"+p.ID)
 			if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventDeleted, Reason: "idle"}); err != nil {
 				log.Warn().Err(err).Msg("identity event not recorded")
 			}

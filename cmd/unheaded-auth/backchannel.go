@@ -35,7 +35,7 @@ const (
 
 var backchannelTotal = auto.NewCounterVec(prom.CounterOpts{
 	Name: "unheaded_auth_fed_backchannel_logouts_total",
-	Help: "Back-channel logouts from an adopter's provider by provider and result (ok, refused, replayed, rate_limited)",
+	Help: "Back-channel logouts from an adopter's provider by provider and result (ok, refused, replayed, rate_limited, failed)",
 }, []string{"provider", "result"})
 
 // seenJTIs remembers logout tokens' jti for ten minutes.
@@ -71,6 +71,13 @@ func (s *seenJTIs) first(key string, now time.Time) bool {
 	return true
 }
 
+// forget lets key be used again: the logout it named did not happen.
+func (s *seenJTIs) forget(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, key)
+}
+
 func (s *issuer) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 	if s.fed == nil {
 		http.NotFound(w, r)
@@ -88,9 +95,17 @@ func (s *issuer) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": "invalid_request"})
 	}
 	now := s.now()
-	if !s.fed.bclLimits.allow(p.ID, now) {
+	// Before the token is checked a caller is a stranger with a budget of
+	// their own, so they cannot use up the provider's (as SCIM's, review F2).
+	limited := func(key string) bool {
+		if s.fed.bclLimits.allow(key, now) {
+			return false
+		}
 		w.Header().Set("Retry-After", "1")
 		refuse(http.StatusTooManyRequests, "rate_limited", "more than 10 a second")
+		return true
+	}
+	if limited(p.ID + "\x00" + sourceAddr(r)) {
 		return
 	}
 	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -119,11 +134,15 @@ func (s *issuer) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "refused", err.Error())
 		return
 	}
+	if limited(p.ID) {
+		return
+	}
 	if c.Sub == "" {
 		refuse(http.StatusBadRequest, "refused", "sid without sub: sessions here are the person's, not the provider's session's")
 		return
 	}
-	if !s.fed.logoutJTIs.first(p.ID+"\x00"+c.Jti, now) {
+	jti := p.ID + "\x00" + c.Jti
+	if !s.fed.logoutJTIs.first(jti, now) {
 		refuse(http.StatusBadRequest, "replayed", "a jti seen in the last ten minutes")
 		return
 	}
@@ -141,7 +160,13 @@ func (s *issuer) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := identity.User{Provider: p.ID, Subject: c.Sub, Name: identity.Name(p.ID, c.Sub)}
-	s.revokeFederated(ctx, u, "fed:"+p.ID)
+	if s.revokeFederated(ctx, u, "fed:"+p.ID) != nil {
+		// The provider is not told of a logout that did not happen (section
+		// 2.8 asks for 400), and may send the same token again.
+		s.fed.logoutJTIs.forget(jti)
+		refuse(http.StatusBadRequest, "failed", "the sessions could not be ended")
+		return
+	}
 	if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: p.ID, Subject: c.Sub, Kind: identity.EventLogout, Reason: "backchannel", Source: sourceAddr(r)}); err != nil {
 		log.Warn().Err(err).Msg("identity event not recorded")
 	}

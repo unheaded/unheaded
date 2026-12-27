@@ -40,14 +40,7 @@ func NewTokenBucket(rate float64, burst int) *TokenBucket {
 func (b *TokenBucket) Allow() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-
-	now := time.Now()
-	elapsed := now.Sub(b.lastRefill).Seconds()
-	b.tokens += elapsed * b.refillRate
-	if b.tokens > b.maxTokens {
-		b.tokens = b.maxTokens
-	}
-	b.lastRefill = now
+	b.refill()
 
 	if b.tokens >= 1 {
 		b.tokens--
@@ -56,10 +49,24 @@ func (b *TokenBucket) Allow() bool {
 	return false
 }
 
-// Tokens returns the current number of tokens.
+// refill adds what has come since the last call; b.mu is held.
+func (b *TokenBucket) refill() {
+	now := time.Now()
+	elapsed := now.Sub(b.lastRefill).Seconds()
+	b.tokens += elapsed * b.refillRate
+	if b.tokens > b.maxTokens {
+		b.tokens = b.maxTokens
+	}
+	b.lastRefill = now
+}
+
+// Tokens returns the current number of tokens. It counts the time since the
+// last request: cleanupBuckets takes a full bucket for an idle client's, and
+// one that had been used was never full again, so none was ever removed.
 func (b *TokenBucket) Tokens() float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.refill()
 	return b.tokens
 }
 

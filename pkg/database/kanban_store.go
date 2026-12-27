@@ -243,21 +243,6 @@ func (s *KanbanStore) Digest(ctx context.Context) (string, error) {
 	return d, err
 }
 
-// ArchiveTask marks a task as archived (retained but hidden from board).
-func (s *KanbanStore) ArchiveTask(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE kanban_tasks SET archived_at = NOW(), updated_at = NOW() WHERE id = $1 AND archived_at IS NULL
-	`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
-}
-
 // RestoreTask puts a deleted or archived card back on the board, if it is
 // still as its writer saw it, as ChangeTask. This is the only way back.
 func (s *KanbanStore) RestoreTask(ctx context.Context, id string, seen time.Time) (*KanbanTask, error) {
@@ -317,19 +302,6 @@ func (s *KanbanStore) GetArchivedTasks(ctx context.Context) ([]KanbanTask, error
 		tasks = append(tasks, t)
 	}
 	return tasks, rows.Err()
-}
-
-// HardDeleteTask permanently removes a task (admin use only).
-func (s *KanbanStore) HardDeleteTask(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM kanban_tasks WHERE id = $1`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
 }
 
 // TaskCount returns the number of rows in kanban_tasks.

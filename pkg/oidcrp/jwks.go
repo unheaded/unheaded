@@ -17,14 +17,16 @@ import (
 	"time"
 )
 
-// A provider's signing keys (ADR-158 "A JWKS flood"): cached; an unknown
-// kid refetches at most once a minute; at most 32 keys and 64 KiB; RSA of
+// A provider's signing keys (ADR-158 "A JWKS flood"): cached for an
+// hour, so a key the provider took away stops working; an unknown kid
+// refetches at most once a minute; at most 32 keys and 64 KiB; RSA of
 // 2048 bits or more, EC P-256 and OKP Ed25519 only. Keys for encryption
 // (use "enc") and keys of any other type are left out.
 
 const (
 	maxJWKSBytes   = 64 << 10
 	maxJWKSKeys    = 32
+	jwksTTL        = time.Hour
 	refetchEvery   = time.Minute
 	maxRSAExponent = 1<<31 - 1
 )
@@ -139,29 +141,41 @@ type keyCache struct {
 	mu      sync.Mutex
 	keys    map[string]crypto.PublicKey
 	fetched time.Time // the last fetch attempt, good or not
+	good    time.Time // when keys were fetched
 }
 
-// key returns kid's key, refetching the set when kid is unknown and the
-// last fetch is more than a minute old.
+// key returns kid's key, refetching the set when it is an hour old or kid is
+// unknown, at most once a minute. A set that cannot be refetched is kept: a
+// provider that does not answer locks nobody out.
 func (c *keyCache) key(ctx context.Context, kid string) (crypto.PublicKey, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if k, ok := c.keys[kid]; ok {
-		return k, nil
+	held, ok := c.keys[kid]
+	if ok && c.now().Sub(c.good) < jwksTTL {
+		return held, nil
 	}
 	if !c.fetched.IsZero() && c.now().Sub(c.fetched) < refetchEvery {
+		if ok {
+			return held, nil
+		}
 		return nil, fmt.Errorf("%w: kid %q unknown (refetched less than a minute ago)", ErrKey, kid)
 	}
 	c.fetched = c.now()
 	raw, err := c.fetch(ctx, c.url, maxJWKSBytes)
 	if err != nil {
+		if ok {
+			return held, nil
+		}
 		return nil, fmt.Errorf("%w: JWKS: %v", ErrKey, err)
 	}
 	keys, err := ParseJWKS(raw)
 	if err != nil {
+		if ok {
+			return held, nil
+		}
 		return nil, fmt.Errorf("%w: %v", ErrKey, err)
 	}
-	c.keys = keys
+	c.keys, c.good = keys, c.now()
 	if k, ok := c.keys[kid]; ok {
 		return k, nil
 	}

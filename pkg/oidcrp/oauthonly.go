@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 )
 
 // An OAuth-only provider (ADR-158 section 2a: GitHub, Discord, X) signs
@@ -129,11 +130,16 @@ func accountID(raw []byte, path string) (id, name string, err error) {
 	return s, clipName(name), nil
 }
 
+// clipName is s in at most 255 bytes, never ending inside a character.
 func clipName(s string) string {
-	if len(s) > 255 {
-		return s[:255]
+	if len(s) <= 255 {
+		return s
 	}
-	return s
+	n := 255
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // finishOAuth is Finish's half for an OAuth-only provider, after the

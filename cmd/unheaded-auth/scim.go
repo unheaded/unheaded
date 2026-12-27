@@ -550,22 +550,45 @@ func (s *issuer) scimDisable(ctx context.Context, w http.ResponseWriter, c *scim
 			return false
 		}
 	}
-	s.revokeFederated(ctx, u, "scim:"+c.p.ID)
+	_ = s.revokeFederated(ctx, u, "scim:"+c.p.ID)
 	return true
 }
 
 // revokeFederated ends u's browser sessions; a failure is loud, and the
 // disable stands (tokens end within 15 minutes regardless).
-func (s *issuer) revokeFederated(ctx context.Context, u identity.User, by string) {
+func (s *issuer) revokeFederated(ctx context.Context, u identity.User, by string) error {
 	if s.cfg.Revoker == nil {
-		return
+		return nil
 	}
 	n, err := s.cfg.Revoker.RevokeSubject(ctx, u.Name, by)
 	if err != nil {
 		log.Error().Err(err).Str("user", u.Name).Msg("sessions not ended; they end by themselves when idle")
-		return
+		return err
 	}
 	log.Info().Str("user", u.Name).Int("sessions", n).Str("by", by).Msg("federated sessions ended")
+	return nil
+}
+
+// sayPaused sets each SCIM provider's paused gauge from the Well: a pause
+// outlives the issuer, and `scim resume` is another process. A Well that does
+// not answer leaves the gauge as it was.
+func (s *issuer) sayPaused(ctx context.Context) {
+	for _, p := range s.fed.ps.list {
+		if !p.SCIM.Enabled {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		st, err := s.fed.store.ProviderState(cctx, p.ID)
+		cancel()
+		if err != nil {
+			continue
+		}
+		v := 0.0
+		if !st.PausedAt.IsZero() {
+			v = 1
+		}
+		scimPaused.WithLabelValues(p.ID).Set(v)
+	}
 }
 
 func (s *issuer) scimUser(ctx context.Context, w http.ResponseWriter, r *http.Request, c *scimCall, id string, body []byte, now time.Time) {

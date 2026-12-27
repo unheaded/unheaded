@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 
-// Package audit provides comprehensive audit logging for the Unheaded Kingdom infrastructure.
-// It implements tamper-evident logging with multiple storage backends, async processing,
-// and SIEM integration capabilities.
+// Package audit is the audit event of the Unheaded Kingdom.
+// An event carries its version 1 hash; the chain it stands in is pkg/audit/chain,
+// and pkg/audit/storage puts it there.
 package audit
 
 import (
@@ -12,8 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
-	"sync"
 	"time"
 )
 
@@ -211,12 +209,6 @@ type AuditQuery struct {
 	Descending bool `json:"descending,omitempty"`
 }
 
-// AuditFilter is used for filtering events during export.
-type AuditFilter struct {
-	Query      *AuditQuery `json:"query,omitempty"`
-	IncludeRaw bool        `json:"include_raw,omitempty"`
-}
-
 // Storage is the interface for audit event persistence.
 type Storage interface {
 	// Store persists an audit event.
@@ -243,171 +235,3 @@ type ChainStorage interface {
 	// Chains marks the type.
 	Chains()
 }
-
-// Exporter handles exporting audit events to various formats.
-type Exporter interface {
-	// Export exports events to the specified format.
-	Export(ctx context.Context, events []*AuditEvent, filter *AuditFilter) (io.Reader, error)
-	// Format returns the export format name.
-	Format() string
-}
-
-// Config holds configuration for the audit system.
-type Config struct {
-	// BufferSize is the number of events to buffer before flushing.
-	BufferSize int `json:"buffer_size"`
-	// FlushInterval is how often to flush the buffer.
-	FlushInterval time.Duration `json:"flush_interval"`
-	// AsyncWorkers is the number of async workers.
-	AsyncWorkers int `json:"async_workers"`
-	// RetentionDays is how long to retain audit logs.
-	RetentionDays int `json:"retention_days"`
-	// EnableTamperDetection enables hash chain verification.
-	EnableTamperDetection bool `json:"enable_tamper_detection"`
-	// StorageConfig is storage-specific configuration.
-	StorageConfig map[string]interface{} `json:"storage_config"`
-}
-
-// DefaultConfig returns a Config with sensible defaults.
-func DefaultConfig() *Config {
-	return &Config{
-		BufferSize:            1000,
-		FlushInterval:         5 * time.Second,
-		AsyncWorkers:          4,
-		RetentionDays:         90,
-		EnableTamperDetection: true,
-	}
-}
-
-// EventBuilder provides a fluent interface for building audit events.
-type EventBuilder struct {
-	event *AuditEvent
-}
-
-// NewEventBuilder creates a new EventBuilder.
-func NewEventBuilder() *EventBuilder {
-	return &EventBuilder{
-		event: &AuditEvent{
-			// Microseconds: what PostgreSQL keeps, so a stored event's hash
-			// still verifies when read back (pkg/audit/storage).
-			Timestamp: time.Now().UTC().Truncate(time.Microsecond),
-			Details:   make(map[string]interface{}),
-		},
-	}
-}
-
-// WithID sets the event ID.
-func (b *EventBuilder) WithID(id string) *EventBuilder {
-	b.event.ID = id
-	return b
-}
-
-// WithType sets the event type.
-func (b *EventBuilder) WithType(t EventType) *EventBuilder {
-	b.event.Type = t
-	return b
-}
-
-// WithSeverity sets the severity level.
-func (b *EventBuilder) WithSeverity(s Severity) *EventBuilder {
-	b.event.Severity = s
-	return b
-}
-
-// WithAction sets the action.
-func (b *EventBuilder) WithAction(action string) *EventBuilder {
-	b.event.Action = action
-	return b
-}
-
-// WithOutcome sets the outcome.
-func (b *EventBuilder) WithOutcome(outcome Outcome) *EventBuilder {
-	b.event.Outcome = outcome
-	return b
-}
-
-// WithActor sets the actor.
-func (b *EventBuilder) WithActor(actor *Actor) *EventBuilder {
-	b.event.Actor = actor
-	return b
-}
-
-// WithResource sets the resource.
-func (b *EventBuilder) WithResource(resource *Resource) *EventBuilder {
-	b.event.Resource = resource
-	return b
-}
-
-// WithSource sets the source information.
-func (b *EventBuilder) WithSource(source *Source) *EventBuilder {
-	b.event.Source = source
-	return b
-}
-
-// WithDetail adds a detail key-value pair.
-func (b *EventBuilder) WithDetail(key string, value interface{}) *EventBuilder {
-	b.event.Details[key] = value
-	return b
-}
-
-// WithDetails sets all details.
-func (b *EventBuilder) WithDetails(details map[string]interface{}) *EventBuilder {
-	b.event.Details = details
-	return b
-}
-
-// Build returns the constructed event.
-func (b *EventBuilder) Build() *AuditEvent {
-	return b.event
-}
-
-// Registry manages available storage backends and exporters.
-type Registry struct {
-	mu        sync.RWMutex
-	storages  map[string]func(config map[string]interface{}) (Storage, error)
-	exporters map[string]Exporter
-}
-
-// NewRegistry creates a new Registry.
-func NewRegistry() *Registry {
-	return &Registry{
-		storages:  make(map[string]func(config map[string]interface{}) (Storage, error)),
-		exporters: make(map[string]Exporter),
-	}
-}
-
-// RegisterStorage registers a storage backend factory.
-func (r *Registry) RegisterStorage(name string, factory func(config map[string]interface{}) (Storage, error)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.storages[name] = factory
-}
-
-// GetStorage creates a storage backend by name.
-func (r *Registry) GetStorage(name string, config map[string]interface{}) (Storage, error) {
-	r.mu.RLock()
-	factory, ok := r.storages[name]
-	r.mu.RUnlock()
-	if !ok {
-		return nil, fmt.Errorf("unknown storage backend: %s", name)
-	}
-	return factory(config)
-}
-
-// RegisterExporter registers an exporter.
-func (r *Registry) RegisterExporter(exporter Exporter) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.exporters[exporter.Format()] = exporter
-}
-
-// GetExporter returns an exporter by format.
-func (r *Registry) GetExporter(format string) (Exporter, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	exporter, ok := r.exporters[format]
-	return exporter, ok
-}
-
-// DefaultRegistry is the global registry instance.
-var DefaultRegistry = NewRegistry()

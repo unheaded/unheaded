@@ -170,7 +170,7 @@ func newBeater(cfg config, w *warden, stale time.Duration) (*beater, error) {
 		}
 	}
 	if cfg.receipts != "" {
-		s.Receipt = func() string { return newestReceipt(cfg.receipts, cfg.readTimeout) }
+		s.Receipt = w.newestReceipt
 	}
 	return newBeaterWith(cfg, s, w, stale), nil
 }
@@ -223,27 +223,27 @@ func loadBeatState(dir string, log zerolog.Logger) wardenbeat.Memory {
 }
 
 // newestReceipt is the last day the own mailer has a receipt for, or "": the
-// file is another account's, so it is read under its bound and in its time.
-func newestReceipt(file string, wait time.Duration) string {
-	type read struct{ raw []byte }
-	done := make(chan read, 1)
-	go func() {
-		raw, _, err := readCapped(filepath.Dir(file), filepath.Base(file), expectations.MaxReceiptsBytes)
+// file is another account's, so it is read under its bound and in its time. A
+// receipt of a day to come was written under a clock that was wrong; it does
+// not hide the newer ones after it.
+func (w *warden) newestReceipt() string {
+	file := w.cfg.receipts
+	raw, ok := bounded(context.Background(), w, "receipts", func() []byte {
+		raw, _, err := w.readText(filepath.Dir(file), filepath.Base(file), expectations.MaxReceiptsBytes)
 		if err != nil {
-			raw = nil
+			return nil
 		}
-		done <- read{raw}
-	}()
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	newest := ""
-	select {
-	case r := <-done:
-		receipts, _ := expectations.ParseReceipts(r.raw)
-		for _, r := range receipts {
+		return raw
+	})
+	if !ok {
+		return ""
+	}
+	newest, now := "", w.now()
+	receipts, _ := expectations.ParseReceipts(raw)
+	for _, r := range receipts {
+		if wardenbeat.Plausible(r.Day, now) {
 			newest = max(newest, r.Day)
 		}
-	case <-t.C:
 	}
 	return newest
 }

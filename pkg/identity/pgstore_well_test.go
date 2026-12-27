@@ -205,3 +205,43 @@ func (s prefixed) AppendEvent(ctx context.Context, e Event) error {
 	e.Provider = s.p + e.Provider
 	return s.Store.AppendEvent(ctx, e)
 }
+
+// An event of a time to come was written while the Well's clock was ahead. It
+// counts against no hour; one of this hour does.
+func TestWellCapsAfterAClockThatWasAhead(t *testing.T) {
+	s, db := wellStore(t)
+	ctx := context.Background()
+	const p = "ahead" // not under "w": the suite above counts those
+	stamp := func(kind string, at time.Duration) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, `INSERT INTO identity.events (provider, subject_sha256, kind, reason, source, at) VALUES ($1, $2, $3, 'scim', '', clock_timestamp() + $4 * interval '1 second')`,
+			p, SubjectHash(p, "x"), kind, at.Seconds()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stamp(EventCreated, 48*time.Hour)
+	stamp(EventDisabled, 48*time.Hour)
+	now := time.Now()
+	u, err := s.CreateCapped(ctx, NewUser{Provider: p, Subject: "a"}, "scim", "", 1, 100, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DisableCapped(ctx, u.ID, p, "scim", "", 1, now.Add(-time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.CountCreatedSince(ctx, p, now.Add(-time.Hour)); n != 1 || err != nil {
+		t.Errorf("created: %d %v", n, err)
+	}
+	if n, err := s.CountEvents(ctx, p, EventDisabled, "scim", now.Add(-time.Hour)); n != 1 || err != nil {
+		t.Errorf("disabled: %d %v", n, err)
+	}
+	if _, err := s.CreatePublic(ctx, NewUser{Provider: p, Subject: "b"}, "scim", "", 1, 100, 100000, now); !errors.Is(err, ErrCapHour) {
+		t.Errorf("past the hour's cap: %v", err)
+	}
+	if _, err := s.Create(ctx, NewUser{Provider: p, Subject: "c", DisplayName: "\x00"}, "scim", ""); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a NUL: %v", err)
+	}
+	if err := s.UpdateProfile(ctx, u.ID, "\x00", "", ""); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a NUL in a profile: %v", err)
+	}
+}

@@ -67,17 +67,20 @@ func AccessLogFunc(next http.Handler, emit func(AccessRecord), requestID func(co
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		defer rec.over(func() {
+			a := AccessRecord{
+				Method:     r.Method,
+				Path:       r.URL.Path,
+				Status:     rec.status,
+				Duration:   time.Since(start),
+				RemoteAddr: r.RemoteAddr,
+			}
+			if requestID != nil {
+				a.RequestID = requestID(r.Context())
+			}
+			emit(a)
+		})
 		next.ServeHTTP(rec, r)
-		a := AccessRecord{
-			Method:     r.Method,
-			Path:       r.URL.Path,
-			Status:     rec.status,
-			Duration:   time.Since(start),
-			RemoteAddr: r.RemoteAddr,
-		}
-		if requestID != nil {
-			a.RequestID = requestID(r.Context())
-		}
-		emit(a)
+		rec.returned = true
 	})
 }

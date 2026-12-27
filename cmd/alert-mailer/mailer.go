@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -668,7 +669,19 @@ func (m *Mailer) Ticket(w Webhook) error {
 	defer m.mu.Unlock()
 	defer m.publish()
 	m.keep(m.takeCanary(w.Alerts), false)
+	if w.Truncated > 0 {
+		m.cutTickets(w.Truncated)
+	}
 	return m.save()
+}
+
+// cutTickets writes down for the digest that a hand-over of tickets was cut
+// (max_alerts): Alertmanager counts what it cut as told. One line, of the last
+// one, however often it hands the group over before the digest.
+func (m *Mailer) cutTickets(n int) {
+	const mark = "Alertmanager cut tickets: "
+	m.st.Resolved = slices.DeleteFunc(m.st.Resolved, func(l string) bool { return strings.HasPrefix(l, mark) })
+	m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s%d left out of a hand-over at %s (max_alerts); they are in its own list and in no mail", mark, n, m.now().In(m.cfg.Loc).Format("Jan 2 15:04")))
 }
 
 // ticketKey names one alert in the open list.
@@ -932,6 +945,46 @@ func (m *Mailer) Tick() error {
 	return err
 }
 
+// timesToCome takes back every time in the state that is ahead of the clock:
+// the clock was set back, or an earlier run's ran ahead. What was waited or
+// counted from one would last for as long as the step: a silent alert path
+// unsaid, a mail that is owed not tried. When it really was is not known; it
+// counts as now, and a wait begun then is over. The canary's times stay: it is
+// known by its start, and one brought to now would be missing from the next
+// window. Called with m.mu held.
+func (m *Mailer) timesToCome() {
+	now := m.now()
+	was := m.st.PipelineLast
+	for _, t := range []*time.Time{&m.st.PipelineLast, &m.st.StackSeen, &m.st.PageMailedAt} {
+		if t.After(now) {
+			*t = now.Round(0) // wall time: it must age while the host sleeps
+		}
+	}
+	if !m.st.PipelineLast.Equal(was) {
+		log.Warn().Time("was", was).Msg("the last pipeline receipt is ahead of the clock: silence is counted from now")
+	}
+	if m.st.PipelineTries.First.After(now) {
+		m.st.PipelineTries = tries{}
+	}
+	for k, o := range m.st.OwedPages {
+		if o.Tries.First.After(now) {
+			o.Tries = tries{}
+			m.st.OwedPages[k] = o
+		}
+	}
+	for h, f := range m.st.BeatOpen {
+		if f.Tries.First.After(now) {
+			f.Tries = tries{}
+			m.st.BeatOpen[h] = f
+		}
+	}
+	for k, t := range m.st.BeatMailed {
+		if t.After(now) {
+			delete(m.st.BeatMailed, k)
+		}
+	}
+}
+
 // LastTick is when the last tick ended (zero: none yet). It takes no lock.
 func (m *Mailer) LastTick() time.Time {
 	if n := m.lastTick.Load(); n != 0 {
@@ -942,6 +995,7 @@ func (m *Mailer) LastTick() time.Time {
 
 // tick is Tick's work. Called with m.mu held.
 func (m *Mailer) tick() error {
+	m.timesToCome()
 	// A standby takes no alert, so it has no pipeline whose silence it
 	// could report.
 	// Each leg is tried whatever the one before it did: a mail at once that

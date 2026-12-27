@@ -524,7 +524,8 @@ func parseDays(s string) (time.Duration, error) {
 
 // watchProviders fetches each provider's discovery in the background: a
 // provider that does not answer is left off the page and tried again each
-// minute; the others and local login work meanwhile.
+// minute; the others and local login work meanwhile. Each minute it also says
+// which providers' SCIM writes are paused.
 func (s *issuer) watchProviders(ctx context.Context) {
 	if s.fed == nil || len(s.fed.ps.list) == 0 {
 		return
@@ -536,6 +537,7 @@ func (s *issuer) watchProviders(ctx context.Context) {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
 		for {
+			s.sayPaused(ctx)
 			for _, p := range s.fed.ps.list {
 				if s.fed.ps.isUp(p.ID) {
 					continue

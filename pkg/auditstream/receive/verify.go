@@ -62,6 +62,10 @@ func walk(data disk.FS, stream string, each func(*auditstream.Line), bad func(fi
 			if errors.Is(err, io.EOF) {
 				break
 			}
+			if noRead(err) {
+				_ = f.Close()
+				return 0, fmt.Errorf("%s after line %d: %w", name, n-1, err)
+			}
 			var l *auditstream.Line
 			if err == nil {
 				l, err = auditstream.Parse(b)
@@ -80,6 +84,12 @@ func walk(data disk.FS, stream string, each func(*auditstream.Line), bad func(fi
 		}
 	}
 	return len(names), nil
+}
+
+// noRead reports whether ReadLine failed for the disk and not for what stands
+// there. The same place fails again: it can be neither judged nor passed over.
+func noRead(err error) bool {
+	return err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, auditstream.ErrTooLong)
 }
 
 // Streams is every stream there are files of.

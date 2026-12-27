@@ -368,7 +368,7 @@ func (w *warden) job(wd *world, r expectations.Row) verdict {
 	if why != "" {
 		return unknownf("the scheduler's metrics: %s", why)
 	}
-	var held, old int
+	var held, old, ahead int
 	for _, s := range find(samples, refused) {
 		if s.value != 0 {
 			held++
@@ -376,7 +376,10 @@ func (w *warden) job(wd *world, r expectations.Row) verdict {
 	}
 	window := int64(r.MaxSilence.Duration() / time.Second)
 	for _, s := range find(samples, series) {
-		if !(float64(wd.now)-s.value <= float64(window)) { // written so that NaN is old
+		switch age := float64(wd.now) - s.value; {
+		case age < -w.cfg.clockSkew.Seconds(): // it would be young until its time has come
+			ahead++
+		case !(age <= float64(window)): // written so that NaN is old
 			old++
 		}
 	}
@@ -387,6 +390,8 @@ func (w *warden) job(wd *world, r expectations.Row) verdict {
 		return missingf("%d jobs refused: their runbook is not approved or cannot be read", held)
 	case old > 0:
 		return missingf("%d jobs with no success for %s", old, r.MaxSilence)
+	case ahead > 0:
+		return unknownf("%d jobs with a last success in time to come: not believed", ahead)
 	}
 	return present("")
 }

@@ -195,14 +195,11 @@ linters:
         linters: [gosec]
         text: "G306:"
       # G302 (file permissions on Open/OpenFile) and G306 (WriteFile)
-      # in log / WAL / audit-file paths intentionally use 0644-permissive
+      # in log / WAL paths intentionally use 0644-permissive
       # perms because the files are created by one daemon but read by
       # processes running as different UIDs. (Companion to the G301/G306
       # dir exclusion above.)
       - path: pkg/storage/wal/
-        linters: [gosec]
-        text: "G302:"
-      - path: pkg/audit/storage/file
         linters: [gosec]
         text: "G302:"
 
