@@ -719,36 +719,46 @@ func TestConfirmCmd_ForDaemonRefuses(t *testing.T) {
 		mode  os.FileMode
 		// prep changes the device's part after everything is in place.
 		prep func(t *testing.T)
+		// why is this case's own reason: another rule refusing it proves nothing.
+		why string
 	}{
-		"not typed":     {tty: &signTTY{}},
-		"no terminal":   {},
-		"no key":        {tty: &signTTY{answer: true}, noKey: true},
-		"open key":      {tty: &signTTY{answer: true}, mode: 0o444},
-		"another queue": {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.SourceService = "zhen-claude" }},
-		"a kanban call": {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Tool = "kanban_create" }},
-		"a teach":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Tool = "teach_write" }},
-		"tampered":      {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Call = json.RawMessage(`{"path":"/etc/passwd","content":"x"}`) }},
-		"expired":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.ExpiresAt = time.Now().Add(-time.Second) }},
-		"decided":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Status = "denied" }},
-		"no device":     {tty: &signTTY{answer: true}, prep: func(t *testing.T) { t.Setenv(envDeviceKey, "") }},
-		"a device that is not there": {tty: &signTTY{answer: true}, prep: func(t *testing.T) {
+		"not typed":     {why: "not approved", tty: &signTTY{}},
+		"no terminal":   {why: "signing needs a terminal"},
+		"no key":        {why: envApproverKey + " is not set", tty: &signTTY{answer: true}, noKey: true},
+		"open key":      {why: envApproverKey + ": ", tty: &signTTY{answer: true}, mode: 0o444},
+		"another queue": {why: "only zhen-agentd runs signed", tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.SourceService = "zhen-claude" }},
+		"a kanban call": {why: "does not run kanban_create", tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Tool = "kanban_create" }},
+		"a teach":       {why: "does not run teach_write", tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Tool = "teach_write" }},
+		"tampered":      {why: "no longer matches its hash", tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Call = json.RawMessage(`{"path":"/etc/passwd","content":"x"}`) }},
+		"expired":       {why: "it expired at", tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.ExpiresAt = time.Now().Add(-time.Second) }},
+		"decided":       {why: "it is denied, not pending", tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Status = "denied" }},
+		"no device":     {why: envDeviceKey + " is not set", tty: &signTTY{answer: true}, prep: func(t *testing.T) { t.Setenv(envDeviceKey, "") }},
+		"a device that is not there": {why: envDeviceKey + ": ", tty: &signTTY{answer: true}, prep: func(t *testing.T) {
 			t.Setenv(envDeviceKey, filepath.Join(t.TempDir(), "absent"))
 		}},
-		"a relative handle": {tty: &signTTY{answer: true}, prep: func(t *testing.T) {
+		"a relative handle": {why: "not a clean absolute path", tty: &signTTY{answer: true}, prep: func(t *testing.T) {
 			h := os.Getenv(envDeviceKey)
 			t.Chdir(filepath.Dir(h))
 			t.Setenv(envDeviceKey, filepath.Base(h))
 		}},
-		"a handle others read":   {tty: &signTTY{answer: true}, prep: func(t *testing.T) { _ = os.Chmod(os.Getenv(envDeviceKey), 0o644) }},
-		"touched, no PIN":        {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withDevice(t, approvaltest.Touch) }},
-		"not touched":            {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSign(t, nil, errors.New("exit status 255")) }},
-		"not a signature":        {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSign(t, []byte("hello"), nil) }},
-		"over SSH":               {tty: &signTTY{answer: true}, prep: func(t *testing.T) { t.Setenv("SSH_CONNECTION", "a b c d") }},
-		"a remote session":       {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=yes\nSeat=\n", nil) }},
-		"a remote one on a seat": {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=yes\nSeat=seat0\n", nil) }},
-		"a local one, no seat":   {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=no\nSeat=\n", nil) }},
-		"logind says nothing":    {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "", nil) }},
-		"logind does not answer": {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "", errors.New("no")) }},
+		"a handle others read": {why: "only its owner can read", tty: &signTTY{answer: true}, prep: func(t *testing.T) { _ = os.Chmod(os.Getenv(envDeviceKey), 0o644) }},
+		"a linked handle": {why: "a regular file", tty: &signTTY{answer: true}, prep: func(t *testing.T) {
+			h := os.Getenv(envDeviceKey)
+			l := filepath.Join(t.TempDir(), "link")
+			if err := errors.Join(os.Symlink(h, l), os.Symlink(h+".pub", l+".pub")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(envDeviceKey, l)
+		}},
+		"touched, no PIN":        {why: "did not sign", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withDevice(t, approvaltest.Touch) }},
+		"not touched":            {why: "did not sign", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSign(t, nil, errors.New("exit status 255")) }},
+		"not a signature":        {why: "did not sign", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSign(t, []byte("hello"), nil) }},
+		"over SSH":               {why: "at the console only", tty: &signTTY{answer: true}, prep: func(t *testing.T) { t.Setenv("SSH_CONNECTION", "a b c d") }},
+		"a remote session":       {why: "at the console only", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=yes\nSeat=\n", nil) }},
+		"a remote one on a seat": {why: "at the console only", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=yes\nSeat=seat0\n", nil) }},
+		"a local one, no seat":   {why: "at the console only", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=no\nSeat=\n", nil) }},
+		"logind says nothing":    {why: "at the console only", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "", nil) }},
+		"logind does not answer": {why: "at the console only", tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "", errors.New("no")) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := queued(t, t.TempDir(), "a.txt", "x", time.Hour)
@@ -773,7 +783,7 @@ func TestConfirmCmd_ForDaemonRefuses(t *testing.T) {
 			}
 			withTTY(t, c.tty)
 			code, _, errs := confirmRun("-for-daemon", "approve", testID)
-			if code == 0 || len(st.sigs) != 0 || r.Status == "approved" || !strings.Contains(errs, "refused") {
+			if code == 0 || len(st.sigs) != 0 || r.Status == "approved" || !strings.Contains(errs, "refused: ") || !strings.Contains(errs, c.why) {
 				t.Fatalf("%d %s status %s", code, errs, r.Status)
 			}
 		})
