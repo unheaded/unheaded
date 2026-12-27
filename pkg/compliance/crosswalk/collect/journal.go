@@ -51,14 +51,20 @@ func JudgeJournal(out string, wanted []string, sums map[string]string) (bool, st
 		return false, "journal not read (sudo or the read failed)", nil
 	}
 	if strings.TrimSpace(body) == "@none" {
+		// Read, and none: not nil, so ingest compares it with what The Well
+		// holds. A journal taken away is then found out.
+		none := []remediation.JournalEntry{}
 		if len(wanted) == 0 {
-			return true, "no journal, and the profile turns no fix on", nil
+			return true, "no journal, and the profile turns no fix on", none
 		}
-		return false, "no journal: no fix has been applied by unheaded-remediate (" + strings.Join(wanted, ", ") + " wanted)", nil
+		return false, "no journal: no fix has been applied by unheaded-remediate (" + strings.Join(wanted, ", ") + " wanted)", none
 	}
 	entries, err := remediation.ReadJournal(strings.NewReader(body))
 	if err != nil {
 		return false, "journal unreadable: " + err.Error(), nil
+	}
+	if entries == nil {
+		entries = []remediation.JournalEntry{} // an empty file, as above
 	}
 	if err := remediation.VerifyChain(entries, remediation.GenesisHash); err != nil {
 		return false, "journal chain broken (tampering or corruption; never repaired): " + err.Error(), entries
