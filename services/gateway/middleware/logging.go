@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"unheaded/pkg/httputil"
@@ -152,43 +153,55 @@ func (m *LoggingMiddleware) Handler(next http.Handler) http.Handler {
 		// Wrap response writer to capture status and size
 		rw := newResponseWriter(w)
 
-		// Process request
-		next.ServeHTTP(rw, r)
-
-		// Calculate duration
-		duration := time.Since(start)
-
-		// Get client IP
-		clientIP := ClientIP(r, m.trustedProxies)
-
-		// Log the request
-		m.log.Info().
-			Str("method", r.Method).
-			Str("path", r.URL.Path).
-			Str("query", r.URL.RawQuery).
-			Int("status", rw.status).
-			Int("size", rw.size).
-			Int64("duration_ms", duration.Milliseconds()).
-			Str("client_ip", clientIP).
-			Str("user_agent", r.UserAgent()).
-			Str("trace_id", traceID).
-			Str("referer", r.Referer()).
-			Str("protocol", r.Proto).
-			Msg("HTTP request")
-
-		// Record metrics
-		if m.metrics != nil {
-			labels := metrics.Labels{
-				"method": httputil.BoundedMethod(r.Method),
-				"path":   m.pathLabel(r),
-				"status": statusCodeClass(rw.status),
+		// A panic (an answer that broke off, too) goes on to the server, and
+		// is logged and counted on its way.
+		returned := false
+		defer func() {
+			if !returned && !rw.wroteHeader {
+				rw.status = http.StatusInternalServerError
 			}
-
-			m.requestsCounter.WithLabels(labels).Inc()
-			m.durationHist.WithLabels(labels).Observe(duration.Seconds())
-			m.responseSizeHist.WithLabels(labels).Observe(float64(rw.size))
-		}
+			m.record(r, rw, traceID, time.Since(start))
+		}()
+		next.ServeHTTP(rw, r)
+		returned = true
 	})
+}
+
+// record logs and counts one request. The query and the Referer's are left
+// out: tokens and codes travel there.
+func (m *LoggingMiddleware) record(r *http.Request, rw *responseWriter, traceID string, duration time.Duration) {
+
+	// Get client IP
+	clientIP := ClientIP(r, m.trustedProxies)
+
+	referer, _, _ := strings.Cut(r.Referer(), "?")
+
+	// Log the request
+	m.log.Info().
+		Str("method", r.Method).
+		Str("path", r.URL.Path).
+		Int("status", rw.status).
+		Int("size", rw.size).
+		Int64("duration_ms", duration.Milliseconds()).
+		Str("client_ip", clientIP).
+		Str("user_agent", r.UserAgent()).
+		Str("trace_id", traceID).
+		Str("referer", referer).
+		Str("protocol", r.Proto).
+		Msg("HTTP request")
+
+	// Record metrics
+	if m.metrics != nil {
+		labels := metrics.Labels{
+			"method": httputil.BoundedMethod(r.Method),
+			"path":   m.pathLabel(r),
+			"status": statusCodeClass(rw.status),
+		}
+
+		m.requestsCounter.WithLabels(labels).Inc()
+		m.durationHist.WithLabels(labels).Observe(duration.Seconds())
+		m.responseSizeHist.WithLabels(labels).Observe(float64(rw.size))
+	}
 }
 
 // statusCodeClass returns the status code class (2xx, 3xx, etc.).

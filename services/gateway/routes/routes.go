@@ -30,7 +30,7 @@ type Router struct {
 	routes   []*Route
 	routeMap map[string]*Route
 	log      *logger.Logger
-	metrics  *metrics.Registry
+	metrics  *proxy.Metrics
 	mu       sync.RWMutex
 
 	trustedProxies []string
@@ -42,7 +42,7 @@ func NewRouter(log *logger.Logger, metricsReg *metrics.Registry) *Router {
 		routes:   make([]*Route, 0),
 		routeMap: make(map[string]*Route),
 		log:      log,
-		metrics:  metricsReg,
+		metrics:  proxy.NewMetrics(metricsReg),
 	}
 }
 
@@ -58,7 +58,26 @@ func (r *Router) SetTrustedProxies(addrs []string) {
 func (r *Router) AddRoute(cfg *config.RouteConfig, circuitCfg *config.CircuitConfig) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.add(r.newRoute(cfg, circuitCfg))
+	return nil
+}
 
+// ReplaceRoutes puts cfgs in the place of every route there is, at once: a
+// request finds the old routes or the new ones, never none.
+func (r *Router) ReplaceRoutes(cfgs []config.RouteConfig, circuitCfg *config.CircuitConfig) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	old := r.routes
+	r.routes, r.routeMap = nil, make(map[string]*Route)
+	for i := range cfgs {
+		r.add(r.newRoute(&cfgs[i], circuitCfg))
+	}
+	for _, route := range old {
+		_ = route.Proxy.Close()
+	}
+}
+
+func (r *Router) newRoute(cfg *config.RouteConfig, circuitCfg *config.CircuitConfig) *Route {
 	// Create load balancer
 	lb := proxy.NewLoadBalancer(cfg.LoadBalancer, cfg.Backends, r.log)
 
@@ -66,16 +85,21 @@ func (r *Router) AddRoute(cfg *config.RouteConfig, circuitCfg *config.CircuitCon
 	cb := proxy.NewCircuitBreaker(circuitCfg, r.log)
 
 	// Create reverse proxy
-	p := proxy.NewReverseProxy(cfg, r.log, r.metrics, lb, cb)
+	p := proxy.NewReverseProxy(cfg, r.log, nil, lb, cb)
+	p.SetMetrics(r.metrics)
 	p.SetTrustedProxies(r.trustedProxies)
 
-	route := &Route{
+	return &Route{
 		Config:       cfg,
 		LoadBalancer: lb,
 		Circuit:      cb,
 		Proxy:        p,
 	}
+}
 
+// add takes route in; r.mu is held.
+func (r *Router) add(route *Route) {
+	cfg := route.Config
 	r.routes = append(r.routes, route)
 	r.routeMap[cfg.Name] = route
 
@@ -89,8 +113,6 @@ func (r *Router) AddRoute(cfg *config.RouteConfig, circuitCfg *config.CircuitCon
 		Str("path_prefix", cfg.PathPrefix).
 		Int("backends", len(cfg.Backends)).
 		Msg("Route added")
-
-	return nil
 }
 
 // Match finds a route that matches the request path.

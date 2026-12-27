@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"unheaded/pkg/httputil"
@@ -92,6 +93,10 @@ type Gateway struct {
 	mu          sync.RWMutex
 	running     bool
 	alertCancel context.CancelFunc // for cancelling alert listener
+
+	publish    func(ctx context.Context, topic string, payload []byte) error
+	publishing chan struct{} // a place for each event under way
+	dropping   atomic.Bool   // the last event found no place
 }
 
 // New creates a new Gateway instance.
@@ -136,24 +141,27 @@ func New(cfg *config.Config, log *logger.Logger) (*Gateway, error) {
 		rateLimiter:   rateLimiter,
 		wotan:         client,
 		healthMgr:     healthMgr,
+		publishing:    make(chan struct{}, maxPublishing),
 	}
-
-	// Configure routes
-	for _, routeCfg := range cfg.Routes {
-		if err := router.AddRoute(&routeCfg, &cfg.Circuit); err != nil {
-			return nil, fmt.Errorf("failed to add route %s: %w", routeCfg.Name, err)
-		}
-
-		// Register with health checker
-		if routeCfg.HealthCheckURL != "" {
-			route := router.GetRoute(routeCfg.Name)
-			if route != nil {
-				healthChecker.RegisterRoute(routeCfg.Name, routeCfg.HealthCheckURL, route.LoadBalancer)
-			}
-		}
+	if client != nil {
+		g.publish = client.Publish
 	}
+	g.SetRoutes(cfg.Routes, &cfg.Circuit)
 
 	return g, nil
+}
+
+// SetRoutes puts these routes in the place of the ones there are, and has the
+// health checker ask after their backends: without that, a backend that
+// failed once after a reload was never used again.
+func (g *Gateway) SetRoutes(cfgs []config.RouteConfig, circuit *config.CircuitConfig) {
+	g.router.ReplaceRoutes(cfgs, circuit)
+	g.healthChecker.ForgetRoutes()
+	for _, c := range cfgs {
+		if route := g.router.GetRoute(c.Name); route != nil && c.HealthCheckURL != "" {
+			g.healthChecker.RegisterRoute(c.Name, c.HealthCheckURL, route.LoadBalancer)
+		}
+	}
 }
 
 // buildHandler builds the HTTP handler with middleware chain.
@@ -179,14 +187,14 @@ func (g *Gateway) buildHandler() http.Handler {
 	corsMw := middleware.NewCORSMiddleware(&g.cfg.CORS)
 	handler = corsMw.Handler(handler)
 
-	// Tracing (should be one of the first to execute)
-	tracingMw := middleware.NewTracingMiddleware(g.cfg.Wotan.ServiceName)
-	handler = tracingMw.Handler(handler)
-
-	// Wotan event publishing
+	// Wotan event publishing, inside tracing: an event names its trace.
 	if g.wotan != nil {
 		handler = g.wotanMiddleware(handler)
 	}
+
+	// Tracing (should be one of the first to execute)
+	tracingMw := middleware.NewTracingMiddleware(g.cfg.Wotan.ServiceName)
+	handler = tracingMw.Handler(handler)
 
 	return handler
 }
@@ -206,28 +214,50 @@ func (g *Gateway) routeLabel(r *http.Request) string {
 	return rt.Config.Name
 }
 
+// maxPublishing events are under way to Wotan at once, each for at most
+// publishTimeout: a bus that hangs must not hold a goroutine for every
+// request there is.
+const (
+	maxPublishing  = 64
+	publishTimeout = 5 * time.Second
+)
+
 // wotanMiddleware publishes request events to Wotan.
 func (g *Gateway) wotanMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Publish request event asynchronously
-		go func() {
-			event := map[string]interface{}{
-				"type":       "request",
-				"method":     r.Method,
-				"path":       r.URL.Path,
-				"trace_id":   middleware.GetTraceID(r.Context()),
-				"timestamp":  time.Now().UTC().Format(time.RFC3339Nano),
-				"user_agent": r.UserAgent(),
-				"remote_ip":  r.RemoteAddr,
+		// The event is made here: the request is not to be read once its
+		// handler has returned, and its context ends then.
+		event := map[string]interface{}{
+			"type":       "request",
+			"method":     r.Method,
+			"path":       r.URL.Path,
+			"trace_id":   middleware.GetTraceID(r.Context()),
+			"timestamp":  time.Now().UTC().Format(time.RFC3339Nano),
+			"user_agent": r.UserAgent(),
+			"remote_ip":  r.RemoteAddr,
+		}
+		select {
+		case g.publishing <- struct{}{}:
+			g.dropping.Store(false)
+		default:
+			if !g.dropping.Swap(true) {
+				g.log.Warn().Int("under_way", maxPublishing).Msg("Wotan is slow: request events are dropped")
 			}
-
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx := context.WithoutCancel(r.Context())
+		go func() {
+			defer func() { <-g.publishing }()
+			ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+			defer cancel()
 			payload, err := json.Marshal(event)
 			if err != nil {
 				g.log.Warn().Str("error", err.Error()).Msg("Failed to marshal request event")
 				return
 			}
 
-			if err := g.wotan.Publish(r.Context(), g.cfg.Wotan.Topic, payload); err != nil {
+			if err := g.publish(ctx, g.cfg.Wotan.Topic, payload); err != nil {
 				g.log.Warn().Str("error", err.Error()).Msg("Failed to publish request event")
 			}
 		}()

@@ -119,30 +119,20 @@ func main() {
 					continue
 				}
 
-				// Reload TLS certificates: the Go HTTP server picks up new
-				// cert/key files on the next TLS handshake when using
-				// tls.Config with GetCertificate. For file-based TLS we log
-				// the updated paths so operators know the reload was accepted.
+				// The certificate is read at start only: say so, or a renewed
+				// one is taken for the one in use.
 				if newCfg.Server.TLSCertFile != "" && newCfg.Server.TLSKeyFile != "" {
-					log.Info().
+					log.Warn().
 						Str("cert", newCfg.Server.TLSCertFile).
 						Str("key", newCfg.Server.TLSKeyFile).
-						Msg("TLS cert/key paths updated — will take effect on next handshake")
+						Msg("TLS certificate not reloaded: restart the gateway to use a new one")
 				}
 
-				// Update routes: clear existing routes and add new ones.
+				// Update routes: the new ones in the place of the old, at once.
 				if len(newCfg.Routes) == 0 {
 					newCfg.Routes = defaultRoutes(newCfg)
 				}
-				router := gw.GetRouter()
-				router.ClearRoutes()
-				for _, routeCfg := range newCfg.Routes {
-					if err := router.AddRoute(&routeCfg, &newCfg.Circuit); err != nil {
-						log.Error().Str("route", routeCfg.Name).Str("error", err.Error()).Msg("Failed to add route during reload")
-					} else {
-						log.Info().Str("route", routeCfg.Name).Msg("Route reloaded")
-					}
-				}
+				gw.SetRoutes(newCfg.Routes, &newCfg.Circuit)
 
 				log.Info().Int("routes", len(newCfg.Routes)).Msg("Configuration reload complete")
 			}

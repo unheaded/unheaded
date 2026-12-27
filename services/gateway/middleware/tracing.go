@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -47,16 +48,16 @@ func NewTracingMiddleware(serviceName string) *TracingMiddleware {
 func (m *TracingMiddleware) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Get or generate trace ID
-		traceID := r.Header.Get(TraceIDHeader)
+		traceID := callersID(r, TraceIDHeader)
 		if traceID == "" {
-			traceID = r.Header.Get(RequestIDHeader)
+			traceID = callersID(r, RequestIDHeader)
 		}
 		if traceID == "" {
 			traceID = generateID()
 		}
 
 		// Get parent span ID
-		parentSpanID := r.Header.Get(SpanIDHeader)
+		parentSpanID := callersID(r, SpanIDHeader)
 
 		// Generate new span ID for this request
 		spanID := generateID()
@@ -80,6 +81,21 @@ func (m *TracingMiddleware) Handler(next http.Handler) http.Handler {
 		// Continue with the request
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// callersID is the id in a header of the caller's, or "" when it does not
+// read as one: it goes into every log line, event and backend request.
+func callersID(r *http.Request, header string) string {
+	id := r.Header.Get(header)
+	if len(id) > 128 {
+		return ""
+	}
+	for _, c := range []byte(id) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && !strings.ContainsRune("-_.:/+=", rune(c)) {
+			return ""
+		}
+	}
+	return id
 }
 
 // generateID generates a random ID for tracing.
