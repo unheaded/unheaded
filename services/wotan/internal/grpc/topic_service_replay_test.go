@@ -126,7 +126,7 @@ func TestStreamTopics_NoMessageTwiceWhileOpening(t *testing.T) {
 				twice = append(twice, ev.Seq)
 			}
 			seen[ev.Seq] = true
-			if svc.wotan.GetTotalSubscriptions() == topics && len(seen) > 3*topics {
+			if svc.wotan.GetTotalSubscriptions() > topics && len(seen) > 3*topics {
 				cancel()
 			}
 			return nil

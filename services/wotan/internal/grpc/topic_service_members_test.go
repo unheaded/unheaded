@@ -131,31 +131,40 @@ func TestPublishTopic_RoomCap(t *testing.T) {
 	}
 }
 
-// A forwarder drops an event when the stream's fan-in buffer is full (the
-// client reads slower than the topic is written). Those drops were not
-// counted anywhere.
-func TestForwardTopicEvents_CountsDropsWhenTheStreamIsFull(t *testing.T) {
-	svc := NewTopicService(room.NewManager(100), member.NewManager(), wotan.NewWotan())
-	dropped := metrics.Get().StreamErrors.WithLabelValues("fwd.drop", "stream_buffer_full")
-	before := dropped.Value()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	sub := svc.wotan.Subscribe("fwd.drop", uuid.New(), 10)
-	defer svc.wotan.Unsubscribe(sub)
-	full := make(chan *topicEvent) // nobody reads: every send finds it full
-	done := make(chan struct{})
-	go func() { defer close(done); svc.forwardTopicEventsAfter(ctx, "fwd.drop", sub, full, 0) }()
-
-	for i := 0; i < 3; i++ {
-		svc.wotan.PublishMessageCreated(&ringbuffer.Message{ID: uuid.New(), RoomID: "fwd.drop", Timestamp: time.Now()})
+// A reader too slow for its topic is sent away once, with a status its
+// client answers by connecting again, and that is counted once.
+func TestStreamTopics_TooSlowIsCountedOnce(t *testing.T) {
+	svc := NewTopicService(room.NewManager(5000), member.NewManager(), wotan.NewWotan())
+	full := metrics.StreamErrors.WithLabelValues("slow.count", "subscriber_buffer_full")
+	before := full.Value()
+	publishN(t, svc, "slow.count", 1)
+	stream := newMockTopicStream(context.Background())
+	stream.sendFunc = func(ev *chatpb.TopicEvent) error {
+		if ev.Seq == 2 {
+			publishN(t, svc, "slow.count", 3*streamBuffer)
+		}
+		stream.events = append(stream.events, ev)
+		return nil
 	}
-	waitUntil(t, "three drops", func() bool { return dropped.Value()-before >= 3 })
-	if got := dropped.Value() - before; got != 3 {
-		t.Fatalf(`stream_errors_total{error_type="stream_buffer_full"} rose by %v, want 3`, got)
+	go func() {
+		waitSubs(t, svc, 1)
+		publishN(t, svc, "slow.count", 1)
+	}()
+	err := svc.StreamTopics(&chatpb.TopicStreamRequest{TopicPattern: "slow.count", SinceSeq: -1}, stream)
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("the stream ended with %v, want Unavailable", err)
 	}
-	cancel()
-	<-done
+	if got := full.Value() - before; got != 1 {
+		t.Errorf("counted %v times, want 1", got)
+	}
+	if n := len(stream.events); n != 1+streamBuffer {
+		t.Errorf("%d events before the end, want the first and the whole buffer (%d)", n, 1+streamBuffer)
+	}
+	for i, ev := range stream.events {
+		if ev.Seq != int64(i+2) {
+			t.Fatalf("seq %d at place %d: a hole", ev.Seq, i)
+		}
+	}
 }
 
 // StreamTopics closed its fan-in channel (the last defer, so the first to

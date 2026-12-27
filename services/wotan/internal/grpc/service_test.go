@@ -790,3 +790,37 @@ func TestStreamMessages_EventFields(t *testing.T) {
 		t.Errorf("Type = %v, want MESSAGE_CREATED", receivedEvent.Type)
 	}
 }
+
+// A chat client too slow for its room gets what its buffer holds, without a
+// hole, and then the end of the stream; it used to miss messages in silence.
+func TestStreamMessages_TooSlowEndsTheStream(t *testing.T) {
+	service := setupTestService()
+	service.roomManager.Create("test-room", "Test Room")
+	mbr, _ := service.memberManager.RequestJoin("test-room", "Alice", "", 5*time.Minute)
+	service.memberManager.Approve(mbr.ID, "admin")
+	publish := func(from, to int64) {
+		for seq := from; seq <= to; seq++ {
+			service.wotan.PublishMessageCreated(&ringbuffer.Message{ID: uuid.New(), CreatorID: mbr.ID, RoomID: "test-room", Content: fmt.Sprint(seq), Seq: seq, Timestamp: time.Now()})
+		}
+	}
+	var got []string
+	stream := &mockStream{ctx: context.Background(), sendFunc: func(ev *chatpb.MessageEvent) error {
+		if got = append(got, ev.Content); len(got) == 1 {
+			publish(2, 500)
+		}
+		return nil
+	}}
+	go func() { waitRoomSub(t, service); publish(1, 1) }()
+	err := service.StreamMessages(&chatpb.StreamRequest{MemberId: mbr.ID.String(), RoomId: "test-room"}, stream)
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("the stream ended with %v, want Unavailable", err)
+	}
+	if len(got) != 101 {
+		t.Errorf("%d messages before the end, want the first and the buffer of 100", len(got))
+	}
+	for i, c := range got {
+		if c != fmt.Sprint(i+1) {
+			t.Fatalf("message %s at place %d: a hole", c, i)
+		}
+	}
+}
