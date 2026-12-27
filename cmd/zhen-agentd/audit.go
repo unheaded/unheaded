@@ -18,6 +18,7 @@ import (
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/database"
+	"unheaded/pkg/transport"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -115,7 +116,7 @@ func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAud
 			return nil, fmt.Errorf("-audit-wotan needs WOTAN_ADDR (Wotan's HTTP host:port)")
 		}
 		wotanClient.InitServiceIdentity("zhen-agentd") // ADR-103 §6: Wotan calls carry zhen-agentd's service token
-		c, err := wotanClient.NewClient(addr)
+		c, err := wotanClient.NewClientWithGRPC(addr, transport.WotanGRPCAddr(addr, os.Getenv("WOTAN_GRPC_ADDR")))
 		if err != nil {
 			return nil, fmt.Errorf("-audit-wotan: %w", err)
 		}
