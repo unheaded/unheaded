@@ -1579,6 +1579,7 @@ db/migrations/075_config_tyrin_verdict_audit.sql	SWEPT	CLEAN
 db/migrations/076_app_bff_front_roles.sql	SWEPT	CLEAN		
 db/migrations/077_ops_expectation_findings.sql	SWEPT	CLEAN		
 db/migrations/078_ops_audit_chain_v2.sql	SWEPT	CLEAN		
+db/migrations/079_app_identity_revoke_clock.sql	SWEPT	CLEAN		
 db/migrations/LEDGER.sql	SWEPT	CLEAN		
 debian/rules	PENDING			
 demos/doom/index.html	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -1819,6 +1820,7 @@ nix/packages/captain.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/packages/cuirass.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod. Needs a nixpkgs with Go 1.27
 nix/packages/dashboard-app.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod, the binary another name than the unit runs. Needs a nixpkgs with Go 1.27
 nix/packages/developer.nix	SWEPT	FLAGGED		nothing imports it; services/developer is gone. Proposal: delete
+nix/packages/go-service.nix	SWEPT	CLEAN		
 nix/packages/kanban-app.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod. Needs a nixpkgs with Go 1.27
 nix/packages/micromanager.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/packages/timeguru.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod and was the older main.go. Needs a nixpkgs with Go 1.27
@@ -2770,6 +2772,7 @@ pkg/lichtools/lifecycle.go	SWEPT	FLAGGED		only tests call it. Proposal: remove o
 pkg/lichtools/lifecycle_test.go	PENDING			
 pkg/lichtools/localllm.go	SWEPT	CLEAN		low: the day's counter starts again if the clock goes back
 pkg/lichtools/localllm_test.go	PENDING			
+pkg/lichtools/pids_test.go	PENDING			
 pkg/lichtools/provider.go	SWEPT	CLEAN		low: the lich_file_finding schema leaves out campaign_id and repro_hex
 pkg/lichtools/provider_test.go	PENDING			
 pkg/lichtools/register_bridge_test.go	PENDING			
@@ -3230,6 +3233,8 @@ pkg/testing/mock.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/mock_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
+pkg/testport/testport.go	PENDING			
+pkg/testport/testport_test.go	PENDING			
 pkg/threatfeed/feedhttp/feedhttp.go	SWEPT	CLEAN		
 pkg/threatfeed/feedhttp/feedhttp_test.go	PENDING			
 pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced module was matched as the one it replaces
@@ -3931,6 +3936,7 @@ scripts/well-reconcile-kanban.sh	SWEPT	FLAGGED		proposed for removal: one-shot o
 scripts/well/batch-apply.sh	SWEPT	CLEAN		
 scripts/well/batch-rollback.sh	SWEPT	TRIMMED	546881d8	mended: says which batch file is not there to read roles from
 scripts/well/index-drops-after-2026-11-15.sh	SWEPT	TRIMMED	546881d8	mended: a failed query was printed as no candidates
+scripts/well/lib/throwaway.sh	PENDING			
 scripts/well/make-tls.sh	SWEPT	TRIMMED	546881d8	mended: refuses a directory in the repo before making it, and through a link
 scripts/well/offsite-check.sh	SWEPT	TRIMMED	546881d8	mended: a listing cut short by an error fails and prunes nothing; east's copy to renew
 scripts/well/offsite-copy.sh	SWEPT	TRIMMED	546881d8	mended: LATEST on east names the set that was copied; installed copy to renew
@@ -4455,6 +4461,7 @@ tests/scripts/test_module_fragments_script.py	PENDING
 tests/scripts/test_module_listener_guard.py	PENDING			
 tests/scripts/test_module_manifest.py	PENDING			
 tests/scripts/test_nix_firewall.py	PENDING			
+tests/scripts/test_nix_packages.py	SWEPT	CLEAN		
 tests/scripts/test_outside_scripts.py	PENDING			
 tests/scripts/test_person_run_scripts.py	PENDING			
 tests/scripts/test_platform_schedule.py	PENDING			
@@ -4535,10 +4542,3 @@ tomb/lich/lich-runner.sh	SWEPT	TRIMMED	7fe6e2c6	mended: a target that is gone or
 tomb/lich/seeds/auth/gen/main.go	PENDING			
 tomb/provision.sh	SWEPT	TRIMMED	557a62de	mended: air gap verified by any failure, root redirections as the user, scp port, verify always 0, a written Grafana password
 tools/mbc-asm/mbc_asm.py	SWEPT	FLAGGED		nothing runs it: crates/monad-mbc has its own mbc_asm; an immediate over 16 bits is cut silently, newer opcodes are missing. Proposal: delete
-db/migrations/079_app_identity_revoke_clock.sql	SWEPT	CLEAN		
-nix/packages/go-service.nix	SWEPT	CLEAN		
-pkg/lichtools/pids_test.go	PENDING			
-pkg/testport/testport.go	PENDING			
-pkg/testport/testport_test.go	PENDING			
-scripts/well/lib/throwaway.sh	PENDING			
-tests/scripts/test_nix_packages.py	SWEPT	CLEAN		

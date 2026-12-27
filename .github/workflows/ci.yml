@@ -190,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [crates/upc-api, crates/upc-bootstub, crates/upc-cartridge, crates/xv6-mbc, crates/zhend]
+        crate: [crates/upc-api, crates/upc-bootstub, crates/upc-cartridge, crates/xv6-mbc, crates/zhend, tomb/lich/LICH-015-mbc-differential/harnesses/diff_harness]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
