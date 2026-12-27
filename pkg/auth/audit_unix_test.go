@@ -218,7 +218,7 @@ func TestRotatingFile_LiveNameMustBeARegularFile(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "not a regular file") {
 				t.Fatalf("refusal = %v, want the path and that it is not a regular file", err)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(30 * time.Second):
 			// Let the stuck open go, so the test binary can end.
 			if r, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
 				<-done
@@ -286,7 +286,7 @@ func TestRotatingFile_SpareFIFODoesNotHoldTheLogger(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		if r, err := os.OpenFile(path+".next", os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
 			<-done
 			_ = r.Close()

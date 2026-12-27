@@ -397,6 +397,7 @@ func TestAPIKeyStore_FileSharedBetweenProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	forgetShared() // the CLI is another process
 	cli, err := NewFileAPIKeyStore(path)
 	if err != nil {
 		t.Fatal(err)

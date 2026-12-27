@@ -312,8 +312,8 @@ func TestRBACMiddleware_AuditFunc(t *testing.T) {
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	if len(events) != 1 || events[0].EventType != AuditRBACAllowed {
-		t.Errorf("expected 1 allowed event, got %d events", len(events))
+	if len(events) != 1 || events[0].EventType != AuditRBACAllowed || events[0].Subject != "admin" {
+		t.Errorf("expected 1 allowed event for admin, got %+v", events)
 	}
 }
 
