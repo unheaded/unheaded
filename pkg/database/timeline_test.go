@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,19 @@ type scriptDB struct {
 	log      []string
 	fail     string
 	affected int64
+	row      string // what a query finds, "" for no row
+}
+
+type oneRow struct{ v *string }
+
+func (oneRow) Columns() []string { return []string{"c"} }
+func (oneRow) Close() error      { return nil }
+func (r oneRow) Next(to []driver.Value) error {
+	if *r.v == "" {
+		return io.EOF
+	}
+	to[0], *r.v = *r.v, ""
+	return nil
 }
 
 var errScript = errors.New("the server refused")
@@ -51,7 +65,8 @@ func (d *scriptDB) ExecContext(_ context.Context, q string, args []driver.NamedV
 }
 
 func (d *scriptDB) QueryContext(_ context.Context, q string, _ []driver.NamedValue) (driver.Rows, error) {
-	return noRows{}, d.say(strings.Fields(q)[0])
+	found := d.row
+	return oneRow{&found}, d.say(strings.Fields(q)[0])
 }
 
 // Every row is written and the others are deleted in one transaction; a
@@ -111,5 +126,38 @@ func TestHealthReport_AFailedWriteIsTriedAgain(t *testing.T) {
 	d.log = nil
 	if err := b.HandleHealthReport(t.Context(), p); err != nil || len(d.log) != 0 {
 		t.Errorf("the same again after it was written: %v, %q", err, d.log)
+	}
+}
+
+// A transition is written when the status changed, and with the row; a report
+// older than the row (no row changed) writes none.
+func TestHealthReport_Transitions(t *testing.T) {
+	for name, tc := range map[string]struct {
+		was      string
+		affected int64
+		want     int // inserts
+	}{
+		"first report": {"", 1, 1},
+		"no change":    {"healthy", 1, 1},
+		"a change":     {"unhealthy", 1, 2},
+		"an older one": {"unhealthy", 0, 1},
+	} {
+		d := &scriptDB{affected: tc.affected, row: tc.was}
+		p, err := json.Marshal(HealthReport{Service: "s", Reporter: "r", Healthy: true, Timestamp: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := NewWotanBridge(sql.OpenDB(d)).HandleHealthReport(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, s := range d.log {
+			if strings.HasPrefix(s, "INSERT") {
+				got++
+			}
+		}
+		if got != tc.want || d.log[len(d.log)-1] != "COMMIT" {
+			t.Errorf("%s: %q, want %d inserts and a commit", name, d.log, tc.want)
+		}
 	}
 }
