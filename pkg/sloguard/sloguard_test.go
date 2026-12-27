@@ -78,12 +78,13 @@ func TestLoadPolicy_PageSLOsOnly(t *testing.T) {
 
 func TestLoadPolicy_Refuses(t *testing.T) {
 	for name, body := range map[string]string{
-		"no page SLO":     "slos:\n  - name: a\n    objective: 99\n    page: false\n",
-		"bad objective":   "slos:\n  - name: a\n    objective: 100\n    page: true\n",
-		"zero objective":  "slos:\n  - name: a\n    objective: 0\n    page: true\n",
-		"bad name":        "slos:\n  - name: 'a\"}'\n    objective: 99\n    page: true\n",
-		"not yaml":        "{{{",
-		"duplicate names": "slos:\n  - name: a\n    objective: 99\n    page: true\n  - name: a\n    objective: 99\n    page: true\n",
+		"no page SLO":      "slos:\n  - name: a\n    objective: 99\n    page: false\n",
+		"bad objective":    "slos:\n  - name: a\n    objective: 100\n    page: true\n",
+		"zero objective":   "slos:\n  - name: a\n    objective: 0\n    page: true\n",
+		"bad name":         "slos:\n  - name: 'a\"}'\n    objective: 99\n    page: true\n",
+		"not yaml":         "{{{",
+		"larger than read": strings.Replace(policyYAML, "  - name: dashboard", strings.Repeat("# x\n", maxPolicy/4)+"  - name: dashboard", 1),
+		"duplicate names":  "slos:\n  - name: a\n    objective: 99\n    page: true\n  - name: a\n    objective: 99\n    page: true\n",
 	} {
 		if _, _, err := LoadPolicy(writePolicy(t, body)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -121,9 +122,11 @@ func TestGuard_FastBurnFails(t *testing.T) {
 // ADR-100: a missing series counts as bad.
 func TestGuard_MissingSeriesFails(t *testing.T) {
 	for name, vals := range map[string]map[string]string{
-		"absent": {"wotan": "0"},
-		"NaN":    {"wotan": "0", "dashboard": "NaN"},
-		"junk":   {"wotan": "0", "dashboard": "lots"},
+		"absent":       {"wotan": "0"},
+		"NaN":          {"wotan": "0", "dashboard": "NaN"},
+		"junk":         {"wotan": "0", "dashboard": "lots"},
+		"Inf":          {"wotan": "0", "dashboard": "+Inf"},
+		"below nought": {"wotan": "0", "dashboard": "-1"},
 	} {
 		vm := fakeVM(t, vals)
 		v, err := guard(t, vm.URL).Check(context.Background())
@@ -142,6 +145,13 @@ func TestGuard_VictoriaDownIsAnError(t *testing.T) {
 	vm.Close()
 	if v, err := g.Check(context.Background()); err == nil || v.OK {
 		t.Fatalf("Victoria down: verdict %+v err %v, want an error and not OK", v, err)
+	}
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "too many queries", http.StatusServiceUnavailable)
+	}))
+	defer refuses.Close()
+	if v, err := guard(t, refuses.URL).Check(context.Background()); err == nil || v.OK || v.Reason == "" {
+		t.Fatalf("Victoria refuses: verdict %+v err %v, want an error, a reason and not OK", v, err)
 	}
 }
 

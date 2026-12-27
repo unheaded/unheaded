@@ -76,9 +76,12 @@ func LoadPolicy(path string) (slos []SLO, grace time.Duration, err error) {
 		return nil, 0, fmt.Errorf("sloguard: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxPolicy))
+	data, err := io.ReadAll(io.LimitReader(f, maxPolicy+1))
 	if err != nil {
 		return nil, 0, fmt.Errorf("sloguard: %w", err)
+	}
+	if len(data) > maxPolicy { // cut, it could lose an SLO and still parse
+		return nil, 0, fmt.Errorf("sloguard: %s: larger than %d bytes", path, maxPolicy)
 	}
 	var p struct {
 		SLOs       []SLO  `yaml:"slos"`
