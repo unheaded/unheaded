@@ -44,7 +44,7 @@ var discoveryRefused = auto.NewCounterVec(prom.CounterOpts{
 // Watch reads system.discovery on c, the process's one Wotan client, as
 // name, and keeps the announcements a admits in the returned Registry
 // (reaped DefaultTTL after the last announcement). One stream, joined in
-// the background until ctx ends. No subnets is an error: discovery stays
+// the background, and again if it ends, until ctx ends. No subnets is an error: discovery stays
 // announce-only.
 func Watch(ctx context.Context, c Streamer, name string, a Admit) (*Registry, error) {
 	return watch(ctx, c, name, a, DefaultTTL, ReapInterval)
@@ -68,10 +68,6 @@ func watch(ctx context.Context, c Streamer, name string, a Admit, ttl, reapEvery
 	reg := New(nil)
 	reg.ttl = ttl
 	go func() { // #nosec G118 -- runs until ctx ends
-		ch := joinAndStream(ctx, c, name)
-		if ch == nil {
-			return
-		}
 		tick := time.NewTicker(reapEvery)
 		defer tick.Stop()
 		for {
@@ -80,13 +76,30 @@ func watch(ctx context.Context, c Streamer, name string, a Admit, ttl, reapEvery
 				return
 			case <-tick.C:
 				reg.reapStale()
-			case m, ok := <-ch:
-				if !ok {
-					return
-				}
+			}
+		}
+	}()
+	go func() { // #nosec G118 -- runs until ctx ends
+		for {
+			ch := joinAndStream(ctx, c, name)
+			if ch == nil {
+				return
+			}
+			for m := range ch {
 				if m != nil && !m.Deleted && !replayed(m.CreatedAt, time.Now()) {
 					admit(ctx, reg, a, m)
 				}
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			// The stream ended on its own: this used to end the reader and
+			// the reaping with it, so what was known then stayed for good.
+			log.Printf("[discovery] %s: the stream of %s ended; joining again", name, DiscoveryTopic)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
 			}
 		}
 	}()
