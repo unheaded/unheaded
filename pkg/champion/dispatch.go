@@ -149,9 +149,9 @@ func (c *Champion) Dispatch(ctx context.Context, tc ToolCall) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		dryRun := false
-		if v, ok := tc.Args["dry_run"].(bool); ok {
-			dryRun = v
+		dryRun, err := dryRunArg(tc.Args)
+		if err != nil {
+			return nil, err
 		}
 		return c.RunbookExecute(ctx, name, dryRun)
 
@@ -248,6 +248,20 @@ func (e *GateError) Unwrap() error { return e.Wrapped }
 // re-issued with an out-of-band user confirmation token.
 func (e *GateError) PendingConfirmation() bool {
 	return e.Decision.PendingConfirmation
+}
+
+// dryRunArg reads runbook_execute's optional dry_run. A value that is not a
+// boolean is refused: "true" read as absent would be a live run.
+func dryRunArg(args map[string]any) (bool, error) {
+	v, given := args["dry_run"]
+	if !given {
+		return false, nil
+	}
+	dry, ok := v.(bool)
+	if !ok {
+		return false, fmt.Errorf("arg %q must be true or false, got %T", "dry_run", v)
+	}
+	return dry, nil
 }
 
 // requireString extracts a string-typed arg or returns a clear error.

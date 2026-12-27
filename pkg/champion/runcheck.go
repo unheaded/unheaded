@@ -4,6 +4,7 @@
 package champion
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,7 +76,10 @@ func ParseChecks(raw []byte) (*Checks, error) {
 		Version int                  `yaml:"version"`
 		Checks  map[string]CheckSpec `yaml:"checks"`
 	}
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	// Strict: a misspelt fail_on_output would be a check that always passes.
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("checks: %w", err)
 	}
 	if doc.Version != 1 || len(doc.Checks) == 0 {

@@ -223,7 +223,7 @@ func (c *Champion) ConfirmCall(ctx context.Context, p PendingCall, approvedSHA, 
 		_, _ = c.logAction(ctx, "confirm_refused_queue_only", "ToolCall: "+p.Tool, approvedBy)
 		return nil, ErrRevertQueueOnly
 	}
-	if !p.ExpiresAt.IsZero() && !time.Now().Before(p.ExpiresAt) {
+	if !time.Now().Before(p.ExpiresAt) { // a call with no deadline is refused too
 		return nil, fmt.Errorf("confirmation expired at %s", p.ExpiresAt.UTC().Format(time.RFC3339))
 	}
 	_, sum, err := CanonicalCallFor(p.Tool, p.Args, c.config.ProjectRoot, p.Requester)

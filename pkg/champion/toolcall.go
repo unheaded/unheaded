@@ -351,6 +351,15 @@ func (c *Champion) AcceptToolCall(ctx context.Context, tc ToolCall) (ToolCallDec
 		return decision, fmt.Errorf("pending confirmation: %s", decision.Reason)
 	}
 
+	// Rule 1 reads "path". A tool that decodes its input into a struct also
+	// takes "Path" for it, so another spelling is not left unjudged.
+	for k := range tc.Args {
+		if k != "path" && strings.EqualFold(k, "path") {
+			decision := ToolCallDecision{Allow: false, Reason: fmt.Sprintf("path-allowlist: argument %q must be spelled \"path\"", k)}
+			c.completeAction(ctx, actionID, "denied_path", summarizeArgs(tc.Args), decision.Reason, time.Since(start))
+			return decision, fmt.Errorf("tool call denied: %s", decision.Reason)
+		}
+	}
 	// Rule 1: existing path-allowlist for path-bearing tools.
 	if path, ok := tc.Args["path"].(string); ok {
 		check := c.validatePath
