@@ -161,3 +161,32 @@ func TestPublishTopic_RefusedForRoomMayBeSentAgain(t *testing.T) {
 		t.Fatalf("a third time: %v, want PermissionDenied (replay)", err)
 	}
 }
+
+// Of copies of one signed message that arrive together, one is taken.
+func TestPublishTopic_CopiesAtOnceAreOneMessage(t *testing.T) {
+	const copies = 16
+	f := newDriftFixture(t)
+	for round := range 20 {
+		req := signedReq(t, f.driftKey, "drift.detected.n1", "heimdall-n1", fmt.Sprint(round))
+		start, errs := make(chan struct{}), make(chan error, copies)
+		for range copies {
+			go func() {
+				<-start
+				_, err := f.svc.PublishTopic(context.Background(), req)
+				errs <- err
+			}()
+		}
+		close(start)
+		taken := 0
+		for range copies {
+			if err := <-errs; err == nil {
+				taken++
+			} else if status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("a copy: %v, want PermissionDenied", err)
+			}
+		}
+		if taken != 1 {
+			t.Fatalf("round %d: %d of %d copies were taken", round, taken, copies)
+		}
+	}
+}
