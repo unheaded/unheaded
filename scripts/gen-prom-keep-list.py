@@ -183,8 +183,12 @@ def runbook_series(runbooks_dir):
         for n, line in enumerate(f.read_text().splitlines(), 1):
             if not PROM_QUERY_LINE.search(line):
                 continue
-            for m in QUERY_ARG.finditer(line):
-                names |= names_in(m.group(1) or m.group(2), f"{f.name}:{n}")
+            queries = [m.group(1) or m.group(2) or "" for m in QUERY_ARG.finditer(line)]
+            if not any(q.strip() for q in queries):
+                raise RuleError(f"{f.name}:{n}: a query of Prometheus this script cannot read: "
+                                "write --data-urlencode 'query=...' on the same line")
+            for q in queries:
+                names |= names_in(q, f"{f.name}:{n}")
     return names
 
 
