@@ -41,7 +41,7 @@ func newHeimdallMetrics() *heimdallMetrics {
 		reg:       metrics.NewRegistry(),
 		published: metrics.NewCounter("heimdall_drift_published_total", "Drift events published to Wotan, signed.", nil),
 		failed:    metrics.NewCounter("heimdall_drift_publish_failed_total", "Drift events Wotan refused or that failed to reach it.", nil),
-		dropped:   metrics.NewCounter("heimdall_drift_publish_dropped_total", "Drift events dropped (oldest first) while the publish queue was full.", nil),
+		dropped:   metrics.NewCounter("heimdall_drift_publish_dropped_total", "Drift events dropped (oldest first) while the publish queue was full, and alerts dropped on a full alert buffer.", nil),
 		lost: metrics.NewCounterVec("heimdall_hook_events_lost_total",
 			"BPF hook events lost: the hook's ringbuf was full (vfs_write, execve) or the daemon fell behind (reader).", nil, []string{"hook"}),
 		scanDuration: metrics.NewHistogram(metrics.HistogramOpts{

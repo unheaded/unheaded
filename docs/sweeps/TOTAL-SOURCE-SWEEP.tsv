@@ -9,21 +9,21 @@ arch/mbc/userspace/ps/build.go	PENDING
 arch/mbc/userspace/uname/build.go	PENDING			
 arch/mbc/userspace/uptime/build.go	PENDING			
 cmd/akira/auth_e2e_test.go	PENDING			
-cmd/akira/discover.go	PENDING			
+cmd/akira/discover.go	SWEPT	CLEAN		
 cmd/akira/discover_test.go	PENDING			
 cmd/akira/exec_config_test.go	PENDING			
-cmd/akira/lich_summon.go	PENDING			
+cmd/akira/lich_summon.go	SWEPT	FLAGGED		only tests reach it; designed, held by ADR-063
 cmd/akira/lich_summon_test.go	PENDING			
-cmd/akira/main.go	PENDING			
+cmd/akira/main.go	SWEPT	TRIMMED	9c6c189b	mended: joined Wotan once at start only; nothing to watch was no error. Open: goes on without its HTTP API when the listen fails; unknown config keys are ignored
 cmd/akira/main_test.go	PENDING			
-cmd/akira/publish.go	PENDING			
+cmd/akira/publish.go	SWEPT	TRIMMED	9c6c189b	mended: a hanging Wotan held the sweep. Open: a severity change that fails to publish is not sent again
 cmd/akira/publish_test.go	PENDING			
 cmd/akira/ready_test.go	PENDING			
-cmd/akira/remediate.go	PENDING			
+cmd/akira/remediate.go	SWEPT	CLEAN		
 cmd/akira/remediate_test.go	PENDING			
-cmd/akira/reports.go	PENDING			
+cmd/akira/reports.go	SWEPT	TRIMMED	9c6c189b	mended: the report stream was not joined again when it ended
 cmd/akira/reports_test.go	PENDING			
-cmd/akira/restart.go	PENDING			
+cmd/akira/restart.go	SWEPT	CLEAN		
 cmd/akira/restart_test.go	PENDING			
 cmd/alert-mailer/again_test.go	PENDING			
 cmd/alert-mailer/alertmanager_log_test.go	PENDING			
@@ -373,21 +373,21 @@ cmd/gjallarhorn-sender/main.go	PENDING
 cmd/gjallarhorn-sender/main_test.go	PENDING			
 cmd/healthprobe/main.go	PENDING			
 cmd/healthprobe/main_test.go	PENDING			
-cmd/heimdall-daemon/bpf.go	PENDING			
-cmd/heimdall-daemon/bpf_linux.go	PENDING			
+cmd/heimdall-daemon/bpf.go	SWEPT	CLEAN		
+cmd/heimdall-daemon/bpf_linux.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/bpf_linux_test.go	PENDING			
-cmd/heimdall-daemon/bpf_other.go	PENDING			
+cmd/heimdall-daemon/bpf_other.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/bpf_test.go	PENDING			
 cmd/heimdall-daemon/bpf_trust_linux_test.go	PENDING			
-cmd/heimdall-daemon/drift.go	PENDING			
+cmd/heimdall-daemon/drift.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/drift_test.go	PENDING			
-cmd/heimdall-daemon/hornjoin.go	PENDING			
+cmd/heimdall-daemon/hornjoin.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/hornjoin_test.go	PENDING			
-cmd/heimdall-daemon/lost.go	PENDING			
+cmd/heimdall-daemon/lost.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/lost_test.go	PENDING			
-cmd/heimdall-daemon/main.go	PENDING			
+cmd/heimdall-daemon/main.go	SWEPT	TRIMMED	0f32ce72	mended: a FIFO in place of a watched file stopped the scan; an empty manifest was accepted; a horn flood filled the log. Open: mode, owner and packages in the manifest are not checked
 cmd/heimdall-daemon/main_test.go	PENDING			
-cmd/heimdall-daemon/metrics.go	PENDING			
+cmd/heimdall-daemon/metrics.go	SWEPT	TRIMMED	0f32ce72	mended: help text follows the new count
 cmd/heimdall-daemon/metrics_test.go	PENDING			
 cmd/honeypot/canary.go	PENDING			
 cmd/honeypot/config.go	PENDING			
@@ -510,7 +510,7 @@ cmd/kanban-app/zhenoptin_test.go	PENDING
 cmd/kanban-app/zhenruns.go	PENDING			
 cmd/kanban-app/zhenruns_test.go	PENDING			
 cmd/kev-poller/listen_test.go	PENDING			
-cmd/kev-poller/main.go	PENDING			
+cmd/kev-poller/main.go	SWEPT	CLEAN		
 cmd/kev-poller/main_test.go	PENDING			
 cmd/kev-poller/run_test.go	PENDING			
 cmd/lich-mcp/confirm_cmd.go	PENDING			
@@ -530,15 +530,15 @@ cmd/lich-security/campaigns/d6_denial_of_service.go	PENDING
 cmd/lich-security/campaigns/runner.go	PENDING			
 cmd/lich-security/campaigns/runner_test.go	PENDING			
 cmd/lich-security/main.go	PENDING			
-cmd/logstore-writer/ingest.go	PENDING			
+cmd/logstore-writer/ingest.go	SWEPT	TRIMMED	4e89f856	mended: bad UTF-8 in bare fields failed the whole batch, sent again for ever
 cmd/logstore-writer/ingest_test.go	PENDING			
-cmd/logstore-writer/main.go	PENDING			
-cmd/logstore-writer/store.go	PENDING			
+cmd/logstore-writer/main.go	SWEPT	CLEAN		
+cmd/logstore-writer/store.go	SWEPT	CLEAN		
 cmd/monad/main.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/monad/main_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/monad/meta_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/monad/metrics_exposition_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-cmd/osv-poller/main.go	PENDING			
+cmd/osv-poller/main.go	SWEPT	CLEAN		
 cmd/osv-poller/main_test.go	PENDING			
 cmd/perf-benchmark/container.go	PENDING			
 cmd/perf-benchmark/e2e.go	PENDING			
@@ -590,26 +590,26 @@ cmd/sword/auth_e2e_test.go	PENDING
 cmd/sword/hold_test.go	PENDING			
 cmd/sword/main.go	PENDING			
 cmd/sword/main_test.go	PENDING			
-cmd/syslog-relay/activation.go	PENDING			
+cmd/syslog-relay/activation.go	SWEPT	CLEAN		
 cmd/syslog-relay/activation_test.go	PENDING			
-cmd/syslog-relay/main.go	PENDING			
+cmd/syslog-relay/main.go	SWEPT	CLEAN		
 cmd/syslog-relay/main_test.go	PENDING			
 cmd/syslog-relay/units_test.go	PENDING			
 cmd/test_batch/main.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/trace-collector-go/benchmark_test.go	PENDING			
 cmd/trace-collector-go/built_objects_test.go	PENDING			
-cmd/trace-collector-go/correlator.go	PENDING			
+cmd/trace-collector-go/correlator.go	SWEPT	TRIMMED	d258cc80	mended: the flow table had no bound
 cmd/trace-collector-go/correlator_test.go	PENDING			
 cmd/trace-collector-go/decode_fuzz_test.go	PENDING			
-cmd/trace-collector-go/enrichment.go	PENDING			
-cmd/trace-collector-go/flow_reader.go	PENDING			
+cmd/trace-collector-go/enrichment.go	SWEPT	DELETED	d258cc80	nothing reached it
+cmd/trace-collector-go/flow_reader.go	SWEPT	TRIMMED	d258cc80	mended: dropped flow events were not counted. Open: a dropped new flow is not announced again; its own publisher is always nil
 cmd/trace-collector-go/flow_reader_test.go	PENDING			
 cmd/trace-collector-go/flow_state_test.go	PENDING			
-cmd/trace-collector-go/flow_stats.go	PENDING			
+cmd/trace-collector-go/flow_stats.go	SWEPT	CLEAN		
 cmd/trace-collector-go/flow_stats_test.go	PENDING			
-cmd/trace-collector-go/health.go	PENDING			
+cmd/trace-collector-go/health.go	SWEPT	CLEAN		
 cmd/trace-collector-go/health_test.go	PENDING			
-cmd/trace-collector-go/ktime.go	PENDING			
+cmd/trace-collector-go/ktime.go	SWEPT	CLEAN		
 cmd/trace-collector-go/ktime_test.go	PENDING			
 cmd/trace-collector-go/latency_event_test.go	SWEPT	DELETED	86a1b093	removed outside the sweep
 cmd/trace-collector-go/latency_events.go	PENDING			
@@ -624,28 +624,28 @@ cmd/trace-collector-go/latency_stats_test.go	PENDING
 cmd/trace-collector-go/latency_sweep.go	PENDING			
 cmd/trace-collector-go/latency_sweep_test.go	PENDING			
 cmd/trace-collector-go/listen_test.go	PENDING			
-cmd/trace-collector-go/loader.go	PENDING			
-cmd/trace-collector-go/loader_native.go	PENDING			
-cmd/trace-collector-go/loader_native_stub.go	PENDING			
+cmd/trace-collector-go/loader.go	SWEPT	FLAGGED		MockBPFLoader is now reached by tests only. Proposal: move it to a test file
+cmd/trace-collector-go/loader_native.go	SWEPT	CLEAN		
+cmd/trace-collector-go/loader_native_stub.go	SWEPT	CLEAN		
 cmd/trace-collector-go/loader_native_test.go	PENDING			
 cmd/trace-collector-go/loader_test.go	PENDING			
-cmd/trace-collector-go/main.go	PENDING			
+cmd/trace-collector-go/main.go	SWEPT	TRIMMED	d258cc80	mended: a mock loader reported programs loaded; a stream that ended was exit 0; the rate limiter never refilled under load
 cmd/trace-collector-go/main_test.go	PENDING			
-cmd/trace-collector-go/map_walk.go	PENDING			
+cmd/trace-collector-go/map_walk.go	SWEPT	CLEAN		
 cmd/trace-collector-go/map_walk_test.go	PENDING			
 cmd/trace-collector-go/mirror_topics_test.go	PENDING			
-cmd/trace-collector-go/packet_event.go	PENDING			
+cmd/trace-collector-go/packet_event.go	SWEPT	CLEAN		
 cmd/trace-collector-go/packet_event_test.go	PENDING			
-cmd/trace-collector-go/publisher.go	PENDING			
+cmd/trace-collector-go/publisher.go	SWEPT	TRIMMED	d258cc80	mended: a batch dropped without a client counted as sent. Open: PublishAnamnesisEvent is called by tests only
 cmd/trace-collector-go/publisher_test.go	PENDING			
-cmd/trace-collector-go/reader.go	PENDING			
+cmd/trace-collector-go/reader.go	SWEPT	TRIMMED	d258cc80	mended: a closed ring only logged; dropped events were not counted
 cmd/trace-collector-go/reader_test.go	PENDING			
 cmd/trace-collector-go/ready_gauge_test.go	PENDING			
 cmd/trace-collector-go/rtt_tracker_test.go	SWEPT	DELETED	86a1b093	removed outside the sweep
-cmd/trace-collector-go/self_filter.go	PENDING			
+cmd/trace-collector-go/self_filter.go	SWEPT	CLEAN		
 cmd/trace-collector-go/self_filter_test.go	PENDING			
 cmd/trace-collector-go/serve_failure_test.go	PENDING			
-cmd/trace-collector-go/types.go	PENDING			
+cmd/trace-collector-go/types.go	SWEPT	CLEAN		
 cmd/trace-collector-go/wotan_helper_test.go	PENDING			
 cmd/trace-collector/src/bpf/maps.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/trace-collector/src/bpf/mod.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -2455,25 +2455,25 @@ pkg/deploy/strategy/strategy.go	SWEPT	FLAGGED		Strategy.Status and Rollback are 
 pkg/deploy/strategy/strategy_test.go	PENDING			
 pkg/deploy/strategy/sweep_test.go	PENDING			
 pkg/discovery/callers_test.go	PENDING			
-pkg/discovery/config.go	PENDING			
-pkg/discovery/discovery.go	PENDING			
+pkg/discovery/config.go	SWEPT	CLEAN		
+pkg/discovery/discovery.go	SWEPT	CLEAN		
 pkg/discovery/discovery_test.go	PENDING			
-pkg/discovery/loader.go	PENDING			
+pkg/discovery/loader.go	SWEPT	CLEAN		
 pkg/discovery/loader_test.go	PENDING			
-pkg/discovery/resolver.go	PENDING			
+pkg/discovery/resolver.go	SWEPT	FLAGGED		only tests reach it, though CLAUDE.md and the wiki describe it. Proposal: delete with its tests and text
 pkg/discovery/resolver_test.go	PENDING			
-pkg/discovery/scanner.go	PENDING			
+pkg/discovery/scanner.go	SWEPT	FLAGGED		only tests reach it, though CLAUDE.md and the wiki describe it. Proposal: delete with its tests and text
 pkg/discovery/scanner_test.go	PENDING			
-pkg/discovery/setup.go	PENDING			
-pkg/discovery/static.go	PENDING			
+pkg/discovery/setup.go	SWEPT	FLAGGED		only tests reach it, though CLAUDE.md and the wiki describe it. Proposal: delete with its tests and text
+pkg/discovery/static.go	SWEPT	FLAGGED		only tests reach it, though CLAUDE.md and the wiki describe it. Proposal: delete with its tests and text
 pkg/discovery/static_test.go	PENDING			
-pkg/discovery/watch.go	PENDING			
+pkg/discovery/watch.go	SWEPT	TRIMMED	b90f79ce	mended: reading and reaping stopped for good when the stream ended
 pkg/discovery/watch_test.go	PENDING			
-pkg/discovery/watcher.go	PENDING			
+pkg/discovery/watcher.go	SWEPT	FLAGGED		only tests reach it, though CLAUDE.md and the wiki describe it. Proposal: delete with its tests and text
 pkg/discovery/watcher_test.go	PENDING			
-pkg/discovery/wotan.go	PENDING			
+pkg/discovery/wotan.go	SWEPT	CLEAN		
 pkg/discovery/wotan_test.go	PENDING			
-pkg/discovery/yaml_loader.go	PENDING			
+pkg/discovery/yaml_loader.go	SWEPT	TRIMMED	b90f79ce	mended: an empty services entry panicked
 pkg/discovery/yaml_loader_test.go	PENDING			
 pkg/dns/cache.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/dns/cache_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
@@ -2501,11 +2501,11 @@ pkg/dns/service_discovery_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E
 pkg/dns/udp_size_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/dns/zone.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/dns/zone_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
-pkg/ebpf/anamnesis.go	PENDING			
+pkg/ebpf/anamnesis.go	SWEPT	FLAGGED		DecodeComputeHopEvent expects 94 bytes, the Rust struct has 96 (miss_addr at 92); only tests call it
 pkg/ebpf/anamnesis_compute_test.go	PENDING			
 pkg/ebpf/anamnesis_legacy_fuzz_test.go	PENDING			
-pkg/ebpf/anamnesis_reader.go	PENDING			
-pkg/ebpf/anamnesis_reader_linux.go	PENDING			
+pkg/ebpf/anamnesis_reader.go	SWEPT	CLEAN		
+pkg/ebpf/anamnesis_reader_linux.go	SWEPT	CLEAN		
 pkg/ebpf/anamnesis_reader_test.go	PENDING			
 pkg/ebpf/anamnesis_spec_test.go	PENDING			
 pkg/ebpf/anamnesis_test.go	PENDING			
@@ -2513,11 +2513,11 @@ pkg/ebpf/attr_pointers_test.go	PENDING
 pkg/ebpf/lich005_fuzz_test.go	PENDING			
 pkg/ebpf/lich005_kernel_fuzz_test.go	PENDING			
 pkg/ebpf/link_attr_test.go	PENDING			
-pkg/ebpf/loader.go	PENDING			
+pkg/ebpf/loader.go	SWEPT	TRIMMED	ea2c64a5	mended: dropped ring records were not counted. Open: wrong bpf_prog_info layout, TC netlink attributes and raw tracepoint attach, none in use; an XDP netlink attach replaces another program
 pkg/ebpf/loader_budget_test.go	PENDING			
 pkg/ebpf/loader_goload_test.go	PENDING			
 pkg/ebpf/loader_integration_test.go	PENDING			
-pkg/ebpf/loader_stub.go	PENDING			
+pkg/ebpf/loader_stub.go	SWEPT	CLEAN		
 pkg/ebpf/loader_stub_test.go	PENDING			
 pkg/ebpf/loader_subprog_test.go	PENDING			
 pkg/ebpf/loader_test.go	PENDING			
@@ -2530,26 +2530,26 @@ pkg/ebpf/maploader/examples_test.go	SWEPT	DELETED	485f1b9a	removed outside the s
 pkg/ebpf/maploader/integration_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/ebpf/maploader/maploader.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/ebpf/maploader/maploader_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
-pkg/ebpf/objtrust.go	PENDING			
-pkg/ebpf/objtrust/check_linux.go	PENDING			
+pkg/ebpf/objtrust.go	SWEPT	CLEAN		
+pkg/ebpf/objtrust/check_linux.go	SWEPT	CLEAN		
 pkg/ebpf/objtrust/check_linux_test.go	PENDING			
-pkg/ebpf/objtrust/objtrust.go	PENDING			
+pkg/ebpf/objtrust/objtrust.go	SWEPT	CLEAN		
 pkg/ebpf/objtrust/objtrust_test.go	PENDING			
 pkg/ebpf/objtrust_linux_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 pkg/ebpf/objtrust_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-pkg/ebpf/pinned_linux.go	PENDING			
+pkg/ebpf/pinned_linux.go	SWEPT	CLEAN		
 pkg/ebpf/pinned_linux_test.go	PENDING			
-pkg/ebpf/pinned_named_linux.go	PENDING			
+pkg/ebpf/pinned_named_linux.go	SWEPT	CLEAN		
 pkg/ebpf/pinned_named_linux_test.go	PENDING			
-pkg/ebpf/pinned_stub.go	PENDING			
+pkg/ebpf/pinned_stub.go	SWEPT	CLEAN		
 pkg/ebpf/relocation_bounds_test.go	PENDING			
-pkg/ebpf/ring_consume_linux.go	PENDING			
-pkg/ebpf/ring_consume_stub.go	PENDING			
-pkg/ebpf/ringbuf_consume.go	PENDING			
+pkg/ebpf/ring_consume_linux.go	SWEPT	CLEAN		
+pkg/ebpf/ring_consume_stub.go	SWEPT	CLEAN		
+pkg/ebpf/ringbuf_consume.go	SWEPT	CLEAN		
 pkg/ebpf/ringbuf_consume_test.go	PENDING			
 pkg/energy/energy.go	PENDING			
 pkg/energy/energy_test.go	PENDING			
-pkg/enkrateia/enkrateia.go	PENDING			
+pkg/enkrateia/enkrateia.go	SWEPT	TRIMMED	0f32ce72	mended: an alert dropped on a full buffer was not reported
 pkg/enkrateia/enkrateia_test.go	PENDING			
 pkg/eventbus/async.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/eventbus/bus.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
@@ -2578,17 +2578,17 @@ pkg/expectations/receipt_test.go	PENDING
 pkg/expectations/seen.go	PENDING			
 pkg/expectations/seen_test.go	PENDING			
 pkg/expectations/tree_test.go	PENDING			
-pkg/gjallarhorn/types.go	PENDING			
+pkg/gjallarhorn/types.go	SWEPT	CLEAN		
 pkg/gjallarhorn/types_test.go	PENDING			
 pkg/gpulease/gpulease.go	PENDING			
 pkg/gpulease/gpulease_test.go	PENDING			
 pkg/grpcstop/grpcstop.go	PENDING			
 pkg/grpcstop/grpcstop_test.go	PENDING			
-pkg/gungnir/evidence.go	PENDING			
+pkg/gungnir/evidence.go	SWEPT	CLEAN		
 pkg/gungnir/evidence_test.go	PENDING			
 pkg/gungnir/golden_mlsig_test.go	PENDING			
 pkg/gungnir/golden_test.go	PENDING			
-pkg/gungnir/gungnir.go	PENDING			
+pkg/gungnir/gungnir.go	SWEPT	CLEAN		
 pkg/gungnir/gungnir_test.go	PENDING			
 pkg/gungnir/keys.go	SWEPT	CLEAN		
 pkg/gungnir/keys_test.go	PENDING			
@@ -2599,30 +2599,30 @@ pkg/gungnir/purposes_test.go	PENDING
 pkg/health/aggregator.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/health/aggregator_extended_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/health/aggregator_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/health/akira.go	PENDING			
+pkg/health/akira.go	SWEPT	TRIMMED	9c6c189b	mended: targets were checked one by one, so many hanging ones made the votes stale before the tally
 pkg/health/akira_test.go	PENDING			
 pkg/health/akira_tls_test.go	PENDING			
-pkg/health/consensus.go	PENDING			
+pkg/health/consensus.go	SWEPT	TRIMMED	9c6c189b	mended: a vote stayed fresh while the clock was set back
 pkg/health/consensus_test.go	PENDING			
 pkg/health/coverage_extended_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/health/discovered_test.go	PENDING			
-pkg/health/exec_check.go	PENDING			
+pkg/health/exec_check.go	SWEPT	CLEAN		
 pkg/health/exec_check_test.go	PENDING			
-pkg/health/exec_proc_other.go	PENDING			
-pkg/health/exec_proc_unix.go	PENDING			
+pkg/health/exec_proc_other.go	SWEPT	CLEAN		
+pkg/health/exec_proc_unix.go	SWEPT	CLEAN		
 pkg/health/exec_reap_linux_test.go	PENDING			
-pkg/health/response.go	PENDING			
+pkg/health/response.go	SWEPT	FLAGGED		only tests call it. Proposal: delete
 pkg/health/response_test.go	PENDING			
 pkg/healthreport/admit_fuzz_test.go	PENDING			
 pkg/healthreport/callers_test.go	PENDING			
-pkg/healthreport/refusals.go	PENDING			
+pkg/healthreport/refusals.go	SWEPT	CLEAN		
 pkg/healthreport/refusals_test.go	PENDING			
-pkg/healthreport/reporter.go	PENDING			
+pkg/healthreport/reporter.go	SWEPT	CLEAN		
 pkg/healthreport/reporter_test.go	PENDING			
 pkg/healthreport/tls_test.go	PENDING			
-pkg/healthreport/verified.go	PENDING			
+pkg/healthreport/verified.go	SWEPT	CLEAN		
 pkg/healthreport/verified_test.go	PENDING			
-pkg/healthreport/wotan.go	PENDING			
+pkg/healthreport/wotan.go	SWEPT	CLEAN		
 pkg/healthreport/wotan_test.go	PENDING			
 pkg/hoprules/boottime_linux.go	PENDING			
 pkg/hoprules/boottime_linux_test.go	PENDING			
@@ -2751,18 +2751,18 @@ pkg/localllm/localllm.go	PENDING
 pkg/localllm/localllm_test.go	PENDING			
 pkg/logagg/fields_test.go	PENDING			
 pkg/logagg/flush_test.go	PENDING			
-pkg/logagg/loggerhook.go	PENDING			
-pkg/logagg/metrics.go	PENDING			
+pkg/logagg/loggerhook.go	SWEPT	CLEAN		
+pkg/logagg/metrics.go	SWEPT	CLEAN		
 pkg/logagg/metrics_test.go	PENDING			
 pkg/logagg/newest_test.go	PENDING			
-pkg/logagg/publisher.go	PENDING			
+pkg/logagg/publisher.go	SWEPT	CLEAN		
 pkg/logagg/publisher_test.go	PENDING			
-pkg/logagg/query.go	PENDING			
-pkg/logagg/ringbuffer.go	PENDING			
+pkg/logagg/query.go	SWEPT	CLEAN		
+pkg/logagg/ringbuffer.go	SWEPT	CLEAN		
 pkg/logagg/ringbuffer_test.go	PENDING			
-pkg/logagg/setup.go	PENDING			
+pkg/logagg/setup.go	SWEPT	CLEAN		
 pkg/logagg/setup_test.go	PENDING			
-pkg/logagg/subscriber.go	PENDING			
+pkg/logagg/subscriber.go	SWEPT	FLAGGED		only tests call it; the dashboard has its own reader. Proposal: delete
 pkg/logagg/subscriber_test.go	PENDING			
 pkg/logger/logger.go	PENDING			
 pkg/logger/logger_extended_test.go	PENDING			

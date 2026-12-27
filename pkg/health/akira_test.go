@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
@@ -171,5 +172,39 @@ func TestAkira_OwnChecksAreOneVote(t *testing.T) {
 	}
 	if st := a.GetStates()["dead"]; st.Reporters != 3 || st.Failing != 1 || st.Severity != SeverityWarn {
 		t.Errorf("dead = %+v, want 1 of 3, WARN", st)
+	}
+}
+
+// Targets that hang are waited for together: one after the other, enough of
+// them outlast ReportFreshness and the first votes are gone before the tally.
+func TestCheckAll_ChecksTargetsTogether(t *testing.T) {
+	const n = 3
+	var in sync.WaitGroup
+	in.Add(n)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		in.Done()
+		all := make(chan struct{})
+		go func() { in.Wait(); close(all) }()
+		select {
+		case <-all: // every target is being checked at this moment
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	var targets []ServiceTarget
+	for i := range n {
+		targets = append(targets, ServiceTarget{Name: fmt.Sprintf("svc-%d", i), Host: "127.0.0.1", Port: port, Scheme: "http"})
+	}
+	a := NewAkira("node-1", targets)
+	var order []string
+	a.OnReport(func(r HealthReport) { order = append(order, r.Service) })
+	for _, r := range a.CheckAll() {
+		if !r.Healthy {
+			t.Errorf("%s: %s", r.Service, r.Error)
+		}
+	}
+	if got := fmt.Sprint(order); got != "[svc-0 svc-1 svc-2]" {
+		t.Errorf("reported %s, want target order", got)
 	}
 }

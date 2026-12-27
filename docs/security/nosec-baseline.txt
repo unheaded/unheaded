@@ -74,7 +74,6 @@ cmd/steel-echo/monad_linux.go 1
 cmd/steel-echo/serve.go 2
 cmd/syslog-relay/main_test.go 2
 cmd/trace-collector-go/correlator.go 2
-cmd/trace-collector-go/enrichment.go 1
 cmd/trace-collector-go/ktime.go 1
 cmd/trace-collector-go/latency_kprobe.go 2
 cmd/trace-collector-go/latency_reader.go 3
@@ -207,7 +206,6 @@ pkg/database/connect.go 1
 pkg/deploy/strategy/driver_test.go 1
 pkg/discovery/scanner.go 1
 pkg/discovery/static.go 1
-pkg/discovery/watch.go 1
 pkg/discovery/watcher.go 1
 pkg/discovery/wotan.go 1
 pkg/discovery/yaml_loader.go 1

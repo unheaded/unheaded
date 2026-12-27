@@ -71,6 +71,54 @@ func (p *wotanPublisher) publish(topic string, v interface{}) {
 	}
 }
 
+// maxOutbox is how many messages wait for Wotan: several sweeps' worth.
+const maxOutbox = 1024
+
+// outbox sends messages in order from its own goroutine. The sweep used to
+// send them itself: a Wotan that takes the connection and does not answer
+// cost it 10 s a message, and Akira stopped checking when it mattered. When
+// full it drops the new message, and says so once until there is room.
+type outbox struct {
+	ch   chan outMessage
+	done chan struct{}
+	full bool // of the sweep's goroutine
+}
+
+type outMessage struct {
+	topic string
+	v     interface{}
+}
+
+func newOutbox(send func(topic string, v interface{})) *outbox {
+	o := &outbox{ch: make(chan outMessage, maxOutbox), done: make(chan struct{})}
+	go func() {
+		defer close(o.done)
+		for m := range o.ch {
+			send(m.topic, m.v)
+		}
+	}()
+	return o
+}
+
+// publish queues v for topic. Called from one goroutine.
+func (o *outbox) publish(topic string, v interface{}) {
+	select {
+	case o.ch <- outMessage{topic, v}:
+		o.full = false
+	default:
+		if !o.full {
+			log.Error().Int("waiting", maxOutbox).Str("topic", topic).Msg("Wotan does not keep up: dropping messages")
+		}
+		o.full = true
+	}
+}
+
+// close sends what is queued and ends the outbox.
+func (o *outbox) close() {
+	close(o.ch)
+	<-o.done
+}
+
 // loadHealthSigner loads the key HEALTH_SIGNING_KEY_FILE names: nil when
 // unset (Akira then refuses its signed topics), an error when it names a
 // key that cannot be used (Akira refuses to start).

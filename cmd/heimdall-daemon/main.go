@@ -22,6 +22,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sync"
@@ -121,6 +122,10 @@ type Trust struct {
 // ErrUnverified refuses a manifest nothing vouches for.
 var ErrUnverified = errors.New("no public key to verify the manifest's seal (--pubkey), and --allow-unsigned not given")
 
+// ErrNoFiles refuses a manifest that would have Heimdall watch nothing and
+// report no drift.
+var ErrNoFiles = errors.New("the manifest names no files (spec.files)")
+
 // SealPath is where a manifest's detached seal lives.
 func SealPath(manifest string) string { return manifest + ".seal" }
 
@@ -156,6 +161,9 @@ func LoadManifest(path string, trust Trust) (*MjolnirManifest, error) {
 	if m.Kind != "BaselineManifest" {
 		return nil, fmt.Errorf("unexpected kind: %s", m.Kind)
 	}
+	if len(m.Spec.Files) == 0 {
+		return nil, ErrNoFiles
+	}
 	return &m, nil
 }
 
@@ -190,8 +198,8 @@ func (h *Heimdall) scan(onlyChanged bool) {
 			continue
 		}
 		if err != nil {
-			// File missing → drift
-			h.aggregator.HandleDrift(enkrateia.DriftEvent{
+			// Missing, unreadable or no regular file → drift
+			h.alert(enkrateia.DriftEvent{
 				NodeID:       h.nodeID,
 				Path:         f.Path,
 				HashExpected: []byte(f.SHA256),
@@ -201,7 +209,7 @@ func (h *Heimdall) scan(onlyChanged bool) {
 			continue
 		}
 		if actual != f.SHA256 {
-			h.aggregator.HandleDrift(enkrateia.DriftEvent{
+			h.alert(enkrateia.DriftEvent{
 				NodeID:       h.nodeID,
 				Path:         f.Path,
 				HashActual:   []byte(actual),
@@ -213,13 +221,34 @@ func (h *Heimdall) scan(onlyChanged bool) {
 	}
 }
 
+// alert hands ev to the aggregator and counts it when that is full.
+func (h *Heimdall) alert(ev enkrateia.DriftEvent) {
+	if !h.aggregator.HandleDrift(ev) && h.metrics != nil {
+		h.metrics.dropped.Inc()
+	}
+}
+
+// hashFile hashes a regular file and refuses anything else. Whoever can swap
+// a watched file must not be able to blind the scan with it: opening a FIFO
+// waits for a writer, and /dev/zero behind a symlink never ends.
 func hashFile(path string) (string, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- a file the manifest names; only its hash leaves here
+	fi, err := os.Stat(path)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file (%v)", path, fi.Mode().Type())
+	}
+	f, err := os.Open(path) // #nosec G304 -- a file the manifest names; only its hash leaves here
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
 // Reload reads and verifies the manifest again. A seal checked once at
@@ -237,6 +266,13 @@ func (h *Heimdall) Reload() error {
 	h.mu.Unlock()
 	return nil
 }
+
+// How many [HORN] lines a flood of horns may write: a burst, then a few a
+// second. The rest are counted on the next line that is written.
+const (
+	hornLogRate  = 5
+	hornLogBurst = 20
+)
 
 // Run starts the daemon loop. It returns an error when the manifest stops
 // verifying (Reload).
@@ -290,6 +326,9 @@ func (h *Heimdall) Run(ctx context.Context, scanInterval time.Duration) error {
 		}
 	}()
 	events := h.hookEvents
+	// Anyone on the link can send horns, and each used to write a line.
+	hornLog := newTokenBucket(hornLogRate, hornLogBurst, time.Now())
+	unlogged := 0
 
 	for {
 		select {
@@ -309,14 +348,21 @@ func (h *Heimdall) Run(ctx context.Context, scanInterval time.Duration) error {
 			now := time.Now()
 			if ev.Horn != nil && h.hornPolicy != nil {
 				act := h.hornPolicy.Decide(*ev.Horn, now)
-				counters := ""
-				if h.hornCounters != nil {
-					c := h.hornCounters()
-					counters = fmt.Sprintf(" xdp seen=%d valid=%d bad_magic=%d bad_kind=%d bad_len=%d bad_reserved=%d",
-						c["seen"], c["valid"], c["bad_magic"], c["bad_kind"], c["bad_len"], c["bad_reserved"])
+				if !hornLog.Allow(now) {
+					unlogged++
+				} else {
+					counters := ""
+					if unlogged > 0 {
+						counters, unlogged = fmt.Sprintf(" unlogged=%d", unlogged), 0
+					}
+					if h.hornCounters != nil {
+						c := h.hornCounters()
+						counters += fmt.Sprintf(" xdp seen=%d valid=%d bad_magic=%d bad_kind=%d bad_len=%d bad_reserved=%d",
+							c["seen"], c["valid"], c["bad_magic"], c["bad_kind"], c["bad_len"], c["bad_reserved"])
+					}
+					logf("[HORN] kind=%d cluster=%d manifest_ptr=0x%016x src=%08x action=%s%s",
+						ev.Horn.Kind, ev.Horn.Cluster, ev.Horn.ManifestPtr, ev.Horn.SrcHash, act, counters)
 				}
-				logf("[HORN] kind=%d cluster=%d manifest_ptr=0x%016x src=%08x action=%s%s",
-					ev.Horn.Kind, ev.Horn.Cluster, ev.Horn.ManifestPtr, ev.Horn.SrcHash, act, counters)
 				if act == HornReverify {
 					if err := h.Reload(); err != nil {
 						return fmt.Errorf("manifest no longer trusted, stopping: %w", err)

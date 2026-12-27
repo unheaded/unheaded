@@ -190,6 +190,7 @@ func TestTracePublisher_Flush(t *testing.T) {
 	config := DefaultTracePublisherConfig()
 	config.BatchSize = 1000
 	pub := NewTracePublisher(config)
+	pub.wc = &flakyWotan{} // takes every batch
 
 	// Enqueue some events
 	for i := 0; i < 5; i++ {
@@ -201,7 +202,7 @@ func TestTracePublisher_Flush(t *testing.T) {
 		pub.PublishPacketEvent(te)
 	}
 
-	// Flush manually (tsc nil → sendBatch drops gracefully, stats still count)
+	// Flush manually.
 	// One topic per event (ADR-147 Phase 10): 5 packet events → one batch on traces.packet.
 	pub.Flush(context.Background())
 
@@ -221,6 +222,7 @@ func TestTracePublisher_AutoFlushOnBatchSize(t *testing.T) {
 	config := DefaultTracePublisherConfig()
 	config.BatchSize = 3 // Small batch for auto-flush testing
 	pub := NewTracePublisher(config)
+	pub.wc = &flakyWotan{} // takes every batch
 
 	// Enqueue exactly BatchSize events to trigger auto-flush
 	for i := 0; i < 3; i++ {
@@ -261,6 +263,7 @@ func TestTracePublisher_MultiTopicFlush(t *testing.T) {
 	config := DefaultTracePublisherConfig()
 	config.BatchSize = 1000
 	pub := NewTracePublisher(config)
+	pub.wc = &flakyWotan{} // takes every batch
 
 	// Publish to different topics
 	te := makeTraceEntry(
@@ -298,7 +301,7 @@ func TestTracePublisher_NotConnectedWithoutConnect(t *testing.T) {
 		t.Error("should not be connected without calling Connect()")
 	}
 
-	// Flush drops events silently when tsc is nil
+	// Without a client a flush drops the events
 	te := makeTraceEntry(
 		net.ParseIP("10.0.0.1"),
 		net.ParseIP("10.0.0.2"),
@@ -307,7 +310,7 @@ func TestTracePublisher_NotConnectedWithoutConnect(t *testing.T) {
 	pub.PublishPacketEvent(te)
 	pub.Flush(context.Background())
 
-	// Still not "connected" — sendBatch doesn't set connected when tsc is nil
+	// Still not "connected" — there is no client
 	if pub.IsConnected() {
 		t.Error("should not be connected after flush without Connect()")
 	}

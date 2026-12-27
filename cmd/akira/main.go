@@ -20,9 +20,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -176,6 +178,15 @@ func loadConfig(path string) ([]health.ServiceTarget, error) {
 	return targets, nil
 }
 
+// somethingToWatch refuses a configuration that checks nothing (a misspelt
+// "targets:" is an empty list): Akira swept it, was ready and said nothing.
+func somethingToWatch(targets []health.ServiceTarget, subnets []netip.Prefix) error {
+	if len(targets) == 0 && len(subnets) == 0 {
+		return errors.New("no targets and no discover.subnets: there is nothing to watch")
+	}
+	return nil
+}
+
 // Default service targets — The Doom Range
 var defaultTargets = []health.ServiceTarget{
 	{Name: "wotan", Host: "localhost", Port: 18000, HealthPath: "/health"},
@@ -264,31 +275,26 @@ func main() {
 		if err != nil {
 			log.Warn().Err(err).Str("addr", *wotanAddr).Msg("Wotan connection failed — running without publish")
 		} else {
-			ok := true
-			for _, topic := range []string{topicReports, topicConsensus, topicRemediate} {
-				if _, err := c.Subscribe(context.Background(), topic, "akira"); err != nil {
-					log.Warn().Err(err).Str("topic", topic).Msg("Wotan subscribe failed — running without publish")
-					ok = false
+			wotan = c
+			if *once { // one try: the sweep does not wait for Wotan
+				for _, topic := range []string{topicReports, topicConsensus, topicRemediate} {
+					if _, err := c.Subscribe(context.Background(), topic, "akira"); err != nil {
+						log.Warn().Err(err).Str("topic", topic).Msg("Wotan subscribe failed — running without publish")
+						wotan = nil
+						break
+					}
 				}
-			}
-			if ok {
-				wotan = c
-				log.Info().Str("addr", *wotanAddr).Msg("connected to Wotan")
 			}
 		}
 	}
 	// Every service on the bus tracks critical alerts (ADR-147 Phase 8);
 	// the state is on /metrics (unheaded_critical_alerts_state).
 	critalert.Attach(context.Background(), wotan, "akira")
-	var wp *wotanPublisher
+	publish := func(string, interface{}) {}
+	flush := func() {}
 	if wotan != nil {
-		wp = newWotanPublisher(wotan, healthSigner, metrics.DefaultRegistry)
-	}
-	publish := func(topic string, v interface{}) {
-		if wp == nil {
-			return
-		}
-		wp.publish(topic, v)
+		out := newOutbox(newWotanPublisher(wotan, healthSigner, metrics.DefaultRegistry).publish)
+		publish, flush = out.publish, out.close
 	}
 
 	// Create Akira instance
@@ -304,6 +310,9 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("service discovery: refusing to start")
 	}
+	if err := somethingToWatch(targets, subnets); err != nil {
+		log.Fatal().Err(err).Str("config", *configPath).Msg("refusing to start")
+	}
 	if wotan != nil {
 		startDiscovery(context.Background(), wotan, subnets, akira)
 	}
@@ -311,7 +320,7 @@ func main() {
 	// Every other reporter's reports are votes too (ADR-029: every node a
 	// watchdog). This node's own are recorded locally by CheckAll.
 	if wotan != nil && !*once {
-		go consumeReports(wotan, reportGateFromEnv(*nodeID, metrics.DefaultRegistry), akira)
+		joinWotan(context.Background(), wotan, reportGateFromEnv(*nodeID, metrics.DefaultRegistry), akira)
 	}
 
 	akira.OnReport(func(r health.HealthReport) {
@@ -384,6 +393,7 @@ func main() {
 				fmt.Printf("  %s: %d/%d reporters failing (%s)\n", a.Service, a.Failing, a.Reporters, a.Severity)
 			}
 		}
+		flush()
 		return
 	}
 

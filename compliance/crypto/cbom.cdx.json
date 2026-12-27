@@ -191,7 +191,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/heimdall-daemon/main.go:32:sig-import",
+      "bom-ref": "cmd/heimdall-daemon/main.go:33:sig-import",
       "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -228,7 +228,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/heimdall-daemon/main.go:32"
+          "value": "cmd/heimdall-daemon/main.go:33"
         }
       ]
     },

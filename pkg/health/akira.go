@@ -132,7 +132,8 @@ func (w *Akira) SetHTTPClient(c *http.Client) {
 	}
 }
 
-// OnReport sets a callback for each health check result.
+// OnReport sets a callback for each health check result, called from the
+// sweep once all of its checks are done.
 func (w *Akira) OnReport(fn func(HealthReport)) {
 	w.onReport = fn
 }
@@ -290,23 +291,38 @@ func (w *Akira) clientFor(target ServiceTarget) *http.Client {
 	return c
 }
 
-// CheckAll performs health checks on all targets.
+// maxParallelChecks is how many targets a sweep checks at once. One at a
+// time, eighteen targets that hang for their whole timeout took longer than
+// ReportFreshness: in the outage Akira is for, its first votes were stale and
+// dropped before they were tallied.
+const maxParallelChecks = 16
+
+// CheckAll checks all targets, at most maxParallelChecks at a time, casts the
+// results as this node's votes and then reports them, in target order.
 func (w *Akira) CheckAll() []HealthReport {
 	targets := w.sweepTargets()
-	reports := make([]HealthReport, 0, len(targets))
-	for _, target := range targets {
-		report := w.CheckService(target)
-		reports = append(reports, report)
-
-		if w.onReport != nil {
-			w.onReport(report)
-		}
-
-		w.ballot.Record(report)
+	reports := make([]HealthReport, len(targets))
+	slots := make(chan struct{}, maxParallelChecks)
+	var wg sync.WaitGroup
+	for i, target := range targets {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			reports[i] = w.CheckService(target)
+			w.ballot.Record(reports[i])
+		}()
 	}
+	wg.Wait()
 	now := time.Now()
 	w.swept.Store(&now)
 	w.sweeps.Add(1)
+	if w.onReport != nil {
+		for _, r := range reports {
+			w.onReport(r)
+		}
+	}
 	return reports
 }
 

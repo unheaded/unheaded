@@ -154,7 +154,9 @@ func TestTraceReader_RingbufMode(t *testing.T) {
 	// Run in background
 	done := make(chan struct{})
 	go func() {
-		reader.Run(ctx, ringbufCh)
+		if err := reader.Run(ctx, ringbufCh); err != nil {
+			t.Errorf("Run: %v", err)
+		}
 		close(done)
 	}()
 
@@ -198,7 +200,9 @@ func TestTraceReader_RingbufBadData(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		reader.Run(ctx, ringbufCh)
+		if err := reader.Run(ctx, ringbufCh); err != nil {
+			t.Errorf("Run: %v", err)
+		}
 		close(done)
 	}()
 
@@ -226,18 +230,17 @@ func TestTraceReader_RingbufChannelClose(t *testing.T) {
 	reader := NewTraceReader(DefaultTraceReaderConfig())
 
 	ctx := context.Background()
-	done := make(chan struct{})
-	go func() {
-		reader.Run(ctx, ringbufCh)
-		close(done)
-	}()
+	done := make(chan error, 1)
+	go func() { done <- reader.Run(ctx, ringbufCh) }()
 
-	// Close the channel — reader should exit cleanly
+	// The ring ended by itself: the reader says so, and the run ends on it.
 	close(ringbufCh)
 
 	select {
-	case <-done:
-		// Good — reader exited
+	case err := <-done:
+		if err == nil {
+			t.Error("the ring ended and Run returned no error: the collector would live on and see nothing")
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timeout: reader didn't exit after channel close")
 	}

@@ -801,3 +801,9 @@ func contains(s, substr string) bool {
 	}
 	return false
 }
+
+func TestLoadBundledManifest_AnEmptyEntryIsAnError(t *testing.T) {
+	if _, err := LoadBundledManifest([]byte("services:\n  -\n")); err == nil {
+		t.Fatal("a manifest with an empty entry was taken")
+	}
+}
