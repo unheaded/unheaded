@@ -781,14 +781,20 @@ func TestMetricsEndpoint(t *testing.T) {
 	h.next()
 	srv := httptest.NewServer(h.r.metricsHandler())
 	defer srv.Close()
+	const seen = `syslog_relay_source_last_seen_timestamp_seconds{source="test/local"}`
 	body := get(t, srv.URL+"/metrics", http.StatusOK)
+	// The relay notes a source right after it has written the line.
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(body, seen) && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+		body = get(t, srv.URL+"/metrics", http.StatusOK)
+	}
 	for _, want := range []string{
 		`syslog_relay_received_total{transport="udp"}`,
 		`syslog_relay_received_total{transport="tcp"} 0`,
 		`syslog_relay_dropped_total{reason="rate"} 0`,
 		`syslog_relay_dropped_total{reason="journal"} 0`,
 		`syslog_relay_unknown_sender_total 0`,
-		`syslog_relay_source_last_seen_timestamp_seconds{source="test/local"}`,
+		seen,
 		`syslog_relay_tcp_connections 0`,
 		`go_goroutines`,
 	} {
