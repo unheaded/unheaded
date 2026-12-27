@@ -83,7 +83,7 @@ func runAuto(ctx context.Context, o *options, prompt string, stdout, stderr io.W
 	}
 
 	if accepted {
-		_, _ = io.WriteString(stdout, ans.Text)
+		_, _ = io.WriteString(stdout, forOutput(stdout, ans.Text))
 		_, _ = io.WriteString(stdout, "\n")
 		rec.Route, rec.System, rec.Final, rec.AcceptedBy = zhencapture.RouteLocal, claudebridge.DefaultLocalSystem, ans.Text, "local"
 		rec.LatencyMS = time.Since(t0).Milliseconds()

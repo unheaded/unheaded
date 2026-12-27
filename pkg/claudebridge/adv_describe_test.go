@@ -28,3 +28,18 @@ func TestAdv_DescribeShowsLongTitle(t *testing.T) {
 		t.Fatal("a title the file stores is hidden from the approver")
 	}
 }
+
+// What the approver reads is what the call does: no text in it turns itself
+// around, hides or starts a line of its own.
+func TestAdv_DescribeShowsNoInvisibleText(t *testing.T) {
+	c, err := champion.New(champion.Config{ProjectRoot: "/r"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bad = "a\u202eb\u200bc\u2028d\x1b[2J\u009b2J"
+	out := DescribeCall(c, champion.PendingCall{Tool: "kanban_create" + bad, ProjectRoot: "/r" + bad, EmittedBy: bad,
+		Args: map[string]any{"task": bad}})
+	if strings.ContainsAny(out, "\u202e\u200b\u2028\x1b\u009b") {
+		t.Errorf("%q", out)
+	}
+}
