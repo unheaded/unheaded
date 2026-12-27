@@ -422,14 +422,12 @@ func (s *WireComplianceService) handleViolations(w http.ResponseWriter, r *http.
 		_, _ = fmt.Sscanf(v, "%d", &limit)
 	}
 
+	// Both come from the caller: a negative one, or a sum past the largest
+	// int, would slice out of range.
 	total := len(violations)
-	if offset > total {
-		offset = total
-	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
+	offset = min(max(offset, 0), total)
+	limit = max(limit, 0)
+	end := offset + min(limit, total-offset)
 	page := violations[offset:end]
 
 	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
