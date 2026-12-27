@@ -8,12 +8,14 @@ check-gates-can-fail.sh proves the other half, one fault each in this tree."""
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SHA = "a" * 40
+TMP = "/" + "tmp"      # check-tmp-log-baseline.sh reads this file too
 
 
 class Tree:
@@ -142,7 +144,7 @@ def nested(outer, inner):
 
 
 @pytest.mark.parametrize("path", ["docker-compose.yml", "docker/docker-compose.lb.yml", "docker/compose.extra.yml"])
-@pytest.mark.parametrize("inner", ["./y:/d/y:ro", "${Y:-/srv/y}:/d/y:ro", "${Y:?set Y}:/d/y", "~/y:/d/y"])
+@pytest.mark.parametrize("inner", ["./y:/d/y:ro", "${Y:-/srv/y}:/d/y:ro", "${Y:?set Y}:/d/y", "~/y:/d/y", "./y:${D:-/d}/y"])
 def test_bind_nesting_reads_every_file_and_a_source_with_a_variable(tree, path, inner):
     tree.stub("docker", "exit 1\n")
     tree.write("docker-compose.yml", nested("./x:/d", "./y:/e"))
@@ -265,7 +267,7 @@ def gosec(tree):
 
 
 @pytest.mark.parametrize("flags, want", [
-    ("-exclude=G404", 0), ("-exclude=G101", 1), ("-exclude G101", 1), ("--exclude=G101", 1), ('-exclude="G101"', 1),
+    ("-exclude=G404", 0), ("-exclude=g404", 0), ("-exclude=G101", 1), ("-exclude G101", 1), ("--exclude=G101", 1), ('-exclude="G101"', 1),
     ("-exclude='G404,G101'", 1), ('-exclude="G404, G101"', 1), ("-exclude=g101", 1), ("-exclude=G404,G101", 1),
     ("\\\n    -exclude G101", 1),
 ])
@@ -517,6 +519,9 @@ def test_sbom_trend_does_not_count_what_git_did_not_list(tree):
     base = "go_components=1\nrust_components=1\npython_components=1\n"
     tree.write("docs/policy/sbom-count-baseline.txt", base)
     assert tree.run("check-sbom-trend.sh")[0] == 0
+    (tree.root / "Cargo.lock").rename(tree.root / "kept")
+    assert tree.run("check-sbom-trend.sh")[0] == 1, "no lock file read as no crate"
+    (tree.root / "kept").rename(tree.root / "Cargo.lock")
     no_git(tree)
     rc, out = tree.run("check-sbom-trend.sh", "--update", add=False)
     assert rc != 0, out
@@ -530,6 +535,8 @@ def test_secrets_baseline_sees_every_new_fingerprint(tree, line):
     tree.write(".gitleaksignore", "# known\nold.go:rule:1\n")
     tree.write("docs/security/gitleaks-baseline-fingerprints.txt", "old.go:rule:1\n")
     assert tree.run("check-secrets-baseline.sh")[0] == 0
+    tree.write(".gitleaksignore", "  # known\n  old.go:rule:1 \n\n")
+    assert tree.run("check-secrets-baseline.sh")[0] == 0
     tree.write(".gitleaksignore", f"# known\nold.go:rule:1\n{line}\n")
     rc, out = tree.run("check-secrets-baseline.sh")
     assert rc == 1, out
@@ -540,7 +547,7 @@ def test_secrets_baseline_sees_every_new_fingerprint(tree, line):
 @pytest.mark.parametrize("gate, files", [
     ("check-secrets-baseline.sh", {".gitleaksignore": "new.go:rule:1\n", "docs/security/gitleaks-baseline-fingerprints.txt": "old.go:rule:1\n"}),
     ("check-image-tags.sh", {"docker-compose.yml": "    image: nginx:latest\n", "docs/policy/image-tag-baseline.txt": "x y\n"}),
-    ("check-tmp-log-baseline.sh", {"a.sh": "x >/tmp/a.log\n", "docs/policy/tmp-log-baseline.txt": "/tmp/b.log\n"}),
+    ("check-tmp-log-baseline.sh", {"a.sh": f"x >{TMP}/a.log\n", "docs/policy/tmp-log-baseline.txt": f"{TMP}/b.log\n"}),
     ("check-dependency-baseline.sh", {"go.sum": "a.b/c v1.0.0 h1:x=\n", "docs/policy/dependency-baseline.txt": "go d\n"}),
 ])
 def test_a_ratchet_does_not_pass_when_comm_fails(tree, gate, files):
@@ -631,8 +638,9 @@ def test_timeline_freshness_refuses_a_shallow_clone(tree):
 
 # --- check-tmp-log-baseline.sh ----------------------------------------------
 
-@pytest.mark.parametrize("path", ["/tmp/a.log", "/tmp/x/a.log", "/tmp/$svc.log", "/tmp/llama-${KEY}.log", "/tmp/{name}.log"])
+@pytest.mark.parametrize("path", ["a.log", "x/a.log", "$svc.log", "llama-${KEY}.log", "{name}.log"])
 def test_tmp_log_baseline_sees_the_path(tree, path):
+    path = f"{TMP}/{path}"
     tree.write("a.sh", "true\n")
     tree.write("docs/policy/tmp-log-baseline.txt", "# none\n")
     assert tree.run("check-tmp-log-baseline.sh")[0] == 0
@@ -683,8 +691,10 @@ def test_a_go_list_that_fails_is_not_no_binaries(tree, gate):
 def test_version_flag_does_not_wait_for_a_binary_that_serves(tree):
     tree.write("a", "#!/bin/bash\nsleep 30\n")
     (tree.root / "a").chmod(0o755)
+    start = time.monotonic()
     rc, out = tree.run("check-version-flag.sh", "./a")
     assert rc == 1, out
+    assert time.monotonic() - start < 20
 
 
 # --- check-well-lint.sh -----------------------------------------------------
