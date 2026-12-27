@@ -129,10 +129,21 @@ func (s *smtpSender) Send(msg Message) error {
 	if err := c.Mail(s.from); err != nil {
 		return err
 	}
+	// One address the relay refuses for good does not keep the mail from the
+	// others; it is named in what they get.
+	var no []string
 	for _, t := range s.to {
-		if err := c.Rcpt(t); err != nil {
+		err := c.Rcpt(t)
+		if e := (*textproto.Error)(nil); errors.As(err, &e) && e.Code/100 == 5 && len(no) < len(s.to)-1 {
+			no = append(no, t)
+			continue
+		}
+		if err != nil {
 			return err
 		}
+	}
+	if len(no) > 0 {
+		msg.Body += "\nThe relay refused to take this mail for " + strings.Join(no, ", ") + ".\n"
 	}
 	w, err := c.Data()
 	if err != nil {
