@@ -329,12 +329,10 @@ fn try_compliance_xdp(ctx: &XdpContext) -> Result<u32, ()> {
             }
 
             // Also check local zone constraint
-            if local_zone > 0 && src_zone != dst_zone {
-                if !zone_in_mask(allowed_mask, src_zone) {
-                    decision = ACTION_BLOCK;
-                    violation = VIOLATION_ZONE_BREACH;
-                    increment_stat(STAT_PII_EGRESS_BLOCKED);
-                }
+            if local_zone > 0 && src_zone != dst_zone && !zone_in_mask(allowed_mask, src_zone) {
+                decision = ACTION_BLOCK;
+                violation = VIOLATION_ZONE_BREACH;
+                increment_stat(STAT_PII_EGRESS_BLOCKED);
             }
         }
     }
