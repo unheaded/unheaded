@@ -15,7 +15,9 @@ func TestThePage(t *testing.T) {
 	if err != nil {
 		t.Skip("node not installed")
 	}
-	if out, err := exec.Command(node, "item.cjs", "../web/app.js").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	for _, scenario := range []string{"item.cjs", "typing.cjs"} {
+		if out, err := exec.Command(node, scenario, "../web/app.js").CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", scenario, err, out)
+		}
 	}
 }
