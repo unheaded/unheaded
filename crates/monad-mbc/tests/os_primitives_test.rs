@@ -1072,15 +1072,10 @@ fn boot_hello_kernel_produces_output() {
 }
 
 #[test]
-fn boot_hello_kernel_binary_if_available() {
-    // Load the actual hello_kernel.mbc binary if it exists.
+fn boot_hello_kernel_binary() {
+    // The committed demo binary.
     let kernel_path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/mbc/hello_kernel.mbc");
-
-    if !kernel_path.exists() {
-        eprintln!("SKIP: hello_kernel.mbc not found at {:?}", kernel_path);
-        return;
-    }
 
     let data = std::fs::read(&kernel_path).expect("read hello_kernel.mbc");
     assert!(data.len() >= 4, "binary should be at least 4 bytes");

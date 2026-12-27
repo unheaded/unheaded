@@ -5,6 +5,7 @@
 //! unit tests, and the source order the INT 0x80 arms must keep.
 
 #![allow(dead_code, unexpected_cfgs)]
+#![allow(clippy::manual_abs_diff, clippy::assertions_on_constants)] // phase12.rs
 
 #[path = "../../../ebpf/monad-cpu-ebpf/src/phase12.rs"]
 mod phase12;

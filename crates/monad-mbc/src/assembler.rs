@@ -30,6 +30,9 @@ pub enum AssembleError {
     #[error("Invalid label definition")]
     InvalidLabel,
 
+    #[error("Line {line}: label '{label}' is already defined")]
+    DuplicateLabel { line: usize, label: String },
+
     #[error("Line {line}: invalid directive: {message}")]
     InvalidDirective { line: usize, message: String },
 
@@ -98,13 +101,7 @@ fn parse_immediate(s: &str) -> Result<i16, AssembleError> {
 
 /// Strip comments and whitespace from a line.
 fn strip_comment(line: &str) -> &str {
-    if let Some(pos) = line.find(';') {
-        &line[..pos]
-    } else if let Some(pos) = line.find('#') {
-        &line[..pos]
-    } else {
-        line
-    }
+    line.split([';', '#']).next().unwrap_or("")
 }
 
 /// Tokenize a line into non-whitespace tokens.
@@ -796,7 +793,7 @@ pub fn assemble(source: &str) -> Result<Vec<u32>, AssembleError> {
         }
 
         // Check for label definition (ends with ':')
-        if trimmed.ends_with(':') && !trimmed.starts_with(';') && !trimmed.starts_with('#') {
+        if trimmed.ends_with(':') {
             let label_name = trimmed.trim_end_matches(':').trim();
 
             if label_name.is_empty() {
@@ -808,7 +805,12 @@ pub fn assemble(source: &str) -> Result<Vec<u32>, AssembleError> {
                 return Err(AssembleError::InvalidLabel);
             }
 
-            labels.insert(label_name.to_string(), pc);
+            if labels.insert(label_name.to_string(), pc).is_some() {
+                return Err(AssembleError::DuplicateLabel {
+                    line: line_num,
+                    label: label_name.to_string(),
+                });
+            }
             continue;
         }
 
@@ -961,6 +963,21 @@ mod tests {
         let code = "JMP UNDEFINED";
         let result = assemble(code);
         assert!(matches!(result, Err(AssembleError::UndefinedLabel { .. })));
+    }
+
+    #[test]
+    fn a_label_defined_twice_is_refused() {
+        let result = assemble("loop:\nNOP\nloop:\nJMP loop");
+        assert!(
+            matches!(&result, Err(AssembleError::DuplicateLabel { line: 3, label }) if label == "loop"),
+            "got {result:?}"
+        );
+    }
+
+    #[test]
+    fn a_comment_starts_at_the_first_marker() {
+        let code = ".data\n# note ; more\n.byte 1 # x ; y\n.text\nHALT # a ; b";
+        assert_eq!(assemble(code).expect("assembles").len(), 2);
     }
 
     #[test]

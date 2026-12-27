@@ -252,16 +252,13 @@ fn step99_disassemble_reassemble_compare() {
     let rom1 = assemble(src).expect("first assembly");
     assert!(!rom1.is_empty());
 
-    // Disassemble
-    let listing = disasm_listing(&rom1);
-    assert!(!listing.is_empty());
-
-    // For each instruction, verify it decodes to the expected opcode
-    // (We can't do a full text roundtrip because disassembly format differs
-    //  from assembly format slightly, e.g. spacing, but we can verify
-    //  that the encoding is deterministic by re-encoding the same source.)
-    let rom2 = assemble(src).expect("second assembly from same source");
-    assert_eq!(rom1, rom2, "same source should produce identical bytecode");
+    // The listing is `0xADDR: TEXT` per line; TEXT assembles back.
+    let text: String = disasm_listing(&rom1)
+        .lines()
+        .map(|l| l.split_once(": ").expect("address prefix").1.to_string() + "\n")
+        .collect();
+    let rom2 = assemble(&text).expect("the disassembly assembles");
+    assert_eq!(rom1, rom2, "disassembly lost something:\n{text}");
 }
 
 #[test]
@@ -627,20 +624,12 @@ fn step105_halt_preserves_registers() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Step 106: doom.mbc smoke test (conditional)
+// Step 106: doom.mbc smoke test
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
 fn step106_doom_mbc_smoke_test() {
     let doom_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../doom/doom.mbc");
-
-    if !doom_path.exists() {
-        eprintln!(
-            "SKIP: doom.mbc not found at {:?} (expected: file not yet built)",
-            doom_path
-        );
-        return;
-    }
 
     // Load doom.mbc as raw u32 words
     let data = std::fs::read(&doom_path).expect("read doom.mbc");

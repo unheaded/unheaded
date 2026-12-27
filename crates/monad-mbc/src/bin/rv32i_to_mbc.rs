@@ -78,6 +78,17 @@ fn data_blob(records: &[(u32, Vec<u8>)], with_bss: bool) -> Vec<u8> {
     blob
 }
 
+/// The output's sibling with extension `ext`: `x.mbc` gives `x.<ext>`, any
+/// other name gets `.<ext>` appended.
+fn sibling_path(path: &str, ext: &str) -> String {
+    format!("{}.{ext}", path.strip_suffix(".mbc").unwrap_or(path))
+}
+
+fn is_elf32_le(e_ident: &[u8]) -> bool {
+    use goblin::elf::header::{EI_CLASS, EI_DATA, ELFCLASS32, ELFDATA2LSB};
+    e_ident[EI_CLASS] == ELFCLASS32 && e_ident[EI_DATA] == ELFDATA2LSB
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
 
@@ -165,9 +176,9 @@ fn main() {
         );
         process::exit(1);
     }
-    if !elf.is_lib && !elf.header.e_ident[goblin::elf::header::EI_CLASS] == 1 {
-        // Class 1 = ELF32
-        eprintln!("Warning: expected ELF32 (class 1)");
+    if !is_elf32_le(&elf.header.e_ident) {
+        eprintln!("Error: expected a 32-bit little-endian ELF");
+        process::exit(1);
     }
 
     if list_sections {
@@ -276,11 +287,7 @@ fn main() {
 
                 // Write RV2MBC address translation map alongside the MBC output.
                 // e.g., "doom.mbc" → "doom.rv2mbc"
-                let rv2mbc_path = if path.ends_with(".mbc") {
-                    path.replace(".mbc", ".rv2mbc")
-                } else {
-                    format!("{path}.rv2mbc")
-                };
+                let rv2mbc_path = sibling_path(path, "rv2mbc");
                 let rv2mbc_bytes: Vec<u8> =
                     rv2mbc_map.iter().flat_map(|w| w.to_le_bytes()).collect();
                 if let Err(e) = fs::write(&rv2mbc_path, &rv2mbc_bytes) {
@@ -307,11 +314,7 @@ fn main() {
                 // Sections included: every ALLOC PROGBITS section that
                 // is NOT executable (filters out .text + .text.* but keeps
                 // .rodata, .srodata, .data, .sdata, etc).
-                let data_path = if path.ends_with(".mbc") {
-                    path.replace(".mbc", ".data")
-                } else {
-                    format!("{path}.data")
-                };
+                let data_path = sibling_path(path, "data");
                 let sections: Vec<DataSection> = elf
                     .section_headers
                     .iter()
@@ -395,6 +398,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sibling_path_changes_the_last_extension_only() {
+        assert_eq!(sibling_path("doom.mbc", "rv2mbc"), "doom.rv2mbc");
+        assert_eq!(sibling_path("a.mbc.d/x.mbc", "data"), "a.mbc.d/x.data");
+        assert_eq!(sibling_path("a.mbc.d/x.bin", "data"), "a.mbc.d/x.bin.data");
+    }
+
+    #[test]
+    fn only_a_32_bit_little_endian_elf_is_taken() {
+        // e_ident: magic, class (1 = 32-bit), data (1 = little-endian).
+        assert!(is_elf32_le(b"\x7fELF\x01\x01"));
+        assert!(!is_elf32_le(b"\x7fELF\x02\x01"));
+        assert!(!is_elf32_le(b"\x7fELF\x01\x02"));
+    }
 
     fn section(progbits: bool, exec: bool, addr: u32, offset: usize, size: usize) -> DataSection {
         DataSection {
