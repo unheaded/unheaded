@@ -35,7 +35,7 @@ Cuirass (unheaded-daemon) shares hosts with things it did not create: west's LXD
 
 - **Managed label.** Cuirass sets `user.unheaded.managed=true` on every instance it creates and never starts, restarts or deletes one without it. An unmanaged instance is not drift; one whose name collides with a desired container is refused and reported as `unmanaged` drift.
 - **Observe by default.** Reconcile plans actions and logs them (`Observe mode: would act`, `planned: true` in the `cuirass.drift` events) and takes none, until `CUIRASS_ENFORCE=true` (or `enforce: true` in the config file).
-- **No pruning by default.** A managed instance nobody desires is reported as orphaned and deleted only with `CUIRASS_PRUNE=true` (`prune: true`).
+- **No pruning by default.** A managed instance nobody desires is reported as orphaned and deleted only with `CUIRASS_PRUNE=true` (`prune: true`). When Cuirass starts without a `desired.json`, managed instances that already run are not pruned by that process (planned as `refuse`, with an error in the log): a lost state file looks like a new host. `PUT` them, or restore the file.
 - **Writes need auth.** `PUT`/`DELETE /api/v1/containers/{id}` answer 403 unless `AUTH_ENABLED=true`; reads stay open.
 
 The same label and prune rule applied to `pkg/state`'s reconciler (deleted 2026-10-26, S-REAL-STEEL E1 G10h: nothing ran it).

@@ -117,6 +117,12 @@ type Daemon struct {
 
 	// store persists the desired state; nil refuses container writes.
 	store *desiredStore
+	// noDesiredFile: this start found no desired state on disk. strangers are
+	// then the managed instances LXD already ran at the first list: a lost
+	// state file looks just like a new host, so none of them is pruned by this
+	// process. Guarded by stateManager.mu.
+	noDesiredFile bool
+	strangers     map[string]bool
 
 	// authEnabled: the container write API (PUT/DELETE) answers only behind
 	// auth. Without it anyone who reaches the port could ask for deletes.
@@ -604,16 +610,8 @@ func main() {
 		log.Fatal().Err(err).Str("backend", cfg.LXDBackend).Msg("LXD client configuration")
 	}
 	daemon.lxdClient = lxdClient
-	if cfg.StateDir == "" {
-		log.Warn().Msg("No state dir: container writes are refused (desired state could not survive a restart)")
-	} else {
-		daemon.store = newDesiredStore(cfg.StateDir)
-		desired, err := daemon.store.load()
-		if err != nil {
-			log.Fatal().Err(err).Msg("Desired state unreadable; refusing to start with an empty one")
-		}
-		daemon.stateManager.desired = desired
-		log.Info().Int("containers", len(desired)).Str("path", daemon.store.path).Msg("Desired state loaded")
+	if err := daemon.loadDesired(cfg.StateDir); err != nil {
+		log.Fatal().Err(err).Msg("Desired state unreadable; refusing to start with an empty one")
 	}
 
 	// Setup signal handling
@@ -664,6 +662,24 @@ func NewDaemon(cfg *Config, log *logger.Logger, transportCfg transport.Config, h
 	}
 	d.initMetrics()
 	return d
+}
+
+// loadDesired reads the desired state from dir; "" means none is kept.
+func (d *Daemon) loadDesired(dir string) error {
+	if dir == "" {
+		d.noDesiredFile = true
+		d.log.Warn().Msg("No state dir: container writes are refused (desired state could not survive a restart)")
+		return nil
+	}
+	d.store = newDesiredStore(dir)
+	desired, found, err := d.store.load()
+	if err != nil {
+		return err
+	}
+	d.stateManager.desired = desired
+	d.noDesiredFile = !found
+	d.log.Info().Int("containers", len(desired)).Bool("file_found", found).Str("path", d.store.path).Msg("Desired state loaded")
+	return nil
 }
 
 // Start starts the daemon
@@ -1164,6 +1180,9 @@ func (d *Daemon) handleContainer(w http.ResponseWriter, r *http.Request) {
 		next := cloneDesired(d.stateManager.desired)
 		next[id] = &spec
 		err := d.commitDesired(next)
+		if err == nil {
+			delete(d.strangers, id) // somebody knows it now
+		}
 		d.stateManager.mu.Unlock()
 		if err != nil {
 			d.writeStoreError(w, id, err)
@@ -1419,6 +1438,11 @@ func (d *Daemon) planReconcile() []ReconcileAction {
 	}
 	sort.Strings(orphans)
 	for _, id := range orphans {
+		if d.strangers[id] {
+			a := plan(id, "refuse", "managed, not desired, and it ran before this Cuirass started without a desired state file")
+			a.Error = "not pruning it: PUT it to keep it, or restore the state file"
+			continue
+		}
 		plan(id, "delete", "managed container is not in desired state (prune)")
 	}
 	return actions
@@ -1490,6 +1514,17 @@ func (d *Daemon) syncActualStateFromLXD(ctx context.Context) error {
 	// Replace, not merge: an instance deleted outside Cuirass must leave
 	// the actual state too.
 	d.stateManager.actual = actual
+	if d.noDesiredFile && d.strangers == nil {
+		d.strangers = map[string]bool{}
+		for id, a := range actual {
+			if _, desired := d.stateManager.desired[id]; a.Managed && !desired {
+				d.strangers[id] = true
+			}
+		}
+		if len(d.strangers) > 0 {
+			d.log.Error().Int("instances", len(d.strangers)).Msg("No desired state file, and LXD runs managed instances: the state was lost or the state dir is wrong; they will not be pruned")
+		}
+	}
 	// LXD reports no health; carry over the probe verdicts.
 	for id, rec := range d.health {
 		if a, ok := actual[id]; ok && rec.status != "" {
@@ -1771,7 +1806,7 @@ func loadConfig(path string) *Config {
 			cfg.Prune = *yc.Prune
 		}
 		if yc.PollInterval != "" {
-			if d, err := time.ParseDuration(yc.PollInterval); err == nil {
+			if d, err := time.ParseDuration(yc.PollInterval); err == nil && d > 0 { // a ticker panics on 0
 				cfg.PollInterval = d
 			} else {
 				fmt.Fprintf(os.Stderr, "Warning: invalid poll_interval %q in config, using default\n", yc.PollInterval)
