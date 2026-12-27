@@ -82,9 +82,9 @@ cmd/alert-policy/snooze.go	PENDING
 cmd/alert-policy/snooze_test.go	PENDING			
 cmd/alert-policy/well.go	PENDING			
 cmd/alert-policy/well_test.go	PENDING			
-cmd/anomaly/bridge_linux.go	PENDING			
-cmd/anomaly/bridge_other.go	PENDING			
-cmd/anomaly/main.go	PENDING			
+cmd/anomaly/bridge_linux.go	SWEPT	CLEAN		low: a failed forward drops the rest of the drained batch, with a log line only
+cmd/anomaly/bridge_other.go	SWEPT	CLEAN		
+cmd/anomaly/main.go	SWEPT	TRIMMED	9951e8e5	mended: a taken port fails the start; flow limits are options; the bridge state is in /health and a metric
 cmd/anomaly/main_test.go	PENDING			
 cmd/audit-receiver/main.go	PENDING			
 cmd/audit-receiver/main_test.go	PENDING			
@@ -105,49 +105,49 @@ cmd/chaos-controller/packetcmd.go	PENDING
 cmd/chaos-controller/packetcmd_test.go	PENDING			
 cmd/chaos-controller/ready_test.go	PENDING			
 cmd/chaos-controller/tls_test.go	PENDING			
-cmd/compliance-evidence/ansible.go	PENDING			
+cmd/compliance-evidence/ansible.go	SWEPT	CLEAN		
 cmd/compliance-evidence/expectations.go	PENDING			
 cmd/compliance-evidence/expectations_test.go	PENDING			
-cmd/compliance-evidence/findings.go	PENDING			
+cmd/compliance-evidence/findings.go	SWEPT	TRIMMED	2729796a	mended: -enforce-ready said "ready: yes" with no evidence, or none that is fresh
 cmd/compliance-evidence/findings_test.go	PENDING			
-cmd/compliance-evidence/hostout.go	PENDING			
+cmd/compliance-evidence/hostout.go	SWEPT	CLEAN		
 cmd/compliance-evidence/hostout_test.go	PENDING			
-cmd/compliance-evidence/journal.go	PENDING			
-cmd/compliance-evidence/main.go	PENDING			
-cmd/compliance-evidence/profile.go	PENDING			
-cmd/compliance-evidence/snapshot.go	PENDING			
-cmd/compliance-evidence/ssp.go	PENDING			
+cmd/compliance-evidence/journal.go	SWEPT	TRIMMED	3f56a201	mended: the record stayed a pass when The Well refused the journal as rewritten or cut short
+cmd/compliance-evidence/main.go	SWEPT	CLEAN		low: one host that hangs can use up the 30-minute run, so later hosts get no verdict
+cmd/compliance-evidence/profile.go	SWEPT	CLEAN		
+cmd/compliance-evidence/snapshot.go	SWEPT	CLEAN		low: the output is not written atomically
+cmd/compliance-evidence/ssp.go	SWEPT	CLEAN		
 cmd/compliance-evidence/ssp_test.go	PENDING			
-cmd/compliance-evidence/well.go	PENDING			
+cmd/compliance-evidence/well.go	SWEPT	CLEAN		
 cmd/compliance-evidence/well_test.go	PENDING			
-cmd/compliance-evidence/wire.go	PENDING			
-cmd/compliance-evidence/wire_audit.go	PENDING			
+cmd/compliance-evidence/wire.go	SWEPT	CLEAN		
+cmd/compliance-evidence/wire_audit.go	SWEPT	CLEAN		
 cmd/compliance-evidence/wire_ring_linux_test.go	PENDING			
 cmd/compliance-evidence/wire_test.go	PENDING			
-cmd/crypto-inventory/cbom.go	PENDING			
+cmd/crypto-inventory/cbom.go	SWEPT	CLEAN		
 cmd/crypto-inventory/exceptions.go	PENDING			
 cmd/crypto-inventory/exceptions_test.go	PENDING			
 cmd/crypto-inventory/host.go	PENDING			
 cmd/crypto-inventory/host_test.go	PENDING			
-cmd/crypto-inventory/inventory.go	PENDING			
+cmd/crypto-inventory/inventory.go	SWEPT	CLEAN		
 cmd/crypto-inventory/inventory_test.go	PENDING			
-cmd/crypto-inventory/lint.go	PENDING			
+cmd/crypto-inventory/lint.go	SWEPT	TRIMMED	73a5ba23	mended: a hand-written primitive could be baselined
 cmd/crypto-inventory/lint_test.go	PENDING			
-cmd/crypto-inventory/main.go	PENDING			
+cmd/crypto-inventory/main.go	SWEPT	CLEAN		
 cmd/crypto-inventory/main_test.go	PENDING			
 cmd/crypto-inventory/reconcile.go	PENDING			
 cmd/crypto-inventory/replace_test.go	PENDING			
-cmd/crypto-inventory/repofile.go	PENDING			
+cmd/crypto-inventory/repofile.go	SWEPT	CLEAN		
 cmd/crypto-inventory/repofile_test.go	PENDING			
 cmd/crypto-inventory/rules.go	PENDING			
 cmd/crypto-inventory/rules_test.go	PENDING			
-cmd/crypto-inventory/scan_config.go	PENDING			
+cmd/crypto-inventory/scan_config.go	SWEPT	TRIMMED	73a5ba23	mended: ssl = yes, true or 1 was read as off. Low: one conf with a hybrid group counts for every postgres image; kill switches in shell scripts and nix files are not looked for
 cmd/crypto-inventory/scan_config_test.go	PENDING			
-cmd/crypto-inventory/scan_go.go	PENDING			
+cmd/crypto-inventory/scan_go.go	SWEPT	TRIMMED	73a5ba23	mended: a MaxVersion given as a number or at run time passed. Low: new(tls.Config) and a declared zero Config give no row; crypto/sha1 has no row
 cmd/crypto-inventory/scan_go_test.go	PENDING			
-cmd/crypto-inventory/scan_own.go	PENDING			
+cmd/crypto-inventory/scan_own.go	SWEPT	CLEAN		
 cmd/crypto-inventory/scan_own_test.go	PENDING			
-cmd/crypto-inventory/scan_rust.go	PENDING			
+cmd/crypto-inventory/scan_rust.go	SWEPT	CLEAN		low: tonic and reqwest are judged by the 0.12 text whatever the version; a URL from configuration counts as "http:// only"
 cmd/crypto-inventory/scan_rust_test.go	PENDING			
 cmd/crypto-inventory/testdata/config/scripts/wg/setup.sh	SWEPT	CLEAN		test fixture: scan_config_test.go and lint_test.go name its lines
 cmd/crypto-inventory/testdata/go/cmd/alert-mailer/smtp.go	PENDING			
@@ -186,7 +186,7 @@ cmd/crypto-inventory/testdata/rust/crates/cryptoy/src/lib.rs	PENDING
 cmd/crypto-inventory/testdata/rust/crates/reqy/src/main.rs	PENDING			
 cmd/crypto-inventory/testdata/rust/crates/ringy/src/lib.rs	PENDING			
 cmd/crypto-inventory/testdata/rust/crates/tonicy/src/main.rs	PENDING			
-cmd/crypto-inventory/tree.go	PENDING			
+cmd/crypto-inventory/tree.go	SWEPT	CLEAN		
 cmd/crypto-inventory/tree_test.go	PENDING			
 cmd/dashboard-backend/flow_names_test.go	PENDING			
 cmd/dashboard-backend/internal/ebpf/anamnesis.go	SWEPT	FLAGGED		proposed for removal: AnamnesisIngestor and FlowBuilder are used by tests only; a null in an event array would end the process
@@ -553,25 +553,25 @@ cmd/pqc-verifier/config_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 cmd/pqc-verifier/handlers.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 cmd/pqc-verifier/main.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 cmd/pqc-verifier/wotan.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
-cmd/protocol-api/anamnesis.go	PENDING			
+cmd/protocol-api/anamnesis.go	SWEPT	TRIMMED	b89b6064	mended: the event log was unbounded; ClearEventLog, called by nothing, locked twice
 cmd/protocol-api/auth_e2e_test.go	PENDING			
-cmd/protocol-api/backend.go	PENDING			
+cmd/protocol-api/backend.go	SWEPT	TRIMMED	b89b6064	the mock's limit
 cmd/protocol-api/backend_root_test.go	PENDING			
 cmd/protocol-api/backend_test.go	PENDING			
-cmd/protocol-api/bpfread.go	PENDING			
+cmd/protocol-api/bpfread.go	SWEPT	CLEAN		
 cmd/protocol-api/bpfread_test.go	PENDING			
-cmd/protocol-api/flow.go	PENDING			
+cmd/protocol-api/flow.go	SWEPT	TRIMMED	b89b6064	mended: a listed flow raced with the next inject; the flow table was unbounded
 cmd/protocol-api/grpc_recover_test.go	PENDING			
 cmd/protocol-api/handlers_extended_test.go	PENDING			
 cmd/protocol-api/integration_test.go	PENDING			
 cmd/protocol-api/l5_test.go	PENDING			
 cmd/protocol-api/logging_test.go	PENDING			
-cmd/protocol-api/main.go	PENDING			
-cmd/protocol-api/monad.go	PENDING			
+cmd/protocol-api/main.go	SWEPT	TRIMMED	2ab629fb	mended: a key that may only read could write over gRPC. Open: every REST route is a stub: parseJSON reads nothing and writeJSON writes no body, so a write answers 200 and does nothing
+cmd/protocol-api/monad.go	SWEPT	FLAGGED		only its test calls EncodeBytesWithIPv6, which answers nil with no error; Encode drops the bits of a sequence or dictionary id past 16
 cmd/protocol-api/monad_test.go	PENDING			
-cmd/protocol-api/sophia.go	PENDING			
-cmd/protocol-api/wotan.go	PENDING			
-cmd/routing-health/main.go	PENDING			
+cmd/protocol-api/sophia.go	SWEPT	TRIMMED	2ab629fb	mended: the mock cut its pages from a map in random order
+cmd/protocol-api/wotan.go	SWEPT	TRIMMED	b89b6064	mended: the slot table was unbounded
+cmd/routing-health/main.go	SWEPT	TRIMMED	4714a300	mended: both counts read the wrong FRR fields and were always 0; an unknown count has no series. Open: nothing deploys it, it listens on :8080 on all interfaces outside pkg/ports, and every unauthenticated scrape runs five commands
 cmd/routing-health/main_extended_test.go	PENDING			
 cmd/routing-health/main_test.go	PENDING			
 cmd/shield/listen_test.go	PENDING			
@@ -986,17 +986,17 @@ cmd/wiki-server/auth_e2e_test.go	PENDING
 cmd/wiki-server/csp_test.go	PENDING			
 cmd/wiki-server/links_gate_test.go	PENDING			
 cmd/wiki-server/login_test.go	PENDING			
-cmd/wiki-server/main.go	PENDING			
+cmd/wiki-server/main.go	SWEPT	TRIMMED	ebf288c5	mended: not ready without a page; log values with control characters are quoted
 cmd/wiki-server/main_extended_test.go	PENDING			
 cmd/wiki-server/main_test.go	PENDING			
-cmd/wiki-server/nav.go	PENDING			
+cmd/wiki-server/nav.go	SWEPT	CLEAN		
 cmd/wiki-server/nav_test.go	PENDING			
 cmd/wiki-server/pages_match_test.go	PENDING			
-cmd/wiki-server/repolinks.go	PENDING			
+cmd/wiki-server/repolinks.go	SWEPT	CLEAN		
 cmd/wiki-server/repolinks_test.go	PENDING			
-cmd/wiki-server/search.go	PENDING			
+cmd/wiki-server/search.go	SWEPT	CLEAN		low: when only the second, wiki-only search fails the page may say nothing matches; the sheet list holds its lock during the vor call
 cmd/wiki-server/search_test.go	PENDING			
-cmd/wiki-server/sheetlinks.go	PENDING			
+cmd/wiki-server/sheetlinks.go	SWEPT	CLEAN		
 cmd/wiki-server/sheetlinks_test.go	PENDING			
 cmd/wiki-server/xss_test.go	PENDING			
 cmd/wotan-ctl/boot.go	PENDING			
@@ -1265,14 +1265,14 @@ cmd/zhen-mcp/main_test.go	PENDING
 cmd/zhen-mcp/tools.go	PENDING			
 cmd/zhen-rag/main.go	PENDING			
 cmd/zhen-rag/main_test.go	PENDING			
-cmd/zhen-ui-front/login.go	PENDING			
+cmd/zhen-ui-front/login.go	SWEPT	CLEAN		
 cmd/zhen-ui-front/login_test.go	PENDING			
 cmd/zhen-ui-front/login_well_test.go	PENDING			
-cmd/zhen-ui-front/main.go	PENDING			
+cmd/zhen-ui-front/main.go	SWEPT	TRIMMED	00f58baf	mended: --max-conns below the number of listeners is refused
 cmd/zhen-ui-front/main_test.go	PENDING			
-cmd/zhen-ui-front/probes.go	PENDING			
+cmd/zhen-ui-front/probes.go	SWEPT	CLEAN		
 cmd/zhen-ui-front/probes_test.go	PENDING			
-cmd/zhen-ui-front/proof.go	PENDING			
+cmd/zhen-ui-front/proof.go	SWEPT	CLEAN		low: a whoami answer cut in its body reads as "not the person"; confirmed() holds its lock during the ask, up to 5 s
 cmd/zhen-ui-front/units_test.go	PENDING			
 config/clickhouse/dashboard-logs-user.sh	SWEPT	CLEAN		
 config/clickhouse/schema/001-logs.sql	PENDING			
@@ -2229,66 +2229,66 @@ pkg/compliance/controls/control.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, 
 pkg/compliance/controls/control_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/controls/evidence.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/controls/evidence_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
-pkg/compliance/crosswalk/catalog.go	PENDING			
+pkg/compliance/crosswalk/catalog.go	SWEPT	TRIMMED	2729796a	mended: a catalog with no control, or a second YAML document, loaded
 pkg/compliance/crosswalk/catalog_test.go	PENDING			
 pkg/compliance/crosswalk/claims_test.go	PENDING			
-pkg/compliance/crosswalk/collect/agent.go	PENDING			
+pkg/compliance/crosswalk/collect/agent.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/agent_test.go	PENDING			
-pkg/compliance/crosswalk/collect/baseline.go	PENDING			
+pkg/compliance/crosswalk/collect/baseline.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/baseline_test.go	PENDING			
-pkg/compliance/crosswalk/collect/cisprobes.go	PENDING			
-pkg/compliance/crosswalk/collect/collect.go	PENDING			
+pkg/compliance/crosswalk/collect/cisprobes.go	SWEPT	TRIMMED	2729796a	mended: sudo settings judged by the first line, four rsyslog network inputs not looked for, a banner passed with no OS name. Open: sudoers.d files sudo ignores are read as in force; the order of pwquality.conf and its .d files is not verified; no interactive user, or an empty /etc/shells, passes two probes
+pkg/compliance/crosswalk/collect/collect.go	SWEPT	TRIMMED	2729796a	mended: an attestation edited after its signed commit counted as signed
 pkg/compliance/crosswalk/collect/collect_test.go	PENDING			
-pkg/compliance/crosswalk/collect/cryptoprobes.go	PENDING			
+pkg/compliance/crosswalk/collect/cryptoprobes.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/cryptoprobes_test.go	PENDING			
 pkg/compliance/crosswalk/collect/expectations.go	PENDING			
 pkg/compliance/crosswalk/collect/expectations_test.go	PENDING			
-pkg/compliance/crosswalk/collect/journal.go	PENDING			
+pkg/compliance/crosswalk/collect/journal.go	SWEPT	TRIMMED	3f56a201	mended: a journal emptied or taken away was not compared with The Well
 pkg/compliance/crosswalk/collect/journal_test.go	PENDING			
 pkg/compliance/crosswalk/collect/plannedstop.go	PENDING			
 pkg/compliance/crosswalk/collect/plannedstop_test.go	PENDING			
-pkg/compliance/crosswalk/collect/procgroup_other.go	PENDING			
-pkg/compliance/crosswalk/collect/procgroup_unix.go	PENDING			
-pkg/compliance/crosswalk/collect/service.go	PENDING			
+pkg/compliance/crosswalk/collect/procgroup_other.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/collect/procgroup_unix.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/collect/service.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/service_test.go	PENDING			
-pkg/compliance/crosswalk/collect/slo.go	PENDING			
+pkg/compliance/crosswalk/collect/slo.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/slo_test.go	PENDING			
 pkg/compliance/crosswalk/edgetls_script_test.go	PENDING			
-pkg/compliance/crosswalk/evidence.go	PENDING			
+pkg/compliance/crosswalk/evidence.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/evidence_test.go	PENDING			
-pkg/compliance/crosswalk/findings.go	PENDING			
+pkg/compliance/crosswalk/findings.go	SWEPT	TRIMMED	2729796a	mended: a failing host-service source had no host, so enforce-ready left it out
 pkg/compliance/crosswalk/findings_test.go	PENDING			
 pkg/compliance/crosswalk/hipaa_test.go	PENDING			
-pkg/compliance/crosswalk/hostservice.go	PENDING			
+pkg/compliance/crosswalk/hostservice.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/hostservice_test.go	PENDING			
 pkg/compliance/crosswalk/register_text_test.go	PENDING			
 pkg/compliance/crosswalk/repo_catalog_test.go	PENDING			
 pkg/compliance/crosswalk/serviceauth_script_test.go	PENDING			
 pkg/compliance/crosswalk/sourcemaps_test.go	PENDING			
 pkg/compliance/crosswalk/sshd_idle_test.go	PENDING			
-pkg/compliance/crosswalk/status.go	PENDING			
+pkg/compliance/crosswalk/status.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/status_declared_order_test.go	PENDING			
 pkg/compliance/crosswalk/status_test.go	PENDING			
-pkg/compliance/crosswalk/varlog.go	PENDING			
+pkg/compliance/crosswalk/varlog.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/varlog_test.go	PENDING			
 pkg/compliance/engine.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/engine_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
-pkg/compliance/executor/check.go	PENDING			
-pkg/compliance/executor/executor.go	PENDING			
+pkg/compliance/executor/check.go	SWEPT	TRIMMED	df890df5	mended: diversions were not looked at, and aide-install could not be checked
+pkg/compliance/executor/executor.go	SWEPT	TRIMMED	df890df5	mended: undo removed a package and switched a unit that were there before; undo of a mode followed a link. Open: a setting whose key the file lacks is reported as set; two applies at once could fork the journal
 pkg/compliance/executor/executor_test.go	PENDING			
 pkg/compliance/executor/hardening_test.go	PENDING			
-pkg/compliance/executor/journal.go	PENDING			
+pkg/compliance/executor/journal.go	SWEPT	CLEAN		
 pkg/compliance/executor/journal_test.go	PENDING			
 pkg/compliance/remediation/aide_test.go	PENDING			
-pkg/compliance/remediation/journal.go	PENDING			
+pkg/compliance/remediation/journal.go	SWEPT	CLEAN		
 pkg/compliance/remediation/journal_test.go	PENDING			
-pkg/compliance/remediation/model.go	PENDING			
+pkg/compliance/remediation/model.go	SWEPT	TRIMMED	df890df5	mended: a second YAML document was dropped without a word
 pkg/compliance/remediation/model_test.go	PENDING			
-pkg/compliance/remediation/profiles.go	PENDING			
+pkg/compliance/remediation/profiles.go	SWEPT	CLEAN		
 pkg/compliance/report/export.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/report/report.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/report/report_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
-pkg/compliance/snapshot/snapshot.go	PENDING			
+pkg/compliance/snapshot/snapshot.go	SWEPT	CLEAN		
 pkg/compliance/snapshot/snapshot_test.go	PENDING			
 pkg/compliance/standards/gdpr.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/standards/gdpr_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
@@ -2306,11 +2306,11 @@ pkg/compliance/well/adopt.go	PENDING
 pkg/compliance/well/adopt_test.go	PENDING			
 pkg/compliance/well/expectations.go	PENDING			
 pkg/compliance/well/expectations_test.go	PENDING			
-pkg/compliance/well/export.go	PENDING			
+pkg/compliance/well/export.go	SWEPT	CLEAN		
 pkg/compliance/well/export_test.go	PENDING			
-pkg/compliance/well/lazy.go	PENDING			
-pkg/compliance/well/ops.go	PENDING			
-pkg/compliance/well/store.go	PENDING			
+pkg/compliance/well/lazy.go	SWEPT	CLEAN		low: the lock is held during a connect, and a caller who hung up leaves "context canceled" as the answer for one retry interval
+pkg/compliance/well/ops.go	SWEPT	TRIMMED	3f56a201	mended: an empty journal was not compared with what is held. Low: ResolveFinding of an unknown key says nothing
+pkg/compliance/well/store.go	SWEPT	CLEAN		
 pkg/compliance/well/store_test.go	PENDING			
 pkg/compliance/well/sync.go	PENDING			
 pkg/compliance/well/sync_test.go	PENDING			
@@ -2875,35 +2875,35 @@ pkg/mesh/routing/routing_test.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1
 pkg/mesh/routing/rules.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
 pkg/mesh/sidecar.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
 pkg/mesh/sidecar_test.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
-pkg/metrics/auto/auto.go	PENDING			
-pkg/metrics/baremetal.go	PENDING			
-pkg/metrics/baremetal_test.go	PENDING			
-pkg/metrics/collector.go	PENDING			
-pkg/metrics/collector_test.go	PENDING			
-pkg/metrics/docker.go	PENDING			
-pkg/metrics/docker_test.go	PENDING			
+pkg/metrics/auto/auto.go	SWEPT	CLEAN		
+pkg/metrics/baremetal.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/baremetal_test.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/collector.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/collector_test.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/docker.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/docker_test.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/example_test.go	PENDING			
 pkg/metrics/exposition_test.go	PENDING			
-pkg/metrics/funcmetric.go	PENDING			
+pkg/metrics/funcmetric.go	SWEPT	CLEAN		
 pkg/metrics/funcmetric_test.go	PENDING			
-pkg/metrics/gocollector.go	PENDING			
+pkg/metrics/gocollector.go	SWEPT	CLEAN		
 pkg/metrics/gocollector_test.go	PENDING			
-pkg/metrics/lxd.go	PENDING			
-pkg/metrics/lxd_test.go	PENDING			
-pkg/metrics/metrics.go	PENDING			
+pkg/metrics/lxd.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/lxd_test.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/metrics.go	SWEPT	TRIMMED	7c966856	mended: Handler answered half a page under 200 when a collector failed, and held the registry lock while writing to a slow scraper; types only tests reached are removed
 pkg/metrics/metrics_test.go	PENDING			
-pkg/metrics/metricstest/lint.go	PENDING			
+pkg/metrics/metricstest/lint.go	SWEPT	CLEAN		
 pkg/metrics/metricstest/lint_test.go	PENDING			
-pkg/metrics/nixos.go	PENDING			
-pkg/metrics/nixos_test.go	PENDING			
+pkg/metrics/nixos.go	SWEPT	DELETED	7c966856	only its tests reached it
+pkg/metrics/nixos_test.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/pqc_metrics.go	SWEPT	DELETED	91462794	removed outside the sweep
-pkg/metrics/processcollector.go	PENDING			
+pkg/metrics/processcollector.go	SWEPT	CLEAN		
 pkg/metrics/processcollector_linux.go	PENDING			
-pkg/metrics/processcollector_other.go	PENDING			
+pkg/metrics/processcollector_other.go	SWEPT	CLEAN		
 pkg/metrics/processcollector_test.go	PENDING			
 pkg/metrics/prom/buckets_test.go	PENDING			
 pkg/metrics/prom/parity_test.go	PENDING			
-pkg/metrics/prom/prom.go	PENDING			
+pkg/metrics/prom/prom.go	SWEPT	CLEAN		
 pkg/metrics/runtime_golden_test.go	PENDING			
 pkg/metrics/validation_test.go	PENDING			
 pkg/modules/bind.go	PENDING			
@@ -3224,22 +3224,22 @@ pkg/tracing/collector.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/tracing/tracing_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/transport/cascade.go	SWEPT	DELETED	231c69db	S-REAL-STEEL Phase 1, E1 G5
 pkg/transport/cascade_test.go	SWEPT	DELETED	231c69db	S-REAL-STEEL Phase 1, E1 G5
-pkg/transport/flags.go	PENDING			
+pkg/transport/flags.go	SWEPT	FLAGGED		only tests call RegisterFlags; TRANSPORT_TYPE, CONNECT_TIMEOUT and three fields are read by nobody while wiki/Transport-Cascade.md documents them
 pkg/transport/flags_test.go	PENDING			
 pkg/transport/grpc.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-pkg/transport/health.go	PENDING			
+pkg/transport/health.go	SWEPT	CLEAN		
 pkg/transport/health_test.go	PENDING			
-pkg/transport/http.go	PENDING			
-pkg/transport/mtls/init.go	PENDING			
-pkg/transport/mtls/integration.go	PENDING			
+pkg/transport/http.go	SWEPT	CLEAN		
+pkg/transport/mtls/init.go	SWEPT	FLAGGED		only tests call InitPKI
+pkg/transport/mtls/integration.go	SWEPT	TRIMMED	f9289852	ValidateCertificate removed: any file that was not empty was valid, and only its test called it. Open: SetupServiceTLS has test callers only
 pkg/transport/mtls/mtls.go	PENDING			
 pkg/transport/mtls/mtls_extended_test.go	PENDING			
 pkg/transport/mtls/mtls_test.go	PENDING			
 pkg/transport/mtls/pq_test.go	PENDING			
-pkg/transport/transport.go	PENDING			
+pkg/transport/transport.go	SWEPT	CLEAN		
 pkg/transport/transport_extended_test.go	PENDING			
 pkg/transport/transport_test.go	PENDING			
-pkg/transport/wotan.go	PENDING			
+pkg/transport/wotan.go	SWEPT	CLEAN		
 pkg/transport/wotan_test.go	PENDING			
 pkg/uids/compose_test.go	PENDING			
 pkg/uids/helm_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -3937,11 +3937,11 @@ scripts/zlora-to-gguf.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 services/anamnesis/anamnesis.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/anamnesis/anamnesis_extended_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/anamnesis/anamnesis_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
-services/anomaly/anomaly.go	PENDING			
+services/anomaly/anomaly.go	SWEPT	TRIMMED	9951e8e5	mended: unbounded flow table and baselines, a race, an alert counter that stood still at 10000. Open: a manual threshold is overwritten by the 5-minute update, no threshold is compared with anything, no alert is published, POST model changes metadata only
 services/anomaly/anomaly_test.go	PENDING			
 services/anomaly/late_wotan_test.go	PENDING			
 services/anomaly/listen_test.go	PENDING			
-services/anomaly/scores.go	PENDING			
+services/anomaly/scores.go	SWEPT	CLEAN		
 services/anomaly/scores_test.go	PENDING			
 services/architect/augment_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/architect/cmd/architect/main.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -3966,11 +3966,11 @@ services/captain/storage.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/captain/storage_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/cloak/cloak.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/cloak/cloak_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
-services/compliance/audit_record.go	PENDING			
+services/compliance/audit_record.go	SWEPT	CLEAN		
 services/compliance/audit_record_test.go	PENDING			
 services/compliance/package_comment_test.go	PENDING			
 services/compliance/policy_bounds_test.go	PENDING			
-services/compliance/wire_compliance.go	PENDING			
+services/compliance/wire_compliance.go	SWEPT	TRIMMED	17fb2706	mended: a negative or very large page bound panicked. Open: compliance_violations_total and compliance_audit_entries_total are typed counter and stand still at the store's limit; an audit query with an unreadable start or end answers with everything (a test pins it)
 services/compliance/wire_compliance_extended_test.go	PENDING			
 services/compliance/wire_compliance_test.go	PENDING			
 services/cuirass/cuirass.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
