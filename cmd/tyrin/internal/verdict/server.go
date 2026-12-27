@@ -83,12 +83,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/verdicts/{id}", s.postVerdict)
 }
 
-// Ready reports whether the store answers (for /ready).
-func (s *Server) Ready() bool {
-	_, _ = s.store.Snapshot()
-	return true
-}
-
 type stateResp struct {
 	Snapshot string            `json:"snapshot"`
 	Source   string            `json:"source"`
