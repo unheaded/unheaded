@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
@@ -79,11 +80,16 @@ func admitReason(p *fedProvider, who *oidcrp.Identity) string {
 	return ""
 }
 
+// clip is s in at most n bytes, never ending inside a character: the Well
+// refuses text that is not UTF-8.
 func clip(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // admit creates an account for a person the Well does not know, or says

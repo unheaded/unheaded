@@ -54,7 +54,8 @@ type federation struct {
 	starts *fedStarts
 	ttl    time.Duration
 	// scimLimits holds each provider's SCIM requests to 10 a second;
-	// bclLimits its back-channel logouts; logoutJTIs the jti seen.
+	// bclLimits its back-channel logouts, and each source's before the token
+	// is checked; logoutJTIs the jti seen.
 	scimLimits    *scimLimiter
 	scimStrangers *scimLimiter // per provider and source, before the token is known
 	bclLimits     *scimLimiter

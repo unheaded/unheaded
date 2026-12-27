@@ -211,7 +211,7 @@ When a person signs out at the provider (or an administrator ends their session 
 https://<issuer>/federation/<provider id>/backchannel-logout
 ```
 
-The issuer checks the `logout_token` as it checks an ID token (the provider's signature, `iss`, `aud`, an `iat` under two minutes old, the back-channel logout event, a `sub`, a `jti` it has not seen in ten minutes, and no `nonce`), then ends every browser session of that person and records a `logout` event. A token naming only a `sid` is refused: the Kingdom's sessions belong to the person, not to the provider's session. OAuth-only providers have none. `unheaded_auth_fed_backchannel_logouts_total{provider,result}`.
+The issuer checks the `logout_token` as it checks an ID token (the provider's signature, `iss`, `aud`, an `iat` under two minutes old, the back-channel logout event, a `sub`, a `jti` it has not seen in ten minutes, and no `nonce`), then ends every browser session of that person and records a `logout` event. A token naming only a `sid` is refused: the Kingdom's sessions belong to the person, not to the provider's session. If the sessions could not be ended (the Well does not answer) the answer is 400 and the same token may be sent again. OAuth-only providers have none. `unheaded_auth_fed_backchannel_logouts_total{provider,result}`.
 
 ## What the Kingdom keeps
 
