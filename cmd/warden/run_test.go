@@ -176,6 +176,8 @@ func TestReadyOnlyAfterAFullCycle(t *testing.T) {
 	}
 	want("at the start", "/ready", 503, "no cycle has ended yet")
 	want("at the start", "/health", 200, "ok")
+	now = now.Add(3*time.Minute + time.Second)
+	want("when no cycle ever begins", "/health", 503, "no cycle has begun")
 	h.begin()
 	want("while the first cycle runs", "/ready", 503, "no cycle has ended yet")
 	h.end(true)

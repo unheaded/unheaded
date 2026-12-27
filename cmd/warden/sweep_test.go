@@ -4,9 +4,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,5 +84,72 @@ func TestAHangingReceiptIsReadOnce(t *testing.T) {
 	}
 	if n := reads.Load(); n > 1 {
 		t.Errorf("%d reads hang", n)
+	}
+}
+
+// A finding closes after good looks in a row. One that could not be read
+// between two good ones is no good look.
+func TestAnUnreadableLookBreaksTheRowOfGoodOnes(t *testing.T) {
+	h := newHost(t)
+	h.start(unitRow("app", "enabled"))
+	h.want(h.cycle(), "west/unit/app", stateMissing)
+	h.units["app.service"] = running
+	h.want(h.cycle(), "west/unit/app", stateMissing, "good for 1 of 2")
+	h.slow = true
+	h.want(h.cycle(), "west/unit/app", stateMissing, "now cannot be read")
+	h.slow = false
+	h.want(h.cycle(), "west/unit/app", stateMissing, "good for 1 of 2")
+	h.want(h.cycle(), "west/unit/app", statePresent)
+}
+
+// A finding ends with its module's switch: on again, the row starts anew.
+func TestASwitchEndsAFinding(t *testing.T) {
+	h := newHost(t)
+	h.start(row("unit", "chat", "match: chat.service\nboot: enabled\nmodule: zhen"))
+	h.want(h.cycle(), "west/unit/chat", stateMissing)
+	h.write("textfile/module_zhen.prom", "unheaded_module_enabled{module=\"zhen\"} 0\n", 0)
+	if o := h.cycle()["west/unit/chat"]; o.State != stateOff || o.Since != 0 {
+		t.Errorf("switched off: %+v", o)
+	}
+	h.write("textfile/module_zhen.prom", "unheaded_module_enabled{module=\"zhen\"} 1\n", 0)
+	h.units["chat.service"] = running
+	h.want(h.cycle(), "west/unit/chat", statePresent)
+}
+
+// A clock that ran days ahead does not put off the time from which an
+// unreadable row is missing.
+func TestAClockSetBackHidesNoUnreadableRow(t *testing.T) {
+	h := newHost(t)
+	h.start(readyRow("svc", "http://127.0.0.1:1", "") + unitRow("app", "enabled"))
+	h.units["app.service"] = running
+	h.slow = true
+	h.tick(10 * 24 * time.Hour)
+	h.want(h.cycle(), "west/unit/app", stateUnknown)
+	h.tick(-10 * 24 * time.Hour)
+	h.want(h.cycle(), "west/unit/app", stateUnknown)
+	h.tick(24 * time.Hour)
+	h.want(h.cycle(), "west/unit/app", stateMissing, "could not be read for longer")
+}
+
+// One look by hand tells no mailer, and one that was stopped says so.
+func TestALookByHandBeatsToNobody(t *testing.T) {
+	h := newHost(t)
+	h.write("ca.pem", string(testCA(t).CertPEM()), 0)
+	h.start(unitRow("app", "enabled"))
+	for _, how := range []string{"--once", "--dry-run"} {
+		w, err := newWarden(h.config(how, "--beat-to", beatTo, "--ca", h.path("ca.pem")), h.w.log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w.beats != nil || w.beater != nil {
+			t.Errorf("run %s has a sender of beats", how)
+		}
+	}
+	h.w.cfg.dryRun = true
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var out strings.Builder
+	if code := h.w.run(ctx, &out); code != 1 || out.Len() != 0 {
+		t.Errorf("a --dry-run that was stopped: exit %d, printed %q", code, out.String())
 	}
 }
