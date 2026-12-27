@@ -6,10 +6,8 @@ package auth
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"path"
 	"strings"
-	"sync"
 )
 
 // Standard RBAC role constants.
@@ -54,8 +52,8 @@ type RBACConfig struct {
 func RBACMiddleware(cfg RBACConfig) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			required := findRequiredRoles(cfg, r)
-			if len(required) == 0 {
+			required, alsoRequired := findRequiredRoles(cfg, r)
+			if len(required) == 0 && len(alsoRequired) == 0 {
 				// No role requirement — allow through.
 				next.ServeHTTP(w, r)
 				return
@@ -78,7 +76,7 @@ func RBACMiddleware(cfg RBACConfig) func(http.Handler) http.Handler {
 				return
 			}
 
-			if !identityHasAnyRole(identity, required) {
+			if !satisfies(identity, required) || !satisfies(identity, alsoRequired) {
 				if cfg.AuditFunc != nil {
 					cfg.AuditFunc(AuditEvent{
 						EventType: AuditRBACDenied,
@@ -107,25 +105,6 @@ func RBACMiddleware(cfg RBACConfig) func(http.Handler) http.Handler {
 				})
 			}
 
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// RequireRole returns a middleware that requires the given role.
-// Simpler than full RBAC policy for single-endpoint protection.
-func RequireRole(roles ...string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			identity := IdentityFromContext(r.Context())
-			if identity == nil {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
-			if !identityHasAnyRole(identity, roles) {
-				http.Error(w, "Forbidden", http.StatusForbidden)
-				return
-			}
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -168,23 +147,37 @@ func policyMethod(method string) string {
 	return http.MethodPost
 }
 
-func findRequiredRoles(cfg RBACConfig, r *http.Request) []string {
-	method := policyMethod(r.Method)
-	for _, p := range cfg.Policies {
-		if !policyMatches(p, r.URL) {
+// findRequiredRoles returns the roles r's path needs, any one of them. A path
+// that is not canonical may be served as sent or as it cleans to: ServeMux
+// matches the escaped path, where "x%2F..%2F.." is one segment, and does not
+// clean at all for CONNECT. Such a request must satisfy both answers.
+func findRequiredRoles(cfg RBACConfig, r *http.Request) (cleaned, asSent []string) {
+	clean := path.Clean("/" + r.URL.Path)
+	if strings.HasSuffix(r.URL.Path, "/") && clean != "/" {
+		clean += "/"
+	}
+	if canonicalPath(r.URL) {
+		return rolesFor(cfg, r.Method, clean, true), nil
+	}
+	return rolesFor(cfg, r.Method, clean, false), rolesFor(cfg, r.Method, r.URL.Path, false)
+}
+
+// rolesFor is the roles of the first policy that covers method and p.
+func rolesFor(cfg RBACConfig, method, p string, canonical bool) []string {
+	method = policyMethod(method)
+	for _, policy := range cfg.Policies {
+		if !policyMatches(policy, p, canonical) {
 			continue
 		}
-		if len(p.Methods) > 0 && !containsMethod(p.Methods, method) {
+		if len(policy.Methods) > 0 && !containsMethod(policy.Methods, method) {
 			continue
 		}
-		return p.RequiredRoles
+		return policy.RequiredRoles
 	}
 	return cfg.DefaultPolicy
 }
 
-// policyMatches reports whether p's PathPrefix covers u. Policies match the
-// cleaned path, so "/api/v1/./admin" is judged as "/api/v1/admin", the
-// resource a cleaning router serves for it.
+// policyMatches reports whether policy's PathPrefix covers p.
 //
 // A policy that requires a role matches any path starting with its prefix:
 // "/api/v1/deploy" also covers "/api/v1/deployments", which only tightens.
@@ -193,22 +186,18 @@ func findRequiredRoles(cfg RBACConfig, r *http.Request) []string {
 // covers "/health" and "/health/db", but not "/healthz-admin", nor
 // "/api/v1/admin/../../../health", which a router that does not clean
 // (ServeMux for CONNECT) hands to the /api/v1/admin/ handler.
-func policyMatches(p EndpointPolicy, u *url.URL) bool {
-	clean := path.Clean("/" + u.Path)
-	if strings.HasSuffix(u.Path, "/") && clean != "/" {
-		clean += "/"
-	}
-	if !strings.HasPrefix(clean, p.PathPrefix) {
+func policyMatches(policy EndpointPolicy, p string, canonical bool) bool {
+	if !strings.HasPrefix(p, policy.PathPrefix) {
 		return false
 	}
-	if len(p.RequiredRoles) > 0 {
+	if len(policy.RequiredRoles) > 0 {
 		return true
 	}
-	if !canonicalPath(u) {
+	if !canonical {
 		return false
 	}
-	rest := clean[len(p.PathPrefix):]
-	return rest == "" || rest[0] == '/' || strings.HasSuffix(p.PathPrefix, "/")
+	rest := p[len(policy.PathPrefix):]
+	return rest == "" || rest[0] == '/' || strings.HasSuffix(policy.PathPrefix, "/")
 }
 
 func containsMethod(methods []string, method string) bool {
@@ -220,6 +209,11 @@ func containsMethod(methods []string, method string) bool {
 	return false
 }
 
+// satisfies reports whether id has one of roles; no roles asks for nothing.
+func satisfies(id *Identity, roles []string) bool {
+	return len(roles) == 0 || identityHasAnyRole(id, roles)
+}
+
 func identityHasAnyRole(id *Identity, roles []string) bool {
 	for _, required := range roles {
 		if id.HasRole(required) {
@@ -227,55 +221,6 @@ func identityHasAnyRole(id *Identity, roles []string) bool {
 		}
 	}
 	return false
-}
-
-// RoleRegistry maintains a mapping of known roles and their descriptions.
-type RoleRegistry struct {
-	mu    sync.RWMutex
-	roles map[string]RoleDefinition
-}
-
-// RoleDefinition describes a role.
-type RoleDefinition struct {
-	Name        string
-	Description string
-}
-
-// NewRoleRegistry returns a registry pre-populated with the standard roles.
-func NewRoleRegistry() *RoleRegistry {
-	r := &RoleRegistry{roles: make(map[string]RoleDefinition)}
-	r.Register(RoleDefinition{RoleAdmin, "Full access to all operations"})
-	r.Register(RoleDefinition{RoleOperator, "Deploy, scale, restart (no secrets)"})
-	r.Register(RoleDefinition{RoleObserver, "Read-only access (logs, metrics, state)"})
-	r.Register(RoleDefinition{RoleService, "Service-to-service operations"})
-	r.Register(RoleDefinition{RoleGuest, "Public endpoints only (health, status)"})
-	return r
-}
-
-// Register adds or updates a role definition.
-func (r *RoleRegistry) Register(def RoleDefinition) {
-	r.mu.Lock()
-	r.roles[def.Name] = def
-	r.mu.Unlock()
-}
-
-// Get returns a role definition by name.
-func (r *RoleRegistry) Get(name string) (RoleDefinition, bool) {
-	r.mu.RLock()
-	def, ok := r.roles[name]
-	r.mu.RUnlock()
-	return def, ok
-}
-
-// List returns all registered role definitions.
-func (r *RoleRegistry) List() []RoleDefinition {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	defs := make([]RoleDefinition, 0, len(r.roles))
-	for _, d := range r.roles {
-		defs = append(defs, d)
-	}
-	return defs
 }
 
 // ContextWithRole adds a role to the identity in context (for testing / internal use).
