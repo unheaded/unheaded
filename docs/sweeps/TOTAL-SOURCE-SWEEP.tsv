@@ -2336,7 +2336,7 @@ pkg/compliance/crosswalk/varlog_test.go	SWEPT	CLEAN
 pkg/compliance/engine.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/engine_test.go	SWEPT	DELETED	3d5c7977	S-REAL-STEEL Phase 1, E1 G10c
 pkg/compliance/executor/check.go	SWEPT	TRIMMED	4042cb453	mended: diversions were not looked at, and aide-install could not be checked; a fix that only runs commands could be recorded as in place
-pkg/compliance/executor/executor.go	SWEPT	TRIMMED	4042cb453	mended: undo removed a package and switched a unit that were there before; undo of a mode followed a link. Open: a setting whose key the file lacks is reported as set; two applies at once could fork the journal; the undo after a time limit failed at once, and dpkg worked on beside it
+pkg/compliance/executor/executor.go	SWEPT	TRIMMED	4042cb453	mended: undo removed a package and switched a unit that were there before; undo of a mode followed a link; the undo after a time limit failed at once, and dpkg worked on beside it. Open: a setting whose key the file lacks is reported as set; two applies at once could fork the journal
 pkg/compliance/executor/executor_test.go	SWEPT	CLEAN		
 pkg/compliance/executor/hardening_test.go	SWEPT	TRIMMED	4042cb453	added: a fix that cannot be checked, a changed mode, a halting auditd
 pkg/compliance/executor/journal.go	SWEPT	CLEAN		
@@ -4193,7 +4193,7 @@ services/timeguru/internal/parser/markdown_fuzz_test.go	SWEPT	TRIMMED	ca9c9ae98	
 services/timeguru/internal/parser/markdown_test.go	SWEPT	TRIMMED	ca9c9ae98	the date was not checked
 services/timeguru/internal/parser/refused_test.go	SWEPT	TRIMMED	ca9c9ae98	added: doubles, a heading with no name
 services/timeguru/internal/storage/empty_test.go	SWEPT	CLEAN		
-services/timeguru/internal/storage/storage.go	SWEPT	TRIMMED	2642b7a7	mended: an empty file deleted every milestone row. Open: a failed Well write at load is tried again only at the next change; of two equal IDs the last wins
+services/timeguru/internal/storage/storage.go	SWEPT	TRIMMED	2642b7a7	mended: an empty file deleted every milestone row. Open: a failed Well write at load is tried again only at the next change
 services/timeguru/internal/storage/storage_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/timeguru/internal/storage/wellstore_test.go	SWEPT	TRIMMED	ca9c9ae98	added: what the Well refuses is not served; a walk that could read nothing
 services/timeguru/internal/sync/replace_test.go	SWEPT	TRIMMED	ca9c9ae98	the message of a failure
