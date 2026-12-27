@@ -117,7 +117,6 @@ func waitForIngested(t *testing.T, ing *AnamnesisIngestor, n int64, timeout time
 	}
 }
 
-// waitForCompleted polls until the flow builder has completed at least n flows.
 // waitForBroadcasts polls until the collector has seen n WebSocket messages
 // or the timeout passes (the caller's assertion then reports the shortfall).
 // A flow counts as completed in the FlowBuilder before its broadcast lands,
@@ -148,6 +147,7 @@ func waitForFlowMessages(c *wsBroadcastCollector, n int, timeout time.Duration) 
 	}
 }
 
+// waitForCompleted polls until the flow builder has completed at least n flows.
 func waitForCompleted(t *testing.T, ing *AnamnesisIngestor, n int64, timeout time.Duration) {
 	t.Helper()
 	deadline := time.After(timeout)
@@ -190,7 +190,6 @@ func TestE2E_BPFDashboard_FullPipeline(t *testing.T) {
 	if err := ingestor.Start(ctx); err != nil {
 		t.Fatalf("ingestor.Start: %v", err)
 	}
-	time.Sleep(100 * time.Millisecond)
 
 	t.Logf("Publishing %d flows (%d events each)...", numFlows, 2+hopsPerFlow)
 
@@ -200,7 +199,7 @@ func TestE2E_BPFDashboard_FullPipeline(t *testing.T) {
 		baseTs := uint64(i) * 10000
 		wotan.send(AnamnesisTopicBirth, makeE2EEvent(pkgebpf.EventBirth, 0, fl, baseTs))
 	}
-	waitForIngested(t, ingestor, int64(numFlows), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows), 20*time.Second)
 
 	// Phase 2: Send all HOPs (2 per flow)
 	for hop := 1; hop <= hopsPerFlow; hop++ {
@@ -209,7 +208,7 @@ func TestE2E_BPFDashboard_FullPipeline(t *testing.T) {
 			baseTs := uint64(i)*10000 + uint64(hop)*1000
 			wotan.send(AnamnesisTopicHop, makeE2EEvent(pkgebpf.EventHop, uint8(hop), fl, baseTs))
 		}
-		waitForIngested(t, ingestor, int64(numFlows+numFlows*hop), 5*time.Second)
+		waitForIngested(t, ingestor, int64(numFlows+numFlows*hop), 20*time.Second)
 	}
 
 	// Phase 3: Send all DEATHs
@@ -220,8 +219,8 @@ func TestE2E_BPFDashboard_FullPipeline(t *testing.T) {
 	}
 
 	totalEvents := int64(numFlows * (2 + hopsPerFlow))
-	waitForIngested(t, ingestor, totalEvents, 5*time.Second)
-	waitForCompleted(t, ingestor, int64(numFlows), 5*time.Second)
+	waitForIngested(t, ingestor, totalEvents, 20*time.Second)
+	waitForCompleted(t, ingestor, int64(numFlows), 20*time.Second)
 
 	// ── Assertions ──────────────────────────────────────────────────────
 
@@ -247,7 +246,7 @@ func TestE2E_BPFDashboard_FullPipeline(t *testing.T) {
 
 	// WebSocket broadcasts: hopsPerFlow hop msgs + 1 flow msg per flow
 	expectedBroadcasts := numFlows * (hopsPerFlow + 1)
-	waitForBroadcasts(collector, expectedBroadcasts, 5*time.Second)
+	waitForBroadcasts(collector, expectedBroadcasts, 20*time.Second)
 	bcCount := collector.count()
 	t.Logf("WebSocket broadcasts: %d (expected %d)", bcCount, expectedBroadcasts)
 	if bcCount < expectedBroadcasts {
@@ -297,7 +296,6 @@ func TestE2E_BPFDashboard_FlowCorrelation(t *testing.T) {
 	if err := ingestor.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	time.Sleep(100 * time.Millisecond)
 
 	// Publish flows with varying hop counts (1-5)
 	type flowSpec struct {
@@ -318,7 +316,7 @@ func TestE2E_BPFDashboard_FlowCorrelation(t *testing.T) {
 		wotan.send(AnamnesisTopicBirth,
 			makeE2EEvent(pkgebpf.EventBirth, 0, spec.flowLabel, baseTs))
 	}
-	waitForIngested(t, ingestor, int64(numFlows), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows), 20*time.Second)
 
 	// Phase 2: Send HOPs in order (hop 1 for all, then hop 2 for those that need it, etc.)
 	maxHops := 5
@@ -333,7 +331,7 @@ func TestE2E_BPFDashboard_FlowCorrelation(t *testing.T) {
 				makeE2EEvent(pkgebpf.EventHop, uint8(hop), spec.flowLabel, baseTs))
 			ingested++
 		}
-		waitForIngested(t, ingestor, ingested, 5*time.Second)
+		waitForIngested(t, ingestor, ingested, 20*time.Second)
 	}
 
 	// Phase 3: Send all DEATHs
@@ -342,10 +340,10 @@ func TestE2E_BPFDashboard_FlowCorrelation(t *testing.T) {
 		wotan.send(AnamnesisTopicDeath,
 			makeE2EEvent(pkgebpf.EventDeath, uint8(spec.hopCount+1), spec.flowLabel, baseTs))
 	}
-	waitForCompleted(t, ingestor, int64(numFlows), 10*time.Second)
+	waitForCompleted(t, ingestor, int64(numFlows), 20*time.Second)
 	// Completed in the FlowBuilder is not yet broadcast: under load this
 	// read 43 of 50 (the whole suite, 2026-12-14).
-	waitForFlowMessages(collector, numFlows, 5*time.Second)
+	waitForFlowMessages(collector, numFlows, 20*time.Second)
 
 	// Parse flow messages from WS broadcasts
 	msgs := collector.getMessages()
@@ -442,7 +440,6 @@ func TestE2E_BPFDashboard_MonadCRC(t *testing.T) {
 	if err := ingestor.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	time.Sleep(100 * time.Millisecond)
 
 	// Publish flows with valid CRC (phased for ordering)
 	for i := 0; i < numFlows; i++ {
@@ -450,22 +447,21 @@ func TestE2E_BPFDashboard_MonadCRC(t *testing.T) {
 		base := uint64(i) * 100000
 		wotan.send(AnamnesisTopicBirth, makeE2EEvent(pkgebpf.EventBirth, 0, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows), 20*time.Second)
 
 	for i := 0; i < numFlows; i++ {
 		fl := uint16(0x3000 + i)
 		base := uint64(i)*100000 + 1000
 		wotan.send(AnamnesisTopicHop, makeE2EEvent(pkgebpf.EventHop, 1, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows*2), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows*2), 20*time.Second)
 
 	for i := 0; i < numFlows; i++ {
 		fl := uint16(0x3000 + i)
 		base := uint64(i)*100000 + 2000
 		wotan.send(AnamnesisTopicDeath, makeE2EEvent(pkgebpf.EventDeath, 2, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows*3), 5*time.Second)
-	time.Sleep(50 * time.Millisecond)
+	waitForIngested(t, ingestor, int64(numFlows*3), 20*time.Second)
 
 	eventMu.Lock()
 	events := make([]*pkgebpf.AnamnesisEvent, len(allEvents))
@@ -524,7 +520,6 @@ func TestE2E_BPFDashboard_TraceCorrelation(t *testing.T) {
 	if err := ingestor.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	time.Sleep(100 * time.Millisecond)
 
 	// Phased, interleaved delivery:
 	// Phase 1: all BIRTHs (interleaved across flows)
@@ -533,7 +528,7 @@ func TestE2E_BPFDashboard_TraceCorrelation(t *testing.T) {
 		base := uint64(i) * 100000
 		wotan.send(AnamnesisTopicBirth, makeE2EEvent(pkgebpf.EventBirth, 0, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows), 20*time.Second)
 
 	// Phase 2: all HOP1s
 	for i := 0; i < numFlows; i++ {
@@ -541,7 +536,7 @@ func TestE2E_BPFDashboard_TraceCorrelation(t *testing.T) {
 		base := uint64(i)*100000 + 500
 		wotan.send(AnamnesisTopicHop, makeE2EEvent(pkgebpf.EventHop, 1, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows*2), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows*2), 20*time.Second)
 
 	// Phase 3: all HOP2s
 	for i := 0; i < numFlows; i++ {
@@ -549,7 +544,7 @@ func TestE2E_BPFDashboard_TraceCorrelation(t *testing.T) {
 		base := uint64(i)*100000 + 1000
 		wotan.send(AnamnesisTopicHop, makeE2EEvent(pkgebpf.EventHop, 2, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows*3), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows*3), 20*time.Second)
 
 	// Phase 4: all DEATHs
 	for i := 0; i < numFlows; i++ {
@@ -557,8 +552,8 @@ func TestE2E_BPFDashboard_TraceCorrelation(t *testing.T) {
 		base := uint64(i)*100000 + 1500
 		wotan.send(AnamnesisTopicDeath, makeE2EEvent(pkgebpf.EventDeath, 3, fl, base))
 	}
-	waitForCompleted(t, ingestor, int64(numFlows), 10*time.Second)
-	time.Sleep(50 * time.Millisecond)
+	waitForCompleted(t, ingestor, int64(numFlows), 20*time.Second)
+	waitForFlowMessages(collector, numFlows, 20*time.Second)
 
 	eventMu.Lock()
 	evCopy := make([]*pkgebpf.AnamnesisEvent, len(allEvents))
@@ -638,7 +633,6 @@ func TestE2E_BPFDashboard_AnomalyAndChaos(t *testing.T) {
 	if err := ingestor.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	time.Sleep(100 * time.Millisecond)
 
 	// Phased: BIRTH → HOP → anomaly/chaos → DEATH
 	// Phase 1: BIRTHs
@@ -647,7 +641,7 @@ func TestE2E_BPFDashboard_AnomalyAndChaos(t *testing.T) {
 		base := uint64(i) * 100000
 		wotan.send(AnamnesisTopicBirth, makeE2EEvent(pkgebpf.EventBirth, 0, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows), 20*time.Second)
 
 	// Phase 2: HOPs
 	for i := 0; i < numFlows; i++ {
@@ -655,7 +649,7 @@ func TestE2E_BPFDashboard_AnomalyAndChaos(t *testing.T) {
 		base := uint64(i)*100000 + 500
 		wotan.send(AnamnesisTopicHop, makeE2EEvent(pkgebpf.EventHop, 1, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows*2), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows*2), 20*time.Second)
 
 	// Phase 3: Anomaly (even) or Chaos (odd)
 	for i := 0; i < numFlows; i++ {
@@ -667,7 +661,7 @@ func TestE2E_BPFDashboard_AnomalyAndChaos(t *testing.T) {
 			wotan.send(AnamnesisTopicChaos, makeE2EEvent(pkgebpf.EventChaos, 1, fl, base))
 		}
 	}
-	waitForIngested(t, ingestor, int64(numFlows*3), 5*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows*3), 20*time.Second)
 
 	// Phase 4: DEATHs
 	for i := 0; i < numFlows; i++ {
@@ -675,8 +669,8 @@ func TestE2E_BPFDashboard_AnomalyAndChaos(t *testing.T) {
 		base := uint64(i)*100000 + 1000
 		wotan.send(AnamnesisTopicDeath, makeE2EEvent(pkgebpf.EventDeath, 2, fl, base))
 	}
-	waitForCompleted(t, ingestor, int64(numFlows), 5*time.Second)
-	time.Sleep(100 * time.Millisecond)
+	waitForCompleted(t, ingestor, int64(numFlows), 20*time.Second)
+	waitForFlowMessages(collector, numFlows, 20*time.Second)
 
 	// Verify WS message types include anomaly and chaos
 	msgs := collector.getMessages()
@@ -810,7 +804,6 @@ func TestE2E_BPFDashboard_Throughput(t *testing.T) {
 	if err := ingestor.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	time.Sleep(100 * time.Millisecond)
 
 	start := time.Now()
 
@@ -820,7 +813,7 @@ func TestE2E_BPFDashboard_Throughput(t *testing.T) {
 		base := uint64(i) * 10000
 		wotan.send(AnamnesisTopicBirth, makeE2EEvent(pkgebpf.EventBirth, 0, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows), 10*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows), 20*time.Second)
 
 	// Phase 2: HOPs
 	for i := 0; i < numFlows; i++ {
@@ -828,7 +821,7 @@ func TestE2E_BPFDashboard_Throughput(t *testing.T) {
 		base := uint64(i)*10000 + 1000
 		wotan.send(AnamnesisTopicHop, makeE2EEvent(pkgebpf.EventHop, 1, fl, base))
 	}
-	waitForIngested(t, ingestor, int64(numFlows*2), 10*time.Second)
+	waitForIngested(t, ingestor, int64(numFlows*2), 20*time.Second)
 
 	// Phase 3: DEATHs
 	for i := 0; i < numFlows; i++ {
@@ -836,7 +829,7 @@ func TestE2E_BPFDashboard_Throughput(t *testing.T) {
 		base := uint64(i)*10000 + 2000
 		wotan.send(AnamnesisTopicDeath, makeE2EEvent(pkgebpf.EventDeath, 2, fl, base))
 	}
-	waitForCompleted(t, ingestor, int64(numFlows), 30*time.Second)
+	waitForCompleted(t, ingestor, int64(numFlows), 20*time.Second)
 
 	elapsed := time.Since(start)
 	eventsPerSec := float64(numFlows*3) / elapsed.Seconds()

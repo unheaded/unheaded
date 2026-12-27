@@ -79,12 +79,13 @@ func TestAStreamerWithoutAClientStillRetries(t *testing.T) {
 	if err := s.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(60 * time.Millisecond)
-	cancel()
+	defer cancel()
+	for deadline := time.Now().Add(20 * time.Second); strings.Count(out.String(), "failed to connect to wotan") < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no second try to connect:\n%s", out.String())
+		}
+	}
 	if err := s.Stop(); err != nil {
 		t.Fatal(err)
-	}
-	if n := strings.Count(out.String(), "failed to connect to wotan"); n < 2 {
-		t.Errorf("%d connection failures logged, want a retry", n)
 	}
 }

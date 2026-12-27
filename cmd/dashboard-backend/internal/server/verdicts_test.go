@@ -75,7 +75,7 @@ func TestNewServerReadsTyrinsAddress(t *testing.T) {
 	f := authtest.New(t, "dashboard-backend")
 	t.Setenv("AUTH_KEY_FILE", f.Config("dashboard-backend").KeyFile)
 	cfg := func() *Config {
-		c := DefaultConfig()
+		c := testConfig()
 		c.WotanAddr = "localhost:19999"
 		return c
 	}

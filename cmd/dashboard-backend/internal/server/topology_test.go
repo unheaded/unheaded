@@ -110,7 +110,7 @@ var topoSeen = time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC)
 
 func topologyServer(t *testing.T, mod func(*Config)) *Server {
 	t.Helper()
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.WotanAddr = "localhost:19999"
 	if mod != nil {
 		mod(cfg)
@@ -444,7 +444,7 @@ func TestTopologySettingsFromEnv(t *testing.T) {
 			if _, err := topologySettingsFromEnv(); err == nil || !strings.Contains(err.Error(), key) {
 				t.Errorf("%s=%q: %v, want a refusal naming the key", key, v, err)
 			}
-			cfg := DefaultConfig()
+			cfg := testConfig()
 			cfg.WotanAddr = "localhost:19999"
 			if _, err := NewServer(cfg, testLogger()); err == nil {
 				t.Errorf("%s=%q: the server started", key, v)

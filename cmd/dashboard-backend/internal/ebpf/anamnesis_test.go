@@ -17,6 +17,7 @@ import (
 // ── Mock Wotan subscriber ───────────────────────────────────────────────────
 
 type mockWotanSubscriber struct {
+	mu       sync.Mutex
 	channels map[string]chan *wotanClient.Message
 }
 
@@ -27,31 +28,26 @@ func newMockWotanSubscriber() *mockWotanSubscriber {
 }
 
 func (m *mockWotanSubscriber) Subscribe(_ context.Context, topic, _ string) (*wotanClient.Subscriber, error) {
-	m.channels[topic] = make(chan *wotanClient.Message, 100)
 	return &wotanClient.Subscriber{Topic: topic, Status: "approved"}, nil
 }
 
 func (m *mockWotanSubscriber) StreamMessages(_ context.Context, topic string) (<-chan *wotanClient.Message, error) {
-	ch, ok := m.channels[topic]
-	if !ok {
-		ch = make(chan *wotanClient.Message, 100)
-		m.channels[topic] = ch
-	}
-	return ch, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.channels[topic] = make(chan *wotanClient.Message)
+	return m.channels[topic], nil
 }
 
 func (m *mockWotanSubscriber) Close() error { return nil }
 
+// send returns once the reader of the topic is done with the event.
 func (m *mockWotanSubscriber) send(topic string, ev *pkgebpf.AnamnesisEvent) {
 	data, _ := json.Marshal(ev)
-	ch := m.channels[topic]
-	if ch == nil {
-		return
-	}
-	ch <- &wotanClient.Message{
-		Topic:   topic,
-		Payload: string(data),
-	}
+	deliver(func() chan *wotanClient.Message {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.channels[topic]
+	}, &wotanClient.Message{Topic: topic, Payload: string(data)})
 }
 
 // ── FlowBuilder tests ──────────────────────────────────────────────────────
@@ -327,15 +323,8 @@ func TestAnamnesisIngestor_EndToEnd(t *testing.T) {
 	mock := newMockWotanSubscriber()
 	fb := NewFlowBuilder(FlowBuilderConfig{})
 
-	var broadcasts [][]byte
-	var broadcastMu sync.Mutex
-	broadcaster := func(data []byte) {
-		broadcastMu.Lock()
-		broadcasts = append(broadcasts, data)
-		broadcastMu.Unlock()
-	}
-
-	ing := NewAnamnesisIngestor(mock, fb, broadcaster, nil)
+	collector := &wsBroadcastCollector{}
+	ing := NewAnamnesisIngestor(mock, fb, collector.broadcast, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -344,16 +333,10 @@ func TestAnamnesisIngestor_EndToEnd(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Give the goroutines time to start
-	time.Sleep(50 * time.Millisecond)
-
 	// Send a complete flow: BIRTH → HOP → DEATH
 	mock.send(AnamnesisTopicBirth, newTestEvent(pkgebpf.EventBirth, 0, 0x1234, 1000))
 	mock.send(AnamnesisTopicHop, newTestEvent(pkgebpf.EventHop, 1, 0x1234, 2000))
 	mock.send(AnamnesisTopicDeath, newTestEvent(pkgebpf.EventDeath, 2, 0x1234, 3000))
-
-	// Wait for processing
-	time.Sleep(200 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.EventsIngested != 3 {
@@ -363,11 +346,17 @@ func TestAnamnesisIngestor_EndToEnd(t *testing.T) {
 		t.Errorf("CompletedFlows = %d, want 1", stats.FlowBuilder.CompletedFlows)
 	}
 
-	// Should have received WebSocket broadcasts (hop + flow at minimum)
-	broadcastMu.Lock()
-	bc := len(broadcasts)
-	broadcastMu.Unlock()
-	if bc < 2 {
-		t.Errorf("broadcasts = %d, want ≥2 (hop + flow)", bc)
+	// The hop and the completed flow go out, the flow a moment later.
+	waitForFlowMessages(collector, 1, 20*time.Second)
+	kinds := map[string]int{}
+	for _, raw := range collector.getMessages() {
+		kind, _, err := parseWSMsg(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kinds[kind]++
+	}
+	if kinds["hop"] != 1 || kinds["flow"] != 1 {
+		t.Errorf("broadcasts = %v, want one hop and one flow", kinds)
 	}
 }

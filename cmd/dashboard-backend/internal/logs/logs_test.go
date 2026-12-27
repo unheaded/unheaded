@@ -151,9 +151,9 @@ func events(t *testing.T, c *http.Client, url string) (<-chan string, func()) {
 }
 
 // until returns the first block that holds want, and those before it.
-func until(t *testing.T, ch <-chan string, want string, within time.Duration) (before []string, got string) {
+func until(t *testing.T, ch <-chan string, want string) (before []string, got string) {
 	t.Helper()
-	end := time.After(within)
+	end := time.After(20 * time.Second) // as long as a slow machine may need
 	for {
 		select {
 		case b, ok := <-ch:
@@ -165,7 +165,7 @@ func until(t *testing.T, ch <-chan string, want string, within time.Duration) (b
 			}
 			before = append(before, b)
 		case <-end:
-			t.Fatalf("no %q in %s; had %q", want, within, before)
+			t.Fatalf("no %q came; had %q", want, before)
 		}
 	}
 }
@@ -176,19 +176,19 @@ func TestTheStreamOutlivesTheServersWriteTimeout(t *testing.T) {
 			s := &store{}
 			c, url := serve(t, New(s, quick()), h2)
 			ch, _ := events(t, c, url+"/ws/logs")
-			if _, got := until(t, ch, ": open", 2*time.Second); !strings.Contains(got, "retry: 5000") {
+			if _, got := until(t, ch, ": open"); !strings.Contains(got, "retry: 5000") {
 				t.Errorf("first block %q", got)
 			}
 			start, kept := time.Now(), 0
 			for time.Since(start) < 2500*time.Millisecond {
-				until(t, ch, ": keepalive", time.Second)
+				until(t, ch, ": keepalive")
 				kept++
 			}
 			if kept < 5 {
 				t.Errorf("%d keepalives in 2.5 s", kept)
 			}
 			s.add(line("late", 0))
-			until(t, ch, `"id":"late"`, time.Second)
+			until(t, ch, `"id":"late"`)
 			// Every other route keeps the limit.
 			if resp, err := c.Get(url + "/slow"); err == nil {
 				b, rerr := io.ReadAll(resp.Body)
@@ -206,21 +206,21 @@ func TestEachLineOnceAlsoWhenItComesLate(t *testing.T) {
 	s.add(line("old", 2*time.Minute), line("a", 40*time.Second))
 	c, url := serve(t, New(s, quick()), false)
 	ch, _ := events(t, c, url+"/ws/logs?service=wotan&level=info&search=line&from=2001-01-01T00:00:00Z")
-	if before, _ := until(t, ch, `"id":"a"`, 2*time.Second); strings.Contains(strings.Join(before, ""), "old") {
+	if before, _ := until(t, ch, `"id":"a"`); strings.Contains(strings.Join(before, ""), "old") {
 		t.Error("a line older than the overlap")
 	}
 	s.add(line("b", 0))
-	until(t, ch, `"id":"b"`, time.Second)
+	until(t, ch, `"id":"b"`)
 	// Older than what was sent already, readable only now: another host's batch.
 	s.add(line("from-east", 30*time.Second))
-	_, got := until(t, ch, `"id":"from-east"`, time.Second)
+	_, got := until(t, ch, `"id":"from-east"`)
 	var e logsource.Entry
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "data: ")), &e); err != nil || e.Message != "line from-east" || e.Host != "west" {
 		t.Errorf("%q: %+v %v", got, e, err)
 	}
 	time.Sleep(200 * time.Millisecond)
 	s.add(line("z", 0))
-	if before, _ := until(t, ch, `"id":"z"`, time.Second); strings.Contains(strings.Join(before, ""), "data:") {
+	if before, _ := until(t, ch, `"id":"z"`); strings.Contains(strings.Join(before, ""), "data:") {
 		t.Errorf("a line twice: %q", before)
 	}
 	s.mu.Lock()
@@ -235,13 +235,13 @@ func TestATroubledStoreIsSaidAndTheStreamGoesOn(t *testing.T) {
 	s.fail(fmt.Errorf("%w: status 500, code 241", logsource.ErrUnavailable))
 	c, url := serve(t, New(s, quick()), false)
 	ch, _ := events(t, c, url+"/ws/logs")
-	if _, got := until(t, ch, "event: trouble", time.Second); !strings.Contains(got, "does not answer") || strings.Contains(got, "241") {
+	if _, got := until(t, ch, "event: trouble"); !strings.Contains(got, "does not answer") || strings.Contains(got, "241") {
 		t.Errorf("%q", got)
 	}
 	s.add(line("after", 0))
 	s.fail(nil)
-	until(t, ch, "data: {}", time.Second)
-	until(t, ch, `"id":"after"`, time.Second)
+	until(t, ch, "data: {}")
+	until(t, ch, `"id":"after"`)
 }
 
 func TestMoreThanOneLookReadsIsSaid(t *testing.T) {
@@ -249,7 +249,7 @@ func TestMoreThanOneLookReadsIsSaid(t *testing.T) {
 	c, url := serve(t, New(s, quick()), false)
 	ch, _ := events(t, c, url+"/ws/logs")
 	s.add(line("first", 0))
-	until(t, ch, `"id":"first"`, time.Second)
+	until(t, ch, `"id":"first"`)
 	const all = maxPages * logsource.MaxLimit
 	flood := make([]logsource.Entry, all+50)
 	for i := range flood {
@@ -257,14 +257,14 @@ func TestMoreThanOneLookReadsIsSaid(t *testing.T) {
 		flood[i].Timestamp = flood[0].Timestamp.Add(time.Duration(i/100) * time.Millisecond)
 	}
 	s.add(flood...)
-	until(t, ch, "event: skipped", 5*time.Second)
-	before, _ := until(t, ch, `"id":"f5049"`, 5*time.Second)
+	until(t, ch, "event: skipped")
+	before, _ := until(t, ch, `"id":"f5049"`)
 	if len(before) != all-1 {
 		t.Errorf("%d lines before the last, want %d", len(before), all-1)
 	}
 	// Said once, not at every look.
 	s.add(line("z", 0))
-	if before, _ := until(t, ch, `"id":"z"`, 5*time.Second); strings.Contains(strings.Join(before, ""), "skipped") {
+	if before, _ := until(t, ch, `"id":"z"`); strings.Contains(strings.Join(before, ""), "skipped") {
 		t.Errorf("said again: %q", before)
 	}
 }
@@ -454,7 +454,7 @@ func TestTheStreamsEnd(t *testing.T) {
 	v := New(s, set)
 	c, url := serve(t, v, false)
 	ch, _ := events(t, c, url+"/ws/logs")
-	until(t, ch, "event: renew", 2*time.Second)
+	until(t, ch, "event: renew")
 	if _, ok := <-ch; ok {
 		t.Error("the stream went on after renew")
 	}
@@ -464,16 +464,16 @@ func TestTheStreamsEnd(t *testing.T) {
 	s.hold = make(chan struct{})
 	s.mu.Unlock()
 	ch, _ = events(t, c, url+"/ws/logs")
-	until(t, ch, ": keepalive", 2*time.Second)
-	until(t, ch, "event: renew", 2*time.Second)
+	until(t, ch, ": keepalive")
+	until(t, ch, "event: renew")
 
 	// A client that left is let go, and so is the store.
 	for range 3 * set.MaxStreams {
 		ch, leave := events(t, c, url+"/ws/logs")
-		until(t, ch, ": open", 2*time.Second)
+		until(t, ch, ": open")
 		leave()
 	}
-	for deadline := time.Now().Add(3 * time.Second); open(v) > 0; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); open(v) > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%d streams left", open(v))
 		}
@@ -483,7 +483,7 @@ func TestTheStreamsEnd(t *testing.T) {
 	v = New(&store{}, quick())
 	c, url = serve(t, v, false)
 	ch, _ = events(t, c, url+"/ws/logs")
-	until(t, ch, ": open", 2*time.Second)
+	until(t, ch, ": open")
 	v.Close()
 	v.Close()
 	select {
@@ -513,13 +513,13 @@ func TestAClientThatStopsReadingIsLetGo(t *testing.T) {
 		flood[i] = line(fmt.Sprint(i), 0)
 		flood[i].Message = big
 	}
-	for deadline := time.Now().Add(3 * time.Second); open(v) == 0; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); open(v) == 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the stream never began")
 		}
 	}
 	s.add(flood...)
-	for deadline := time.Now().Add(5 * time.Second); open(v) > 0; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); open(v) > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("a client that reads nothing still holds its stream")
 		}
@@ -561,7 +561,7 @@ func TestAtMostSoManyStreams(t *testing.T) {
 	busy := func(who string) {
 		t.Helper()
 		ch, _ := stream(who)
-		if _, got := until(t, ch, "event: busy", time.Second); !strings.Contains(got, "too many") {
+		if _, got := until(t, ch, "event: busy"); !strings.Contains(got, "too many") {
 			t.Errorf("%q", got)
 		}
 		if _, ok := <-ch; ok {
@@ -571,7 +571,7 @@ func TestAtMostSoManyStreams(t *testing.T) {
 	ok := func(who string) func() {
 		t.Helper()
 		ch, leave := stream(who)
-		until(t, ch, ": keepalive", time.Second)
+		until(t, ch, ": keepalive")
 		return leave
 	}
 	leave := ok("ann")
@@ -581,7 +581,7 @@ func TestAtMostSoManyStreams(t *testing.T) {
 	busy("cat") // a fourth of all
 	busy("")
 	leave()
-	for deadline := time.Now().Add(2 * time.Second); open(v) > 2; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); open(v) > 2; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("a place is not given back")
 		}

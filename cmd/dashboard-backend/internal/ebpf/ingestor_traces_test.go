@@ -46,7 +46,6 @@ func TestIngestorReadsTraces(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	fe := FlowEvent{
 		TimestampNs: 1,
@@ -56,11 +55,6 @@ func TestIngestorReadsTraces(t *testing.T) {
 	}
 	data, _ := json.Marshal([]FlowEvent{fe})
 	mock.send("traces.flow", string(data))
-	deadline := time.Now().Add(2 * time.Second)
-	for ing.Stats().FlowsIngested == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
 	if n := ing.Stats().FlowsIngested; n != 1 {
 		t.Errorf("flows_ingested = %d, want 1", n)
 	}

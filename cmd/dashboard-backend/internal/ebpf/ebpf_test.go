@@ -515,21 +515,39 @@ func (m *mockWotanClient) Subscribe(_ context.Context, topic, _ string) (*wotanC
 func (m *mockWotanClient) StreamMessages(_ context.Context, topic string) (<-chan *wotanClient.Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ch := make(chan *wotanClient.Message, 100)
+	ch := make(chan *wotanClient.Message)
 	m.channels[topic] = ch
 	return ch, nil
 }
 
 func (m *mockWotanClient) Close() error { return nil }
 
+// send returns once the reader of the topic is done with the message.
 func (m *mockWotanClient) send(topic string, payload string) {
-	m.mu.Lock()
-	ch, ok := m.channels[topic]
-	m.mu.Unlock()
-	if ok {
-		ch <- &wotanClient.Message{
-			Topic:   topic,
-			Payload: payload,
+	deliver(func() chan *wotanClient.Message {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.channels[topic]
+	}, &wotanClient.Message{Topic: topic, Payload: payload})
+}
+
+// deliver waits for the topic's stream, hands the message over, then a nil,
+// which a reader skips: the channel has no buffer, so once that is taken the
+// message has been dealt with.
+func deliver(stream func() chan *wotanClient.Message, msg *wotanClient.Message) {
+	deadline := time.After(20 * time.Second)
+	for stream() == nil {
+		select {
+		case <-deadline:
+			panic("no reader ever opened " + msg.Topic)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	for _, m := range []*wotanClient.Message{msg, nil} {
+		select {
+		case stream() <- m:
+		case <-deadline:
+			panic("the reader of " + msg.Topic + " takes nothing")
 		}
 	}
 }
@@ -555,9 +573,6 @@ func TestIngestor_PacketIngestion(t *testing.T) {
 		t.Fatalf("start error: %v", err)
 	}
 
-	// Give goroutines time to start streaming
-	time.Sleep(50 * time.Millisecond)
-
 	pkt := PacketEvent{
 		TimestampNs: uint64(time.Now().UnixNano()),
 		TraceID:     TraceID{High: 1, Low: 2},
@@ -568,9 +583,6 @@ func TestIngestor_PacketIngestion(t *testing.T) {
 	}
 	data, _ := json.Marshal(pkt)
 	mock.send("traces.packet", string(data))
-
-	// Wait for processing
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.PacketsIngested != 1 {
@@ -601,7 +613,6 @@ func TestIngestor_LatencyIngestion(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	lat := LatencyEvent{
 		TimestampNs: uint64(time.Now().UnixNano()),
@@ -611,7 +622,6 @@ func TestIngestor_LatencyIngestion(t *testing.T) {
 	}
 	data, _ := json.Marshal(lat)
 	mock.send("traces.latency", string(data))
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.LatencyIngested != 1 {
@@ -639,7 +649,6 @@ func TestIngestor_FlowIngestion(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	fe := FlowEvent{
 		TimestampNs: uint64(time.Now().UnixNano()),
@@ -649,7 +658,6 @@ func TestIngestor_FlowIngestion(t *testing.T) {
 	}
 	data, _ := json.Marshal(fe)
 	mock.send("traces.flow", string(data))
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.FlowsIngested != 1 {
@@ -672,10 +680,8 @@ func TestIngestor_ParseErrors(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	mock.send("traces.packet", "not valid json")
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.ParseErrors != 1 {
@@ -696,7 +702,6 @@ func TestIngestor_RecentEvents(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	// Send 3 packets
 	for i := 0; i < 3; i++ {
@@ -709,7 +714,6 @@ func TestIngestor_RecentEvents(t *testing.T) {
 		data, _ := json.Marshal(pkt)
 		mock.send("traces.packet", string(data))
 	}
-	time.Sleep(100 * time.Millisecond)
 
 	recent := ing.RecentEvents(10)
 	if len(recent) != 3 {
@@ -729,7 +733,6 @@ func TestIngestor_BatchedFlowArray(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	// Simulate trace-collector batch: JSON array of flow events
 	flows := []FlowEvent{
@@ -754,7 +757,6 @@ func TestIngestor_BatchedFlowArray(t *testing.T) {
 	}
 	data, _ := json.Marshal(flows)
 	mock.send("traces.flow", string(data))
-	time.Sleep(100 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.FlowsIngested != 3 {
@@ -777,7 +779,6 @@ func TestIngestor_BatchedPacketArray(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	// JSON array of packet events (as trace-collector sends them)
 	packets := []PacketEvent{
@@ -786,7 +787,6 @@ func TestIngestor_BatchedPacketArray(t *testing.T) {
 	}
 	data, _ := json.Marshal(packets)
 	mock.send("traces.packet", string(data))
-	time.Sleep(100 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.PacketsIngested != 2 {
@@ -806,7 +806,6 @@ func TestIngestor_BatchedLatencyArray(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	latencies := []LatencyEvent{
 		{TimestampNs: uint64(time.Now().UnixNano()), LatencyNs: 1500000, Operation: OpTcpSend},
@@ -814,7 +813,6 @@ func TestIngestor_BatchedLatencyArray(t *testing.T) {
 	}
 	data, _ := json.Marshal(latencies)
 	mock.send("traces.latency", string(data))
-	time.Sleep(100 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.LatencyIngested != 2 {
@@ -857,6 +855,9 @@ func TestFlowGraph_Concurrent(t *testing.T) {
 	}
 
 	wg.Wait()
+	if n := fg.ActiveFlowCount(); n != 100 {
+		t.Errorf("%d flows of 1000 kept, want the 100 of MaxFlows", n)
+	}
 }
 
 func TestLatencyHistogram_Concurrent(t *testing.T) {
@@ -890,6 +891,41 @@ func TestLatencyHistogram_Concurrent(t *testing.T) {
 	}
 
 	wg.Wait()
+	if n := lh.Stats().TotalSamples["tcp_send"]; n != 1000 {
+		t.Errorf("%d samples counted, want 1000", n)
+	}
+}
+
+// Flows and samples past their time leave by themselves.
+func TestIngestor_ExpiresOnItsOwn(t *testing.T) {
+	cfg := DefaultIngestorConfig()
+	cfg.FlowTTL, cfg.LatencyWindows, cfg.ExpireInterval = 20*time.Millisecond, []time.Duration{20 * time.Millisecond}, 5*time.Millisecond
+	ing := NewIngestor(cfg, newMockWotanClient(), nil)
+	ing.dispatch("traces.packet", `{"flow_key":{"src_addr":"10.0.0.1","dst_addr":"10.0.0.2","src_port":1,"dst_port":2,"protocol":6},"packet_len":64}`)
+	ing.dispatch("traces.latency", `{"latency_ns":5,"operation":"tcp_send"}`)
+	held := func() (int, int) {
+		lh := ing.latency
+		lh.mu.Lock()
+		defer lh.mu.Unlock()
+		ing.flows.mu.Lock()
+		defer ing.flows.mu.Unlock()
+		return len(ing.flows.flows), len(lh.windows[OpTcpSend][20*time.Millisecond].samples)
+	}
+	if f, l := held(); f != 1 || l != 1 {
+		t.Fatalf("holds %d flows and %d samples, want one of each", f, l)
+	}
+	if err := ing.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		f, l := held()
+		if f == 0 && l == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still holds %d flows and %d samples; both live 20 ms", f, l)
+		}
+	}
 }
 
 // === New Topic Routing Tests (S41) ===
@@ -914,10 +950,8 @@ func TestIngestor_ComputeHopDispatch(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	mock.send("compute.hop", `{"hop_id":3,"insn_count":1024,"timestamp_ns":1234567890}`)
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.ComputeIngested != 1 {
@@ -945,10 +979,8 @@ func TestIngestor_ComputeMissDispatch(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	mock.send("compute.miss", `{"address":65536,"type":"rom"}`)
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.ComputeIngested != 1 {
@@ -968,10 +1000,8 @@ func TestIngestor_ComputeHaltDispatch(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	mock.send("compute.halt", `{"reason":"ebreak","insn_count":59800000}`)
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.ComputeIngested != 1 {
@@ -991,12 +1021,10 @@ func TestIngestor_AnamnesisFlowDispatch(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	// Anamnesis birth event in FlowEvent-compatible format
 	flow := `{"timestamp_ns":1234567890,"flow_key":{"src_addr":"10.0.1.0","dst_addr":"10.0.1.1","src_port":1024,"dst_port":443,"protocol":6},"flow_state":{"state":"new","packets_in":1,"bytes_in":1500},"event_type":"new"}`
 	mock.send("anamnesis.birth", flow)
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.AnamnesisIngested != 1 {
@@ -1016,11 +1044,9 @@ func TestIngestor_AnamnesisRawDispatch(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	// Anamnesis anomaly event in raw format
 	mock.send("anamnesis.anomaly", `{"event_type":"anomaly","hop_id":5,"severity":"warning"}`)
-	time.Sleep(50 * time.Millisecond)
 
 	stats := ing.Stats()
 	if stats.AnamnesisIngested != 1 {
@@ -1048,7 +1074,6 @@ func TestIngestor_UnknownTopicDispatch(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	// Dispatch directly since Start() won't subscribe to unknown topics
 	ing.dispatch("custom.unknown.topic", `{"key":"value"}`)
@@ -1082,7 +1107,6 @@ func TestIngestor_UnknownTopicBadJSON(t *testing.T) {
 	if err := ing.Start(ctx); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
 
 	// Bad JSON on unknown topic — should increment parse errors, not crash
 	ing.dispatch("custom.bad", "not json at all")

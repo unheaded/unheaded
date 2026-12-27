@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -116,17 +117,8 @@ func TestServer_HandleConnection(t *testing.T) {
 	}
 	defer conn.Close()
 
-	// Verify connection count (allow time for async upgrade)
-	var count int
-	for range 50 {
-		count = srv.ConnectionCount()
-		if count == 1 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if count != 1 {
-		t.Errorf("ConnectionCount() = %d, want 1", count)
+	if !waitForCount(srv, 1) {
+		t.Errorf("ConnectionCount() = %d, want 1", srv.ConnectionCount())
 	}
 }
 
@@ -172,8 +164,9 @@ func TestServer_Broadcast(t *testing.T) {
 		clients[i] = conn
 	}
 
-	// Give connections time to register
-	time.Sleep(100 * time.Millisecond)
+	if !waitForCount(srv, 3) {
+		t.Fatal("the clients did not register")
+	}
 
 	// Broadcast message
 	testMsg := []byte(`{"type":"test","data":"hello"}`)
@@ -181,7 +174,7 @@ func TestServer_Broadcast(t *testing.T) {
 
 	// Verify all clients receive message
 	for i, client := range clients {
-		client.SetReadDeadline(time.Now().Add(2 * time.Second))
+		client.SetReadDeadline(time.Now().Add(20 * time.Second))
 		_, msg, err := client.ReadMessage()
 		if err != nil {
 			t.Errorf("client %d: ReadMessage() failed: %v", i, err)
@@ -234,7 +227,9 @@ func TestServer_MaxConnections(t *testing.T) {
 		clients[i] = conn
 	}
 
-	time.Sleep(100 * time.Millisecond)
+	if !waitForCount(srv, 2) {
+		t.Fatal("the clients did not register")
+	}
 
 	// Try to exceed limit
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, testOriginHeader(wsURL))
@@ -286,10 +281,12 @@ func TestServer_Shutdown(t *testing.T) {
 	}
 	defer conn.Close()
 
-	time.Sleep(100 * time.Millisecond)
+	if !waitForCount(srv, 1) {
+		t.Fatal("the client did not register")
+	}
 
 	// Shutdown server
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer shutdownCancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -339,7 +336,9 @@ func TestServer_ConcurrentBroadcast(t *testing.T) {
 	}
 	defer conn.Close()
 
-	time.Sleep(100 * time.Millisecond)
+	if !waitForCount(srv, 1) {
+		t.Fatal("the client did not register")
+	}
 
 	// Concurrent broadcasts
 	var wg sync.WaitGroup
@@ -349,12 +348,23 @@ func TestServer_ConcurrentBroadcast(t *testing.T) {
 	for i := 0; i < broadcasts; i++ {
 		go func(n int) {
 			defer wg.Done()
-			msg := []byte(`{"seq":` + string(rune(n)) + `}`)
-			srv.Broadcast(msg)
+			srv.Broadcast([]byte(strconv.Itoa(n)))
 		}(i)
 	}
 
 	wg.Wait()
 
-	// No race conditions should occur (test with -race flag)
+	// Each arrives, once.
+	seen := map[string]bool{}
+	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	for range broadcasts {
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("after %d messages: %v", len(seen), err)
+		}
+		if seen[string(msg)] {
+			t.Errorf("message %s came twice", msg)
+		}
+		seen[string(msg)] = true
+	}
 }

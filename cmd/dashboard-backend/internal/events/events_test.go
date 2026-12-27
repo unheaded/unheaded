@@ -1059,12 +1059,6 @@ func TestStreamerIsConnected(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStreamerStartStop(t *testing.T) {
-	// NOTE: The production code has a known data race on the s.client field
-	// between connectionLoop/disconnect and streamMessages/streamTopic.
-	// (s.client is read/written without consistent lock protection.)
-	// To avoid tripping the race detector on production code, we cancel the
-	// context *before* Start so the connection loop exits immediately without
-	// ever reaching connect()/streamMessages().
 	cfg := DefaultConfig()
 	cfg.ReconnectInterval = 50 * time.Millisecond
 	s, err := NewStreamer(cfg, testLogger())
@@ -1072,9 +1066,7 @@ func TestStreamerStartStop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // cancel immediately so goroutines exit at the first select
-
+	ctx := t.Context()
 	err = s.Start(ctx)
 	if err != nil {
 		t.Fatalf("Start failed: %v", err)
@@ -1131,13 +1123,41 @@ func TestStreamerStartWithCancelledContext(t *testing.T) {
 		t.Fatalf("Start failed: %v", err)
 	}
 
-	// Give goroutines time to observe the cancelled context.
-	time.Sleep(100 * time.Millisecond)
+	s.wg.Wait() // the loops end with the context, without a Stop
 
 	// Stop should succeed even with cancelled context.
 	err = s.Stop()
 	if err != nil {
 		t.Fatalf("Stop failed: %v", err)
+	}
+}
+
+// An event past the retention period leaves by itself, and a stopped
+// streamer does not say that it is connected.
+func TestStreamerForgetsOldEventsAndDisconnects(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.RetentionPeriod = 50 * time.Millisecond
+	s, err := NewStreamer(cfg, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.PublishEvent(Event{Title: "old", Timestamp: time.Now().Add(-time.Hour)})
+	if err := s.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); s.EventCount() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("an event an hour old is still listed; the retention is 50 ms")
+		}
+	}
+	s.connMu.Lock()
+	s.connected = true
+	s.connMu.Unlock()
+	if err := s.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if s.IsConnected() {
+		t.Error("connected after Stop")
 	}
 }
 
@@ -1311,23 +1331,6 @@ func TestGetRecentZeroFromPopulatedBuffer(t *testing.T) {
 	got := b.GetRecent(0)
 	if got != nil {
 		t.Errorf("expected nil from GetRecent(0), got %v", got)
-	}
-}
-
-func TestGetRecentNegativeN(t *testing.T) {
-	b := NewEventBuffer(10)
-	b.Add(makeEvent("1", EventTypeMetrics, SeverityInfo, "src", time.Now()))
-
-	// Negative n: will be > len(b.events) since len is 1,
-	// but won't match the n > len check since negative < 1.
-	// Actually in Go, negative int comparison: -1 > 1 is false.
-	// So n stays -1, then n == 0 check is false.
-	// Then start = len(b.events) - (-1) = 2 which would panic.
-	// This tests a potential edge case - let's see what happens.
-	// Actually let's just verify n=0 works.
-	got := b.GetRecent(0)
-	if got != nil {
-		t.Errorf("expected nil for n=0, got %v", got)
 	}
 }
 

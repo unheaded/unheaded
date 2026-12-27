@@ -667,14 +667,15 @@ func (m *Monitor) processResult(target *ServiceTarget, result CheckResult) {
 		health.Uptime = time.Since(health.firstCheck)
 	}
 
+	newStatus := health.Status // read under the lock
 	m.healthMu.Unlock()
 
 	// Emit status change event
-	if oldStatus != health.Status && oldStatus != StatusUnknown {
+	if oldStatus != newStatus && oldStatus != StatusUnknown {
 		event := HealthEvent{
 			Service:   target.Name,
 			OldStatus: oldStatus,
-			NewStatus: health.Status,
+			NewStatus: newStatus,
 			Timestamp: result.Timestamp,
 			Message:   result.Message,
 		}
@@ -682,7 +683,7 @@ func (m *Monitor) processResult(target *ServiceTarget, result CheckResult) {
 		m.log.Info().
 			Str("service", target.Name).
 			Str("old_status", string(oldStatus)).
-			Str("new_status", string(health.Status)).
+			Str("new_status", string(newStatus)).
 			Msg("health status changed")
 
 		if m.onStatusChange != nil {

@@ -118,7 +118,7 @@ func TestProfileSwitch_Errors(t *testing.T) {
 
 func TestProfileSwitch_AuthOffRefuses(t *testing.T) {
 	t.Setenv("AUTH_ENABLED", "")
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 	config.ComplianceRoot = t.TempDir()
 	srv, err := NewServer(config, testLogger())

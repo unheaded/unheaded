@@ -210,7 +210,7 @@ func TestCryptoSummaryWhenVictoriaMetricsIsUnreachable(t *testing.T) {
 		}(),
 		"gone": func() *Server {
 			hs := httptest.NewServer(cryptoVM())
-			cfg := DefaultConfig()
+			cfg := testConfig()
 			cfg.WotanAddr, cfg.VMUrl = "localhost:19999", hs.URL
 			srv, err := NewServer(cfg, testLogger())
 			if err != nil {

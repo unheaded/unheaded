@@ -50,7 +50,7 @@ func newVMServer(t *testing.T, vm *fakeVM) *Server {
 	t.Helper()
 	hs := httptest.NewServer(vm)
 	t.Cleanup(hs.Close)
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.WotanAddr = "localhost:19999"
 	cfg.VMUrl = hs.URL
 	srv, err := NewServer(cfg, testLogger())
@@ -163,7 +163,7 @@ func TestVictoriaDownIsVisible(t *testing.T) {
 		}
 	}
 	// No URL configured is the same answer.
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.WotanAddr = "localhost:19999"
 	bare, err := NewServer(cfg, testLogger())
 	if err != nil {
@@ -191,7 +191,7 @@ func TestNoTargetScrapes(t *testing.T) {
 	defer target.Close()
 	addr := strings.TrimPrefix(target.URL, "http://")
 
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.WotanAddr = "localhost:19999"
 	cfg.ServiceEndpoints = map[string]string{"wotan": addr, "timeguru": addr}
 	srv, err := NewServer(cfg, testLogger())
