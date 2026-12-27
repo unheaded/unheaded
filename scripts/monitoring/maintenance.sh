@@ -77,9 +77,9 @@ for s in json.load(sys.stdin):
 	esac
 	duration="${1:-}"
 	reason="${2:-}"
-	[[ "$duration" =~ ^[0-9]+[mh]$ ]] || die "duration like 30m or 2h, got '$duration'"
+	[[ "$duration" =~ ^[0-9]{1,6}[mh]$ ]] || die "duration like 30m or 2h, got '$duration'"
 	[[ -n "$reason" ]] || die "say why: maintenance.sh $duration \"reason\""
-	n="${duration%[mh]}"
+	n=$((10#${duration%[mh]}))
 	[[ "$duration" == *h ]] && secs=$((n * 3600)) || secs=$((n * 60))
 	((secs <= 24 * 3600)) || die "at most 24h: a longer silence is a policy change (observability/alerting/policy.yaml)"
 	if [[ -n "$planned" ]]; then # before anything is silenced
@@ -107,7 +107,7 @@ PY
 			python3 -c 'import json,sys; print(json.load(sys.stdin)["silenceID"])'
 	}
 	pid="$(silence page $((secs + PAGE_TAIL_MIN * 60)))"
-	tid="$(silence ticket $((secs + TICKET_TAIL_MIN * 60)))"
+	tid="$(silence ticket $((secs + TICKET_TAIL_MIN * 60)))" || die "pages are silenced ($pid), tickets are not: end it with $0 --end, or try again"
 	echo "[ok] silenced for $duration of work: pages +${PAGE_TAIL_MIN}m ($pid), tickets +$((TICKET_TAIL_MIN / 60))h ($tid): $reason"
 	if [[ -n "$planned" ]]; then
 		"$(dirname "$0")/planned-stop.sh" "$planned" "$duration" ||

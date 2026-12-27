@@ -27,16 +27,17 @@ AM_IMAGE="$(awk '/image: *prom\/alertmanager/ {print $2; exit}' "$REPO_ROOT/moni
 PROM_IMAGE="$(awk '/image: *prom\/prometheus/ {print $2; exit}' "$REPO_ROOT/monitoring/docker-compose.yml")"
 SINK_IMAGE="axllent/mailpit:v1.27.10"
 CURL_IMAGE="curlimages/curl:8.11.1"
-MAILER_IMAGE="unheaded/alert-mailer:path-test"
 [[ -n "$AM_IMAGE" && -n "$PROM_IMAGE" ]] || { echo "[FAIL] no prom/alertmanager or prom/prometheus image in monitoring/docker-compose.yml" >&2; exit 1; }
 command -v docker >/dev/null || { echo "[FAIL] docker is required; this test does not pass by skipping" >&2; exit 2; }
 
 T="$(mktemp -d)"
 NET="uh-alert-path-$$"
+MAILER_IMAGE="unheaded/alert-mailer:path-test-$$" # its own: another run may build another tree
 cleanup() {
 	docker rm -f "$NET-am" "$NET-sink" "$NET-mailer" "$NET-mailer2" "$NET-prom" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
 	docker volume rm "$NET-webhook" >/dev/null 2>&1 || true
+	docker image rm "$MAILER_IMAGE" >/dev/null 2>&1 || true
 	rm -rf "$T"
 }
 trap cleanup EXIT
@@ -151,7 +152,8 @@ for hdr in "X-None: 1" "Authorization: Bearer $(printf '%064d' 0)"; do
 	[[ "$code" == 401 ]] || fail "a page without Alertmanager's token got $code, want 401"
 done
 sleep 2
-mails | grep -q UhNoToken && fail "a page without Alertmanager's token was mailed"
+msgs="$(mails)" || fail "the sink does not say what was mailed"
+grep -q UhNoToken <<<"$msgs" && fail "a page without Alertmanager's token was mailed"
 echo "[ok] without Alertmanager's token the mailer refuses a page"
 
 # Two more SLOs start burning: the cap (2) lets one through and holds one.

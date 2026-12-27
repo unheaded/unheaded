@@ -104,7 +104,8 @@ checked() {
     echo "$secs"
 }
 
-# marks: "scope until" per line, from the current file, past ones dropped.
+# marks: "scope until" per line, from the current file, past ones dropped. A
+# file that cannot be read is an error: written over, its marks would be gone.
 marks() {
     local now
     now="$(date +%s)"
@@ -115,9 +116,9 @@ marks() {
 
 # write <marks text>: the whole file, atomically, through PLANNED_STOP_SUDO.
 write() {
-    local tmp sudo
+    local sudo
     tmp="$(mktemp)"
-    trap 'rm -f "$tmp"' RETURN
+    trap 'rm -f "$tmp"' EXIT
     {
         echo "# HELP ${metric} Until when a stop of this scope (all, an SLO or a container) is planned (scripts/monitoring/planned-stop.sh)"
         echo "# TYPE ${metric} gauge"
@@ -147,7 +148,8 @@ case "${1:-}" in
 --end)
     if [[ -n "${2:-}" ]]; then
         [[ "$2" =~ $scope_re ]] || bad "scope '$2': want [a-z0-9][a-z0-9_.-]{0,63}"
-        write "$(marks | awk -v s="$2" '$1 != s')"
+        have="$(marks)" || bad "cannot read ${file}"
+        write "$(awk -v s="$2" '$1 != s' <<<"$have" | sed '/^$/d')"
         echo "[ok] ended the planned stop of $2"
     else
         write ""
@@ -166,7 +168,8 @@ case "${1:-}" in
     [[ "$scope" =~ $scope_re ]] || bad "scope '$scope': want all, an SLO or a container name ([a-z0-9][a-z0-9_.-]{0,63})"
     secs="$(checked "$dur")" || exit 2
     until=$(($(date +%s) + secs))
-    write "$( { marks | awk -v s="$scope" '$1 != s'; echo "$scope $until"; } | sed '/^$/d')"
+    have="$(marks)" || bad "cannot read ${file}"
+    write "$( { awk -v s="$scope" '$1 != s' <<<"$have"; echo "$scope $until"; } | sed '/^$/d')"
     echo "[ok] planned stop of ${scope} until $(date -u -d "@$until" +%Y-%m-%dT%H:%M:%SZ)"
     ;;
 esac

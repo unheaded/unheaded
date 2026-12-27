@@ -93,6 +93,18 @@ def test_first_run_that_fails_starts_the_clock(env):
     no_temp_left(env)
 
 
+@pytest.mark.parametrize("rc,want", [(0, 1), (3, 3)])
+def test_series_that_cannot_be_written_is_a_failure(env, rc, want):
+    assert run(env).returncode == 0
+    f = env["dir"] / "schedule_ioc-audit.prom"
+    before = f.read_text()
+    (env["dir"] / ".schedule_ioc-audit.tmp").mkdir()
+    r = run(env, rc=rc)
+    assert r.returncode == want
+    assert "cannot write" in r.stderr
+    assert f.read_text() == before
+
+
 @pytest.mark.parametrize("name", ["a b", "x" * 65, "", "A", "a/b"])
 def test_bad_name(env, name):
     r = run(env, name=name)
