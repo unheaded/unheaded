@@ -157,16 +157,7 @@ func main() {
 	// cleanly within the shutdown deadline (not after it).
 	runCtx, runCancel := context.WithCancel(context.Background())
 
-	// Initialize managers
-	roomManager := room.NewManager(config.BufferSize)
-	roomManager.SetBufferBytes(config.BufferBytes)
-	roomManager.SetTotalBytes(config.BufferTotal)
-	roomManager.SetMaxRooms(config.MaxRooms)
-	roomManager.SetRoomQuota(config.RoomQuota)
-	roomManager.SetKeep(signing.RequiresSignature) // signed config.* is never evicted for log traffic
-
-	memberManager := member.NewManager()
-	memberManager.SetMaxMembers(config.MaxMembers)
+	roomManager, memberManager := newManagers(config)
 
 	// Start metrics collector
 	go collectSystemMetrics(runCtx, m, roomManager, memberManager)
@@ -456,6 +447,19 @@ func main() {
 	log.Info().Msg("server_stopped_gracefully")
 }
 
+// newManagers makes the rooms and the members with the bounds the flags set.
+func newManagers(config Config) (*room.Manager, *member.Manager) {
+	rooms := room.NewManager(config.BufferSize)
+	rooms.SetBufferBytes(config.BufferBytes)
+	rooms.SetTotalBytes(config.BufferTotal)
+	rooms.SetMaxRooms(config.MaxRooms)
+	rooms.SetRoomQuota(config.RoomQuota)
+	rooms.SetKeep(signing.RequiresSignature) // signed config.* is never evicted for log traffic
+	members := member.NewManager()
+	members.SetMaxMembers(config.MaxMembers)
+	return rooms, members
+}
+
 // openMessageStore opens the message store --store-type names. Memory ("" or
 // "memory") returns (nil, nil): the room ring buffers are the store, and
 // apiServer.Store / topicService.Store take nil as memory-only. Any other
@@ -479,10 +483,6 @@ func openMessageStore(storeType, dataDir string, capacity int) (store.MessageSto
 	return s, nil
 }
 
-// parseFlags binds the wotan flag schema to fs and parses args. Pass
-// flag.CommandLine + os.Args[1:] from main() for the production path;
-// tests pass their own *flag.FlagSet so they don't pollute global state
-// and can exercise multiple flag combinations within one test process.
 // listenAddr joins a bind address and a port; an empty address means every
 // interface, and an IPv6 literal gets brackets.
 func listenAddr(bind string, port int) string {
@@ -500,6 +500,10 @@ var wotanSpec = cmdline.Spec{
 	Purpose: "Wotan: the Kingdom's message bus, topic pub/sub over gRPC and HTTP.",
 }
 
+// parseFlags binds the wotan flag schema to fs and parses args. Pass
+// flag.CommandLine + os.Args[1:] from main() for the production path;
+// tests pass their own *flag.FlagSet so they don't pollute global state
+// and can exercise multiple flag combinations within one test process.
 func parseFlags(fs *flag.FlagSet, args []string) Config {
 	config := Config{}
 

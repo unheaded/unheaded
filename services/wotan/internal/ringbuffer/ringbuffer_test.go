@@ -204,7 +204,7 @@ func TestGet_AfterWrapping(t *testing.T) {
 		t.Fatalf("Get() returned %d messages, want 3", len(messages))
 	}
 
-	// Should contain second, third, fourth (first and fifth overwrote oldest)
+	// The fourth and fifth overwrote the first and second.
 	expectedContents := []string{"third", "fourth", "fifth"}
 	for i, msg := range messages {
 		if msg.Content != expectedContents[i] {

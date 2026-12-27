@@ -37,7 +37,7 @@ func testPubKeyB64(t *testing.T) (string, []byte) {
 }
 
 func TestLoadTopicConfig_SignedPrefixes(t *testing.T) {
-	k, raw := testPubKeyB64(t)
+	k, _ := testPubKeyB64(t)
 	cfg, err := LoadTopicConfig(writeTopicConfig(t, fmt.Sprintf(`
 topics:
   auto_approve: [heimdall]
@@ -69,7 +69,6 @@ topics:
 	if v, ok := p.VerifierFor("drift.detected.n1"); !ok || v == nil {
 		t.Fatal("no drift verifier")
 	}
-	_ = raw
 }
 
 // Each broken signed_prefixes entry stops Wotan loading its config: a typo
