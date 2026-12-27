@@ -148,8 +148,9 @@ impl RateLimiter {
 // Event Buffer (bounded ring for retry buffering)
 // ---------------------------------------------------------------------------
 
+/// Events Wotan did not take, each with the topic it was meant for.
 struct EventBuffer {
-    buf: std::sync::Mutex<std::collections::VecDeque<Vec<u8>>>,
+    buf: std::sync::Mutex<std::collections::VecDeque<(String, Vec<u8>)>>,
     capacity: usize,
 }
 
@@ -161,15 +162,15 @@ impl EventBuffer {
         }
     }
 
-    fn push(&self, data: Vec<u8>) {
+    fn push(&self, topic: &str, data: Vec<u8>) {
         let mut buf = self.buf.lock().unwrap();
         if buf.len() >= self.capacity {
             buf.pop_front(); // evict oldest
         }
-        buf.push_back(data);
+        buf.push_back((topic.to_string(), data));
     }
 
-    fn drain(&self) -> Vec<Vec<u8>> {
+    fn drain(&self) -> Vec<(String, Vec<u8>)> {
         let mut buf = self.buf.lock().unwrap();
         buf.drain(..).collect()
     }
@@ -344,19 +345,19 @@ impl WotanPublisher {
                             "HTTP publish failed after {} retries, buffering event",
                             max_retries
                         );
-                        self.buffer.push(payload.to_vec());
+                        self.buffer.push(topic, payload.to_vec());
                     }
                 }
             }
         }
     }
 
-    async fn drain_buffer(&self, topic: &str) {
+    async fn drain_buffer(&self) {
         let events = self.buffer.drain();
         if !events.is_empty() {
             info!("draining {} buffered events", events.len());
-            for payload in events {
-                self.publish(topic, payload).await;
+            for (topic, payload) in events {
+                self.publish(&topic, payload).await;
             }
         }
     }
@@ -703,7 +704,7 @@ async fn main() -> anyhow::Result<()> {
             tokio::select! {
                 _ = interval.tick() => {
                     if pub_clone.connect_grpc().await {
-                        pub_clone.drain_buffer(TOPIC_PACKET).await;
+                        pub_clone.drain_buffer().await;
                     }
                 }
                 _ = shutdown_clone.notified() => break,
@@ -1055,16 +1056,17 @@ mod tests {
     #[test]
     fn test_wotan_buffer_eviction() {
         let buffer = EventBuffer::new(3);
-        buffer.push(vec![1]);
-        buffer.push(vec![2]);
-        buffer.push(vec![3]);
-        buffer.push(vec![4]); // evicts [1]
+        buffer.push(TOPIC_PACKET, vec![1]);
+        buffer.push(TOPIC_PACKET, vec![2]);
+        buffer.push(TOPIC_LATENCY, vec![3]);
+        buffer.push(TOPIC_PACKET, vec![4]); // evicts [1]
 
         let drained = buffer.drain();
         assert_eq!(drained.len(), 3);
-        assert_eq!(drained[0], vec![2]);
-        assert_eq!(drained[1], vec![3]);
-        assert_eq!(drained[2], vec![4]);
+        // Each event goes back out on its own topic.
+        assert_eq!(drained[0], (TOPIC_PACKET.to_string(), vec![2]));
+        assert_eq!(drained[1], (TOPIC_LATENCY.to_string(), vec![3]));
+        assert_eq!(drained[2], (TOPIC_PACKET.to_string(), vec![4]));
     }
 
     #[test]
