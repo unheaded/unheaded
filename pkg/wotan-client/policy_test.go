@@ -77,6 +77,60 @@ func TestFirstPartyBinariesDoNotPoll(t *testing.T) {
 	}
 }
 
+// TestStreamingBinariesHaveAGRPCAddress: a program that reads a topic, or
+// attaches the critical-alert tracker, does not build its client with
+// NewClient. That one has no gRPC address and every stream on it is refused,
+// which shows only as a warning: zhen-agentd's night worker never heard
+// alerts.critical and ran without its hold (2026-12-27).
+func TestStreamingBinariesHaveAGRPCAddress(t *testing.T) {
+	root := filepath.Join("..", "..")
+	fset := token.NewFileSet()
+	reads, plain := map[string]bool{}, map[string]string{} // by directory
+	for _, dir := range []string{"cmd", "services"} {
+		for _, path := range goFiles(t, filepath.Join(root, dir)) {
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				continue // the build judges it
+			}
+			local := ""
+			for _, imp := range f.Imports {
+				if strings.Trim(imp.Path.Value, `"`) == "unheaded/pkg/wotan-client" {
+					local = "wotanClient"
+					if imp.Name != nil {
+						local = imp.Name.Name
+					}
+				}
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				pkg, _ := sel.X.(*ast.Ident)
+				switch name := sel.Sel.Name; {
+				case name == "StreamMessages" || name == "SubscribeWithRetry" || name == "Attach" && pkg != nil && pkg.Name == "critalert":
+					reads[filepath.Dir(path)] = true
+				case name == "NewClient" && local != "" && pkg != nil && pkg.Name == local:
+					plain[filepath.Dir(path)] = fset.Position(call.Pos()).String()
+				}
+				return true
+			})
+		}
+	}
+	if len(reads) < 5 {
+		t.Fatalf("only %d programs read a topic: the walk is broken", len(reads))
+	}
+	for dir, at := range plain {
+		if reads[dir] {
+			t.Errorf("%s: this program reads topics; build its client with a gRPC address (transport.WotanGRPCAddr)", at)
+		}
+	}
+}
+
 // TestOneStreamOpener: exactly one function in this package opens a topic
 // stream (the generated StreamTopics call), so a stream's transport,
 // cursor and liveness cannot drift between copies (Developer D5: three

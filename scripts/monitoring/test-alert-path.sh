@@ -30,6 +30,14 @@ CURL_IMAGE="curlimages/curl:8.11.1"
 [[ -n "$AM_IMAGE" && -n "$PROM_IMAGE" ]] || { echo "[FAIL] no prom/alertmanager or prom/prometheus image in monitoring/docker-compose.yml" >&2; exit 1; }
 command -v docker >/dev/null || { echo "[FAIL] docker is required; this test does not pass by skipping" >&2; exit 2; }
 
+# The mailer counts its cap by the day in the policy's timezone: a run (6
+# minutes) across that midnight starts the count again and finds nothing held.
+left=$(($(TZ=America/Chicago date -d 'tomorrow 00:00' +%s) - $(date +%s)))
+if ((left < 600)); then
+	echo "[wait] ${left}s to the mailer's midnight; starting after it"
+	sleep $((left + 5))
+fi
+
 T="$(mktemp -d)"
 NET="uh-alert-path-$$"
 MAILER_IMAGE="unheaded/alert-mailer:path-test-$$" # its own: another run may build another tree
