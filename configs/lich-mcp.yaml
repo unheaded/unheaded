@@ -38,7 +38,7 @@ local_llm_model: "local"
 limits:
   cpu: 1.0
   mem_bytes: 536870912   # 512 MiB
-  pids: 256
+  pids: 1024             # processes and threads; a cold Go build needs more than 256
   timeout_seconds: 60
 
 # Network namespace with no egress that every target runs inside.

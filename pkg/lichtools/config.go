@@ -26,7 +26,7 @@ import (
 const (
 	DefaultCPUQuota       = 1.0              // 1 CPU
 	DefaultMemBytes       = 512 << 20        // 512 MiB
-	DefaultPidsMax        = 256              // fork-bomb ceiling
+	DefaultPidsMax        = 1024             // fork-bomb ceiling, threads counted; a cold Go build needs more than 256
 	DefaultWallTimeout    = 60 * time.Second // per-exec wall clock
 	DefaultMaxLiveSandbox = 2                // host-resource cap
 	DefaultMinFuzzSeconds = 5

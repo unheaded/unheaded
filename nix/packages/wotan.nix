@@ -1,27 +1,8 @@
-{ buildGoModule, fetchFromGitHub }:
+{ lib, buildGo127Module }:
 
-buildGoModule rec {
+import ./go-service.nix { inherit lib buildGo127Module; } {
   pname = "wotan";
   version = "1.0.0";
-
-  # TODO: Update with actual GitHub source when ready
-  src = /opt/unheaded/wotan;
-
-  # Vendor hash will be computed automatically
-  vendorHash = null;
-
-  subPackages = [ "cmd/wotan" ];
-
-  ldflags = [
-    "-s"
-    "-w"
-    "-X main.version=${version}"
-  ];
-
-  meta = {
-    description = "Wotan message bus for Unheaded infrastructure platform";
-    homepage = "https://github.com/unheaded/wotan";
-    license = "MIT";
-    maintainers = [ "Unheaded Team" ];
-  };
+  command = "services/wotan/cmd/wotan";
+  description = "Wotan message bus for Unheaded infrastructure platform";
 }

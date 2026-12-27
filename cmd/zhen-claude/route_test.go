@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"unheaded/pkg/testport"
 )
 
 // fakeLocal is an httptest llama-server: /v1/chat/completions only.
@@ -117,13 +118,7 @@ func withClaude(t *testing.T, f *fakeClaude) {
 
 func deadURL(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := "http://" + ln.Addr().String()
-	_ = ln.Close()
-	return u
+	return "http://" + testport.Unheard(t)
 }
 
 func autoArgs(t *testing.T, localURL string, extra ...string) []string {

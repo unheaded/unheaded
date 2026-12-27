@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +17,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"unheaded/pkg/testport"
 )
 
 // fakeWotan stands in for Wotan's HTTP control plane: subscribe approves
@@ -165,14 +166,8 @@ func TestWotan_NoPublishWithoutAddr(t *testing.T) {
 // A Wotan that is down must not cost the host its report: deviations are
 // data, report.json is the record, the failure is logged.
 func TestWotan_UnreachableIsLoggedNotFatal(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close() // refuses connections from here on
 	f := newFixture(t)
-	f.opts.wotanAddr = addr
+	f.opts.wotanAddr = testport.Unheard(t)
 	rep, err := f.run(t)
 	if err != nil {
 		t.Fatalf("run failed on an unreachable Wotan: %v", err)

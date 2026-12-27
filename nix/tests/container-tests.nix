@@ -27,7 +27,7 @@ pkgs.nixosTest {
         lxc
         curl
         jq
-        go_1_21
+        go
       ];
 
       # Network bridge for containers

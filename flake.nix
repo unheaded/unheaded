@@ -38,8 +38,8 @@
           targets = [ "bpfel-unknown-none" ];
         };
 
-        # Go with version pinned to 1.24
-        go = pkgs.go_1_24;
+        # nixpkgs' current Go; go.mod's toolchain line fetches the exact one
+        go = pkgs.go;
 
       in
       {
@@ -71,7 +71,7 @@
             llvm_18            # For eBPF compilation
             clang_18           # C compiler for eBPF
             libllvm            # LLVM libraries
-            bpf                # BPF tools
+            bpftools           # BPF tools
 
             # ===============================================================
             # Protobuf / Code Generation
@@ -86,8 +86,7 @@
             nix                # Nix package manager
             nixpkgs-fmt        # Nix formatter
             nil                # Nix LSP
-            lxd                # Linux Containers (for NixOS containers)
-            lxc                # LXC client
+            # LXD left nixpkgs; use the host's own (snap)
 
             # ===============================================================
             # Testing & Benchmarking

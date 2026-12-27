@@ -42,36 +42,18 @@ set -euo pipefail
 
 IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
-SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
-DOCKER=(docker); timeout 20 docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
-N="qa-retention-$$"
-TMP="$(mktemp -d)"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-retention 120
 RR_PW="rr-$RANDOM$RANDOM"
 RD_PW="rd-$RANDOM$RANDOM"
-cleanup() {
-	timeout 60 "${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
-	rm -rf -- "$TMP"
-}
-trap cleanup EXIT
 
 (cd "$R" && go build -o "$TMP/well-retention" ./cmd/well-retention)
 
-mkdir -p "$TMP/db" "$TMP/metrics"
-cp -a "$SRC" "$TMP/db/migrations"
-cp "$R/db/init.sh" "$TMP/db/init.sh"
-timeout 120 "${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-e RETENTION_RUNNER_PASSWORD="$RR_PW" \
-	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	if timeout 10 "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
-	sleep 1
-done
-((ready)) || { timeout 20 "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
-PORT="$(timeout 20 "${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
+mkdir -p "$TMP/metrics"
+well_tree
+well_start -e RETENTION_RUNNER_PASSWORD="$RR_PW"
+well_wait
 
 # sq DB SQL: superuser. login ROLE PASSWORD DB SQL: a real login over TCP.
 sq() { timeout 60 "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d "$1" -c "$2"; }
@@ -80,22 +62,6 @@ rr() { login retention_runner "$RR_PW" "$@"; }
 # Passwords exist only inside this throwaway container.
 sq postgres "ALTER ROLE ops_reader PASSWORD '$RD_PW';" >/dev/null
 
-fails=0
-pass() { echo "[PASS] $*"; }
-fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
-ok() { # label cmd... : must succeed
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
-}
-# What a refusal by the server reads like. A dead container, a login that
-# failed or a statement that is wrong in itself also fail, and prove nothing.
-REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
-refused() { # label cmd... : must fail
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
-	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
-	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
-}
 job() { # args...: the binary against this server, as retention_runner
 	WELL_HOST=127.0.0.1 WELL_PORT="$PORT" WELL_SSLMODE=disable WELL_PASSWORD="$RR_PW" \
 		WELL_PASSWORD_FILE='' KINGDOM_NODE=qa "$TMP/well-retention" "$@"

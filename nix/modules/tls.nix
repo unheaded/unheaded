@@ -165,6 +165,9 @@
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        # openssl writes a key before the chmod below; /tmp names are fixed.
+        UMask = "0077";
+        PrivateTmp = true;
       };
 
       script = ''
@@ -220,6 +223,9 @@
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        # openssl writes a key before the chmod below; /tmp names are fixed.
+        UMask = "0077";
+        PrivateTmp = true;
       };
 
       script = let

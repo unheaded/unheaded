@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"unheaded/pkg/compliance/crosswalk"
+	"unheaded/pkg/testport"
 )
 
 // serviceFixture is one TLS server standing in for a first-party service,
@@ -38,7 +39,7 @@ type serviceFixture struct {
 func newServiceFixture(t *testing.T) *serviceFixture {
 	t.Helper()
 	f := &serviceFixture{t: t, status: http.StatusUnauthorized}
-	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.srv = testport.Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits = append(f.hits, r.Method+" "+r.URL.Path)
 		if r.Header.Get("Authorization") != "" || len(r.Cookies()) != 0 {
 			t.Errorf("the probe sent credentials: %v %v", r.Header.Get("Authorization"), r.Cookies())
@@ -46,6 +47,7 @@ func newServiceFixture(t *testing.T) *serviceFixture {
 		w.WriteHeader(f.status)
 		_, _ = w.Write([]byte(`{"leak":"s3cr3t-canary"}`))
 	}))
+	f.srv.StartTLS()
 	t.Cleanup(f.srv.Close)
 	f.ca = filepath.Join(t.TempDir(), "ca.pem")
 	block := &pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw}

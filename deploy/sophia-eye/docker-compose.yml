@@ -6,6 +6,9 @@ services:
   # service's uid (pkg/uids); chown only when the owner differs.
   volume-init:
     image: alpine:3.24
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     user: "0:0"
     network_mode: none
     read_only: true

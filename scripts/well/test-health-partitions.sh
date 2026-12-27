@@ -26,44 +26,22 @@ R="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
 M061="$SRC/061_ops_health_transitions_partitions.sql"
 M063="$SRC/063_ops_health_transitions_archive.sql"
-DOCKER=(timeout 120 docker); timeout 20 docker info >/dev/null 2>&1 || DOCKER=(timeout 120 sudo -n docker)
-N="qa-health-partitions-$$"
-TMP="$(mktemp -d)"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-health-partitions 120
 RPW="rr-$RANDOM$RANDOM"
-fails=0
-cleanup() {
-	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
-	rm -rf -- "$TMP"
-}
-trap cleanup EXIT
-pass() { echo "[PASS] $1"; }
-fail() { echo "[FAIL] $1"; fails=$((fails + 1)); }
 eq() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1: got '$2', want '$3'"; fi; }
 
-mkdir -p "$TMP/db" "$TMP/metrics"
-cp -a "$SRC" "$TMP/db/migrations"
-cp "$R/db/init.sh" "$TMP/db/init.sh"
+mkdir -p "$TMP/metrics"
+well_tree
 # The Well as it is before 061.
 rm "$TMP/db/migrations/061_ops_health_transitions_partitions.sql" "$TMP/db/migrations/063_ops_health_transitions_archive.sql"
 sed -i '/061_ops_health_transitions_partitions\.sql/d;/063_ops_health_transitions_archive\.sql/d' "$TMP/db/migrations/MANIFEST"
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
-	sleep 1
-done
-((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
-PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
+well_start
+well_wait
 
 sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops -c "SET TIME ZONE 'UTC'" -c "$1"; }
 as() { sq "SET ROLE $1; $2"; }
-# What a refusal by the server reads like. A dead container, a login that
-# failed or a statement that is wrong in itself also fail, and prove nothing.
-REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 refused() { # label role sql
 	if as "$2" "$3" >/dev/null 2>"$TMP/err"; then fail "$1: allowed"
 	elif grep -q -P "$REFUSAL" "$TMP/err"; then pass "$1: refused"

@@ -296,28 +296,36 @@ ansible-syntax: ## Syntax check all playbooks
 # Testing
 # ============================================================================
 .PHONY: test
-test: test-connectivity test-airgap test-layers test-services ## Run all integration tests
+test: ## Run all integration tests
+	@$(MAKE) --no-print-directory -k test-connectivity test-airgap test-layers test-services
 
 .PHONY: test-connectivity
 test-connectivity: ## Test SSH and bridge connectivity
 	@echo "[TEST] SSH connectivity..."
 	@ssh $(SSH_OPTS) $(TOMB_USER)@$(TOMB_TARGET) "echo 'SSH OK'" 2>/dev/null \
 		&& echo "[PASS] SSH to $(TOMB_TARGET)" \
-		|| echo "[FAIL] SSH to $(TOMB_TARGET)"
+		|| { echo "[FAIL] SSH to $(TOMB_TARGET)"; exit 1; }
 	@echo "[TEST] Bridge connectivity..."
 	@ssh $(SSH_OPTS) $(TOMB_USER)@$(TOMB_TARGET) "ping -c 1 -W 2 $(HOST_IP)" >/dev/null 2>&1 \
 		&& echo "[PASS] Bridge $(TOMB_TARGET) -> $(HOST_IP)" \
-		|| echo "[FAIL] Bridge $(TOMB_TARGET) -> $(HOST_IP)"
+		|| { echo "[FAIL] Bridge $(TOMB_TARGET) -> $(HOST_IP)"; exit 1; }
 
+# The Tomb itself says it: no answer from outside counts only after a ping that
+# works there. A failed ssh, or a Tomb without ping, is not an intact air gap.
 .PHONY: test-airgap
 test-airgap: ## Verify air-gap enforcement
 	@echo "[TEST] Air-gap enforcement..."
-	@ssh $(SSH_OPTS) $(TOMB_USER)@$(TOMB_TARGET) "ping -c 1 -W 2 8.8.8.8" >/dev/null 2>&1 \
-		&& echo "[FAIL] AIR-GAP VIOLATION: Can reach 8.8.8.8" \
-		|| echo "[PASS] Air-gap intact (8.8.8.8 unreachable)"
-	@ssh $(SSH_OPTS) $(TOMB_USER)@$(TOMB_TARGET) "ping -c 1 -W 2 1.1.1.1" >/dev/null 2>&1 \
-		&& echo "[FAIL] AIR-GAP VIOLATION: Can reach 1.1.1.1" \
-		|| echo "[PASS] Air-gap intact (1.1.1.1 unreachable)"
+	@out="$$(ssh $(SSH_OPTS) $(TOMB_USER)@$(TOMB_TARGET) "\
+		ping -c 1 -W 2 127.0.0.1 >/dev/null 2>&1 || exit 3; \
+		for h in 8.8.8.8 1.1.1.1; do \
+			if ping -c 1 -W 2 \$$h >/dev/null 2>&1; then echo open=\$$h; fi; \
+		done; \
+		echo asked" 2>/dev/null)"; \
+	case "$$out" in \
+		*open=*) echo "[FAIL] AIR-GAP VIOLATION: the Tomb reaches" $$out; exit 1 ;; \
+		*asked) echo "[PASS] Air-gap intact (8.8.8.8 and 1.1.1.1 unreachable)" ;; \
+		*) echo "[FAIL] Air gap not verified: no answer from the Tomb (ssh, or its ping)"; exit 1 ;; \
+	esac
 
 .PHONY: test-layers
 test-layers: ## Verify all 5 layers are deployed
@@ -329,30 +337,33 @@ test-layers: ## Verify all 5 layers are deployed
 		test -f /opt/tomb/cerydwyn/rag-config.json && pass=\$$((pass+1)) && echo '[PASS] Layer 4: Cerydwyn' || echo '[FAIL] Layer 4: Cerydwyn'; \
 		test -f /opt/tomb/dark-mirror/prometheus/prometheus.yml && pass=\$$((pass+1)) && echo '[PASS] Layer 5: Dark Mirror' || echo '[FAIL] Layer 5: Dark Mirror'; \
 		sudo iptables -L -n 2>/dev/null | grep -q DROP && pass=\$$((pass+1)) && echo '[PASS] Hardening: Firewall' || echo '[FAIL] Hardening: Firewall'; \
-		echo \"\$$pass/\$$total layers verified\"" 2>/dev/null \
-	|| echo "[FAIL] Could not verify layers (SSH failed)"
+		echo \"\$$pass/\$$total layers verified\"; \
+		test \$$pass -eq \$$total" 2>/dev/null \
+	|| { rc=$$?; [ $$rc -ne 255 ] || echo "[FAIL] Could not verify layers (SSH failed)"; exit $$rc; }
 
 .PHONY: test-services
 test-services: ## Test running services inside Tomb
 	@echo "[TEST] Service health..."
 	@ssh $(SSH_OPTS) $(TOMB_USER)@$(TOMB_TARGET) "\
+		bad=0; \
 		for svc in ollama tomb-prometheus tomb-grafana tomb-loki; do \
 			if systemctl is-active \$$svc >/dev/null 2>&1; then \
 				echo \"[PASS] \$$svc: active\"; \
 			else \
-				echo \"[FAIL] \$$svc: \$$(systemctl is-active \$$svc 2>/dev/null)\"; \
+				echo \"[FAIL] \$$svc: \$$(systemctl is-active \$$svc 2>/dev/null)\"; bad=1; \
 			fi; \
 		done; \
 		curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1 \
 			&& echo '[PASS] Ollama API responding on :11434' \
-			|| echo '[FAIL] Ollama API not responding'; \
+			|| { echo '[FAIL] Ollama API not responding'; bad=1; }; \
 		curl -sf http://127.0.0.1:9090/-/healthy >/dev/null 2>&1 \
 			&& echo '[PASS] Prometheus healthy on :9090' \
-			|| echo '[FAIL] Prometheus not responding'; \
+			|| { echo '[FAIL] Prometheus not responding'; bad=1; }; \
 		curl -sf http://127.0.0.1:3100/ready >/dev/null 2>&1 \
 			&& echo '[PASS] Loki ready on :3100' \
-			|| echo '[FAIL] Loki not responding'" 2>/dev/null \
-	|| echo "[FAIL] Could not test services (SSH failed)"
+			|| { echo '[FAIL] Loki not responding'; bad=1; }; \
+		exit \$$bad" 2>/dev/null \
+	|| { rc=$$?; [ $$rc -ne 255 ] || echo "[FAIL] Could not test services (SSH failed)"; exit $$rc; }
 
 # ============================================================================
 # Utilities

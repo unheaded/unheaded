@@ -145,6 +145,9 @@ unheaded_ops     077_ops_expectation_findings.sql
 # only add to it, and audit_verifier, the one that checks it: one file makes the roles and grants
 # them, hence the superuser.
 unheaded_ops     078_ops_audit_chain_v2.sql superuser
+# 070's function again: a session begun by a front whose clock is ahead no
+# longer keeps every session of that person open.
+unheaded_app     079_app_identity_revoke_clock.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

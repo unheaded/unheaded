@@ -2,8 +2,9 @@
 # Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 # tomb/ansible/playbook-lich.yml -- Deploy Lich adversary framework (Layer 2)
 #
-# Deploys LICH-001 through LICH-010 campaign scaffolding, operational
-# scripts (lich-runner, crash-triage, attack-preflight, attack-report).
+# Deploys LICH-001 through LICH-010 campaign scaffolding. The operational scripts
+# (lich-runner, crash-triage, attack-preflight, attack-report) are written by
+# `provision.sh --phase deploy-lich`, not from here.
 ---
 - name: "Tomb of Knowledge -- Layer 2: The Lich"
   hosts: tomb
@@ -84,42 +85,6 @@
         owner: "{{ tomb_user }}"
         group: "{{ tomb_user }}"
         mode: "0750"
-      failed_when: false
-
-    - name: "Deploy lich-runner.sh"
-      ansible.builtin.copy:
-        src: "files/lich-runner.sh"
-        dest: "{{ lich_root }}/lich-runner.sh"
-        owner: "{{ tomb_user }}"
-        group: "{{ tomb_user }}"
-        mode: "0755"
-      failed_when: false
-
-    - name: "Deploy crash-triage.sh"
-      ansible.builtin.copy:
-        src: "files/crash-triage.sh"
-        dest: "{{ lich_root }}/crash-triage.sh"
-        owner: "{{ tomb_user }}"
-        group: "{{ tomb_user }}"
-        mode: "0755"
-      failed_when: false
-
-    - name: "Deploy attack-preflight.sh"
-      ansible.builtin.copy:
-        src: "files/attack-preflight.sh"
-        dest: "{{ lich_root }}/attack-preflight.sh"
-        owner: "{{ tomb_user }}"
-        group: "{{ tomb_user }}"
-        mode: "0755"
-      failed_when: false
-
-    - name: "Deploy attack-report.sh"
-      ansible.builtin.copy:
-        src: "files/attack-report.sh"
-        dest: "{{ lich_root }}/attack-report.sh"
-        owner: "{{ tomb_user }}"
-        group: "{{ tomb_user }}"
-        mode: "0755"
       failed_when: false
 
     - name: "Verify Lich deployment"

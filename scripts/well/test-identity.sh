@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Stevie Bellis.
 #
-# Checks the schema identity (db/migrations/068, 069, 073; ADR-158,
+# Checks the schema identity (db/migrations/068, 069, 070, 073, 079; ADR-158,
 # S-FEDERATE Phase 4) on a throwaway PostgreSQL server bootstrapped by db/init.sh from
 # the manifest, never the real Well:
 #   1. the bootstrap records 068 in postgres and 069 in unheaded_config; the
@@ -24,6 +24,8 @@
 #      file runs a second time without changing a bound row;
 #   6. identity_svc reads no other schema (tyrin) and nothing in the other
 #      databases' tables;
+#  6b. bff_revoke_subject (070, 079) ends one federated person's sessions and
+#      nobody else's, also when a front's clock is ahead of the Well's;
 #   7. pkg/identity's Well store (build tag wellint) against the same server
 #      as identity_svc (WELL_TEST_IDENTITY_DSN): the store's contract, the
 #      races, and the issuer rule (first login stores it, the same issuer
@@ -41,32 +43,14 @@ GO=1
 if [[ "${1:-}" == --sql-only ]]; then GO=0; shift; fi
 IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
-SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
-DOCKER=(docker); docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
-N="qa-identity-$$"
-TMP="$(mktemp -d)"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-identity
 IPW="identity-$RANDOM$RANDOM"
-cleanup() {
-	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
-	rm -rf -- "$TMP"
-}
-trap cleanup EXIT
 
-mkdir -p "$TMP/db"
-cp -a "$SRC" "$TMP/db/migrations"
-cp "$R/db/init.sh" "$TMP/db/init.sh"
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
-	sleep 1
-done
-((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
-PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
+well_tree
+well_start
+well_wait
 
 su() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d "$1" -c "$2"; }
 sc() { su unheaded_config "$1"; }
@@ -76,22 +60,6 @@ idb() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$IPW" "$N" psql -X -q -At -v ON_ER
 # The password exists only inside this throwaway container.
 su postgres "ALTER ROLE identity_svc PASSWORD '$IPW';" >/dev/null
 
-fails=0
-pass() { echo "[PASS] $*"; }
-fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
-ok() { # label cmd...
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
-}
-# What a refusal by the server reads like. A dead container, a login that
-# failed or a statement that is wrong in itself also fail, and prove nothing.
-REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
-refused() { # label cmd...
-	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
-	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
-	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
-}
 user() { # provider subject [public] [assurance]
 	echo "INSERT INTO identity.users (provider, subject, name, public, assurance) VALUES ('$1', '$2', '$1:$2', ${3:-false}, '${4:-oidc}') RETURNING id"
 }
@@ -217,6 +185,19 @@ su unheaded_app "$(sess d other:00u1)" >/dev/null
 	pass "bff_revoke_subject ends the person's two sessions" || fail "bff_revoke_subject count"
 [[ "$(su unheaded_app "SELECT count(*) FROM bff_sessions WHERE subject = 'acme:00u1' AND revoked_by = 'scim:acme'")" == 2 ]] &&
 	pass "recorded as revoked by scim:acme" || fail "revoked_by"
+# A front's clock may be ahead of the Well's (AUTH_SESSION_MAX_CLOCK_SKEW, 2
+# minutes): one session begun "a minute from now" must not keep the person's
+# others open (079).
+su unheaded_app "$(sess e acme:00u9)" >/dev/null
+su unheaded_app "INSERT INTO bff_sessions (id_hash, front, subject, roles, created_at, last_used_at, expires_at, absolute_expires_at)
+	VALUES (repeat('f', 64), 'kanban-app', 'acme:00u9', 'operator', now() + interval '1 minute', now() + interval '1 minute', now() + interval '30 minutes', now() + interval '12 hours')" >/dev/null
+[[ "$(idb unheaded_app "SELECT bff_revoke_subject('acme:00u9', 'scim:acme')" 2>&1)" == 2 ]] &&
+	pass "a session from a front whose clock is ahead is ended with the others" || fail "a front's clock ahead kept the person's sessions open"
+[[ "$(su unheaded_app "SELECT count(*) || ' ' || bool_and(revoked_at >= created_at) FROM bff_sessions WHERE subject = 'acme:00u9' AND revoked_by = 'scim:acme'")" == "2 true" ]] &&
+	pass "both recorded as revoked, none before it began" || fail "the two rows after the revocation"
+ok "079 runs a second time" "${DOCKER[@]}" exec -i "$N" psql -X -q -v ON_ERROR_STOP=1 -U unheaded -d unheaded_app -f /migrations/079_app_identity_revoke_clock.sql
+[[ "$(su unheaded_app "SELECT pg_get_userbyid(proowner) || ' ' || has_function_privilege('identity_svc', oid, 'EXECUTE') || ' ' || has_function_privilege('app_kanban', oid, 'EXECUTE') FROM pg_proc WHERE proname = 'bff_revoke_subject'")" == "well_app_owner true false" ]] &&
+	pass "bff_revoke_subject: owner and grants as 070 left them" || fail "bff_revoke_subject owner or grants"
 refused "a local user's sessions" idb unheaded_app "SELECT bff_revoke_subject('dev', 'scim:acme')"
 refused "another provider's people" idb unheaded_app "SELECT bff_revoke_subject('other:00u1', 'scim:acme')"
 refused "an actor in the command line's name" idb unheaded_app "SELECT bff_revoke_subject('acme:00u1', 'cli:stevie')"

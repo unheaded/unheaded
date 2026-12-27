@@ -9,13 +9,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"unheaded/pkg/testport"
 )
 
 // With nothing listening every request fails and every test was "passed".
 func TestRunner_NoGatewayIsNoPass(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-	res := NewRunner(Config{GatewayAddr: srv.URL}).Run(context.Background(), []string{"d1", "d2", "d5", "d6"})
+	res := NewRunner(Config{GatewayAddr: "http://" + testport.Unheard(t)}).Run(context.Background(), []string{"d1", "d2", "d5", "d6"})
 	for _, r := range res {
 		if r.Error == "" || r.TestsPassed != 0 {
 			t.Errorf("%s: error %q, %d passed", r.Campaign, r.Error, r.TestsPassed)

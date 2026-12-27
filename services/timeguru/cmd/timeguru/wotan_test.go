@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"unheaded/pkg/testport"
 	"unheaded/pkg/transport"
 )
 
@@ -21,18 +21,13 @@ import (
 // Wotan up there and records which topics were joined, by whom.
 func lateWotan(t *testing.T) (string, func(), func() []string) {
 	t.Helper()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := lis.Addr().String()
-	_ = lis.Close()
+	port := testport.Hold(t) // nothing listening until start
 	var mu sync.Mutex
 	var joins []string
 	start := func() {
-		l, err := net.Listen("tcp", addr)
+		l, err := port.Listen()
 		if err != nil {
-			t.Fatalf("relisten %s: %v", addr, err)
+			t.Fatalf("listen %s: %v", port.Addr, err)
 		}
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
@@ -62,7 +57,7 @@ func lateWotan(t *testing.T) (string, func(), func() []string) {
 		defer mu.Unlock()
 		return append([]string(nil), joins...)
 	}
-	return addr, start, got
+	return port.Addr, start, got
 }
 
 // timeguru started before Wotan subscribes once Wotan is up. initWotan used

@@ -36,6 +36,7 @@ check() { # root [keep]; the record of what east holds is in ROOT.state
 	WELL_OFFSITE_DIR="$1" WELL_OFFSITE_STATE="$1.state" WELL_OFFSITE_KEEP="${2:-14}" WELL_OFFSITE_MIN_FREE_MB="${MIN_FREE:-1}" "$R/scripts/well/offsite-check.sh"
 }
 later() { # root days: every set on record has been held that much longer
+	[[ -f "$1.state/held" ]] || { fail "$(basename "$1"): the check left no record of what it holds"; return 0; }
 	awk -v s=$(($2 * 86400)) '$1 == "set" { $2 += s } 1' "$1.state/held" >"$1.state/new"
 	mv "$1.state/new" "$1.state/held"
 }

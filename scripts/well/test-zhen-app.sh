@@ -34,21 +34,13 @@ set -euo pipefail
 
 IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
-SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
-DOCKER=(timeout 120 docker)
-N="qa-zhen-app-test-$$"
-TMP="$(mktemp -d)"
-PW="throwaway-$RANDOM$RANDOM"
+# shellcheck source=scripts/well/lib/throwaway.sh
+source "$R/scripts/well/lib/throwaway.sh"
+well_server qa-zhen-app-test 120
 ZPW="zhen-$RANDOM$RANDOM"
-cleanup() {
-	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
-	rm -rf -- "$TMP"
-}
-trap cleanup EXIT
 
-mkdir -p "$TMP/db" "$TMP/tls"
-cp -a "$SRC" "$TMP/db/migrations"
-cp "$R/db/init.sh" "$TMP/db/init.sh"
+mkdir -p "$TMP/tls"
+well_tree
 openssl req -new -x509 -sha384 -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-384 -days 2 \
 	-subj "/CN=throwaway zhen-app-test" -addext "subjectAltName=IP:127.0.0.1" \
 	-keyout "$TMP/tls/server.key" -out "$TMP/tls/server.crt" 2>/dev/null
@@ -58,27 +50,13 @@ printf '%s\n' 'cp /tls/server.crt /tls/server.key "$PGDATA/"' 'chmod 600 "$PGDAT
 	'echo "ssl = on" >>"$PGDATA/postgresql.conf"' >"$TMP/db/tls.sh"
 chmod -R a+rX "$TMP"
 
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	-v "$TMP/tls:/tls:ro" -v "$TMP/db/tls.sh:/docker-entrypoint-initdb.d/99-tls.sh:ro" \
-	"$IMAGE" -c fsync=off >/dev/null
-ready=0
-for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
-	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
-	sleep 1
-done
-((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
-PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
+well_start -v "$TMP/tls:/tls:ro" -v "$TMP/db/tls.sh:/docker-entrypoint-initdb.d/99-tls.sh:ro"
+well_wait
 # The live Well listens on 5432. docker picked this port; if it ever picked
 # that one, something else is wrong and nothing below runs.
 [[ "$PORT" != 5432 && -n "$PORT" ]] || { echo "the throwaway server is on port '$PORT': refusing"; exit 1; }
 
 sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d "$1" -c "$2"; }
-
-fails=0
-pass() { echo "[PASS] $*"; }
-fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
 
 # 1. The bootstrap. The password exists only inside this throwaway container.
 sq unheaded_app "ALTER ROLE app_zhen PASSWORD '$ZPW'" >/dev/null

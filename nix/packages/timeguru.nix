@@ -1,18 +1,8 @@
-{ buildGoModule }:
+{ lib, buildGo127Module }:
 
-buildGoModule rec {
+import ./go-service.nix { inherit lib buildGo127Module; } {
   pname = "timeguru";
   version = "0.1.0";
-
-  src = ../../services/timeguru;
-
-  vendorHash = null;
-
-  subPackages = [ "." ];
-
-  ldflags = [ "-s" "-w" "-X main.version=${version}" ];
-
-  meta = {
-    description = "Timeline tracking service for Unheaded";
-  };
+  command = "services/timeguru/cmd/timeguru";
+  description = "Timeline tracking service for Unheaded";
 }

@@ -64,11 +64,10 @@
             nil
 
             # Container tools
-            lxd
-            lxc
+            # LXD left nixpkgs; use the host's own (snap)
 
             # Go development
-            go_1_21
+            go # go.mod's toolchain line fetches the exact one
             gopls
             golangci-lint
 

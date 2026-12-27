@@ -35,6 +35,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/expectations"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/repolink"
 	"unheaded/pkg/sloguard"
@@ -51,6 +52,10 @@ const (
 	amConfig        = "monitoring/alertmanager/alertmanager.yml"
 	repoBlob        = repolink.BlobBase
 	runbookURL      = repoBlob + "runbooks/observe/slo-error-budget-burn.yaml"
+	// registryPath holds defaults.planned_stop_max, the longest planned-stop
+	// mark; plannedSeries is the mark.
+	registryPath  = "config/monitoring/expectations.yaml"
+	plannedSeries = "unheaded_planned_stop_until_timestamp_seconds"
 )
 
 // Policy is observability/alerting/policy.yaml.
@@ -496,7 +501,24 @@ func startTerm(grace string) string {
 	return fmt.Sprintf(" + (count_over_time(%s[%s]) < bool %d)", startRecord, grace, sloguard.StartEvaluations(d))
 }
 
-func renderRules(p *Policy) ([]byte, error) {
+// longestPlannedStop reads how long a planned-stop mark may be: the value
+// planned-stop.sh and the rules made from the registry go by.
+func longestPlannedStop(root string) (time.Duration, error) {
+	f, err := expectations.Load(filepath.Join(root, registryPath), expectations.Options{LogSources: filepath.Join(root, "config/logging/sources.yaml")})
+	if err != nil {
+		return 0, err
+	}
+	return f.Defaults.LongestPlannedStop(), nil
+}
+
+// markBound is what a rule adds to the mark's series: one that ends later than
+// the longest mark there may be was not written by planned-stop.sh (a file
+// edited by hand, a wrong clock) and excuses nothing.
+func markBound(longest time.Duration) string {
+	return fmt.Sprintf(" <= time() + %d", int64(longest/time.Second))
+}
+
+func renderRules(p *Policy, longest time.Duration) ([]byte, error) {
 	var sli, budgetG, alerts ruleGroup
 	start := startTerm(p.StartGrace)
 	if start != "" {
@@ -508,10 +530,11 @@ func renderRules(p *Policy) ([]byte, error) {
 		sli.Rules = append(sli.Rules,
 			// A minute under a planned-stop mark for this SLO or for all
 			// counts as good (ADR-147 decision 4, scripts/monitoring/
-			// planned-stop.sh); clamp_max keeps a good minute at 1.
+			// planned-stop.sh), if the mark is no longer than one may be;
+			// clamp_max keeps a good minute at 1.
 			rule{Record: "slo:good", Expr: fmt.Sprintf(
-				`clamp_max(((%s) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|%s"}) > bool time()) or on() vector(0))%s, 1)`,
-				oneLine(s.Good), s.Name, start), Labels: ids},
+				`clamp_max(((%s) or on() vector(0)) + ((max(%s{scope=~"all|%s"}%s) > bool time()) or on() vector(0))%s, 1)`,
+				oneLine(s.Good), plannedSeries, s.Name, markBound(longest), start), Labels: ids},
 			rule{Record: "slo:objective", Expr: fmt.Sprintf("vector(%s)", num(s.Objective/100)), Labels: ids},
 		)
 		budgetG.Rules = append(budgetG.Rules, rule{
@@ -737,8 +760,9 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 // --- hand-written rules ------------------------------------------------------
 
 // checkHandRules: every alert outside the files this program makes carries
-// urgency "none", and every promotion names one of them.
-func checkHandRules(root string, p *Policy) []error {
+// urgency "none", every one that a planned-stop mark excuses bounds the mark
+// (markBound), and every promotion names one of them.
+func checkHandRules(root string, p *Policy, longest time.Duration) []error {
 	var errs []error
 	files := handRuleFiles(root)
 	alerts := map[string]bool{}
@@ -758,6 +782,10 @@ func checkHandRules(root string, p *Policy) []error {
 		}
 		for _, g := range rf.Groups {
 			for _, r := range g.Rules {
+				if n := unboundMarks(r.Expr, longest); n > 0 {
+					errs = append(errs, fmt.Errorf("%s: %s%s reads %s %d time(s) with no%s after it (defaults.planned_stop_max in %s): a mark of any length would excuse it",
+						rel(root, f), r.Alert, r.Record, plannedSeries, n, markBound(longest), registryPath))
+				}
 				if r.Alert == "" {
 					continue
 				}
@@ -775,6 +803,21 @@ func checkHandRules(root string, p *Policy) []error {
 		}
 	}
 	return errs
+}
+
+var plannedRE = regexp.MustCompile(plannedSeries + `(?:\s*\{[^}]*\})?`)
+
+// unboundMarks counts the places where an expression reads the mark's series
+// and does not bound it by the longest mark.
+func unboundMarks(expr string, longest time.Duration) int {
+	n := 0
+	bound := regexp.MustCompile(`^` + strings.ReplaceAll(regexp.QuoteMeta(markBound(longest)), " ", `\s*`) + `(?:[^0-9.a-z]|$)`)
+	for _, at := range plannedRE.FindAllStringIndex(expr, -1) {
+		if !bound.MatchString(expr[at[1]:]) {
+			n++
+		}
+	}
+	return n
 }
 
 // handRuleFiles is every hand-written rule file: the platform's, then each
@@ -800,12 +843,16 @@ func run(root string, check bool) []error {
 	if err != nil {
 		return []error{err}
 	}
+	longest, err := longestPlannedStop(root)
+	if err != nil {
+		return []error{err}
+	}
 	errs := p.validate()
-	errs = append(errs, checkHandRules(root, p)...)
+	errs = append(errs, checkHandRules(root, p, longest)...)
 	if len(errs) > 0 {
 		return errs
 	}
-	rules, err := renderRules(p)
+	rules, err := renderRules(p, longest)
 	if err != nil {
 		return []error{err}
 	}

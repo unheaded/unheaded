@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/pkg/expectations"
+	"unheaded/pkg/testport"
 )
 
 // TestMain lets the test binary stand in for systemctl: realSystemctl runs
@@ -166,12 +166,7 @@ func newHost(t *testing.T) *host {
 	t.Helper()
 	h := &host{t: t, dir: t.TempDir(), logs: &bytes.Buffer{}, now: time.Unix(t0, 0), boot: "11111111-2222-3333-4444-555555555555", units: map[string]fakeUnit{}}
 	h.booted = t0 - 10*3600
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.relay = "http://" + ln.Addr().String() + "/metrics"
-	_ = ln.Close()
+	h.relay = "http://" + testport.Unheard(t) + "/metrics"
 	for _, d := range []string{"textfile", "state", "files", "cgroup"} {
 		if err := os.MkdirAll(filepath.Join(h.dir, d), 0o750); err != nil {
 			t.Fatal(err)
