@@ -805,6 +805,7 @@ cmd/unheaded-cli/cmd/observe.go	PENDING
 cmd/unheaded-cli/cmd/root.go	PENDING			
 cmd/unheaded-cli/cmd/root_test.go	PENDING			
 cmd/unheaded-cli/cmd/secret.go	SWEPT	TRIMMED	58b5f106	set no longer repeats an argument in its error; generate refuses a length under 1
+cmd/unheaded-cli/cmd/secret_test.go	PENDING			
 cmd/unheaded-cli/cmd/service.go	PENDING			
 cmd/unheaded-cli/cmd/service_test.go	PENDING			
 cmd/unheaded-cli/cmd/session.go	SWEPT	CLEAN		
@@ -852,6 +853,7 @@ cmd/unheaded-daemon/proxy_device_test.go	PENDING
 cmd/unheaded-daemon/reconcile_now.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/reconcile_now_test.go	PENDING			
 cmd/unheaded-daemon/reconcile_test.go	PENDING			
+cmd/unheaded-daemon/sweep_test.go	PENDING			
 cmd/unheaded-keygen/main.go	SWEPT	CLEAN		
 cmd/unheaded-keygen/main_test.go	PENDING			
 cmd/unheaded-keygen/mldsa.go	PENDING			
@@ -1067,6 +1069,7 @@ cmd/zhen-agentd/scheduler.go	SWEPT	TRIMMED	86ac44c1	mended: pause, remove and st
 cmd/zhen-agentd/scheduler_http.go	SWEPT	CLEAN		
 cmd/zhen-agentd/scheduler_test.go	PENDING			
 cmd/zhen-agentd/start_wait_test.go	PENDING			
+cmd/zhen-agentd/sweep_test.go	PENDING			
 cmd/zhen-agentd/toolexec.go	SWEPT	FLAGGED		tools run on the request's context: a client that goes away cuts a live runbook off part-way. Proposal: detach runbook_execute
 cmd/zhen-agentd/toolexec_justification_test.go	PENDING			
 cmd/zhen-agentd/uifronts.go	PENDING			
@@ -1936,6 +1939,7 @@ pkg/auth/apikey.go	SWEPT	CLEAN
 pkg/auth/apikey_file.go	SWEPT	TRIMMED	ded217a1	a revoke keeps the store's mode, owner and group
 pkg/auth/apikey_file_other.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
 pkg/auth/apikey_file_unix.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
+pkg/auth/apikey_file_unix_test.go	PENDING			
 pkg/auth/apikey_store.go	SWEPT	CLEAN		
 pkg/auth/apikey_store_test.go	PENDING			
 pkg/auth/apikey_test.go	PENDING			
@@ -2142,6 +2146,7 @@ pkg/champion/safeopen_other.go	PENDING
 pkg/champion/safeopen_test.go	PENDING			
 pkg/champion/schedule.go	PENDING			
 pkg/champion/schedule_test.go	PENDING			
+pkg/champion/sweep_test.go	PENDING			
 pkg/champion/taint_test.go	PENDING			
 pkg/champion/teach.go	PENDING			
 pkg/champion/teach_test.go	PENDING			
@@ -2181,6 +2186,7 @@ pkg/claudebridge/privacy/filter.go	SWEPT	TRIMMED	fcb740b2	mended: an unknown pri
 pkg/claudebridge/privacy/filter_test.go	PENDING			
 pkg/claudebridge/privacy/privacy.go	PENDING			
 pkg/claudebridge/privacy/privacy_test.go	PENDING			
+pkg/claudebridge/privacy/sweep_test.go	PENDING			
 pkg/claudebridge/privacy_bridge_test.go	PENDING			
 pkg/claudebridge/route.go	PENDING			
 pkg/claudebridge/router.go	PENDING			
@@ -2411,6 +2417,7 @@ pkg/deploy/cuirassdriver/fake_test.go	PENDING
 pkg/deploy/cuirassdriver/ping_test.go	PENDING			
 pkg/deploy/cuirassdriver/rollback.go	SWEPT	CLEAN		
 pkg/deploy/cuirassdriver/rollback_test.go	PENDING			
+pkg/deploy/cuirassdriver/sweep_test.go	PENDING			
 pkg/deploy/deploy.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/deploy_engine_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/deploy_extended_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
@@ -2434,6 +2441,7 @@ pkg/deploy/pipeline/strategy_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1
 pkg/deploy/rollback/history.go	PENDING			
 pkg/deploy/rollback/rollback.go	SWEPT	TRIMMED	a29907c8	mended: two rollbacks of one service at once; Cancel did not stop the work; a live record returned. Finished rollbacks are never pruned
 pkg/deploy/rollback/rollback_test.go	PENDING			
+pkg/deploy/rollback/sweep_test.go	PENDING			
 pkg/deploy/strategy/bluegreen.go	PENDING			
 pkg/deploy/strategy/canary.go	SWEPT	TRIMMED	c340d9ca	mended: rolled back reported with traffic or instances still on the canary; Rollback silent after a promotion
 pkg/deploy/strategy/driver_test.go	PENDING			
@@ -2441,6 +2449,7 @@ pkg/deploy/strategy/recreate.go	PENDING
 pkg/deploy/strategy/rolling.go	PENDING			
 pkg/deploy/strategy/strategy.go	SWEPT	FLAGGED		Strategy.Status and Rollback are called by tests only; proposal: drop them from the interface
 pkg/deploy/strategy/strategy_test.go	PENDING			
+pkg/deploy/strategy/sweep_test.go	PENDING			
 pkg/discovery/callers_test.go	PENDING			
 pkg/discovery/config.go	PENDING			
 pkg/discovery/discovery.go	PENDING			
@@ -4054,6 +4063,7 @@ services/sword/events.go	PENDING
 services/sword/history.go	PENDING			
 services/sword/history_test.go	PENDING			
 services/sword/hold_test.go	PENDING			
+services/sword/sweep_test.go	PENDING			
 services/sword/sword.go	SWEPT	TRIMMED	c8cd0b85	mended: rollback with the failed release's own health and proxy; error check off when no threshold; bad thresholds accepted; rollback begun while stopping
 services/sword/sword_test.go	PENDING			
 services/tassets/tassets.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
@@ -4254,6 +4264,7 @@ services/yaldabaoth/resolver_test.go	PENDING
 services/yaldabaoth/review_test.go	PENDING			
 services/yaldabaoth/steadystate.go	PENDING			
 services/yaldabaoth/steadystate_test.go	PENDING			
+services/yaldabaoth/sweep_test.go	PENDING			
 services/yaldabaoth/unimplemented_test.go	PENDING			
 services/yaldabaoth/yaldabaoth.go	PENDING			
 services/yaldabaoth/yaldabaoth_test.go	PENDING			
