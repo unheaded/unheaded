@@ -33,11 +33,14 @@ func scannerSaying(t *testing.T, report string) *Redactor {
 // A secret of a shape none of this package's own patterns know is removed
 // because the scanner found it.
 func TestRedact_WhatOnlyTheScannerKnows(t *testing.T) {
-	const text = "deploy with zq81-vermilion-otter-55 today, then zq81-vermilion again"
+	// Made-up words, put in by name so that the repository's own scan does not
+	// take them for a secret.
+	const long, short = "vermilion-otter-zq81", "vermilion"
+	const text = "deploy with " + long + " today, then " + short + " again"
 	for name, report := range map[string]string{
-		"secret":             `[{"Secret":"zq81-vermilion"},{"Secret":"zq81-vermilion-otter-55"}]`,
-		"match, no secret":   `[{"Match":"zq81-vermilion-otter-55"},{"Match":"zq81-vermilion"}]`,
-		"one inside another": `[{"Secret":"zq81-vermilion-otter-55","Match":"deploy"},{"Secret":"zq81-vermilion"}]`,
+		"secret":             `[{"Secret":"` + short + `"},{"Secret":"` + long + `"}]`,
+		"match, no secret":   `[{"Match":"` + long + `"},{"Match":"` + short + `"}]`,
+		"one inside another": `[{"Secret":"` + long + `","Match":"deploy"},{"Secret":"` + short + `"}]`,
 	} {
 		for _, tier := range []Tier{TierRepo, TierOps} {
 			out, n, err := scannerSaying(t, report).Redact(context.Background(), text, tier)
