@@ -76,7 +76,11 @@ if login ops_reader ops_reader_dev unheaded_ops || login ops_reader "" unheaded_
 else pass "ops_reader (variable unset) cannot log in"; fi
 # A logged literal doubles the quote: look for what follows the last one,
 # which holds the random part.
-in_log() { "${DOCKER[@]}" logs "$N" 2>&1 | grep -qF -- "${1##*\'}"; }
+# Read whole first: a log that could not be read holds no password either.
+in_log() {
+	"${DOCKER[@]}" logs "$N" >"$TMP/server.log" 2>&1 && grep -q 'database system is ready' "$TMP/server.log" || { fail "the server log could not be read"; return 1; }
+	grep -qF -- "${1##*\'}" "$TMP/server.log"
+}
 if in_log "$KANBAN_PW"; then fail "a password appears in the init log"; else pass "no password in the init log"; fi
 # Rotation (and a restore's password step) goes through set-role-passwords.sh.
 NEW_PW="rot'-$RANDOM$RANDOM"
@@ -120,19 +124,20 @@ if grep -qiE "PASSWORD '(SCRAM|md5)" "$SET/globals.sql"; then fail "globals.sql 
 grep -q '^superuser=unheaded$' "$SET/cluster.env" && pass "cluster.env names the bootstrap superuser" || fail "cluster.env: $(cat "$SET/cluster.env")"
 [[ "$(cat "$TMP/backups/LATEST")" == "${SET#"$TMP/backups/"}" && "$(stat -c %a "$TMP/backups/LATEST")" == 644 ]] &&
 	pass "LATEST names the newest set (0644)" || fail "LATEST: $(cat "$TMP/backups/LATEST" 2>&1)"
-if "${DOCKER[@]}" exec "$N" psql -X -q -U well_backup -d unheaded_app -c "INSERT INTO kanban_tasks(id,title) VALUES ('wb','x')" >/dev/null 2>&1; then
+if "${DOCKER[@]}" exec "$N" psql -X -q -U well_backup -d unheaded_app -c "INSERT INTO kanban_tasks(id,title) VALUES ('wb','x')" >"$TMP/wb.out" 2>&1; then
 	fail "well_backup can write"
-else pass "well_backup cannot write"; fi
+elif grep -q 'permission denied\|read-only transaction' "$TMP/wb.out"; then pass "well_backup cannot write"
+else fail "well_backup: the write failed, but was not refused: $(head -1 "$TMP/wb.out")"; fi
 for db in unheaded_app unheaded_ops unheaded_config postgres; do
 	[[ -f "$SET/$db.dump" ]] && pass "dumped $db" || fail "no dump of $db"
 done
 grep -q $'^unheaded_app\tpublic.kanban_tasks\t'"$KANBAN_ROWS"'$' "$SET/rowcounts.tsv" && pass "kanban_tasks counted $KANBAN_ROWS" ||
 	fail "kanban_tasks count: want $KANBAN_ROWS, rowcounts.tsv has $(grep kanban_tasks "$SET/rowcounts.tsv")"
 grep -q $'^postgres\tpublic."odd name"\t7$' "$SET/rowcounts.tsv" && pass "quoted table counted" || fail "quoted table count"
-! find "$TMP/backups" -name '.partial-*' | grep -q . && pass "no partial set left" || fail "partial set left behind"
+[[ -z "$(find "$TMP/backups" -name '.partial-*')" ]] && pass "no partial set left" || fail "partial set left behind"
 # (a) The default set leaves Zhen's database out and writes the platform's metrics.
 [[ ! -e "$SET/unheaded_zhen.dump" ]] && pass "default set has no unheaded_zhen.dump" || fail "default set dumped unheaded_zhen"
-! cut -f1 "$SET/rowcounts.tsv" | grep -qx unheaded_zhen && pass "default rowcounts name no unheaded_zhen table" || fail "default rowcounts name unheaded_zhen"
+! grep -q $'^unheaded_zhen\t' "$SET/rowcounts.tsv" && pass "default rowcounts name no unheaded_zhen table" || fail "default rowcounts name unheaded_zhen"
 grep -q '^unheaded_well_backup_last_success_timestamp_seconds ' "$WELL_METRICS_DIR/well_backup.prom" 2>/dev/null &&
 	[[ ! -e "$WELL_METRICS_DIR/zhen_backup.prom" ]] && pass "default set writes well_backup.prom only" || fail "default set metrics: $(ls "$WELL_METRICS_DIR")"
 
@@ -179,9 +184,10 @@ set +e; WELL_BACKUP_DIR="$TMP/nosuch-backups" WELL_BACKUP_DATABASES=nosuch "$R/s
 set +e; WELL_BACKUP_DIR="$TMP/badset-backups" WELL_BACKUP_SET=../x "$R/scripts/db-backup.sh" >"$TMP/badset.out" 2>&1; rc=$?; set -e
 ((rc == 2)) && pass "WELL_BACKUP_SET=../x exits 2" || fail "WELL_BACKUP_SET=../x: rc $rc $(tail -1 "$TMP/badset.out")"
 
-if WELL_BACKUP_DIR="$R/tmp-backup-test" "$R/scripts/db-backup.sh" >/dev/null 2>&1; then
+if WELL_BACKUP_DIR="$R/tmp-backup-test" "$R/scripts/db-backup.sh" >"$TMP/inside.out" 2>&1; then
 	fail "backup wrote inside the repo"
-else pass "backup refuses a directory inside the repo"; fi
+elif grep -q 'inside the repo' "$TMP/inside.out"; then pass "backup refuses a directory inside the repo"
+else fail "backup inside the repo: failed, but not for that: $(tail -1 "$TMP/inside.out")"; fi
 rmdir "$R/tmp-backup-test" 2>/dev/null || true
 
 if ((fails > 0)); then echo "$fails check(s) failed"; exit 1; fi

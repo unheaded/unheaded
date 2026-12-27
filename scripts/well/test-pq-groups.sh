@@ -45,15 +45,15 @@ R="$(cd "$(dirname "$0")/../.." && pwd)"
 DOCKER=(docker); docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
 SUDO=(); ((EUID == 0)) || SUDO=(sudo -n)
 command -v openssl >/dev/null && command -v python3 >/dev/null || { echo "needs openssl and python3" >&2; exit 2; }
-openssl list -kem-algorithms 2>/dev/null | grep -qi mlkem768 || { echo "host openssl has no ML-KEM (needs 3.5+): $(openssl version)" >&2; exit 2; }
+grep -qi mlkem768 <<<"$(openssl list -kem-algorithms 2>/dev/null)" || { echo "host openssl has no ML-KEM (needs 3.5+): $(openssl version)" >&2; exit 2; }
 
 ID="$$"
 NET="qa-pg18-net-$ID" S16="qa-pg18-s16-$ID" S18="qa-pg18-s18-$ID" SX="qa-pg18-sx-$ID" VOLX="qa-pg18-vol-$ID"
-SUBNET_PREFIX="172.31.$((RANDOM % 200 + 20))"
 TMP="$(mktemp -d)"
 PW="$(openssl rand -hex 16)"   # per run, throwaway server only
 cleanup() {
-	"${DOCKER[@]}" ps -aq --filter "name=qa-pg18-.*-$ID" | xargs -r "${DOCKER[@]}" rm -f -v >/dev/null 2>&1 || true
+	# The filter is a regular expression: unanchored, run 123 took run 1234's.
+	"${DOCKER[@]}" ps -aq --filter "name=^qa-pg18-.*-$ID\$" | xargs -r "${DOCKER[@]}" rm -f -v >/dev/null 2>&1 || true
 	"${DOCKER[@]}" network rm "$NET" >/dev/null 2>&1 || true
 	"${DOCKER[@]}" volume rm "$VOLX" >/dev/null 2>&1 || true
 	"${SUDO[@]}" rm -rf -- "$TMP"
@@ -65,7 +65,13 @@ pass() { echo "[PASS] $*"; }
 fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
 
 # --- servers ----------------------------------------------------------------
-"${DOCKER[@]}" network create --subnet "$SUBNET_PREFIX.0/24" --gateway "$SUBNET_PREFIX.1" "$NET" >/dev/null
+# Another network may hold the subnet drawn: draw again.
+SUBNET_PREFIX=""
+for _ in 1 2 3 4 5; do
+	p="172.31.$((RANDOM % 200 + 20))"
+	if "${DOCKER[@]}" network create --subnet "$p.0/24" --gateway "$p.1" "$NET" >/dev/null; then SUBNET_PREFIX="$p"; break; fi
+done
+[[ -n "$SUBNET_PREFIX" ]] || { echo "no free subnet for $NET"; exit 1; }
 mkdir -p "$TMP/conf16" "$TMP/conf18"
 for v in 16 18; do
 	cp "$R/db/postgresql.conf" "$TMP/conf$v/postgresql.conf"
@@ -185,7 +191,7 @@ for th in threads:
     th.join()
 open(out, "w").write(",".join(sorted(seen)) or "none")
 PY
-	for _ in $(seq 1 50); do [[ -s "$2.port" ]] && return 0; sleep 0.1; done
+	for _ in $(seq 1 300); do [[ -s "$2.port" ]] && return 0; sleep 0.1; done
 	return 1
 }
 # Each observer runs in a $(...) subshell, so a counter would not survive:
@@ -319,10 +325,12 @@ if env -u WELL_METRICS_DIR -u WELL_BACKUP_DATABASES WELL_BACKUP_EXCLUDE='' WELL_
 	else
 		fail "restore into a new volume"; tail -15 <<<"$out"
 	fi
-	if WELL_DRILL_NAME="qa-pg18-refuse-$ID" "$R/scripts/well/restore-drill.sh" --image "$PG18_IMAGE" --into-volume "$VOLX" "$SET" >/dev/null 2>&1; then
+	if out="$(WELL_DRILL_NAME="qa-pg18-refuse-$ID" "$R/scripts/well/restore-drill.sh" --image "$PG18_IMAGE" --into-volume "$VOLX" "$SET" 2>&1)"; then
 		fail "--into-volume wrote into an existing volume"
-	else
+	elif [[ "$out" == *"$VOLX already exists"* ]]; then
 		pass "--into-volume refuses an existing volume"
+	else
+		fail "--into-volume on an existing volume: failed, but not for that: $(tail -1 <<<"$out")"
 	fi
 else
 	fail "db-backup.sh against pg16"; tail -15 "$TMP/backup.log"

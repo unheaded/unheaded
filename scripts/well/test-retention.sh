@@ -87,9 +87,14 @@ ok() { # label cmd... : must succeed
 	local label=$1; shift
 	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
 }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 refused() { # label cmd... : must fail
 	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"; else pass "$label refused"; fi
+	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
+	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
 }
 job() { # args...: the binary against this server, as retention_runner
 	WELL_HOST=127.0.0.1 WELL_PORT="$PORT" WELL_SSLMODE=disable WELL_PASSWORD="$RR_PW" \
@@ -232,8 +237,11 @@ grep -q '^unheaded_well_retention_last_success_timestamp_seconds ' "$M" && grep 
 
 # 7. Idempotent.
 if job -classes "$TMP/ratified.yaml" >"$TMP/again" 2>&1; then pass "second live run exits 0"; else fail "second run"; fi
-if grep -E 'action=(purge|purge-function|archive-purge) ' "$TMP/again" | grep -qv ' deleted=0 '; then
-	fail "second run deleted rows: $(grep deleted= "$TMP/again")"
+grep -E 'action=(purge|purge-function|archive-purge) ' "$TMP/again" >"$TMP/purges" || true
+if [[ ! -s "$TMP/purges" ]]; then
+	fail "second run: no line of a purge in its output"
+elif grep -v ' deleted=0 ' "$TMP/purges" >"$TMP/deleted"; then
+	fail "second run deleted rows: $(cat "$TMP/deleted")"
 else
 	pass "second run deletes nothing"
 fi

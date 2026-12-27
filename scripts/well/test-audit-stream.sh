@@ -38,7 +38,9 @@ PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
 export WELL_TEST_CHAIN_ADDER="host=127.0.0.1 port=$PORT user=audit_writer password=$APW dbname=unheaded_ops sslmode=disable"
 export WELL_TEST_CHAIN_READER="host=127.0.0.1 port=$PORT user=audit_verifier password=$VPW dbname=unheaded_ops sslmode=disable"
 cd "$R"
-if go test -count=1 -tags wellint -run '^TestWell_' ./pkg/auditstream/tap; then
+out="$(go test -count=1 -tags wellint -run '^TestWell_' -v ./pkg/auditstream/tap 2>&1)" && rc=0 || rc=$?
+grep -v '^=== ' <<<"$out" || true
+if ((rc == 0)) && grep -q '^--- PASS: TestWell_' <<<"$out" && ! grep -q -- '--- SKIP' <<<"$out"; then
 	echo "[PASS] audit stream: every row of audit_events once, in order, whole"
 else
 	echo "[FAIL] audit stream: the tap of audit_events"

@@ -75,9 +75,14 @@ ok() { # label cmd... : must succeed
 	local label=$1; shift
 	if "$@" >"$TMP/out" 2>&1; then pass "$label"; else fail "$label"; sed 's/^/    /' "$TMP/out" | tail -4; fi
 }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 refused() { # label cmd... : must fail
 	local label=$1; shift
-	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"; else pass "$label refused"; fi
+	if "$@" >"$TMP/out" 2>&1; then fail "$label: was allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$label refused"
+	else fail "$label: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
 }
 
 SHA="$(sha256sum "$R/observability/alerting/policy.yaml" | cut -c1-64)"
@@ -151,7 +156,8 @@ if ((GO)); then
 	# so the rows left behind are the policy's.
 	if (cd "$R" && go test -count=1 ./pkg/database/ -run 'TestSLOStore' -v >"$TMP/go.out" 2>&1 &&
 		go test -count=1 ./cmd/alert-policy/ -run 'TestWell' -v >>"$TMP/go.out" 2>&1) &&
-		! grep -q -- '--- SKIP' "$TMP/go.out"; then
+		! grep -q -- '--- SKIP' "$TMP/go.out" &&
+		grep -q -- '^--- PASS: TestSLOStore' "$TMP/go.out" && grep -q -- '^--- PASS: TestWell' "$TMP/go.out"; then
 		pass "go test ./pkg/database -run TestSLOStore; ./cmd/alert-policy -run TestWell (none skipped)"
 	else
 		fail "go integration tests"; grep -E -- '--- (FAIL|SKIP)|_test.go' "$TMP/go.out" | head -20 | sed 's/^/    /'

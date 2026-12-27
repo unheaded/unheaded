@@ -56,9 +56,15 @@ psql_as unheaded unheaded_config <"$R/db/migrations/005_config_schema.sql" >/dev
 "${DOCKER[@]}" exec -i "$N" psql -X -q -1 -v ON_ERROR_STOP=1 -U unheaded -d unheaded_config <"$R/db/migrations/016_config_history_append_only.sql"
 
 fails=0
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
 check() { # want(ok|refused) role db label sql
-	local want=$1 role=$2 db=$3 label=$4 sql=$5 got=ok
-	printf '%s\n' "$sql" | psql_as "$role" "$db" >/dev/null 2>&1 || got=refused
+	local want=$1 role=$2 db=$3 label=$4 sql=$5 got=ok out
+	out="$(printf '%s\n' "$sql" | psql_as "$role" "$db" 2>&1)" || {
+		got=refused
+		grep -q -P "$REFUSAL" <<<"$out" || got="a failure the server did not refuse with: $(tail -1 <<<"$out")"
+	}
 	if [[ "$got" == "$want" ]]; then echo "[PASS] $label ($got)"; else echo "[FAIL] $label: want $want, got $got"; fails=$((fails + 1)); fi
 }
 H0=$(printf '%064d' 0) H1=$(printf '%064d' 1) H2=$(printf '%064d' 2)
@@ -129,9 +135,10 @@ if ((GO)); then
 	# first, for the append-only function. 022 must refuse a non-empty table.
 	"${DOCKER[@]}" exec -i "$N" psql -X -q -1 -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops <"$R/db/migrations/015_ops_history_append_only.sql"
 	psql_as unheaded unheaded_ops <<<"INSERT INTO audit_events(id,event_type) VALUES ('old','auth.login');" >/dev/null
-	if "${DOCKER[@]}" exec -i "$N" psql -X -q -1 -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops <"$R/db/migrations/022_ops_audit_events_one_taxonomy.sql" >/dev/null 2>&1; then
+	if out="$("${DOCKER[@]}" exec -i "$N" psql -X -q -1 -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops <"$R/db/migrations/022_ops_audit_events_one_taxonomy.sql" 2>&1)"; then
 		echo "[FAIL] 022 replaced a non-empty audit_events"; exit 1
 	fi
+	grep -q -P "$REFUSAL" <<<"$out" || { echo "[FAIL] 022 failed, but not with its refusal: $(tail -1 <<<"$out")"; exit 1; }
 	echo "[PASS] 022 refuses a non-empty audit_events"
 	psql_as unheaded postgres <<<"DROP DATABASE unheaded_ops WITH (FORCE); CREATE DATABASE unheaded_ops;" >/dev/null
 	psql_as unheaded unheaded_ops <"$R/db/migrations/004_ops_schema.sql" >/dev/null
@@ -141,15 +148,24 @@ if ((GO)); then
 	"${DOCKER[@]}" exec -i "$N" psql -X -q -1 -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops <"$R/db/migrations/024_ops_drop_health_hourly.sql"
 	# pkg/audit/storage writes version 2 of the chain.
 	"${DOCKER[@]}" exec -i "$N" psql -X -q -1 -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops <"$R/db/migrations/078_ops_audit_chain_v2.sql"
+	# package: its Integration tests ran, and none was skipped. The one left out
+	# needs logins of its own: scripts/well/test-expectation-findings.sh runs it.
+	gotest() {
+		local out rc=0
+		out="$(go test "$1" -run Integration -skip '^TestIntegrationRecordExpectations$' -count=1 -v 2>&1)" || rc=$?
+		grep -v '^=== RUN' <<<"$out" || true
+		((rc == 0)) || { echo "[FAIL] go test $1"; return 1; }
+		if ! grep -q '^--- PASS' <<<"$out" || grep -q -- '--- SKIP' <<<"$out"; then echo "[FAIL] go test $1: a test was skipped, or none ran"; return 1; fi
+	}
 	(cd "$R" && WELL_TEST_OPS_DSN="host=127.0.0.1 port=$PORT user=ops_writer password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
 		WELL_TEST_CONFIG_DSN="host=127.0.0.1 port=$PORT user=config_admin password=$CFG_PW dbname=unheaded_config sslmode=disable" \
-		go test ./pkg/compliance/well/... -run Integration -count=1 -v | grep -vE '^(=== RUN)')
+		gotest ./pkg/compliance/well/...)
 	psql_as unheaded postgres <<<"ALTER ROLE audit_writer_claude PASSWORD '$OPS_PW'; ALTER ROLE audit_verifier PASSWORD '$OPS_PW';" >/dev/null
 	(cd "$R" && WELL_TEST_AUDIT_DSN="host=127.0.0.1 port=$PORT user=audit_writer_claude password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
 		WELL_TEST_AUDIT_READ_DSN="host=127.0.0.1 port=$PORT user=audit_verifier password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
-		go test ./pkg/audit/storage/ -run Integration -count=1 -v | grep -vE '^(=== RUN)')
+		gotest ./pkg/audit/storage/)
 	(cd "$R" && WELL_TEST_OPS_DSN="host=127.0.0.1 port=$PORT user=ops_writer password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
-		go test ./pkg/database/ -run Integration -count=1 -v | grep -vE '^(=== RUN)')
+		gotest ./pkg/database/)
 	# End to end: the command itself, against the same throwaway databases.
 	(cd "$R" && WELL_HOST=127.0.0.1 WELL_PORT="$PORT" WELL_SSLMODE=disable \
 		WELL_CONFIG_USER=config_admin WELL_CONFIG_PASSWORD="$CFG_PW" \

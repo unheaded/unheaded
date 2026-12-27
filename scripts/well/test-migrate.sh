@@ -75,6 +75,14 @@ wm() { WELL_SSLMODE=disable WELL_HOST=127.0.0.1 WELL_PORT="${WP:-$PORT}" WELL_MI
 fails=0
 pass() { echo "[PASS] $*"; }
 fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
+refused() { # label database sql
+	if sq "$2" "$3" >"$TMP/out" 2>&1; then fail "$1: was allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/out"; then pass "$1 refused"
+	else fail "$1: failed, but the server did not refuse it"; sed 's/^/    /' "$TMP/out" | tail -2; fi
+}
 expect() { # want-rc label cmd...
 	local want=$1 label=$2 rc=0; shift 2
 	"$@" >"$TMP/out" 2>&1 || rc=$?
@@ -145,9 +153,7 @@ want_reach="app_kanban>unheaded_app app_kanban>unheaded_config app_kanban>unhead
 	pass "template1: PUBLIC has no CONNECT/TEMPORARY" || fail "template1: PUBLIC can connect"
 
 # 028: a kingdom_config change without a reason is refused; with one, history keeps it.
-if sq unheaded_config "UPDATE kingdom_config SET value = '\"x\"' WHERE key = 'kingdom.mode'" >/dev/null 2>&1; then
-	fail "kingdom_config changed without a reason"
-else pass "kingdom_config change without a reason refused"; fi
+refused "kingdom_config change without a reason" unheaded_config "UPDATE kingdom_config SET value = '\"x\"' WHERE key = 'kingdom.mode'"
 sq unheaded_config "BEGIN; SET LOCAL well.change_reason = 'test: why'; UPDATE kingdom_config SET value = '\"x\"' WHERE key = 'kingdom.mode'; COMMIT;" >/dev/null
 [[ "$(sq unheaded_config "SELECT change_reason FROM kingdom_config_history WHERE key = 'kingdom.mode' ORDER BY changed_at DESC LIMIT 1")" == "test: why" ]] &&
 	pass "kingdom_config change with a reason recorded in history" || fail "history reason"
@@ -183,7 +189,7 @@ expect 0 "902 applies once the file is restored" wm apply -yes
 "${DOCKER[@]}" exec -i "$N" psql -X -q -U unheaded -d unheaded_app \
 	-c "BEGIN; LOCK TABLE test_widgets IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(60);" >/dev/null 2>&1 &
 HOLDER=$!
-for _ in $(seq 1 20); do
+for _ in $(seq 1 60); do
 	[[ "$(sq unheaded_app "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = 'test_widgets' AND l.mode = 'AccessExclusiveLock' AND l.granted")" == 1 ]] && break
 	sleep 0.5
 done
@@ -220,8 +226,8 @@ expect 0 "apply creates the database, then migrates it" wm apply -yes
 expect 0 "status clean with the new database" wm status
 
 # 6. The ledger is append-only.
-if sq unheaded_app "UPDATE well_schema_migrations SET sha256 = repeat('0', 64)" >/dev/null 2>&1; then fail "ledger row edited"; else pass "ledger refuses UPDATE"; fi
-if sq unheaded_app "TRUNCATE well_schema_migrations" >/dev/null 2>&1; then fail "ledger truncated"; else pass "ledger refuses TRUNCATE"; fi
+refused "UPDATE of a ledger row" unheaded_app "UPDATE well_schema_migrations SET sha256 = repeat('0', 64)"
+refused "TRUNCATE of the ledger" unheaded_app "TRUNCATE well_schema_migrations"
 
 # 7. Baseline: a Well built before the ledger (db/ as of the commit before
 # MANIFEST was added: the live Well's situation) is baselined through the

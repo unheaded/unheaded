@@ -22,7 +22,6 @@ R="$(cd "$(dirname "$0")/../.." && pwd)"
 DOCKER=(docker); docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
 SUDO=(); ((EUID == 0)) || SUDO=(sudo -n)
 N="well-config-test-$$" NET="well-config-test-$$"
-SUBNET_PREFIX="172.31.$((RANDOM % 200 + 20))"
 TMP="$(mktemp -d)"
 PW="su-$RANDOM$RANDOM" APW="app-$RANDOM$RANDOM" HPW="huginn-$RANDOM$RANDOM"
 cleanup() {
@@ -32,7 +31,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"${DOCKER[@]}" network create --subnet "$SUBNET_PREFIX.0/24" --gateway "$SUBNET_PREFIX.1" "$NET" >/dev/null
+# Another network may hold the subnet drawn: draw again.
+SUBNET_PREFIX=""
+for _ in 1 2 3 4 5; do
+	p="172.31.$((RANDOM % 200 + 20))"
+	if "${DOCKER[@]}" network create --subnet "$p.0/24" --gateway "$p.1" "$NET" >/dev/null; then SUBNET_PREFIX="$p"; break; fi
+done
+[[ -n "$SUBNET_PREFIX" ]] || { echo "no free subnet for $NET"; exit 1; }
 mkdir -p "$TMP/conf"
 cp "$R/db/postgresql.conf" "$TMP/conf/postgresql.conf"
 sed "s/172\.28\.1\./$SUBNET_PREFIX./g" "$R/db/pg_hba.conf" >"$TMP/conf/pg_hba.conf"
@@ -50,11 +55,13 @@ sed "s/172\.28\.1\./$SUBNET_PREFIX./g" "$R/db/pg_hba.conf" >"$TMP/conf/pg_hba.co
 	-v "$TMP/conf/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro" \
 	-v "$TMP/tls:/etc/postgresql/tls:ro" \
 	"$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf >/dev/null
+ready=0
 for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	# Ready once the entrypoint's temporary server is gone and the real one listens on TCP.
-	if "${DOCKER[@]}" exec "$N" pg_isready -h "$("${DOCKER[@]}" inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$N")" -U unheaded -d postgres -q 2>/dev/null; then break; fi
+	if "${DOCKER[@]}" exec "$N" pg_isready -h "$("${DOCKER[@]}" inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$N")" -U unheaded -d postgres -q 2>/dev/null; then ready=1; break; fi
 	sleep 1
 done
+((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
 IP="$("${DOCKER[@]}" inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$N")"
 PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
 

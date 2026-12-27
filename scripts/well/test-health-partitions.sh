@@ -61,7 +61,14 @@ PORT="$("${DOCKER[@]}" port "$N" 5432/tcp | head -1 | sed 's/.*://')"
 
 sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops -c "SET TIME ZONE 'UTC'" -c "$1"; }
 as() { sq "SET ROLE $1; $2"; }
-refused() { if as "$2" "$3" >/dev/null 2>"$TMP/err"; then fail "$1: allowed"; else pass "$1"; fi; }
+# What a refusal by the server reads like. A dead container, a login that
+# failed or a statement that is wrong in itself also fail, and prove nothing.
+REFUSAL='(^|: )(ERROR:  (?!.*(syntax error|does not exist|canceling))|FATAL:  (permission denied|role "[^"]+" is not permitted))'
+refused() { # label role sql
+	if as "$2" "$3" >/dev/null 2>"$TMP/err"; then fail "$1: allowed"
+	elif grep -q -P "$REFUSAL" "$TMP/err"; then pass "$1: refused"
+	else fail "$1: failed, but the server did not refuse it: $(head -1 "$TMP/err")"; fi
+}
 # As the owner and, like db/init.sh, with no transaction around the file: it
 # must be all or nothing by itself.
 apply() { { echo 'SET ROLE well_ops_owner;'; cat "$1"; } | "${DOCKER[@]}" exec -i "$N" psql -X -q -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops >"$TMP/out" 2>&1; }
@@ -176,8 +183,14 @@ for r in ops_writer ops_reader retention_runner; do
 	grep -q 'permission denied for function' "$TMP/err" || fail "$r: refused, but not by the grant: $(head -1 "$TMP/err")"
 done
 # A reader in the way: the call gives up, nothing moves.
-"${DOCKER[@]}" exec -i "$N" psql -X -q -U unheaded -d unheaded_ops -c "BEGIN; SELECT count(*) FROM service_health_transitions; SELECT pg_sleep(9); COMMIT" >/dev/null 2>&1 &
-sleep 2
+"${DOCKER[@]}" exec -i "$N" psql -X -q -U unheaded -d unheaded_ops -c "BEGIN; SELECT count(*) FROM service_health_transitions; SELECT pg_sleep(20); COMMIT" >/dev/null 2>&1 &
+held=0
+for _ in $(seq 1 60); do
+	held="$(sq "SELECT count(*) FROM pg_locks WHERE relation = '$P'::regclass AND mode = 'AccessShareLock' AND granted AND pid <> pg_backend_pid()")"
+	((held > 0)) && break
+	sleep 0.5
+done
+((held > 0)) || fail "the reader never held its lock"
 named "a reader in the way" "$P" 'lock timeout'
 wait
 
