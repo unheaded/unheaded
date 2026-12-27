@@ -78,12 +78,9 @@ read_errors() {
 }
 
 read_ringbuf() {
-    # Read ANAMNESIS ring buffer positions from mmap
-    # Can't easily read from bash, use bpftool map dump
-    local output
-    output=$(bpftool map dump name ANAMNESIS 2>/dev/null) || true
-    # Ring buffers don't dump entries, but we can check if it exists
-    RINGBUF_OK=1
+    # A ring buffer does not dump its entries; whether it is there can be asked.
+    RINGBUF_OK=0
+    if [[ -n "$(bpftool map show name ANAMNESIS 2>/dev/null)" ]]; then RINGBUF_OK=1; fi
 }
 
 print_header() {
@@ -132,6 +129,7 @@ print_footer() {
     # Error summary
     local err_total=${ERRORS[total]:-0}
     local err_color="\033[1;32m"  # Green
+    local reset="\033[0m"
     if (( err_total > 0 )); then
         err_color="\033[1;31m"  # Red
     fi
@@ -146,8 +144,8 @@ print_footer() {
 echo "Starting Shield Monitor (interval=${INTERVAL}s)..."
 
 while true; do
-    read_stats
-    read_errors
+    read_stats || { echo "shield-monitor: no STATS map to read (Shield not loaded, or not root)" >&2; exit 1; }
+    read_errors || { echo "shield-monitor: no ERROR_COUNTERS map to read" >&2; exit 1; }
     read_ringbuf
 
     print_header

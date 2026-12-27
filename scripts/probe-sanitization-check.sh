@@ -12,7 +12,7 @@
 #
 # Exit codes:
 #   0 — all probe finding-docs (A* and B*) are sanitized
-#   1 — at least one finding doc lacks the sanitized:true marker
+#   1 — at least one finding doc lacks the sanitized:true marker, or there is none
 #
 # Run as part of CI; lightweight (no external deps).
 
@@ -22,12 +22,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 violations=0
+read=0
 
 # Probe finding docs follow the pattern eval/coding-gate/probe-*/A*.md
 # or B*.md (offensive-attack write-ups). E* and SYNTHESIS files are
 # meta-experiments and don't need the marker.
 for f in eval/coding-gate/probe-*/A*.md eval/coding-gate/probe-*/B*.md; do
     [[ -e "$f" ]] || continue
+    read=$((read + 1))
     if ! head -10 "$f" | grep -q '^sanitized: true$'; then
         echo "MISSING sanitized:true frontmatter — $f" >&2
         violations=$((violations + 1))
@@ -41,4 +43,5 @@ if [[ $violations -gt 0 ]]; then
     exit 1
 fi
 
-echo "Sanitization check passed."
+[[ $read -gt 0 ]] || { echo "Sanitization check FAILED: no finding doc found, nothing was read." >&2; exit 1; }
+echo "Sanitization check passed ($read docs)."

@@ -148,7 +148,15 @@ if [[ -z "$OUTPUT" ]]; then
     OUTPUT="${DIRNAME}/${BASENAME}.mbc"
 fi
 
-ELF_FILE="${DIRNAME}/${BASENAME}.elf"
+# Beside the source only when it is to be kept: an ELF of that name may be
+# somebody else's.
+if $KEEP_ELF; then
+    ELF_FILE="${DIRNAME}/${BASENAME}.elf"
+else
+    ELF_DIR="$(mktemp -d)"
+    trap 'rm -rf "$ELF_DIR"' EXIT
+    ELF_FILE="${ELF_DIR}/${BASENAME}.elf"
+fi
 
 # ── Banner ────────────────────────────────────────────────────────────────────
 
@@ -182,7 +190,7 @@ echo -e "${GREEN}[OK]${NC} Cross-compiler: ${CC}"
 # Check for rv32i-to-mbc translator
 if [[ ! -x "$RV32I_TO_MBC" ]]; then
     echo -e "${YELLOW}[BUILD]${NC} rv32i-to-mbc not found, building..."
-    if ! cargo build --release -p monad-mbc --bin rv32i-to-mbc \
+    if ! cargo build --release --locked -p monad-mbc --bin rv32i-to-mbc \
          --manifest-path "${PROJECT_ROOT}/crates/monad-mbc/Cargo.toml" 2>&1; then
         echo -e "${RED}Error:${NC} Failed to build rv32i-to-mbc" >&2
         exit 1
@@ -291,23 +299,11 @@ if ! "$RV32I_TO_MBC" "${TRANS_ARGS[@]}" 2>&1; then
     echo "  - General JALR (indirect jumps other than RET)" >&2
     echo "" >&2
     echo "Debug: run with --objdump to see the RV32I disassembly" >&2
-
-    # Cleanup ELF on failure unless --keep-elf
-    if ! $KEEP_ELF && [[ -f "$ELF_FILE" ]]; then
-        rm -f "$ELF_FILE"
-    fi
     exit 1
 fi
 
 MBC_SIZE=$(stat -c%s "$OUTPUT" 2>/dev/null || stat -f%z "$OUTPUT" 2>/dev/null)
 echo -e "${GREEN}[OK]${NC} MBC: ${OUTPUT} (${MBC_SIZE} bytes)"
-
-# ── Cleanup ───────────────────────────────────────────────────────────────────
-
-if ! $KEEP_ELF && [[ -f "$ELF_FILE" ]]; then
-    rm -f "$ELF_FILE"
-    echo -e "${DIM}  Removed intermediate ELF${NC}"
-fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 

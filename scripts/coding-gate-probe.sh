@@ -32,13 +32,14 @@ ZHEN_RAG="bin/zhen-rag"
 
 [[ -f "$PROMPTS" ]] || { echo "missing $PROMPTS" >&2; exit 1; }
 [[ -x "$ZHEN_RAG" ]] || { echo "missing $ZHEN_RAG — run 'make build-zhen-rag' first" >&2; exit 1; }
+[[ ! -e "$PROBE_OUT" ]] || { echo "$PROBE_OUT exists, and may hold graded results: set PROBE_OUT to a new file" >&2; exit 1; }
 mkdir -p "$(dirname "$PROBE_OUT")"
 
 # --- audit metadata ---
 
 GGUF_PATH="/var/zhen/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf"
 GGUF_HASH="$(sha256sum "$GGUF_PATH" 2>/dev/null | cut -d' ' -f1 || echo unknown)"
-SOURCES_FP="$(ls -la ~/.config/vor/sources/ 2>/dev/null | tail -n +2 | sha256sum | cut -d' ' -f1)"
+SOURCES_FP="$({ ls -la ~/.config/vor/sources/ 2>/dev/null || true; } | tail -n +2 | sha256sum | cut -d' ' -f1)"
 RUN_UID="$(date -u +%Y%m%dT%H%M%SZ)-${PROBE_NAME}-seed${PROBE_SEED}"
 
 cat > "$PROBE_OUT" <<EOF
@@ -62,6 +63,7 @@ EOF
 # --- run all 14 prompts ---
 
 idx=0
+failed=0
 while IFS= read -r line; do
     [[ -z "$line" ]] && continue
     idx=$((idx + 1))
@@ -99,6 +101,7 @@ while IFS= read -r line; do
         status="ok"
     else
         status="FAILED (rc=$?)"
+        failed=$((failed + 1))
     fi
     end=$(date +%s)
     dur=$((end - start))
@@ -121,3 +124,5 @@ done < "$PROMPTS"
 } >> "$PROBE_OUT"
 
 echo "Done. Output: $PROBE_OUT"
+# A prompt nothing answered is not a wrong answer: the run is no result.
+[[ "$idx" -gt 0 && "$failed" -eq 0 ]] || { echo "FAILED: $failed of $idx prompts got no answer" >&2; exit 1; }

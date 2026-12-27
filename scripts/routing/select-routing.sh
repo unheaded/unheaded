@@ -6,14 +6,14 @@
 # Effect: symlinks /etc/frr/frr.conf → appropriate config, validates, prints restart command
 set -euo pipefail
 
-ROUTING_BASE="/etc/unheaded/routing"
-FRR_CONF="/etc/frr/frr.conf"
-FRR_DAEMON_CONF="/etc/frr/daemons"
+ROUTING_BASE="${ROUTING_BASE:-/etc/unheaded/routing}"
+FRR_CONF="${FRR_CONF:-/etc/frr/frr.conf}"
+FRR_DAEMON_CONF="${FRR_DAEMON_CONF:-/etc/frr/daemons}"
 
 OPTION="${1:-}"
 
 print_usage() {
-    cat <<'USAGE_EOF'
+    cat <<USAGE_EOF
 Usage: $0 <option>
 
 Options:
@@ -64,7 +64,7 @@ esac
 # Validate source files exist
 if [ ! -f "${CONF_SRC}" ]; then
     echo "ERROR: Config file not found: ${CONF_SRC}"
-    echo "Deploy config files first: make install-routing-configs"
+    echo "Copy it there first from routing/ of the repository."
     exit 1
 fi
 
@@ -74,7 +74,8 @@ if command -v vtysh &>/dev/null; then
     if vtysh --dryrun -f "${CONF_SRC}" 2>&1; then
         echo "OK: Config validated"
     else
-        echo "WARN: FRR validation failed — check config before applying"
+        echo "ERROR: FRR refuses ${CONF_SRC}; nothing switched" >&2
+        exit 1
     fi
 else
     echo "INFO: vtysh not available — skipping dry-run validation"
@@ -87,11 +88,13 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # Backup current config
-if [ -f "${FRR_CONF}" ] && [ ! -L "${FRR_CONF}" ]; then
-    BACKUP="${FRR_CONF}.bak.$(date +%Y%m%d_%H%M%S)"
-    cp "${FRR_CONF}" "${BACKUP}"
-    echo "OK: Backed up existing config to ${BACKUP}"
-fi
+for f in "${FRR_CONF}" "${FRR_DAEMON_CONF}"; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+        BACKUP="$f.bak.$(date +%Y%m%d_%H%M%S)"
+        cp "$f" "${BACKUP}"
+        echo "OK: Backed up existing config to ${BACKUP}"
+    fi
+done
 
 # Symlink the new config
 ln -sf "${CONF_SRC}" "${FRR_CONF}"

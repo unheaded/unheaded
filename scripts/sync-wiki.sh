@@ -63,6 +63,7 @@ done
 [ -d "$SRC" ]  || { echo "ERROR: source wiki not found: $SRC" >&2; exit 1; }
 [ -d "$DEST" ] || { echo "ERROR: mirror not found: $DEST" >&2; exit 1; }
 [ -d "$DEST/.git" ] || { echo "ERROR: mirror is not a git repo: $DEST" >&2; exit 1; }
+compgen -G "$SRC/*.md" >/dev/null || { echo "ERROR: no page in $SRC; every page of the mirror would read as stray" >&2; exit 1; }
 command -v rsync >/dev/null || { echo "ERROR: rsync not installed" >&2; exit 1; }
 
 echo "== wiki sync =="
@@ -81,7 +82,8 @@ RSYNC_FLAGS=(-rc --itemize-changes --exclude='CLAUDE.md' --exclude='README.md' -
 
 echo
 echo "-- copy/update (source -> mirror) --"
-CHANGED="$(rsync "${RSYNC_FLAGS[@]}" "$SRC"/ "$DEST"/ | grep -E '^[<>ch]' || true)"
+CHANGED="$(rsync "${RSYNC_FLAGS[@]}" "$SRC"/ "$DEST"/)" || { echo "ERROR: rsync failed; nothing published" >&2; exit 1; }
+CHANGED="$(grep -E '^[<>ch]' <<<"$CHANGED" || true)"
 if [ -n "$CHANGED" ]; then echo "$CHANGED"; else echo "  (mirror already up to date)"; fi
 
 # ── 2. Orphan report: pages in the mirror but not in the source ──────────────

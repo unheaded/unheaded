@@ -6,6 +6,8 @@
 # names, and only those. Each case is a throwaway repository with a copy of
 # the gate, an empty baseline and one Go package.
 set -uo pipefail
+# Run from a git hook, these would point the git calls below at the caller's repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"

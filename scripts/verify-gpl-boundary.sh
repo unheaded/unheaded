@@ -162,6 +162,10 @@ done < <(find "${REPO_ROOT}" \( -path "${REPO_ROOT}/.claude" -o -path "${REPO_RO
     echo ""
 } >> "${REPORT}"
 
+if [ "${TOTAL_FILES}" -eq 0 ]; then
+    echo "FAIL: no Go file was scanned" >> "${REPORT}"
+    FAIL=1
+fi
 # Project is GPL-3.0-or-later — first-party Go files SHOULD carry GPL SPDX
 # headers. Only AGPL is true contamination here (different obligations than
 # our chosen license). Missing headers are tracked separately as a hygiene
@@ -234,6 +238,11 @@ CARGO_GPL_FOUND=0
 FIRST_PARTY_GPL_COUNT=0
 CARGO_GPL_DEP_COUNT=0
 CARGO_LGPL_COUNT=0
+CARGO_GRAPHS=0
+CARGO_LICENSE=1
+command -v cargo-license &>/dev/null || CARGO_LICENSE=0
+LICENSE_ERR="$(mktemp)"
+trap 'rm -f "${LICENSE_ERR}"' EXIT
 while IFS= read -r -d '' cargo_toml; do
     rel_path="${cargo_toml#${REPO_ROOT}/}"
     # Check the license field in Cargo.toml for GPL/AGPL
@@ -257,7 +266,15 @@ while IFS= read -r -d '' cargo_toml; do
     # so a GPL dependency is expected and fine; AGPL is an escalation of our
     # obligations and fails; LGPL-only differs enough to warrant a warning.
     CARGO_DIR=$(dirname "${cargo_toml}")
-    if command -v cargo-license &>/dev/null && [ -f "${CARGO_DIR}/Cargo.lock" ]; then
+    # A crate under testdata/ is an example a program reads, not one we build.
+    if [ "${CARGO_LICENSE}" -eq 1 ] && [ -f "${CARGO_DIR}/Cargo.lock" ] && [[ "${rel_path}" != */testdata/* ]]; then
+        if ! GRAPH="$(cd "${CARGO_DIR}" && cargo license -d 2>"${LICENSE_ERR}")"; then
+            echo "FAIL: the dependencies of ${rel_path} could not be read: $(tail -n 1 "${LICENSE_ERR}")" >> "${REPORT}"
+            CARGO_GPL_FOUND=1
+            FAIL=1
+            continue
+        fi
+        CARGO_GRAPHS=$((CARGO_GRAPHS + 1))
         while IFS= read -r dep_line; do
             # `cargo license -d` emits one crate per line: `name: version, "SPDX",`
             dep_name="${dep_line%%:*}"
@@ -284,7 +301,7 @@ while IFS= read -r -d '' cargo_toml; do
                     CARGO_GPL_DEP_COUNT=$((CARGO_GPL_DEP_COUNT + 1))
                     ;;
             esac
-        done < <(cd "${CARGO_DIR}" && cargo license -d 2>/dev/null || true)
+        done <<<"${GRAPH}"
     fi
 done < <(find "${REPO_ROOT}" \( -path "${REPO_ROOT}/.claude" -o -path "${REPO_ROOT}/configs/keys" -o -path "${REPO_ROOT}/configs/certs" \) -prune -o -name 'Cargo.toml' -not -path '*/target/*' -print0)
 
@@ -296,8 +313,13 @@ if [ "${CARGO_GPL_DEP_COUNT}" -gt 0 ] || [ "${CARGO_LGPL_COUNT}" -gt 0 ]; then
     echo "INFO: third-party copyleft deps — GPL: ${CARGO_GPL_DEP_COUNT}, LGPL-only: ${CARGO_LGPL_COUNT}" >> "${REPORT}"
 fi
 
-if [ "${CARGO_GPL_FOUND}" -eq 0 ]; then
-    echo "PASS: No AGPL contamination in Cargo dependency graphs" >> "${REPORT}"
+if [ "${CARGO_LICENSE}" -eq 0 ]; then
+    echo "NOT CHECKED: Cargo dependency graphs (cargo-license is not installed)" >> "${REPORT}"
+elif [ "${CARGO_GRAPHS}" -eq 0 ]; then
+    echo "FAIL: no Cargo dependency graph was read" >> "${REPORT}"
+    FAIL=1
+elif [ "${CARGO_GPL_FOUND}" -eq 0 ]; then
+    echo "PASS: No AGPL contamination in ${CARGO_GRAPHS} Cargo dependency graphs" >> "${REPORT}"
 fi
 echo "" >> "${REPORT}"
 

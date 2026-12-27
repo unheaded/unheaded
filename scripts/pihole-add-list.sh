@@ -36,6 +36,8 @@
 # Exit: 0 kept (or already there), 1 refused before any change, 3 reverted.
 set -uo pipefail
 URL="${1:?list url}"; COMMENT="${2:?comment}"
+# Both go into SQL text as they are.
+case "$URL$COMMENT" in *"'"*) echo "pihole-add-list: no ' in the address or the comment" >&2; exit 1 ;; esac
 RUN="${PIHOLE_LIST_STATE:-$HOME/.local/state/unheaded/pihole-lists}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT="$RUN/pihole-list-$STAMP"; mkdir -p "$OUT"
@@ -64,14 +66,19 @@ blocked() { [ "$(dig +short +time=2 +tries=1 "@$PIHOLE_IP" "$1" A 2>/dev/null | 
 say "start: list $URL ($COMMENT)"
 "${LX[@]}" true || { say "FAIL: no access to the LXD instance $PIHOLE_INSTANCE"; exit 1; }
 [ -n "$(answer github.com)" ] || { say "FAIL: the Pi-hole does not answer at $PIHOLE_IP before any change"; exit 1; }
-if [ "$(sql /etc/pihole/gravity.db "SELECT count(*) FROM adlist WHERE address = '$URL'")" != 0 ]; then say "the list is already there: nothing to do"; exit 0; fi
+THERE="$(sql /etc/pihole/gravity.db "SELECT count(*) FROM adlist WHERE address = '$URL'")"
+case "$THERE" in
+0) ;;
+""|*[!0-9]*) say "FAIL: cannot read the lists the Pi-hole has"; exit 1 ;;
+*) say "the list is already there: nothing to do"; exit 0 ;;
+esac
 
 # 1. Before: the blocked rate of the last 24 h, the lists, the names in use.
 NOW="$(date +%s)"
 sql /etc/pihole/pihole-FTL.db "SELECT count(*), sum(CASE WHEN status IN (1,4,5,6,7,8,9,10,11,15,16) THEN 1 ELSE 0 END) FROM queries WHERE timestamp > $((NOW-86400))" > "$OUT/rate-before.txt"
 say "before: queries and blocked in the last 24 h: $(tr '|' ' ' < "$OUT/rate-before.txt"); gravity $(sql /etc/pihole/gravity.db 'SELECT count(*) FROM gravity') domains"
 # Names answered (not blocked) in the last 7 days, most used first.
-sql /etc/pihole/pihole-FTL.db "SELECT domain FROM queries WHERE timestamp > $((NOW-604800)) AND status IN (2,3,12,13,14,17) GROUP BY domain ORDER BY count(*) DESC LIMIT 4000" > "$OUT/used.txt"
+sql /etc/pihole/pihole-FTL.db "SELECT domain FROM queries WHERE timestamp > $((NOW-604800)) AND status IN (2,3,12,13,14,17) GROUP BY domain ORDER BY count(*) DESC LIMIT 4000" > "$OUT/used.txt" && [ -s "$OUT/used.txt" ] || { say "FAIL: cannot read the names in use, so nothing could be checked after the change"; exit 1; }
 say "names in use (7 days, answered): $(wc -l < "$OUT/used.txt")"
 # The names were chosen as answered, so none is blocked now; no pass over
 # them before the change. (A first version asked the Pi-hole about each

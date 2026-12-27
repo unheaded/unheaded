@@ -22,6 +22,9 @@ VERBOSE="${VERBOSE:-0}"
 
 # Create output directory
 mkdir -p "${OUTPUT_DIR}"
+# Whole, before any cd: go build writes a relative -o beside each source.
+OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
+cd "${PROJECT_ROOT}"
 
 # Helper functions
 log_info() {
@@ -193,8 +196,6 @@ build_rust_binaries() {
 
 # Main build process
 main() {
-    cd "${PROJECT_ROOT}"
-
     local total_errors=0
 
     # Build Go binaries

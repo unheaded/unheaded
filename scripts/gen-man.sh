@@ -12,7 +12,8 @@
 # one's: a flag default read from HOME, XDG_* or a ZHEN_* variable would
 # otherwise make a page match only the host that wrote it.
 # Binaries listed in docs/policy/man-missing-baseline.txt may not answer
-# yet; the list only shrinks: a new binary without --man fails, and so does
+# yet (a binary that starts instead is cut after ${MAN_TIMEOUT:-20} seconds);
+# the list only shrinks: a new binary without --man fails, and so does
 # a listed one that now answers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,7 +34,7 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 mkdir -p "$tmp/man"
 fail=0 pages=0
 while read -r n; do
-	if out=$(env -i HOME=/nonexistent SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "$tmp/bin/$n" --man 2>/dev/null) && [[ $out == .TH* ]]; then
+	if out=$(timeout "${MAN_TIMEOUT:-20}" env -i HOME=/nonexistent SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "$tmp/bin/$n" --man 2>/dev/null) && [[ $out == .TH* ]]; then
 		if listed "$n"; then
 			echo "FAIL $n: answers --man now; remove it from $baseline"
 			fail=1
@@ -46,6 +47,8 @@ while read -r n; do
 	fi
 done < <(go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./cmd/... | sed 's#.*/##')
 (( fail )) && exit 1
+# --write removes the pages it did not make: none made is no reason to.
+(( pages )) || { echo "FAIL: no binary answered --man"; exit 1; }
 
 if (( check )); then
 	# The .TH line carries the commit date and git describe, which move with

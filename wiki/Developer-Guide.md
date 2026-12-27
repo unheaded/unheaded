@@ -101,11 +101,11 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 |---|---|
 | `scripts/build.sh [DIR]` | Builds the Go binaries with version metadata |
 | `scripts/pre-commit.sh` | An older stand-alone pre-commit hook (go vet, go build). `make install-hooks` links `scripts/git-hooks/pre-commit` (gofmt + go vet on staged files) and `post-commit` instead |
-| `scripts/clean-artifacts.sh` | Removes ignored and generated files: `git clean -fdX`, `target/`, `bin/`, caches, fuzz corpora |
+| `scripts/clean-artifacts.sh` | Dry run by default; `--nuke` removes ignored and generated files: `target/`, `bin/`, caches, fuzz corpora. Never a key, certificate, `.env`, database, model or this host's settings, ignored or not (`KEEP` in the script) |
 | `scripts/coverage-trend.sh [coverage.out]` | Appends total Go coverage to a CSV |
 | `scripts/dep-diff.sh go\|rust NAME OLD NEW` | Prints what changed between two versions of a dependency, for the reviewer of a bump (`docs/policy/dependency-watch.md`); not a gate |
 | `scripts/ci-python-lock.sh [DIR]` | Resolves `requirements.in` into a hash-pinned `requirements.txt` with uv inside a throwaway container (default `.github/ci-python`) |
-| `scripts/gen-man.sh [--write]` | Checks, or with `--write` regenerates, `man/` from each Go binary's `--man` (`make man`) |
+| `scripts/gen-man.sh [--write]` | Checks, or with `--write` regenerates, `man/` from each Go binary's `--man` (`make man`); one that has not answered after `MAN_TIMEOUT` (20) seconds counts as not answering |
 | `scripts/live-path-inventory.sh --report` | Writes `docs/LIVE-PATHS.md`: every binary by the strongest evidence that something runs it (ADR-093) |
 | `scripts/sweep/unreached-evidence.sh LIST` | One TSV row of evidence per Go package no binary imports (ADR-090 input); read-only |
 | `scripts/sweep-ledger-step1.py [--apply]` | ADR-090 sweep step 1: marks generated and vendored files `SKIPPED` in the file ledger; dry run by default |
@@ -113,7 +113,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `scripts/relicense-mit-to-gpl.sh [--apply]` | Rewrites MIT licence headers to GPL-3.0-or-later (decision 12, 2026-10-27); dry run by default, refuses pending tracked changes |
 | `scripts/kingdom-health.sh` | `make health`: the ADR-073 lint ratchet, vulnerability scans, tests, branch hygiene and doc drift in one read-only run with a PASS/FAIL summary |
 | `scripts/qa-smoke.sh` | Measures the running dev stack against the demo baseline (the staging ladder's bar); exit 1 on a regression |
-| `scripts/wait-for-healthy.sh [--timeout S]` | Polls `/health` on every service until all answer or time runs out |
+| `scripts/wait-for-healthy.sh [--timeout S]` | Polls every service until all answer or time runs out. `UNHEADED_HEALTH_CA` (`configs/certs/dev/ca.pem`): the CA of the https ones; `TRAEFIK_HTTP_PORT` (80) as compose has it; `UNHEADED_HEALTH_RETRIES` (30), `UNHEADED_HEALTH_INTERVAL` (2 s) |
 | `scripts/demo-kanban.sh` | Starts `bin/kanban-app` on `KANBAN_PORT` (20001) for a demo |
 | `scripts/verdicts-record.sh` | Records hypothesis verdicts after QA testing to `/var/lib/unheaded/verdicts/<date>.json` and `VERDICTS.md` |
 | `scripts/drift-detect.sh` | Runs `terragrunt plan -detailed-exitcode` on each deployed OpenTofu layer (`deploy/tofu`): exit 0 clean, 2 drift, 1 error ([[IaC-Backends]]) |

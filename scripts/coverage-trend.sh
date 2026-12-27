@@ -47,27 +47,21 @@ fi
 echo "$(date -u +%Y-%m-%d),$(date -u +%H:%M:%S),${TOTAL_COVERAGE},${GIT_COMMIT},${GIT_BRANCH}" >> "$TREND_FILE"
 echo -e "${GREEN}✓ Coverage entry recorded: $TREND_FILE${NC}"
 
-# Extract per-package coverage
+# Per function, the first 28 (not `| head`: under pipefail it ends the script)
 echo ""
-echo -e "${BLUE}Per-Package Coverage:${NC}"
+echo -e "${BLUE}Per-Function Coverage:${NC}"
 go tool cover -func="$COVERAGE_FILE" | head -n -1 | awk '
   BEGIN {
     FS = "\t"
-    print "Package                                        Coverage"
+    print "Function                                       Coverage"
     print "---------------------------------------------------"
   }
-  {
-    # Extract package name from file path (before .go)
-    pkg = $1
-    gsub(/\.go$/, "", pkg)
-    coverage = $2
-    printf "%-45s %s\n", pkg, coverage
-  }' | head -30
+  NR <= 28 { printf "%-45s %s\n", $1 $2, $NF }'
 
 echo ""
 echo -e "${BLUE}Coverage Trend (last 10 entries):${NC}"
 tail -10 "$TREND_FILE" | awk -F',' '
-  NR == 1 { next }  # skip if header appears in tail
+  $1 == "date" { next }  # the header, in a short file
   {
     printf "%s %s  %s%%  (%s)\n", $1, $2, $3, $4
   }'

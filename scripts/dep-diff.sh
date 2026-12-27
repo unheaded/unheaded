@@ -17,6 +17,8 @@ old=${3:?old version}
 new=${4:?new version}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# 1 is "they differ"; anything more is a tree diff could not read.
+show() { diff -ruN "$1" "$2" || [[ $? -eq 1 ]]; }
 
 case $eco in
 go)
@@ -27,7 +29,7 @@ go)
 	echo "== ${name} ${old} -> ${new}"
 	echo "   ${old} $(sum_of "$old")"
 	echo "   ${new} $(sum_of "$new")"
-	diff -ruN "$a" "$b" || true
+	show "$a" "$b"
 	;;
 rust)
 	# A throwaway crate that depends on each exact version, vendored.
@@ -38,7 +40,9 @@ rust)
 		(cd "$tmp/$v" && cargo vendor --versioned-dirs --quiet vendor >/dev/null)
 	done
 	echo "== ${name} ${old} -> ${new}"
-	diff -ruN "$tmp/$old/vendor/${name}-${old}" "$tmp/$new/vendor/${name}-${new}" || true
+	a="$tmp/$old/vendor/${name}-${old}" b="$tmp/$new/vendor/${name}-${new}"
+	[[ -d $a && -d $b ]] || { echo "dep-diff.sh: cargo vendored no ${name} ${old} or ${new}" >&2; exit 1; }
+	show "$a" "$b"
 	;;
 *)
 	echo "dep-diff.sh: first argument is go or rust" >&2; exit 2 ;;
