@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The out-of-band confirmation flow (S-LICH-AWAKENS Phase 4, Steps 103-108).
@@ -42,6 +44,10 @@ const DefaultPendingDir = "var/lich/pending"
 // PendingTTL bounds how long an un-redeemed ticket (pending or approved) is
 // honoured. A stale ticket is ignored and swept.
 const PendingTTL = 24 * time.Hour
+
+// maxTicketSkew is how far ahead of the clock a ticket may be stamped. One
+// from further ahead was written by a clock since set back and is expired.
+const maxTicketSkew = 5 * time.Minute
 
 // Ticket states.
 const (
@@ -74,7 +80,8 @@ type PendingTicket struct {
 }
 
 func (t *PendingTicket) expired(now time.Time) bool {
-	return now.Sub(t.RequestedAt) > PendingTTL
+	age := now.Sub(t.RequestedAt)
+	return age > PendingTTL || age < -maxTicketSkew
 }
 
 // CallHash binds an approval to one exact call. Args are canonicalised (object
@@ -336,18 +343,22 @@ func ticketIDRe(id string) bool {
 	return true
 }
 
-// safeSummary strips control characters and bounds the length of an operator-
+// safeSummary strips control and invisible characters and bounds the length of an operator-
 // facing summary (the model supplies finding fields; none of it is trusted).
 func safeSummary(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return ' '
 		}
 		return r
 	}, s)
 	const max = 200
 	if len(s) > max {
-		s = s[:max] + "…"
+		cut := max
+		for !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut] + "…"
 	}
 	return s
 }
