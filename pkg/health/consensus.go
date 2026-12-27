@@ -166,6 +166,13 @@ func (b *Ballot) Tally(now time.Time) []Verdict {
 	for svc, votes := range b.latest {
 		v := Verdict{Service: svc}
 		for reporter, r := range votes {
+			// Our own clock was set back since this vote arrived: it counts
+			// from now, or a silent peer's vote stayed fresh, and shut out its
+			// later ones, for as long as the step was.
+			if r.at.After(now) {
+				r.at = now
+				votes[reporter] = r
+			}
 			if now.Sub(r.at) > ReportFreshness {
 				delete(votes, reporter)
 				continue

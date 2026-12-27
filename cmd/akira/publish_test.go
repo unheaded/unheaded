@@ -113,3 +113,28 @@ func TestWotanGRPCAddr(t *testing.T) {
 		}
 	}
 }
+
+// A Wotan that takes a message and does not answer holds nobody but the
+// outbox: the sweep's publish returns, and what was queued goes out in order.
+func TestOutbox_ASendThatHangsDoesNotHoldTheSweep(t *testing.T) {
+	release := make(chan struct{})
+	var sent []int
+	o := newOutbox(func(_ string, v interface{}) {
+		<-release
+		sent = append(sent, v.(int))
+	})
+	const n = maxOutbox + 10
+	for i := range n { // more than fit: the last ones are dropped, none waits
+		o.publish(topicReports, i)
+	}
+	close(release)
+	o.close()
+	if len(sent) < maxOutbox || len(sent) > maxOutbox+1 {
+		t.Fatalf("sent %d messages, want %d or one more", len(sent), maxOutbox)
+	}
+	for i, v := range sent {
+		if i != v {
+			t.Fatalf("message %d is %d: out of order", i, v)
+		}
+	}
+}

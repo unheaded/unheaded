@@ -197,3 +197,27 @@ func TestBallot_StalePeerNamesFreeTheirPlace(t *testing.T) {
 		t.Fatal("expired names still hold the ballot")
 	}
 }
+
+// Our clock is set back an hour: a peer's vote from before the step gets
+// three sweeps from now, not an hour, and does not shut out its later votes.
+func TestBallot_AClockSetBackDoesNotKeepAVoteFresh(t *testing.T) {
+	b := NewBallot()
+	before := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	after := before.Add(-time.Hour)
+	b.now = func() time.Time { return before }
+	b.Record(HealthReport{Service: "wotan", Reporter: "east", Healthy: true, Timestamp: before})
+	b.Tally(after)
+	b.now = func() time.Time { return after.Add(30 * time.Second) }
+	b.Record(HealthReport{Service: "wotan", Reporter: "east", Healthy: false, Timestamp: after.Add(30 * time.Second)})
+	if v := b.Tally(after.Add(30 * time.Second)); len(v) != 1 || v[0].Failing != 1 {
+		t.Fatalf("verdicts %+v, want the vote cast after the step", v)
+	}
+
+	b = NewBallot()
+	b.now = func() time.Time { return before }
+	b.Record(HealthReport{Service: "wotan", Reporter: "east", Healthy: true, Timestamp: before})
+	b.Tally(after)
+	if v := b.Tally(after.Add(ReportFreshness + time.Second)); len(v) != 0 {
+		t.Fatalf("verdicts %+v, want none: the reporter went quiet", v)
+	}
+}

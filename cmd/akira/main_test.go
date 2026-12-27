@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -268,5 +269,26 @@ func TestReadyHandler(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 			t.Errorf("sweeps=%d: Content-Type %q", tc.sweeps, ct)
 		}
+	}
+}
+
+func TestSomethingToWatch(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "akira.yaml")
+	if err := os.WriteFile(p, []byte("target:\n  - {name: wotan, port: 18000}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := loadConfig(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if somethingToWatch(targets, nil) == nil {
+		t.Error("a config with no targets was taken")
+	}
+	if err := somethingToWatch(nil, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}); err != nil {
+		t.Errorf("discovery alone: %v", err)
+	}
+	if err := somethingToWatch(defaultTargets, nil); err != nil {
+		t.Errorf("the default targets: %v", err)
 	}
 }
