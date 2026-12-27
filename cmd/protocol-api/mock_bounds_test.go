@@ -86,3 +86,20 @@ func TestFlowAnswersAreCopies(t *testing.T) {
 		t.Error("an answer changed after it was given")
 	}
 }
+
+// Pages of one listing must share one order.
+func TestMockDictionaryPagesAreOrdered(t *testing.T) {
+	s := &sophiaServer{mockDictionaries: map[uint32]*pb.Dictionary{}}
+	for i := range uint32(20) {
+		s.mockDictionaries[i] = &pb.Dictionary{Id: i}
+	}
+	for i := range int32(20) {
+		page, err := s.listMock(&pb.DictionaryListRequest{Offset: i, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := page.Dictionaries[0].Id; got != uint32(i) {
+			t.Fatalf("page %d holds dictionary %d", i, got)
+		}
+	}
+}

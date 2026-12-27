@@ -6,14 +6,18 @@ package main
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
+	pb "unheaded/proto/unheaded/v1"
 )
 
 // S-IRON-GATE Phase 6 (Steps 179-182, protocol-api): writes and reads need a
@@ -73,6 +77,47 @@ func TestAuthE2E_ProtocolAPIGRPC(t *testing.T) {
 	}
 	if c := call(f.Bearer("kanban-app", "protocol-api")); c != codes.PermissionDenied {
 		t.Errorf("gRPC as not allowlisted kanban-app: %v, want PermissionDenied", c)
+	}
+}
+
+// A key that may only read could write over gRPC while REST refused it.
+func TestAuthE2E_ProtocolAPIGRPCWriteNeedsAWriteRole(t *testing.T) {
+	f := authtest.New(t, "protocol-api")
+	cfg := f.Config("protocol-api")
+	path := filepath.Join(t.TempDir(), "keys.json")
+	store, err := auth.NewFileAPIKeyStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.APIKeyStore = "file:" + path
+	keys := map[string]string{}
+	for _, role := range []string{auth.RoleObserver, auth.RoleOperator} {
+		k, _, err := store.Create(context.Background(), "k-"+role, role, time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[role] = k
+	}
+	ic, _, err := grpcInterceptors(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		role, method string
+		want         codes.Code
+	}{
+		{auth.RoleObserver, pb.WotanService_Read_FullMethodName, codes.OK},
+		{auth.RoleObserver, pb.WotanService_Write_FullMethodName, codes.PermissionDenied},
+		{auth.RoleObserver, pb.FlowService_Inject_FullMethodName, codes.PermissionDenied},
+		{auth.RoleOperator, pb.WotanService_Write_FullMethodName, codes.OK},
+		{auth.RoleOperator, pb.FlowService_Inject_FullMethodName, codes.OK},
+	} {
+		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+keys[tc.role]))
+		_, err := ic(ctx, nil, &grpc.UnaryServerInfo{FullMethod: tc.method},
+			func(context.Context, interface{}) (interface{}, error) { return "ok", nil })
+		if c := status.Code(err); c != tc.want {
+			t.Errorf("%s as %s: %v, want %v", tc.method, tc.role, c, tc.want)
+		}
 	}
 }
 
