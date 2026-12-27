@@ -103,7 +103,7 @@ func TestBackChannelLogoutRefusals(t *testing.T) {
 		t.Fatalf("a refused token ended sessions: %v", rev.calls)
 	}
 	big := strings.Repeat("a", 17<<10)
-	if pg := r.postLogout(t, big); pg.status != http.StatusRequestEntityTooLarge && pg.status != http.StatusBadRequest {
+	if pg := r.postLogout(t, big); pg.status != http.StatusRequestEntityTooLarge {
 		t.Fatalf("a body over 16 KiB = %d", pg.status)
 	}
 }
