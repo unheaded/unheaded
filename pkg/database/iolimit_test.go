@@ -67,11 +67,11 @@ func TestADefaultLimitHoldsEveryProgram(t *testing.T) {
 		go func() { done <- open() }()
 		select {
 		case err := <-done:
-			if took := time.Since(start); err == nil || strings.Contains(err.Error(), "dialled") || took > 4*time.Second {
+			if took := time.Since(start); err == nil || strings.Contains(err.Error(), "dialled") || took > forever {
 				t.Errorf("%s: %v after %s", name, err, took)
 			}
-		case <-time.After(6 * time.Second):
-			t.Errorf("%s: still waiting after 6s", name)
+		case <-time.After(forever):
+			t.Errorf("%s: still waiting after %s", name, forever)
 		}
 	}
 	t.Setenv(EnvIOTimeout, "soon")

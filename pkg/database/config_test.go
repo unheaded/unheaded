@@ -32,6 +32,9 @@ func TestConfig_NoCredentialDefaults(t *testing.T) {
 		"kanban":     {AppKanbanConfig(), "app_kanban"},
 		"auth":       {AppAuthConfig(), "app_auth"},
 		"log writer": {LogWriterConfig(), "log_writer"},
+		"timeguru":   {AppTimeguruConfig(), "app_timeguru"},
+		"tyrin":      {TyrinConfig(), "tyrin_svc"},
+		"identity":   {IdentityConfig(), "identity_svc"},
 	} {
 		if c.cfg.User != c.user {
 			t.Errorf("%s: default user %q, want scoped role %q", name, c.cfg.User, c.user)
@@ -114,6 +117,35 @@ func TestBFFSessionConfig_OwnCredentials(t *testing.T) {
 	c = BFFSessionConfig("bff_kanban_app")
 	if c.Password != "session-pw" || c.DBName != "unheaded_app_test" {
 		t.Errorf("AUTH_SESSION_WELL_* not read: password set %v, database %q", c.Password != "", c.DBName)
+	}
+}
+
+// What Tyrin's and the issuer's stores are told gates CI and logins: they
+// verify the Well by default, whatever the service's own sslmode, and take no
+// other login's password.
+func TestVerifiedStores_OwnCredentials(t *testing.T) {
+	unsetWell(t)
+	t.Setenv("WELL_SSLMODE", "require")
+	t.Setenv("WELL_USER", "app_kanban")
+	t.Setenv("WELL_PASSWORD", "kanban-pw")
+	t.Setenv("WELL_DB", "unheaded_ops")
+	for prefix, c := range map[string]struct {
+		build func() Config
+		user  string
+	}{
+		"TYRIN": {TyrinConfig, "tyrin_svc"}, "IDENTITY": {IdentityConfig, "identity_svc"},
+	} {
+		for _, k := range []string{"USER", "PASSWORD", "DB", "SSLMODE"} {
+			t.Setenv(prefix+"_WELL_"+k, "x")
+			unsetenv(t, prefix+"_WELL_"+k)
+		}
+		if got := c.build(); got.User != c.user || got.Password != "" || got.DBName != "unheaded_config" || got.SSLMode != "verify-full" {
+			t.Errorf("%s: user %q, password set %v, database %q, sslmode %q", prefix, got.User, got.Password != "", got.DBName, got.SSLMode)
+		}
+		t.Setenv(prefix+"_WELL_PASSWORD", "own")
+		if got := c.build(); got.Password != "own" {
+			t.Errorf("%s_WELL_PASSWORD not read", prefix)
+		}
 	}
 }
 

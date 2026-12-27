@@ -135,6 +135,8 @@ func TestChaosEntryValidate(t *testing.T) {
 		"no host":        func(e *ChaosEntry) { e.Host = "" },
 		"unknown kind":   func(e *ChaosEntry) { e.Kind = "boom" },
 		"no type":        func(e *ChaosEntry) { e.Type = "" },
+		"target not obj": func(e *ChaosEntry) { e.Target = json.RawMessage(`[1]`) },
+		"no time":        func(e *ChaosEntry) { e.CreatedAt = time.Time{} },
 		"recipe not obj": func(e *ChaosEntry) { e.Recipe = json.RawMessage(`"x"`) },
 		"expires before": func(e *ChaosEntry) { e.ExpiresAt = now.Add(-time.Second) },
 	} {

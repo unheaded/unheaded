@@ -184,6 +184,10 @@ func TestDeployRecordValidate(t *testing.T) {
 	}
 	for name, mut := range map[string]func(*DeployRecord){
 		"no id":        func(r *DeployRecord) { r.ID = "" },
+		"no service":   func(r *DeployRecord) { r.Service = "" },
+		"no version":   func(r *DeployRecord) { r.Version = "" },
+		"no strategy":  func(r *DeployRecord) { r.Strategy = "" },
+		"no status":    func(r *DeployRecord) { r.Status = "" },
 		"no host":      func(r *DeployRecord) { r.Host = "" },
 		"spec not obj": func(r *DeployRecord) { r.Spec = json.RawMessage(`[1]`) },
 		"state empty":  func(r *DeployRecord) { r.State = nil },
