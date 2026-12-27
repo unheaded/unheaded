@@ -606,6 +606,22 @@ func TestCheckFilesModesAbsent(t *testing.T) {
 	if devs, err = x.Check(context.Background(), f); err != nil || len(devs) != 0 {
 		t.Fatalf("after apply: %v %v", devs, err)
 	}
+	banner := fix(t, "banner-cis")
+	if _, err := x.Apply(context.Background(), banner); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range banner.Actions {
+		if a.File == nil {
+			continue
+		}
+		if err := os.Chmod(e.root+a.File.Path, 0o666); err != nil {
+			t.Fatal(err)
+		}
+		if devs, err := x.Check(context.Background(), banner); err != nil || len(devs) != 1 || !strings.Contains(devs[0], a.File.Path+": mode 0666") {
+			t.Errorf("a file anybody may write: %v %v", devs, err)
+		}
+		break
+	}
 	// Check changes nothing.
 	before := e.snapshot()
 	if _, err := x.Check(context.Background(), f); err != nil {
@@ -637,6 +653,22 @@ func TestCheckPackageServiceAppArmor(t *testing.T) {
 	for _, f := range []remediation.Fix{pkg, svc, on, aa} {
 		if devs, err := x.Check(context.Background(), f); err != nil || len(devs) != 0 {
 			t.Errorf("%s after: %v %v", f.ID, devs, err)
+		}
+	}
+}
+
+// auditd that stops the host on a full disk is a deviation at check time too:
+// the file can be edited after the apply.
+func TestCheckAuditdThatHalts(t *testing.T) {
+	e := newEnv(t)
+	if err := os.MkdirAll(e.root+"/etc/audit", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := inline(t, "v", remediation.Action{Validate: "auditd-never-halts"})
+	for action, want := range map[string]int{"SUSPEND": 0, "HALT": 1} {
+		e.write("/etc/audit/auditd.conf", "disk_full_action = "+action+"\n", 0o640)
+		if devs, err := e.executor("east").Check(context.Background(), f); err != nil || len(devs) != want {
+			t.Errorf("%s: %v %v", action, devs, err)
 		}
 	}
 }
@@ -685,6 +717,19 @@ func TestRecordExistingRefusesWhenTheCheckFails(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.state, journalName)); !errors.Is(err, os.ErrNotExist) {
 		t.Error("a journal entry was written for a fix that is not in place")
+	}
+}
+
+// A fix that only runs commands differs in nothing on any host: it was
+// journaled as applied without a look at anything.
+func TestRecordExistingRefusesWhatCannotBeChecked(t *testing.T) {
+	e := newEnv(t)
+	err := e.executor("east").RecordExisting(context.Background(), inline(t, "only-runs", remediation.Action{Run: "sysctl --system"}), "someone")
+	if !errors.Is(err, ErrRefused) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.state, journalName)); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a journal entry was written")
 	}
 }
 

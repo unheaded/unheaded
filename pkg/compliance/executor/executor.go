@@ -545,7 +545,10 @@ func (e *Executor) Apply(ctx context.Context, fix remediation.Fix) (dir string, 
 	for i, a := range fix.Actions {
 		if err := r.apply(ctx, a); err != nil {
 			e.printf("  action %d failed: %v\n  restoring\n", i+1, err)
-			if uerr := runUndo(ctx, r.steps, e.o.Out, e.o.AllowNonRoot); uerr != nil {
+			uctx, cancel := undoContext(ctx)
+			uerr := runUndo(uctx, r.steps, e.o.Out, e.o.AllowNonRoot)
+			cancel()
+			if uerr != nil {
 				return dir, fmt.Errorf("%w: %w; AND the restore failed: %v (by hand: unheaded-remediate undo %s)", errRestoreFailed, err, uerr, dir)
 			}
 			return dir, fmt.Errorf("%w (everything this apply changed was restored)", err)
@@ -553,6 +556,21 @@ func (e *Executor) Apply(ctx context.Context, fix remediation.Fix) (dir string, 
 	}
 	e.printf("  undo: unheaded-remediate undo %s\n", dir)
 	return dir, nil
+}
+
+// undoGrace is how long past the caller's deadline a failed apply may take
+// to restore: less than what unheaded-baseline.service has left of its
+// TimeoutStartSec=3min after -timeout, 2 minutes.
+const undoGrace = 50 * time.Second
+
+// undoContext outlives ctx: an apply cut off by its time limit is undone all
+// the same, and its undo commands need a context that is not over yet.
+func undoContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	free := context.WithoutCancel(ctx)
+	if d, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(free, d.Add(undoGrace))
+	}
+	return free, func() {}
 }
 
 func (r *applyRun) apply(ctx context.Context, a remediation.Action) error {
@@ -960,11 +978,25 @@ func runCmd(ctx context.Context, argv []string, env ...string) error {
 func runOut(ctx context.Context, argv []string, env ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- argv comes from the allowlist, the model's validated names, or the undo record apply wrote in the operator-named backup directory
 	cmd.Env = append(os.Environ(), env...)
+	stopWithChildren(ctx, cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w: %s", strings.Join(argv, " "), err, bytes.TrimSpace(out))
 	}
 	return out, nil
+}
+
+// stopWithChildren makes the end of ctx end everything cmd started: killing
+// apt-get alone left dpkg at work beside the undo, and holding the output
+// open. A command nothing will cut off stays in the terminal's own group, so
+// Ctrl-C still reaches it.
+func stopWithChildren(ctx context.Context, cmd *exec.Cmd) {
+	if ctx.Done() == nil {
+		return
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
 }
 
 // applyDivert adds a local dpkg diversion for p, so the file a package
