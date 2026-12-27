@@ -96,11 +96,13 @@ func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.
 		path := RouteLabel(mux, r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 
+		defer rec.over(func() {
+			method := BoundedMethod(r.Method)
+			m.RequestsTotal.WithLabelValues(method, path, strconv.Itoa(rec.status)).Inc()
+			m.RequestDuration.WithLabelValues(method, path).Observe(time.Since(start).Seconds())
+		})
 		next.ServeHTTP(rec, r)
-
-		method := BoundedMethod(r.Method)
-		m.RequestsTotal.WithLabelValues(method, path, strconv.Itoa(rec.status)).Inc()
-		m.RequestDuration.WithLabelValues(method, path).Observe(time.Since(start).Seconds())
+		rec.returned = true
 	})
 }
 
@@ -137,10 +139,22 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status      int
 	wroteHeader bool
+	returned    bool // the handler came back; false in over: it panicked
+}
+
+// over runs say once the request is over, deferred: a handler that panicked
+// has answered too, with 500 where it had written nothing. The panic goes on to
+// net/http, which logs it and drops the connection.
+func (r *statusRecorder) over(say func()) {
+	if !r.returned && !r.wroteHeader {
+		r.status = http.StatusInternalServerError
+	}
+	say()
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
-	if !r.wroteHeader {
+	// 100 to 199 but 101 come before the answer and are not it.
+	if !r.wroteHeader && (code >= http.StatusOK || code == http.StatusSwitchingProtocols) {
 		r.status = code
 		r.wroteHeader = true
 	}
