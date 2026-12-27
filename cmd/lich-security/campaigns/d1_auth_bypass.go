@@ -99,7 +99,7 @@ func (d *D1AuthBypass) testMalformedJWT(ctx context.Context, cfg Config) *Findin
 			return &Finding{
 				Severity:    "critical",
 				Title:       "Malformed JWT accepted",
-				Description: fmt.Sprintf("Malformed token %q returned %d", token[:20], status),
+				Description: fmt.Sprintf("Malformed token %q returned %d", truncate(token, 20), status),
 				Remediation: "Validate JWT structure and signature before accepting",
 			}
 		}

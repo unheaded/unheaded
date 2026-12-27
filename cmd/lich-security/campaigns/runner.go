@@ -53,6 +53,9 @@ type Runner struct {
 	campaigns map[string]Campaign
 }
 
+// gatewayOnly are the campaigns that test nothing without the gateway.
+var gatewayOnly = map[string]bool{"d1": true, "d2": true, "d5": true, "d6": true}
+
 // NewRunner creates a runner with all 6 campaigns registered.
 func NewRunner(cfg Config) *Runner {
 	r := &Runner{
@@ -80,6 +83,17 @@ func (r *Runner) Run(ctx context.Context, selected []string) []CampaignResult {
 			})
 			continue
 		}
+		if gatewayOnly[name] {
+			// A request that fails is skipped by its test and counts as passed.
+			if _, err := doHTTPRequest(ctx, r.cfg.GatewayAddr+"/health", "GET", nil, nil); err != nil {
+				results = append(results, CampaignResult{
+					Campaign:    name,
+					Description: c.Description(),
+					Error:       fmt.Sprintf("nothing tested, the gateway does not answer: %v", err),
+				})
+				continue
+			}
+		}
 		result := c.Run(ctx, r.cfg)
 		results = append(results, result)
 	}
@@ -97,7 +111,11 @@ func GenerateReport(results []CampaignResult) string {
 	totalTests := 0
 	totalPassed := 0
 	totalFindings := 0
+	errored := 0
 	for _, r := range results {
+		if r.Error != "" {
+			errored++
+		}
 		totalTests += r.TestsRun
 		totalPassed += r.TestsPassed
 		totalFindings += len(r.Findings)
@@ -107,7 +125,13 @@ func GenerateReport(results []CampaignResult) string {
 	fmt.Fprintf(&b, "- **Campaigns run:** %d\n", len(results))
 	fmt.Fprintf(&b, "- **Total tests:** %d\n", totalTests)
 	fmt.Fprintf(&b, "- **Tests passed:** %d\n", totalPassed)
-	fmt.Fprintf(&b, "- **Total findings:** %d\n\n", totalFindings)
+	fmt.Fprintf(&b, "- **Total findings:** %d\n", totalFindings)
+	for _, r := range results {
+		if r.Error != "" {
+			fmt.Fprintf(&b, "- **%s did not run:** %s\n", r.Campaign, r.Error)
+		}
+	}
+	b.WriteString("\n")
 
 	// Campaign results.
 	b.WriteString("## Campaign Results\n\n")
@@ -142,6 +166,8 @@ func GenerateReport(results []CampaignResult) string {
 				fmt.Fprintf(&b, "- **Remediation:** %s\n\n", f.Remediation)
 			}
 		}
+	} else if errored > 0 {
+		b.WriteString("## Findings\n\nNo verdict: not every campaign ran.\n\n")
 	} else {
 		b.WriteString("## Findings\n\nNo security findings. All campaigns passed.\n\n")
 	}

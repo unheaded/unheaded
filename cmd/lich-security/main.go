@@ -23,7 +23,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -67,18 +69,7 @@ func main() {
 	results := runner.Run(ctx, selected)
 
 	// Print summary.
-	totalFindings := 0
-	for _, r := range results {
-		status := "PASS"
-		if len(r.Findings) > 0 {
-			status = "FAIL"
-		}
-		fmt.Printf("[%s] %s: %s (%d findings, %s)\n",
-			status, r.Campaign, r.Description, len(r.Findings), r.Duration.Round(time.Millisecond))
-		totalFindings += len(r.Findings)
-	}
-
-	fmt.Printf("\nTotal findings: %d\n", totalFindings)
+	failed := printSummary(os.Stdout, results)
 
 	// Write report.
 	report := campaigns.GenerateReport(results)
@@ -88,9 +79,31 @@ func main() {
 	}
 	fmt.Printf("Report written to %s\n", *reportPath)
 
-	if totalFindings > 0 {
+	if failed {
 		os.Exit(1)
 	}
+}
+
+// printSummary prints a line per campaign and reports whether one found
+// something or could not run.
+func printSummary(w io.Writer, results []campaigns.CampaignResult) bool {
+	findings, failed := 0, false
+	for _, r := range results {
+		if r.Error != "" {
+			fmt.Fprintf(w, "[ERROR] %s: %s\n", r.Campaign, r.Error)
+			failed = true
+			continue
+		}
+		status := "PASS"
+		if len(r.Findings) > 0 {
+			status, failed = "FAIL", true
+		}
+		fmt.Fprintf(w, "[%s] %s: %s (%d findings, %s)\n",
+			status, r.Campaign, r.Description, len(r.Findings), r.Duration.Round(time.Millisecond))
+		findings += len(r.Findings)
+	}
+	fmt.Fprintf(w, "\nTotal findings: %d\n", findings)
+	return failed
 }
 
 func parseCampaigns(s string) []string {
@@ -108,11 +121,8 @@ func parseCampaigns(s string) []string {
 }
 
 func writeReport(path, content string) error {
-	dir := path[:strings.LastIndex(path, "/")]
-	if dir != "" {
-		if err := os.MkdirAll(dir, 0750); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+		return err
 	}
 	return os.WriteFile(path, []byte(content), 0640) // #nosec G306 -- 0640 — group-readable only, no world access
 }
