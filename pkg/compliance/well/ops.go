@@ -47,15 +47,12 @@ func OpsConfigFromEnv() database.Config {
 // IngestJournal takes a host's whole journal file (seq 1 onwards) and
 // appends what The Well does not hold yet. The whole file must chain from
 // genesis, every entry The Well already holds must match it hash for hash,
-// and the file may not be shorter than what is held: a rewritten or
-// truncated journal is ErrChainBroken, never merged. Concurrent ingests of
+// and the file may not be shorter than what is held: a rewritten, truncated
+// or emptied journal is ErrChainBroken, never merged. Concurrent ingests of
 // one host serialise on an advisory lock (ops_writer has no UPDATE right,
 // so no row lock). Returns how many entries were new.
 func (s *OpsStore) IngestJournal(ctx context.Context, host string, entries []remediation.JournalEntry) (int, error) {
-	if len(entries) == 0 {
-		return 0, nil
-	}
-	if entries[0].Host != host || entries[0].Seq != 1 {
+	if len(entries) > 0 && (entries[0].Host != host || entries[0].Seq != 1) {
 		return 0, fmt.Errorf("%w: journal for %s must start at seq 1 of that host", remediation.ErrChainBroken, host)
 	}
 	if err := remediation.VerifyChain(entries, remediation.GenesisHash); err != nil {

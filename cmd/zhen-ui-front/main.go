@@ -231,6 +231,9 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 		return c, fmt.Errorf("--max-body must be 1..%d", maxMaxBody)
 	case c.maxConns < 1 || c.maxConns > maxMaxConns:
 		return c, fmt.Errorf("--max-conns must be 1..%d", maxMaxConns)
+	case c.maxConns < len(c.listens):
+		// Each listener holds a place while it waits for a client.
+		return c, fmt.Errorf("--max-conns %d is less than one for each of %d listeners; the last would serve nobody", c.maxConns, len(c.listens))
 	}
 	return c, nil
 }

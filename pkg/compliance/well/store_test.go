@@ -277,6 +277,12 @@ func TestIntegrationIngestJournal(t *testing.T) {
 	if _, err := s.IngestJournal(ctx, "east", j[:4]); !errors.Is(err, remediation.ErrChainBroken) {
 		t.Fatalf("truncated: %v", err)
 	}
+	if _, err := s.IngestJournal(ctx, "east", nil); !errors.Is(err, remediation.ErrChainBroken) {
+		t.Fatalf("emptied: %v", err)
+	}
+	if n, err := s.IngestJournal(ctx, "west", nil); err != nil || n != 0 {
+		t.Fatalf("no journal, none held: %d %v", n, err)
+	}
 	// Rewritten: a new self-consistent chain whose early entries differ.
 	re := journal(t, 6)
 	re[0].Operator = "mallory"

@@ -99,7 +99,9 @@ and `unheaded_baseline_soak_clean_seconds{instance="<host>"} >= 604800`.
   sudo, shell) from the same open list as the findings report, and ends with
   `ready: yes` or `ready: no (N)`. An accepted row still counts, an untriaged
   row on the host counts until it has a class, and a row in one of those
-  classes that names no host counts for every host. Run the collector first;
+  classes that names no host counts for every host. A check of the host's
+  baseline with no record, or none inside its freshness window, counts as
+  "no current evidence", so `ready: yes` needs a run. Run the collector first;
   the answer is host data and goes under `var/` (`-out`).
 
 ## The flip (east first)

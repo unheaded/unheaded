@@ -283,7 +283,7 @@ func HostOf(s Source) string { return hostOf(s) }
 
 func hostOf(s Source) string {
 	switch s.Kind {
-	case KindHostSysctl, KindHostSSHD, KindHostProbe, KindHostJournal, KindHostAgent:
+	case KindHostSysctl, KindHostSSHD, KindHostProbe, KindHostJournal, KindHostAgent, KindHostService:
 		if h, _, ok := strings.Cut(s.Ref, ":"); ok {
 			return h
 		}

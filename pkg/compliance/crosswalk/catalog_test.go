@@ -101,6 +101,9 @@ func TestLoad_Rejects(t *testing.T) {
 		{"unknown field", testFrameworks,
 			strings.Replace(testControls, "freshness_days: 7", "freshness_days: 7\n    satisfied: true", 1), "field satisfied not found"},
 		{"not yaml", "frameworks: [", testControls, "frameworks"},
+		{"no controls", testFrameworks, "controls: []\n", "no controls"},
+		{"a second document of controls", testFrameworks, testControls + "---\n" + testControls, "more than one YAML document"},
+		{"a second document of frameworks", testFrameworks + "---\nframeworks: []\n", testControls, "more than one YAML document"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Load([]byte(tc.frameworks), []byte(tc.controls))

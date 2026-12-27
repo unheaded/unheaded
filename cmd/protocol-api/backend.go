@@ -207,6 +207,15 @@ func IsMockMode() bool {
 	return globalBackend.Mode() == "mock"
 }
 
+// maxMockRows bounds each of the mock's tables, which any caller fills: a
+// new flow or memory slot past it is refused, and the event log keeps the
+// newest.
+const maxMockRows = 10000
+
+func errMockFull(what string) error {
+	return status.Errorf(codes.ResourceExhausted, "the mock holds %d %s, its limit", maxMockRows, what)
+}
+
 // errBPFNotImplemented answers a gRPC call --mode=bpf cannot serve yet.
 // Until 2026-10-23 these calls returned the mock data while /mode said
 // "bpf".

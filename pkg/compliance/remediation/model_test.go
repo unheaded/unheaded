@@ -205,6 +205,7 @@ func TestParseRejectsFixLevel(t *testing.T) {
 		"bad id":       strings.Replace(minimal, "id: f", "id: F!", 1) + ok,
 		"bad risk":     strings.Replace(minimal, "risk: none", "risk: spicy", 1) + ok,
 		"bad class":    strings.Replace(minimal, "class: sysctl", "class: magic", 1) + ok,
+		"second doc":   minimal + ok + "---\n" + minimal + ok,
 		"too large":    minimal + ok + "# " + strings.Repeat("x", maxModelBytes),
 	}
 	for name, doc := range cases {

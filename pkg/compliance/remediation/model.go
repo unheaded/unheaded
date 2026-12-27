@@ -209,6 +209,11 @@ func decodeStrict(raw []byte, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return invalid("%v", err)
 	}
+	// Decode reads one document; what follows a "---" would be left out
+	// without a word.
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return invalid("more than one YAML document")
+	}
 	return nil
 }
 

@@ -1,4 +1,4 @@
-.TH ZHEN\-AGENTD 1 "2026-12-14" "unheaded 42f05ae14" "Unheaded Kingdom"
+.TH ZHEN\-AGENTD 1 "2026-12-27" "unheaded 0def408a7" "Unheaded Kingdom"
 .SH NAME
 zhen\-agentd \- Serve the Zhenai agent runtime over HTTP for multi\-request use.
 .SH SYNOPSIS
@@ -16,6 +16,15 @@ with \-worker: agent worktrees live here, outside the project root (env ZHEN_AGE
 .TP
 .B \-\-allowed\-roots \fISTRING\fR
 comma\-separated list of project roots requests may target; defaults to just \-project\-root
+.TP
+.B \-\-ask\-max\-k \fIN\fR
+the most topics (k) one /api/v1/agent/ask request may retrieve; more is refused with 400 (default 20)
+.TP
+.B \-\-ask\-max\-tokens \fIN\fR
+the most max_tokens (per turn) one /api/v1/agent/ask request may name; more is refused with 400 (default 2048)
+.TP
+.B \-\-ask\-max\-turns \fIN\fR
+the most max_turns one /api/v1/agent/ask request may name; more is refused with 400 (default 16)
 .TP
 .B \-\-ask\-tokens
 legacy: return pending\-confirmation tokens in /api/v1/agent/ask traces. Only for a listener no model can reach; by default /ask queues (\-confirm\-queue) or denies such writes and returns no token

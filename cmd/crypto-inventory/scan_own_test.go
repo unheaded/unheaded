@@ -94,6 +94,13 @@ func TestRunLint_OwnPrimitiveMessage(t *testing.T) {
 	if rc, _, errs := runCLI("lint", "-root", root, "-baseline", base, "-update"); rc != 1 || !strings.Contains(errs, "REFUSED") {
 		t.Fatalf("--update must refuse to baseline it: rc=%d err=%q", rc, errs)
 	}
+	// Nor by taking the baseline away first.
+	if err := os.Remove(base); err != nil {
+		t.Fatal(err)
+	}
+	if rc, _, errs := runCLI("lint", "-root", root, "-baseline", base, "-update"); rc != 1 || !strings.Contains(errs, "REFUSED") {
+		t.Fatalf("--update into a new baseline took it in: rc=%d err=%q", rc, errs)
+	}
 }
 
 // TestOwnPrimitiveTableMatchesRepo: every table entry names a file in this

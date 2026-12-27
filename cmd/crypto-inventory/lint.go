@@ -200,6 +200,9 @@ func readBaseline(top, path string) (entries, header []string, err error) {
 			return nil, nil, fmt.Errorf("%s:%d: want \"<path> <rule>\", got %q", path, n, line)
 		}
 		key := strings.Join(strings.Fields(line), " ")
+		if strings.HasSuffix(key, " "+ruleOwnPrimitive) {
+			return nil, nil, fmt.Errorf("%s:%d: %s is never baselined: list the file in ownPrimitives", path, n, ruleOwnPrimitive)
+		}
 		if !seen[key] {
 			seen[key] = true
 			entries = append(entries, key)
@@ -265,6 +268,13 @@ func cmdLint(root, baselinePath string, print, update bool, explain string, stdo
 				fmt.Fprintln(stderr, "         "+k)
 			}
 			return 1
+		}
+		// A new baseline too: the next read would refuse it.
+		for _, k := range keys {
+			if strings.HasSuffix(k, " "+ruleOwnPrimitive) {
+				fmt.Fprintf(stderr, "[REFUSED] %s: never baselined: list the file in ownPrimitives\n", k)
+				return 1
+			}
 		}
 		if err := writeBaseline(tr.Root, p, header, keys); err != nil {
 			fmt.Fprintln(stderr, "lint:", err)

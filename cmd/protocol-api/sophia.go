@@ -202,6 +202,8 @@ func (s *sophiaServer) listMock(req *pb.DictionaryListRequest) (*pb.DictionaryLi
 	for _, dict := range s.mockDictionaries {
 		allDicts = append(allDicts, dict)
 	}
+	// A page is a slice of one order: a map's would change between calls.
+	sort.Slice(allDicts, func(i, j int) bool { return allDicts[i].Id < allDicts[j].Id })
 
 	start, end := pageBounds(len(allDicts), req.Offset, req.Limit)
 	slicedDicts := allDicts[start:end]

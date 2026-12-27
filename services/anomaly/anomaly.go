@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -126,8 +127,15 @@ type Service struct {
 	modelConfig *ModelConfig
 	alerts      []AnomalyAlert
 
-	// Alert handling
-	alertsCh chan *wotanClient.Message
+	// MaxFlows bounds flowScores and FlowTTL is how long a flow that is not
+	// scored again stays in it: the keys come from packets, so anybody who can
+	// send one names a new flow. 0 = the defaults.
+	MaxFlows int
+	FlowTTL  time.Duration
+
+	alertsRecorded atomic.Int64 // every alert, also those past the kept ones
+	flowsEvicted   atomic.Int64 // flows dropped because flowScores was full
+	bridge         atomic.Int32 // SetBridge
 
 	// Degraded mode counter — messages dropped because Wotan is nil
 	wotanDrops int64
@@ -163,10 +171,34 @@ func NewService(log *logger.Logger, wotan *wotanClient.Client) *Service {
 			Version:          "0.0.0",
 			CreatedAt:        time.Now(),
 		},
-		alerts:   make([]AnomalyAlert, 0),
-		alertsCh: make(chan *wotanClient.Message, 100),
+		alerts: make([]AnomalyAlert, 0),
 	}
 }
+
+const (
+	// DefaultMaxFlows and DefaultFlowTTL are MaxFlows and FlowTTL when unset.
+	DefaultMaxFlows = 65536
+	DefaultFlowTTL  = time.Hour
+	// maxServices bounds the learned baselines: their names come with the
+	// scores.
+	maxServices = 1024
+)
+
+// SetBridge says whether the cartridge bridge that feeds this service runs.
+// Without it no score arrives, which must not read as "nothing anomalous".
+// Never called: there is no bridge to report.
+func (s *Service) SetBridge(up bool) {
+	if up {
+		s.bridge.Store(bridgeUp)
+	} else {
+		s.bridge.Store(bridgeDown)
+	}
+}
+
+const (
+	bridgeUp   = 1
+	bridgeDown = 2
+)
 
 // Start initializes Wotan subscriptions, the HTTP server, and background goroutines.
 func (s *Service) Start(ctx context.Context) error {
@@ -209,6 +241,10 @@ func (s *Service) Start(ctx context.Context) error {
 	go s.thresholdUpdateLoop(ctx)
 
 	// Start HTTP server
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
 	s.httpServer = &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
 		Addr:              addr,
@@ -220,7 +256,7 @@ func (s *Service) Start(ctx context.Context) error {
 
 	go func() {
 		s.log.Info().Str("addr", addr).Msg("Anomaly HTTP server listening")
-		if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := s.httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
 			s.log.Error().Err(err).Msg("HTTP server error")
 		}
 	}()
@@ -259,7 +295,6 @@ func (s *Service) Stop() error {
 		}
 	}
 
-	close(s.alertsCh)
 	return nil
 }
 
@@ -475,12 +510,13 @@ func (s *Service) handleThresholdOverride(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	s.mu.Lock()
-	s.thresholds[serviceID] = &AdaptiveThreshold{
+	set := &AdaptiveThreshold{
 		ServiceID:   serviceID,
 		Threshold:   req.Threshold,
 		LastUpdated: time.Now(),
 	}
+	s.mu.Lock()
+	s.thresholds[serviceID] = set
 	s.mu.Unlock()
 
 	s.log.Info().
@@ -488,7 +524,7 @@ func (s *Service) handleThresholdOverride(w http.ResponseWriter, r *http.Request
 		Float64("threshold", req.Threshold).
 		Msg("threshold manually overridden")
 
-	httputil.WriteJSON(w, http.StatusOK, s.thresholds[serviceID])
+	httputil.WriteJSON(w, http.StatusOK, set)
 }
 
 // handleAlerts returns recent alerts.
@@ -528,10 +564,17 @@ func (s *Service) handleAlerts(w http.ResponseWriter, r *http.Request) {
 
 // handleHealth returns service health status.
 func (s *Service) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
+	h := map[string]interface{}{
 		"status":  "healthy",
 		"service": "anomaly",
-	})
+	}
+	switch s.bridge.Load() {
+	case bridgeUp:
+		h["cartridge_bridge"] = "up"
+	case bridgeDown:
+		h["cartridge_bridge"] = "down"
+	}
+	httputil.WriteJSON(w, http.StatusOK, h)
 }
 
 // handleReady returns service readiness status.
@@ -548,7 +591,6 @@ func (s *Service) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	flowCount := len(s.flowScores)
 	baselineCount := len(s.baselines)
 	thresholdCount := len(s.thresholds)
-	alertCount := len(s.alerts)
 	modelVersion := s.modelConfig.Version
 	s.mu.RUnlock()
 
@@ -564,7 +606,7 @@ func (s *Service) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "anomaly_thresholds_total %d\n", thresholdCount)
 	fmt.Fprintf(w, "# HELP anomaly_alerts_total Total alerts generated\n")
 	fmt.Fprintf(w, "# TYPE anomaly_alerts_total counter\n")
-	fmt.Fprintf(w, "anomaly_alerts_total %d\n", alertCount)
+	fmt.Fprintf(w, "anomaly_alerts_total %d\n", s.alertsRecorded.Load())
 	fmt.Fprintf(w, "# HELP anomaly_model_info Model version metadata\n")
 	fmt.Fprintf(w, "# TYPE anomaly_model_info gauge\n")
 	fmt.Fprintf(w, "anomaly_model_info{version=%q} 1\n", modelVersion)
@@ -577,6 +619,18 @@ func (s *Service) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "# HELP anomaly_scores_rejected_total anomaly.scores messages refused as malformed\n")
 	fmt.Fprintf(w, "# TYPE anomaly_scores_rejected_total counter\n")
 	fmt.Fprintf(w, "anomaly_scores_rejected_total %d\n", s.scores.rejected.Load())
+	fmt.Fprintf(w, "# HELP anomaly_flows_evicted_total Flows dropped because the flow table was full\n")
+	fmt.Fprintf(w, "# TYPE anomaly_flows_evicted_total counter\n")
+	fmt.Fprintf(w, "anomaly_flows_evicted_total %d\n", s.flowsEvicted.Load())
+	if b := s.bridge.Load(); b != 0 {
+		up := 0
+		if b == bridgeUp {
+			up = 1
+		}
+		fmt.Fprintf(w, "# HELP anomaly_cartridge_bridge_up 1 while the bridge reads cartridge scores; without it no score arrives\n")
+		fmt.Fprintf(w, "# TYPE anomaly_cartridge_bridge_up gauge\n")
+		fmt.Fprintf(w, "anomaly_cartridge_bridge_up %d\n", up)
+	}
 }
 
 // RecordFlowScore records or updates a flow score.
@@ -586,7 +640,9 @@ func (s *Service) RecordFlowScore(score *FlowScore) {
 
 	key := score.FlowKey.String()
 	score.LastSeen = time.Now()
-	s.flowScores[key] = score
+	if _, known := s.flowScores[key]; known || s.roomFor(score) {
+		s.flowScores[key] = score
+	}
 
 	// Check if this score exceeds the threshold for the service
 	if score.AnomalyScore > 80 {
@@ -599,10 +655,55 @@ func (s *Service) RecordFlowScore(score *FlowScore) {
 			TraceID:   fmt.Sprintf("anomaly-%d", time.Now().UnixNano()),
 		}
 		s.alerts = append(s.alerts, alert)
+		s.alertsRecorded.Add(1)
 
 		// Keep alerts bounded (max 10000)
 		if len(s.alerts) > 10000 {
 			s.alerts = s.alerts[len(s.alerts)-10000:]
+		}
+	}
+}
+
+// roomFor makes room for a new flow when the table is full: of a few entries
+// taken at random the lowest score goes, or the new flow itself when it scores
+// lower still, so a flood of ordinary flows does not push out the suspicious
+// ones. Called with s.mu held.
+func (s *Service) roomFor(score *FlowScore) bool {
+	limit := s.MaxFlows
+	if limit <= 0 {
+		limit = DefaultMaxFlows
+	}
+	if len(s.flowScores) < limit {
+		return true
+	}
+	s.flowsEvicted.Add(1)
+	victim, looked := "", 0
+	for k, f := range s.flowScores { // map order is random
+		if victim == "" || f.AnomalyScore < s.flowScores[victim].AnomalyScore {
+			victim = k
+		}
+		if looked++; looked == 16 {
+			break
+		}
+	}
+	if s.flowScores[victim].AnomalyScore > score.AnomalyScore {
+		return false
+	}
+	delete(s.flowScores, victim)
+	return true
+}
+
+// expireFlows drops the flows not scored for FlowTTL.
+func (s *Service) expireFlows(now time.Time) {
+	ttl := s.FlowTTL
+	if ttl <= 0 {
+		ttl = DefaultFlowTTL
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, f := range s.flowScores {
+		if now.Sub(f.LastSeen) > ttl {
+			delete(s.flowScores, k)
 		}
 	}
 }
@@ -659,6 +760,12 @@ func (s *Service) GetBaseline(serviceID string) (*ServiceBaseline, bool) {
 	defer s.mu.RUnlock()
 	baseline, ok := s.baselines[serviceID]
 	return baseline, ok
+}
+
+func (s *Service) baselineCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.baselines)
 }
 
 // SetThreshold sets the threshold for a service.
@@ -730,8 +837,16 @@ func learnBaseline(serviceID string, samples []FlowScore) ServiceBaseline {
 
 	// Inter-arrival and connection rate are estimated from flow timing
 	if len(samples) > 1 {
-		first := samples[0].LastSeen
-		last := samples[len(samples)-1].LastSeen
+		// The samples come from a map, in no order.
+		first, last := samples[0].LastSeen, samples[0].LastSeen
+		for _, s := range samples[1:] {
+			if s.LastSeen.Before(first) {
+				first = s.LastSeen
+			}
+			if s.LastSeen.After(last) {
+				last = s.LastSeen
+			}
+		}
 		duration := last.Sub(first)
 		if duration > 0 {
 			baseline.InterArrivalMeanMS = float64(duration.Milliseconds()) / n
@@ -811,6 +926,7 @@ func (s *Service) baselineLearningLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.expireFlows(time.Now())
 			s.learnBaselinesFromFlows()
 		}
 	}
@@ -832,6 +948,9 @@ func (s *Service) learnBaselinesFromFlows() {
 
 	// Compute baselines per service
 	for serviceID, flows := range serviceFlows {
+		if _, known := s.GetBaseline(serviceID); !known && s.baselineCount() >= maxServices {
+			continue
+		}
 		baseline := learnBaseline(serviceID, flows)
 		s.SetBaseline(&baseline)
 	}

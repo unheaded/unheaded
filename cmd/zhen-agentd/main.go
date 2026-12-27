@@ -101,11 +101,16 @@ func main() {
 	registerWorkerFlags(flag.CommandLine, &wf)
 	var xf executorFlags
 	registerExecutorFlags(flag.CommandLine, &xf)
+	var limits askLimits
+	registerAskLimitFlags(flag.CommandLine, &limits)
 	cmdline.Parse(cmdline.Spec{
 		Name:     "zhen-agentd",
 		Purpose:  "Serve the Zhenai agent runtime over HTTP for multi-request use.",
 		Examples: []string{"zhen-agentd", "zhen-agentd --port 26300 --project-root ."},
 	})
+	if err := limits.check(); err != nil {
+		fatal("%v", err)
+	}
 	if err := checkCorpusIndex(*corpusIndex); err != nil {
 		fatal("%v", err)
 	}
@@ -321,6 +326,7 @@ func main() {
 		llamaURL:      llamaURL,
 		ready:         newReadyTracker(httpClient, vorURL, llamaURL),
 		askTokens:     *askTokens,
+		askLimits:     limits,
 		memory:        mem,
 		conversations: convStore,
 	}
@@ -608,6 +614,7 @@ type server struct {
 	confirmAudit claudebridge.ConfirmAuditor // confirm_issue events
 	// askTokens restores the legacy /ask behaviour (tokens in the trace).
 	askTokens     bool
+	askLimits     askLimits
 	vorURL        string
 	llamaURL      string
 	ready         *readyTracker
@@ -777,6 +784,10 @@ func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "missing %q", "goal")
 		return
 	}
+	if err := s.askLimits.apply(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
 
 	// Resolve + allow-check the requested project_root.
 	rootReq := strings.TrimSpace(req.ProjectRoot)
@@ -806,9 +817,9 @@ func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := agent.Config{
-		MaxTurns:      pickInt(req.MaxTurns, defaultMaxTurns),
-		MaxTokens:     pickInt(req.MaxTokens, defaultMaxTokens),
-		RetrieveK:     pickInt(req.K, defaultK),
+		MaxTurns:      req.MaxTurns,
+		MaxTokens:     req.MaxTokens,
+		RetrieveK:     req.K,
 		MaxTopicChars: defaultMaxChars,
 		Temperature:   pickFloat(req.Temperature, 0.4),
 		Seed:          req.Seed,
@@ -929,6 +940,10 @@ func (s *server) handleAskStream(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "missing %q", "goal")
 		return
 	}
+	if err := s.askLimits.apply(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
 
 	rootReq := strings.TrimSpace(req.ProjectRoot)
 	if rootReq == "" {
@@ -991,9 +1006,9 @@ func (s *server) handleAskStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := agent.Config{
-		MaxTurns:      pickInt(req.MaxTurns, defaultMaxTurns),
-		MaxTokens:     pickInt(req.MaxTokens, defaultMaxTokens),
-		RetrieveK:     pickInt(req.K, defaultK),
+		MaxTurns:      req.MaxTurns,
+		MaxTokens:     req.MaxTokens,
+		RetrieveK:     req.K,
 		MaxTopicChars: defaultMaxChars,
 		Temperature:   pickFloat(req.Temperature, 0.4),
 		Seed:          req.Seed,

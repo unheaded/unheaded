@@ -170,6 +170,10 @@ The RX 7700 XT (12 GB) cannot hold a served model and a Gemma-4 training run at 
 
 The worker never starts, stops or swaps a model. Finding the lease held, it defers the card (no claim); a lease taken mid-card cancels that run (no attempt used, nothing committed) and the card waits for the next poll. It never escalates to Claude because the GPU is busy. A stuck lease is a stuck process: `fuser -v "$GPU_LOCK"` names it; stopping it frees the lease. Never delete the lock file.
 
+## Limits of one /api/v1/agent/ask request
+
+`-ask-max-turns` (16), `-ask-max-tokens` (2048, per turn) and `-ask-max-k` (20) are the most a request may name; more is 400. The model serves one call at a time, so this bounds how long one caller holds it.
+
 ## /api/v1/agent/ask and approval tokens
 
 `/ask` runs a model loop and answers whoever called it over HTTP, which may itself be a model. Its refused-pending writes are therefore treated like any agent loop's: queued in the Well with `-confirm-queue` (the trace carries only the queue id; Stevie decides with `zhen-claude confirm`), otherwise denied. No token is returned. `-ask-tokens` restores the old behaviour for a listener no model can reach.

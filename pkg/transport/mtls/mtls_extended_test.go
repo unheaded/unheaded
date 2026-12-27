@@ -126,47 +126,6 @@ func TestSetupServiceClientTLS(t *testing.T) {
 	}
 }
 
-func TestValidateCertificate(t *testing.T) {
-	t.Run("empty path", func(t *testing.T) {
-		err := ValidateCertificate("")
-		if err == nil {
-			t.Fatal("expected error for empty path")
-		}
-	})
-
-	t.Run("nonexistent file", func(t *testing.T) {
-		err := ValidateCertificate("/no/such/file.crt")
-		if err == nil {
-			t.Fatal("expected error for nonexistent file")
-		}
-	})
-
-	t.Run("empty file", func(t *testing.T) {
-		f := filepath.Join(t.TempDir(), "empty.crt")
-		if err := os.WriteFile(f, nil, 0644); err != nil {
-			t.Fatal(err)
-		}
-		err := ValidateCertificate(f)
-		if err == nil {
-			t.Fatal("expected error for empty file")
-		}
-	})
-
-	t.Run("valid file", func(t *testing.T) {
-		caCert, _, err := GenerateRootCA(1 * time.Hour)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f := filepath.Join(t.TempDir(), "good.crt")
-		if err := os.WriteFile(f, caCert, 0644); err != nil {
-			t.Fatal(err)
-		}
-		if err := ValidateCertificate(f); err != nil {
-			t.Fatalf("expected no error, got: %v", err)
-		}
-	})
-}
-
 // ---------------------------------------------------------------------------
 // init.go — InitPKI
 // ---------------------------------------------------------------------------

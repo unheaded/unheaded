@@ -267,6 +267,17 @@ func TestHTTPViolationsPagination(t *testing.T) {
 		addTestViolation(t, svc, "svc-a", "svc-b", ViolationPolicy, "trace-page")
 	}
 
+	t.Run("out of range", func(t *testing.T) {
+		for q, want := range map[string]int{"offset=-1": 5, "limit=-1": 0, "offset=1&limit=9223372036854775807": 4, "offset=-3&limit=2": 2} {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/compliance/violations?"+q, nil))
+			var resp struct{ Violations []Violation }
+			if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil || len(resp.Violations) != want {
+				t.Errorf("%s: %d violations, %v; want %d", q, len(resp.Violations), err, want)
+			}
+		}
+	})
+
 	t.Run("with offset and limit", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/compliance/violations?offset=2&limit=2", nil)
 		rec := httptest.NewRecorder()

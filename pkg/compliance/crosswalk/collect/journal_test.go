@@ -42,6 +42,16 @@ func journalOut(t *testing.T, steps ...[3]string) string { // {fix, action, outc
 	return buf.String() + "@ok\n"
 }
 
+// A journal that was read and holds nothing is given on to ingest, which
+// knows whether it held something before; one not read is not.
+func TestJudgeJournal_NoneIsNotUnread(t *testing.T) {
+	for out, read := range map[string]bool{"@none\n@ok\n": true, "@ok\n": true, "": false} {
+		if _, _, entries := JudgeJournal(out, nil, nil); (entries != nil) != read {
+			t.Errorf("%q: entries %v, want read=%v", out, entries, read)
+		}
+	}
+}
+
 func TestJudgeJournal(t *testing.T) {
 	sums := map[string]string{"kmod-cis": sumA, "banner-cis": sumA}
 	want := []string{"banner-cis", "kmod-cis"}

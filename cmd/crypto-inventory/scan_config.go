@@ -126,6 +126,13 @@ func godebugCarrier(rel string) bool {
 		base == ".env.example" || strings.HasSuffix(base, ".env.example")
 }
 
+// pgTrue reads a boolean as PostgreSQL does: on, true, yes, 1, and any
+// unambiguous start of a word, in either case.
+func pgTrue(v string) bool {
+	v = strings.ToLower(v)
+	return v == "1" || v == "on" || (v != "" && (strings.HasPrefix("true", v) || strings.HasPrefix("yes", v)))
+}
+
 type lineFn func(rel string, n int, line string)
 
 func eachLine(data []byte, rel string, fn lineFn) {
@@ -182,7 +189,7 @@ func scanConfig(t *Tree) ([]Asset, error) {
 			}
 			switch m[1] {
 			case "ssl":
-				sslOn = strings.EqualFold(m[2], "on") || strings.EqualFold(m[2], "true")
+				sslOn = pgTrue(m[2])
 				sslLine = n
 			case "ssl_groups", "ssl_ecdh_curve":
 				groups = strings.Split(m[2], ":")

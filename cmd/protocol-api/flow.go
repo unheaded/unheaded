@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	pb "unheaded/proto/unheaded/v1"
 )
@@ -56,7 +57,7 @@ func (s *flowServer) listMock() (*pb.FlowListResponse, error) {
 
 	flows := make([]*pb.FlowState, 0, len(s.mockFlows))
 	for _, flow := range s.mockFlows {
-		flows = append(flows, flow)
+		flows = append(flows, cloneFlow(flow))
 	}
 
 	return &pb.FlowListResponse{
@@ -93,8 +94,12 @@ func (s *flowServer) GetState(ctx context.Context, req *pb.ReadRequest) (*pb.Flo
 		}, nil
 	}
 
-	return flow, nil
+	return cloneFlow(flow), nil
 }
+
+// cloneFlow is what a call answers with: gRPC encodes the answer after the
+// lock is gone, while Inject changes the stored flow in place.
+func cloneFlow(f *pb.FlowState) *pb.FlowState { return proto.Clone(f).(*pb.FlowState) }
 
 // Inject injects a packet into a flow
 func (s *flowServer) Inject(ctx context.Context, req *pb.InjectRequest) (*pb.InjectResponse, error) {
@@ -115,6 +120,9 @@ func (s *flowServer) injectMock(req *pb.InjectRequest) (*pb.InjectResponse, erro
 	// Create or update flow
 	flow, found := s.mockFlows[req.FlowLabel]
 	if !found {
+		if len(s.mockFlows) >= maxMockRows {
+			return nil, errMockFull("flows")
+		}
 		flow = &pb.FlowState{
 			FlowLabel:    req.FlowLabel,
 			KingdomMode:  req.KingdomMode,

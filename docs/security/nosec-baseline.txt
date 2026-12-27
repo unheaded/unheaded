@@ -240,8 +240,6 @@ pkg/logsources/logsources.go 1
 pkg/logsources/logsources_test.go 1
 pkg/mcpclient/client.go 1
 pkg/mcpclient/integration_test.go 1
-pkg/metrics/baremetal.go 4
-pkg/metrics/nixos.go 2
 pkg/monadpkt/monadpkt.go 2
 pkg/pqc_policy/parser.go 1
 pkg/protocol/bpfschema/bpfschema.go 2

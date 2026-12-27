@@ -217,7 +217,8 @@ func newRESTHandler(cfg auth.ServiceAuthConfig) (http.Handler, error) {
 
 // grpcInterceptors are the gRPC listener's interceptors, unary and stream:
 // with auth on, the caller's token in "authorization" metadata is verified
-// like a REST bearer token, then both apply the legacy API key check. An
+// like a REST bearer token and a write needs a write role, then both apply
+// the legacy API key check. An
 // error means auth is on but unusable.
 func grpcInterceptors(cfg auth.ServiceAuthConfig) (grpc.UnaryServerInterceptor, grpc.StreamServerInterceptor, error) {
 	if !cfg.Enabled {
@@ -231,6 +232,9 @@ func grpcInterceptors(cfg auth.ServiceAuthConfig) (grpc.UnaryServerInterceptor, 
 	verifyStream := auth.GRPCStreamInterceptor(a)
 	unary := func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
 		return verify(ctx, req, info, func(ctx context.Context, req interface{}) (interface{}, error) {
+			if err := grpcRole(ctx, info.FullMethod); err != nil {
+				return nil, err
+			}
 			return grpcAuthInterceptor(ctx, req, info, handler)
 		})
 	}
@@ -240,6 +244,28 @@ func grpcInterceptors(cfg auth.ServiceAuthConfig) (grpc.UnaryServerInterceptor, 
 		})
 	}
 	return unary, stream, nil
+}
+
+// grpcReads are the unary calls that change nothing. Any other needs one of
+// the roles REST asks of a write (auth.DefaultServicePolicies).
+var grpcReads = map[string]bool{
+	pb.MonadService_Encode_FullMethodName:    true,
+	pb.MonadService_Decode_FullMethodName:    true,
+	pb.MonadService_Validate_FullMethodName:  true,
+	pb.SophiaService_List_FullMethodName:     true,
+	pb.SophiaService_Get_FullMethodName:      true,
+	pb.WotanService_Read_FullMethodName:      true,
+	pb.AnamnesisService_Query_FullMethodName: true,
+	pb.FlowService_List_FullMethodName:       true,
+	pb.FlowService_GetState_FullMethodName:   true,
+}
+
+func grpcRole(ctx context.Context, fullMethod string) error {
+	id := auth.IdentityFromContext(ctx)
+	if grpcReads[fullMethod] || id != nil && (id.HasRole(auth.RoleAdmin) || id.HasRole(auth.RoleOperator) || id.HasRole(auth.RoleService)) {
+		return nil
+	}
+	return status.Error(codes.PermissionDenied, "a write needs the admin, operator or service role")
 }
 
 // newGRPCServer builds the gRPC server with every service registered behind
