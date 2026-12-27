@@ -345,3 +345,39 @@ func FuzzParseHTTPMetrics(f *testing.F) {
 		}
 	})
 }
+
+// One canary of two restarts in the interval. Taken off the sum, its lost
+// counters made the other's whole history this interval's, or hid its errors.
+func TestAnalysis_ARestartIsOneInstancesOwn(t *testing.T) {
+	b := func(n int) map[string]int { return map[string]int{"0.05": n, "+Inf": n} }
+	req := request(100)
+	req.Stable = nil
+	req.Canary = []strategy.Instance{{ID: "c0"}, {ID: "c1"}}
+	for name, tc := range map[string]struct {
+		c0, c1         [2]string
+		requests, errs int
+	}{
+		"the sum falls": {[2]string{scrape(5000, 0, b(5000)), scrape(10, 0, b(10))},
+			[2]string{scrape(4000, 900, b(4900)), scrape(4200, 900, b(5100))}, 210, 0},
+		"the sum rises": {[2]string{scrape(100, 100, b(200)), scrape(10, 0, b(10))},
+			[2]string{scrape(1000, 0, b(1000)), scrape(1500, 90, b(1590))}, 600, 90},
+	} {
+		a := analyzerFor(okGuard(), map[string]*instanceServer{"c0": newInstance(t, tc.c0[:]...), "c1": newInstance(t, tc.c1[:]...)})
+		res, err := a.Analyze(context.Background(), req, 8080)
+		if err != nil || res.Metrics == nil {
+			t.Fatalf("%s: %+v, %v", name, res, err)
+		}
+		if res.Metrics.RequestCount != tc.requests || res.Metrics.ErrorCount != tc.errs {
+			t.Errorf("%s: %d requests, %d errors; want %d and %d", name, res.Metrics.RequestCount, res.Metrics.ErrorCount, tc.requests, tc.errs)
+		}
+	}
+}
+
+// A page over the cap was read up to it and judged as if whole.
+func TestAnalysis_AMetricsPageOverTheCapIsUnreadable(t *testing.T) {
+	page := strings.Repeat("# "+strings.Repeat("x", 1000)+"\n", maxScrapeBody/1000+1) + scrape(1, 1, nil)
+	a := analyzerFor(okGuard(), map[string]*instanceServer{"c0": newInstance(t, page)})
+	if _, err := a.scrape(context.Background(), strategy.Instance{ID: "c0"}, 8080); err == nil || !strings.Contains(err.Error(), "over") {
+		t.Errorf("err = %v, want the cap named", err)
+	}
+}
