@@ -43,7 +43,7 @@ func TestPageChecks_EveryOneAsksWhetherThisIsCI(t *testing.T) {
 			}
 			look := strings.Count(string(src), `exec.LookPath("no`+`de")`)
 			found += look
-			if look != strings.Count(string(src), `err != nil && os.Getenv("CI") != "" {`) {
+			if look != strings.Count(string(src), `err != nil && os.Getenv("C`+`I") != "" {`) {
 				t.Errorf("%s looks for node and does not fail in CI without it", p)
 			}
 			return nil
