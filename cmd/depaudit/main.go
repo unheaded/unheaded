@@ -97,6 +97,9 @@ func readModules(r io.Reader) ([]module, error) {
 		var m module
 		err := dec.Decode(&m)
 		if errors.Is(err, io.EOF) {
+			if len(mods) == 0 {
+				return nil, errors.New("no module on stdin: did go list fail?")
+			}
 			return mods, nil
 		}
 		if err != nil {
