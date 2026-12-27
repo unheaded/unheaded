@@ -92,16 +92,16 @@ cmd/audit-sender/main.go	PENDING
 cmd/audit-sender/main_test.go	PENDING			
 cmd/cask-verify/main.go	PENDING			
 cmd/cask-verify/main_test.go	PENDING			
-cmd/cert-gen/main.go	PENDING			
+cmd/cert-gen/main.go	SWEPT	TRIMMED	65c5b921	mended: as root it followed a symlink in a directory a service owns, and kept a wide mode on a key. Open: written in place, because compose mounts single certificates
 cmd/cert-gen/main_test.go	PENDING			
 cmd/chaos-controller/auth_e2e_test.go	PENDING			
-cmd/chaos-controller/injectors_linux.go	PENDING			
-cmd/chaos-controller/injectors_other.go	PENDING			
-cmd/chaos-controller/journal.go	PENDING			
+cmd/chaos-controller/injectors_linux.go	SWEPT	CLEAN		
+cmd/chaos-controller/injectors_other.go	SWEPT	CLEAN		
+cmd/chaos-controller/journal.go	SWEPT	CLEAN		
 cmd/chaos-controller/journal_test.go	PENDING			
-cmd/chaos-controller/main.go	PENDING			
+cmd/chaos-controller/main.go	SWEPT	TRIMMED	70af7729	mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out
 cmd/chaos-controller/main_test.go	PENDING			
-cmd/chaos-controller/packetcmd.go	PENDING			
+cmd/chaos-controller/packetcmd.go	SWEPT	TRIMMED	70af7729	mended: packet-chaos started while the abort file was there. Open: two runs at once revert each other's fault
 cmd/chaos-controller/packetcmd_test.go	PENDING			
 cmd/chaos-controller/ready_test.go	PENDING			
 cmd/chaos-controller/tls_test.go	PENDING			
@@ -372,7 +372,7 @@ cmd/gjallarhorn-listener/main.go	PENDING
 cmd/gjallarhorn-listener/main_test.go	PENDING			
 cmd/gjallarhorn-sender/main.go	PENDING			
 cmd/gjallarhorn-sender/main_test.go	PENDING			
-cmd/healthprobe/main.go	PENDING			
+cmd/healthprobe/main.go	SWEPT	CLEAN		
 cmd/healthprobe/main_test.go	PENDING			
 cmd/heimdall-daemon/blind_test.go	PENDING			
 cmd/heimdall-daemon/bpf.go	SWEPT	CLEAN		
@@ -391,51 +391,51 @@ cmd/heimdall-daemon/main.go	SWEPT	TRIMMED	0f32ce72	mended: a FIFO in place of a 
 cmd/heimdall-daemon/main_test.go	PENDING			
 cmd/heimdall-daemon/metrics.go	SWEPT	TRIMMED	0f32ce72	mended: help text follows the new count
 cmd/heimdall-daemon/metrics_test.go	PENDING			
-cmd/honeypot/canary.go	PENDING			
-cmd/honeypot/config.go	PENDING			
+cmd/honeypot/canary.go	SWEPT	CLEAN		
+cmd/honeypot/config.go	SWEPT	CLEAN		
 cmd/honeypot/config_test.go	PENDING			
 cmd/honeypot/decoy_test.go	PENDING			
-cmd/honeypot/fakeshell.go	PENDING			
-cmd/honeypot/keys.go	PENDING			
-cmd/honeypot/main.go	PENDING			
-cmd/honeypot/metrics.go	PENDING			
-cmd/honeypot/nft.go	PENDING			
+cmd/honeypot/fakeshell.go	SWEPT	CLEAN		
+cmd/honeypot/keys.go	SWEPT	CLEAN		
+cmd/honeypot/main.go	SWEPT	TRIMMED	09abbbcd	mended: check passed when the host's addresses could not be read
+cmd/honeypot/metrics.go	SWEPT	CLEAN		
+cmd/honeypot/nft.go	SWEPT	TRIMMED	09abbbcd	mended: with listen: [] the redirect took forwarded traffic too
 cmd/honeypot/nft_test.go	PENDING			
-cmd/honeypot/persona.go	PENDING			
-cmd/honeypot/persona_bastion.go	PENDING			
+cmd/honeypot/persona.go	SWEPT	CLEAN		
+cmd/honeypot/persona_bastion.go	SWEPT	CLEAN		
 cmd/honeypot/persona_bastion_test.go	PENDING			
-cmd/honeypot/persona_config.go	PENDING			
+cmd/honeypot/persona_config.go	SWEPT	CLEAN		
 cmd/honeypot/persona_config_test.go	PENDING			
-cmd/honeypot/persona_main.go	PENDING			
-cmd/honeypot/persona_net.go	PENDING			
+cmd/honeypot/persona_main.go	SWEPT	TRIMMED	f434764e	mended: persona-net down never ran in host_subnet mode; up did not check the pool and its undo took a running persona away; a failed accept spun. Open: the last 15 s of counts are not written at a stop
+cmd/honeypot/persona_net.go	SWEPT	TRIMMED	09abbbcd	mended: down was refused for a persona that is off or gone from the file
 cmd/honeypot/persona_net_test.go	PENDING			
-cmd/honeypot/persona_relay.go	PENDING			
+cmd/honeypot/persona_relay.go	SWEPT	CLEAN		low: lines cut off at the size cap are not counted as dropped
 cmd/honeypot/persona_relay_test.go	PENDING			
-cmd/honeypot/persona_router.go	PENDING			
+cmd/honeypot/persona_router.go	SWEPT	CLEAN		
 cmd/honeypot/persona_router_test.go	PENDING			
-cmd/honeypot/persona_web.go	PENDING			
+cmd/honeypot/persona_web.go	SWEPT	CLEAN		
 cmd/honeypot/persona_web_test.go	PENDING			
 cmd/honeypot/ready_test.go	PENDING			
-cmd/honeypot/sanitize.go	PENDING			
-cmd/honeypot/server.go	PENDING			
-cmd/honeypot/ssh.go	PENDING			
+cmd/honeypot/sanitize.go	SWEPT	CLEAN		
+cmd/honeypot/server.go	SWEPT	CLEAN		low: a refused connection is counted but has no journal line
+cmd/honeypot/ssh.go	SWEPT	CLEAN		
 cmd/honeypot/state_root_test.go	PENDING			
-cmd/huginn/cgroups.go	PENDING			
+cmd/huginn/cgroups.go	SWEPT	CLEAN		
 cmd/huginn/cgroups_test.go	PENDING			
-cmd/huginn/config.go	PENDING			
+cmd/huginn/config.go	SWEPT	CLEAN		low: an unknown key is passed over
 cmd/huginn/config_test.go	PENDING			
 cmd/huginn/cpu_test.go	PENDING			
-cmd/huginn/db.go	PENDING			
+cmd/huginn/db.go	SWEPT	TRIMMED	83fa5103	mended: a failed statistics query was pushed as zeros, a counter reset
 cmd/huginn/db_test.go	PENDING			
 cmd/huginn/db_wellint_test.go	PENDING			
 cmd/huginn/listen_test.go	PENDING			
-cmd/huginn/logdirs.go	PENDING			
+cmd/huginn/logdirs.go	SWEPT	CLEAN		
 cmd/huginn/logdirs_test.go	PENDING			
-cmd/huginn/main.go	PENDING			
-cmd/huginn/ready.go	PENDING			
+cmd/huginn/main.go	SWEPT	CLEAN		low: the start line prints the VictoriaMetrics URL with any password in it
+cmd/huginn/ready.go	SWEPT	CLEAN		
 cmd/huginn/ready_test.go	PENDING			
 cmd/huginn/serve_failure_test.go	PENDING			
-cmd/huginn/textfile.go	PENDING			
+cmd/huginn/textfile.go	SWEPT	TRIMMED	83fa5103	mended: a file over 64 KiB was cut inside a number; one that cannot be read left no sign
 cmd/huginn/textfile_test.go	PENDING			
 cmd/kanban-app/agentrun_well_test.go	PENDING			
 cmd/kanban-app/archive_auth_test.go	PENDING			
@@ -721,7 +721,7 @@ cmd/tyrin/source.go	SWEPT	CLEAN
 cmd/tyrin/source_test.go	PENDING			
 cmd/tyrin/start_wait_test.go	PENDING			
 cmd/tyrin/testmain_test.go	PENDING			
-cmd/unheaded-aide/main.go	PENDING			
+cmd/unheaded-aide/main.go	SWEPT	TRIMMED	fb008d98	mended: a report with no entry was a clean tree; init could leave an older database to promote; review printed control characters of a file name. Open: accept and check at once overwrite each other's state
 cmd/unheaded-aide/main_test.go	PENDING			
 cmd/unheaded-auth/authorize.go	PENDING			
 cmd/unheaded-auth/authorize_security_test.go	PENDING			
@@ -874,14 +874,14 @@ cmd/unheaded-remediate/main_test.go	PENDING
 cmd/unheaded-remediate/parity_test.go	PENDING			
 cmd/unheaded-remediate/record_test.go	PENDING			
 cmd/unheaded-watch/capped_test.go	PENDING			
-cmd/unheaded-watch/config.go	PENDING			
+cmd/unheaded-watch/config.go	SWEPT	CLEAN		
 cmd/unheaded-watch/config_test.go	PENDING			
-cmd/unheaded-watch/main.go	PENDING			
-cmd/unheaded-watch/render.go	PENDING			
+cmd/unheaded-watch/main.go	SWEPT	CLEAN		
+cmd/unheaded-watch/render.go	SWEPT	CLEAN		
 cmd/unheaded-watch/render_test.go	PENDING			
-cmd/unheaded-watch/sample.go	PENDING			
+cmd/unheaded-watch/sample.go	SWEPT	CLEAN		
 cmd/unheaded-watch/sample_test.go	PENDING			
-cmd/unheaded-watch/window.go	PENDING			
+cmd/unheaded-watch/window.go	SWEPT	CLEAN		
 cmd/unheaded/main.go	PENDING			
 cmd/upc-bootctl/src/bootparams.rs	PENDING			
 cmd/upc-bootctl/src/freeze.rs	PENDING			
@@ -2214,9 +2214,9 @@ pkg/claudebridge/spend.go	PENDING
 pkg/claudebridge/spend_test.go	PENDING			
 pkg/claudebridge/tools.go	PENDING			
 pkg/claudebridge/well_integration_test.go	PENDING			
-pkg/cmdline/cmdline.go	PENDING			
+pkg/cmdline/cmdline.go	SWEPT	CLEAN		
 pkg/cmdline/cmdline_test.go	PENDING			
-pkg/cmdline/man.go	PENDING			
+pkg/cmdline/man.go	SWEPT	CLEAN		
 pkg/cmdline/man_test.go	PENDING			
 pkg/cmdline/policy_test.go	PENDING			
 pkg/codeindex/chunk.go	PENDING			
@@ -2640,22 +2640,22 @@ pkg/healthreport/verified.go	SWEPT	CLEAN
 pkg/healthreport/verified_test.go	PENDING			
 pkg/healthreport/wotan.go	SWEPT	CLEAN		
 pkg/healthreport/wotan_test.go	PENDING			
-pkg/hoprules/boottime_linux.go	PENDING			
+pkg/hoprules/boottime_linux.go	SWEPT	CLEAN		
 pkg/hoprules/boottime_linux_test.go	PENDING			
-pkg/hoprules/boottime_stub.go	PENDING			
-pkg/hoprules/flowzero.go	PENDING			
+pkg/hoprules/boottime_stub.go	SWEPT	CLEAN		
+pkg/hoprules/flowzero.go	SWEPT	CLEAN		
 pkg/hoprules/flowzero_test.go	PENDING			
-pkg/hoprules/hoprules.go	PENDING			
+pkg/hoprules/hoprules.go	SWEPT	CLEAN		
 pkg/hoprules/hoprules_test.go	PENDING			
-pkg/hoprules/keyfile_linux.go	PENDING			
+pkg/hoprules/keyfile_linux.go	SWEPT	CLEAN		
 pkg/hoprules/keyfile_linux_test.go	PENDING			
-pkg/hoprules/keyfile_stub.go	PENDING			
-pkg/hoprules/mode.go	PENDING			
+pkg/hoprules/keyfile_stub.go	SWEPT	CLEAN		
+pkg/hoprules/mode.go	SWEPT	CLEAN		
 pkg/hoprules/mode_test.go	PENDING			
-pkg/hoprules/prune.go	PENDING			
+pkg/hoprules/prune.go	SWEPT	CLEAN		
 pkg/hoprules/prune_test.go	PENDING			
 pkg/hoprules/rulesfile_test.go	PENDING			
-pkg/hoprules/status.go	PENDING			
+pkg/hoprules/status.go	SWEPT	CLEAN		
 pkg/hoprules/status_test.go	PENDING			
 pkg/http/context.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/http/context_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
@@ -2712,7 +2712,7 @@ pkg/identity/pgstore.go	PENDING
 pkg/identity/pgstore_well_test.go	PENDING			
 pkg/identity/store.go	PENDING			
 pkg/identity/store_test.go	PENDING			
-pkg/journald/native.go	PENDING			
+pkg/journald/native.go	SWEPT	CLEAN		
 pkg/journald/native_test.go	PENDING			
 pkg/lichtools/config.go	PENDING			
 pkg/lichtools/confirm.go	PENDING			
@@ -2780,7 +2780,7 @@ pkg/logagg/setup.go	SWEPT	CLEAN
 pkg/logagg/setup_test.go	PENDING			
 pkg/logagg/subscriber.go	SWEPT	FLAGGED		only tests call it; the dashboard has its own reader. Proposal: delete
 pkg/logagg/subscriber_test.go	PENDING			
-pkg/logger/logger.go	PENDING			
+pkg/logger/logger.go	SWEPT	CLEAN		low: a NaN field makes the line no JSON; samplers, async writer, console and multi writers have test callers only
 pkg/logger/logger_extended_test.go	PENDING			
 pkg/logger/logger_test.go	PENDING			
 pkg/logsources/logsources.go	PENDING			
@@ -2797,14 +2797,14 @@ pkg/markdown/node.go	PENDING
 pkg/markdown/race_off_test.go	PENDING			
 pkg/markdown/race_on_test.go	PENDING			
 pkg/markdown/render.go	PENDING			
-pkg/mcpclient/client.go	PENDING			
+pkg/mcpclient/client.go	SWEPT	CLEAN		low: with no Env the server gets the caller's whole environment, and zhen-claude gives none
 pkg/mcpclient/client_test.go	PENDING			
 pkg/mcpclient/fakeserver_test.go	PENDING			
 pkg/mcpclient/integration_test.go	PENDING			
-pkg/mcpclient/protocol.go	PENDING			
-pkg/mcpclient/sanitize.go	PENDING			
+pkg/mcpclient/protocol.go	SWEPT	CLEAN		
+pkg/mcpclient/sanitize.go	SWEPT	CLEAN		
 pkg/mcpclient/sanitize_test.go	PENDING			
-pkg/mcpclient/tools.go	PENDING			
+pkg/mcpclient/tools.go	SWEPT	CLEAN		
 pkg/mcpserver/mcpserver.go	PENDING			
 pkg/mcpserver/mcpserver_test.go	PENDING			
 pkg/mesh/circuit.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
@@ -2923,7 +2923,7 @@ pkg/monad/pqc_value_test.go	PENDING
 pkg/monad/pseudo_header.go	PENDING			
 pkg/monad/sequence.go	PENDING			
 pkg/monad/sequence_test.go	PENDING			
-pkg/monadpkt/monadpkt.go	PENDING			
+pkg/monadpkt/monadpkt.go	SWEPT	CLEAN		
 pkg/monadpkt/monadpkt_test.go	PENDING			
 pkg/netlink/netlink.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/netlink/netlink_linux_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
@@ -3126,7 +3126,7 @@ pkg/secrets/store/vault_tls_test.go	PENDING
 pkg/secrets/store/watch_race_test.go	PENDING			
 pkg/service/service.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/service/service_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/sloguard/sloguard.go	PENDING			
+pkg/sloguard/sloguard.go	SWEPT	CLEAN		low: a policy over 1 MiB is cut, not refused
 pkg/sloguard/sloguard_test.go	PENDING			
 pkg/sophia/pqc_control.go	SWEPT	FLAGGED		only tests call it; CreatePQCMaps and PinMaps report success and do nothing in the kernel
 pkg/sophia/pqc_control_test.go	PENDING			
@@ -3265,7 +3265,7 @@ pkg/validation/bounds_check.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G
 pkg/validation/bounds_check_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/validation/syscall_validator.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/validation/syscall_validator_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/vmquery/vmquery.go	PENDING			
+pkg/vmquery/vmquery.go	SWEPT	CLEAN		
 pkg/vmquery/vmquery_test.go	PENDING			
 pkg/vorclient/vorclient.go	PENDING			
 pkg/vorclient/vorclient_test.go	PENDING			
@@ -3400,8 +3400,8 @@ pkg/wotan-client/wotantest/wotantest.go	SWEPT	CLEAN
 pkg/wotan-client/wotantest/wotantest_test.go	PENDING			
 pkg/wotan/state.go	SWEPT	FLAGGED		reached by shield code only tests run
 pkg/wotan/state_test.go	PENDING			
-pkg/wotanerr/doc.go	PENDING			
-pkg/wotanerr/wotanerr.go	PENDING			
+pkg/wotanerr/doc.go	SWEPT	CLEAN		
+pkg/wotanerr/wotanerr.go	SWEPT	CLEAN		
 pkg/wotanerr/wotanerr_fuzz_test.go	PENDING			
 pkg/wotanerr/wotanerr_test.go	PENDING			
 pkg/wotansig/keys.go	SWEPT	CLEAN		
@@ -4081,11 +4081,11 @@ services/sophia/relearn_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sophia/sophia.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sophia/sophia_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sophia/sovereign_map.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-services/sword/analysis.go	PENDING			
+services/sword/analysis.go	SWEPT	TRIMMED	98cccc6a	mended: with two canaries a restart of one counted the other's history or hid its errors; a page over the cap was judged in part
 services/sword/analysis_test.go	PENDING			
 services/sword/deployrequest_fuzz_test.go	PENDING			
-services/sword/events.go	PENDING			
-services/sword/history.go	PENDING			
+services/sword/events.go	SWEPT	CLEAN		
+services/sword/history.go	SWEPT	CLEAN		
 services/sword/history_test.go	PENDING			
 services/sword/hold_test.go	PENDING			
 services/sword/sweep_test.go	PENDING			
@@ -4131,7 +4131,7 @@ services/vambraces/vambraces.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 
 services/vambraces/vambraces_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/version/version.go	PENDING			
 services/version/version_test.go	PENDING			
-services/wotan/cmd/wotan/admin_key.go	PENDING			
+services/wotan/cmd/wotan/admin_key.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/admin_key_test.go	PENDING			
 services/wotan/cmd/wotan/allowlist_test.go	PENDING			
 services/wotan/cmd/wotan/auth_test.go	PENDING			
@@ -4143,7 +4143,7 @@ services/wotan/cmd/wotan/reload.go	SWEPT	CLEAN
 services/wotan/cmd/wotan/reload_test.go	PENDING			
 services/wotan/cmd/wotan/shutdown.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/shutdown_test.go	PENDING			
-services/wotan/cmd/wotan/tls.go	PENDING			
+services/wotan/cmd/wotan/tls.go	SWEPT	CLEAN		low: one of the two gRPC certificate flags alone is passed over
 services/wotan/cmd/wotan/tls_pq_test.go	PENDING			
 services/wotan/internal/api/api_extended_test.go	PENDING			
 services/wotan/internal/api/auth_test.go	PENDING			
@@ -4205,19 +4205,19 @@ services/wotan/internal/grpc/topic_service_reload_test.go	PENDING
 services/wotan/internal/grpc/topic_service_store_test.go	PENDING			
 services/wotan/internal/grpc/topic_service_wotanerr_test.go	PENDING			
 services/wotan/internal/grpc/topic_streams_active_test.go	PENDING			
-services/wotan/internal/logger/logger.go	PENDING			
+services/wotan/internal/logger/logger.go	SWEPT	CLEAN		
 services/wotan/internal/logger/logger_test.go	PENDING			
 services/wotan/internal/member/member.go	SWEPT	TRIMMED	54cae2c3	mended: shared members were handed out and raced; names and keys had no bound
 services/wotan/internal/member/member_reap_test.go	PENDING			
 services/wotan/internal/member/member_snapshot_test.go	PENDING			
 services/wotan/internal/member/member_test.go	PENDING			
-services/wotan/internal/metrics/metrics.go	PENDING			
+services/wotan/internal/metrics/metrics.go	SWEPT	CLEAN		
 services/wotan/internal/metrics/metrics_test.go	PENDING			
 services/wotan/internal/middleware/admin_auth_test.go	SWEPT	DELETED	4a3226c6	tests of the removed admin-auth middleware
 services/wotan/internal/middleware/cors_credentials_test.go	PENDING			
 services/wotan/internal/middleware/middleware.go	SWEPT	TRIMMED	4a3226c6	admin-auth middleware, used by tests only, removed
 services/wotan/internal/middleware/middleware_test.go	PENDING			
-services/wotan/internal/middleware/ratelimit.go	PENDING			
+services/wotan/internal/middleware/ratelimit.go	SWEPT	CLEAN		
 services/wotan/internal/middleware/ratelimit_caller_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_fuzz_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit_ip_test.go	PENDING			
@@ -4261,7 +4261,7 @@ services/wotan/internal/wotan/wotan_test.go	PENDING
 services/wotan/proto/chat.pb.go	SKIPPED			generated
 services/wotan/proto/chat.proto	PENDING			
 services/wotan/proto/chat_grpc.pb.go	SKIPPED			generated
-services/wotan/proto/doc.go	PENDING			
+services/wotan/proto/doc.go	SWEPT	CLEAN		
 services/wotan/proto/generate.sh	SWEPT	TRIMMED	fd7c8228	mended: worked from one directory only; @latest plugins; file mode lost
 services/wotan/proto/replication.pb.go	SKIPPED			generated
 services/wotan/proto/replication.proto	PENDING			
@@ -4273,37 +4273,37 @@ services/yaldabaoth/abort.go	SWEPT	TRIMMED	606a26b6	mended: an abort during the 
 services/yaldabaoth/allowlist.go	SWEPT	TRIMMED	606a26b6	mended: a huge delay overflowed under max_delay; an alternation in a pattern was not anchored. Open: network_partition is 100% loss whatever max_loss_percent says
 services/yaldabaoth/allowlist_fuzz_test.go	PENDING			
 services/yaldabaoth/allowlist_test.go	PENDING			
-services/yaldabaoth/audit.go	PENDING			
+services/yaldabaoth/audit.go	SWEPT	TRIMMED	70af7729	mended: the log line did not say what was started against what. Open: UserID is never filled; Query, Export, Clear and Len have test callers only
 services/yaldabaoth/audit_test.go	PENDING			
-services/yaldabaoth/gameday.go	PENDING			
+services/yaldabaoth/gameday.go	SWEPT	TRIMMED	70af7729	mended: an abort between two stages did not end the game day
 services/yaldabaoth/gameday_test.go	PENDING			
 services/yaldabaoth/helpers_test.go	PENDING			
 services/yaldabaoth/hold_test.go	PENDING			
-services/yaldabaoth/inject.go	PENDING			
-services/yaldabaoth/inject_container.go	PENDING			
+services/yaldabaoth/inject.go	SWEPT	CLEAN		
+services/yaldabaoth/inject_container.go	SWEPT	TRIMMED	70af7729	mended: the client did not trust the deployment CA; an empty state from Cuirass closed the journal entry of a killed instance
 services/yaldabaoth/inject_container_test.go	PENDING			
-services/yaldabaoth/inject_netem.go	PENDING			
+services/yaldabaoth/inject_netem.go	SWEPT	TRIMMED	70af7729	mended: tc replace took a root qdisc of somebody else away for good
 services/yaldabaoth/inject_netem_test.go	PENDING			
-services/yaldabaoth/inject_systemd.go	PENDING			
+services/yaldabaoth/inject_systemd.go	SWEPT	TRIMMED	70af7729	mended: the revert started a unit that was not running before. Open: the host name east is fixed in the code
 services/yaldabaoth/inject_systemd_test.go	PENDING			
 services/yaldabaoth/journal.go	SWEPT	FLAGGED		a failed revert is retried at the TTL, at start and by revert-all only. Proposal: retry on a timer
 services/yaldabaoth/journal_test.go	PENDING			
-services/yaldabaoth/journal_well.go	PENDING			
+services/yaldabaoth/journal_well.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well_test.go	PENDING			
-services/yaldabaoth/packet/backend_linux.go	PENDING			
+services/yaldabaoth/packet/backend_linux.go	SWEPT	TRIMMED	70af7729	mended: a pin that cannot be read counted as gone
 services/yaldabaoth/packet/backend_linux_test.go	PENDING			
-services/yaldabaoth/packet/packet.go	PENDING			
+services/yaldabaoth/packet/packet.go	SWEPT	CLEAN		
 services/yaldabaoth/packet/packet_test.go	PENDING			
-services/yaldabaoth/ready.go	PENDING			
+services/yaldabaoth/ready.go	SWEPT	CLEAN		
 services/yaldabaoth/ready_test.go	PENDING			
-services/yaldabaoth/resolver.go	PENDING			
+services/yaldabaoth/resolver.go	SWEPT	CLEAN		
 services/yaldabaoth/resolver_test.go	PENDING			
 services/yaldabaoth/review_test.go	PENDING			
-services/yaldabaoth/steadystate.go	PENDING			
+services/yaldabaoth/steadystate.go	SWEPT	CLEAN		
 services/yaldabaoth/steadystate_test.go	PENDING			
 services/yaldabaoth/sweep_test.go	PENDING			
 services/yaldabaoth/unimplemented_test.go	PENDING			
-services/yaldabaoth/yaldabaoth.go	PENDING			
+services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	70af7729	mended: hook for the above
 services/yaldabaoth/yaldabaoth_test.go	PENDING			
 skills/marshal-eval-review.html	PENDING			
 tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
