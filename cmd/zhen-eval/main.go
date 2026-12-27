@@ -363,21 +363,24 @@ type evaluator struct {
 	log     *slog.Logger
 }
 
-func (e *evaluator) done() map[string]bool {
+// done is the tasks -skip-done leaves out. A results file that cannot be read
+// is an error: taken for empty, every task in it would be asked, and paid
+// for, again.
+func (e *evaluator) done() (map[string]bool, error) {
 	seen := map[string]bool{}
 	if !e.o.skipDone {
-		return seen
+		return seen, nil
 	}
 	rows, err := loadJSONL[Result](e.o.out)
 	if err != nil {
-		return seen
+		return nil, fmt.Errorf("-skip-done: %w", err)
 	}
 	for _, r := range rows {
 		if r.Backend == e.brain.Name() && r.Model == e.brain.Model() && r.Error == "" {
 			seen[r.Task] = true
 		}
 	}
-	return seen
+	return seen, nil
 }
 
 func (e *evaluator) runAll(ctx context.Context, tasks []Task, stdout io.Writer) int {
@@ -387,7 +390,11 @@ func (e *evaluator) runAll(ctx context.Context, tasks []Task, stdout io.Writer) 
 		return 1
 	}
 	defer func() { _ = f.Close() }()
-	seen := e.done()
+	seen, err := e.done()
+	if err != nil {
+		e.log.Error("read out", "error", err.Error())
+		return 1
+	}
 	passes, n := 0, 0
 	var spent claudebridge.NanoUSD
 	code := 0

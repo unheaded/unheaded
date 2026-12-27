@@ -93,7 +93,7 @@ func newClaudeBrain(ctx context.Context, o *options, log *slog.Logger) (*claudeB
 		return nil, err
 	}
 	b := &claudeBrain{model: o.model, bridges: map[string]*claudebridge.Bridge{}}
-	for system, maxTok := range map[string]int64{systemKey: o.claudeKeyTok, systemRepo: o.claudeRepoTok} {
+	for system, maxTok := range map[string]int64{systemKey: o.claudeKeyTok, systemRepo: o.claudeRepoTok, systemRunbook: o.claudeRepoTok} {
 		br, err := claudebridge.New(ctx, claudebridge.Config{
 			Model: o.model, Effort: o.effort, MaxTokens: maxTok, DisableFallbacks: true, MaxIterations: 2,
 			System: system, Gate: gate, Prices: prices, Ledger: ledger,
