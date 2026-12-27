@@ -5935,7 +5935,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/wotansig/wotansig.go:37:sig-import",
+      "bom-ref": "pkg/wotansig/wotansig.go:38:sig-import",
       "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -5972,7 +5972,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/wotansig/wotansig.go:37"
+          "value": "pkg/wotansig/wotansig.go:38"
         }
       ]
     },
