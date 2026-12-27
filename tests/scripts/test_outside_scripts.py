@@ -545,7 +545,7 @@ SMOKE = "nix/yggdrasil/tests/smoke-boot.sh"
 def test_smoke_boot_fails_when_the_doctor_or_a_check_fails(tree):  # noqa: F811
     tree.write("a.qcow2", "x")
     recording(tree, "qemu-system-x86_64", """while [ "$1" != -pidfile ]; do shift; done
-bash -c 'exec -a stub-qemu tail -f /dev/null' >/dev/null 2>&1 & echo $! >"$2"
+timeout 20 tail -f /dev/null >/dev/null 2>&1 & echo $! >"$2"
 echo $! >"$HOME/qemu-pid"
 """)
     # The last command holds the image's own checks: run them here, where curl is a stub.
