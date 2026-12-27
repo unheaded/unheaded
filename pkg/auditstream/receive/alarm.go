@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"slices"
@@ -155,8 +156,12 @@ func newAlarms(a *alarms) *alarms {
 	a.fresh = make(chan struct{}, 1)
 	a.recent = map[string]*recently{}
 	a.refused = map[Message]refusal{}
-	if b, err := disk.ReadFile(a.state, mailFile); err == nil {
-		_ = json.Unmarshal(b, &a.q)
+	b, lost := disk.ReadFile(a.state, mailFile)
+	if lost == nil {
+		lost = json.Unmarshal(b, &a.q)
+	}
+	if lost != nil {
+		a.q = mailState{}
 	}
 	if a.q.Keys == nil {
 		a.q.Keys = map[string]*mailed{}
@@ -169,6 +174,9 @@ func newAlarms(a *alarms) *alarms {
 	}
 	if a.allWell == "" {
 		a.allWell = "never"
+	}
+	if lost != nil && !errors.Is(lost, fs.ErrNotExist) {
+		a.Raise(Alarm{Kind: KindReceiver, Text: "the mails that waited, and what lasted, cannot be read and are forgotten: alarms/ has every alarm"})
 	}
 	return a
 }
@@ -187,10 +195,26 @@ func (a *alarms) note(v any, sync bool) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	size, err := f.Size()
+	if err != nil {
+		return err
+	}
+	if size > 0 {
+		var end [1]byte
+		if _, err := f.ReadAt(end[:], size-1); err != nil {
+			return err
+		}
+		if end[0] != '\n' { // the last one stopped inside a line: this one is not to be a part of it
+			b = append([]byte{'\n'}, b...)
+		}
+	}
 	if _, err := f.Write(append(b, '\n')); err != nil || !sync {
 		return err
 	}
-	return f.Sync()
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	return a.data.SyncDir(alarmsDir) // the day's first
 }
 
 func (a *alarms) down(al Alarm) {
@@ -373,12 +397,14 @@ func (a *alarms) looked() (changed bool) {
 		return false
 	}
 	a.q.Looked = at
+	now := a.now()
 	for key, l := range a.q.Lasting {
 		if l.Class == classSilent {
 			continue
 		}
 		for kind, k := range l.Kinds {
-			if !k.Last.At.After(at) {
+			// One from a time to come was written down while the clock was ahead.
+			if !k.Last.At.After(at) || k.Last.At.After(now) {
 				delete(l.Kinds, kind)
 				delete(a.recent, kind+" "+l.Stream)
 			}

@@ -127,9 +127,17 @@ func (s *store) stateName(what string) string {
 	return strings.ReplaceAll(s.stream, "/", "_") + "." + what + ".json"
 }
 
-func (s *store) readState(what string, v any) bool {
+// readState reads what writeState wrote. there is false, and no error, where it
+// wrote nothing.
+func (s *store) readState(what string, v any) (there bool, err error) {
 	b, err := disk.ReadFile(s.state, s.stateName(what))
-	return err == nil && json.Unmarshal(b, v) == nil
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, v)
+	}
+	return err == nil, err
 }
 
 func (s *store) writeState(what string, v any) error {
@@ -143,11 +151,15 @@ func (s *store) writeState(what string, v any) error {
 // load finds the end of the stream in its files. A last line that was cut off
 // was never acknowledged; it is set aside, not thrown away.
 func (s *store) load() (err error) {
+	was := s.kept
 	defer func() {
-		if err != nil && s.cur != nil { // the next hello loads again
-			_ = s.cur.Close()
-			s.cur = nil
+		if err == nil {
+			return
 		}
+		// The next hello loads again. Until then the end is where it was: look
+		// saves it for the next start, and judges the silence by it.
+		s.close()
+		s.kept = was
 	}()
 	if err := s.data.MkdirAll(s.dir()); err != nil {
 		return err
@@ -161,7 +173,7 @@ func (s *store) load() (err error) {
 	}
 	s.kept, s.cur, s.size = snapshot{}, nil, 0
 	s.ring = [ringSize]string{}
-	if !s.readState("begin", &s.kept) && len(names) > 0 {
+	if there, _ := s.readState("begin", &s.kept); !there && len(names) > 0 {
 		s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Text: "what this receiver knew before its newest file is gone; every file is read again"})
 		s.kept = snapshot{}
 	}
@@ -182,7 +194,11 @@ func (s *store) load() (err error) {
 		}
 	}
 	var seen snapshot
-	if s.readState("seen", &seen) && seen.Head.N > s.kept.Lives[seen.Head.Life].N {
+	there, err := s.readState("seen", &seen)
+	if err != nil {
+		s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Head: s.kept.Head, Text: "where this stream ended at the last mark cannot be read: whether its files were cut since is not known"})
+	}
+	if there && seen.Head.N > s.kept.Lives[seen.Head.Life].N {
 		s.alarm(Alarm{Kind: KindCut, Stream: s.stream, Head: seen.Head,
 			Text: fmt.Sprintf("this receiver had line %d of life %s on its disk and now ends at %d: its files were cut or put back from a copy", seen.Head.N, seen.Head.Life, s.kept.Lives[seen.Head.Life].N)})
 		if err := s.saveSeen(); err != nil {
@@ -227,6 +243,10 @@ func (s *store) scan(name string, last bool) error {
 	odd := 0
 	for {
 		b, err := auditstream.ReadLine(r)
+		if noRead(err) { // no end of the file: what comes after it was acknowledged
+			_ = f.Close()
+			return err
+		}
 		if err != nil {
 			break
 		}

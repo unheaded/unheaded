@@ -128,7 +128,7 @@ A mail holds numbers and hashes, never a line.
 
 - **A silence, a gap and a break** are mailed at once, whatever was mailed before, and again every 24 hours while they last: a silence until lines come, the others until somebody has looked and runs `audit-receiver looked` there. Several of one kind are one mail.
 - **The rest** shares `mails_a_day`; the first of a kind at once, the next ones together after six hours. What was kept back is told once there is room.
-- **A mail the relay refuses** is tried again every hour, or within ten minutes if the relay says that it may take it later (4xx), and holds up no other; the weekly word says how many wait.
+- **A mail the relay refuses** is tried again every hour, or within ten minutes if the relay says that it may take it later (4xx), and holds up no other; the weekly word says how many wait. One address the relay refuses for good, of several in `mail.to`, keeps the mail from no other, and the mail names it.
 - **Once a week "all is well"**, with the newest number and hash of each stream, or what is not well. When it does not come, the receiver is dead or its way to the relay is cut, which nothing else tells.
 
 `alarms/` in the data directory has the first alarm of a kind in each minute and how many came after it, and once a minute which line had come.
@@ -153,7 +153,7 @@ A receiver that is dead mails nothing, not even the weekly word. On the sender `
 
 ## Commands
 
-`audit-receiver verify --data DIR` reads every line again: 0 whole, 1 a break, 2 it could not look. `audit-receiver heads` on orion and `verify --heads FILE` on the box hold the two copies against each other; `heads` exits 1 when orion's own copy is not whole. `audit-receiver looked` ends the daily mails about gaps and breaks.
+`audit-receiver verify --data DIR` reads every line again: 0 whole, 1 a break, 2 it could not look. A place the disk cannot read is a 2, named with its file and line. `audit-receiver heads` on orion and `verify --heads FILE` on the box hold the two copies against each other; `heads` exits 1 when orion's own copy is not whole. `audit-receiver looked` ends the daily mails about gaps and breaks.
 
 ---
 
