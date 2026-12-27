@@ -19,8 +19,9 @@ import (
 
 // NewFileAPIKeyStore returns a store kept in a JSON-lines file, one record
 // per line, for hosts without the Well (ADR-103 Q4). The file is written
-// 0600; a store that is group- or world-writable, or world-readable, is
-// refused (ErrAPIKeyStorePermissions), at open and on every read after.
+// 0600; a store that is group- or world-writable, or world-readable
+// (ErrAPIKeyStorePermissions), or owned by neither root nor this process's
+// user (ErrAPIKeyStoreOwner), is refused, at open and on every read after.
 // A missing file is an empty store; the first Create makes it (and its
 // directory, 0750).
 //
@@ -31,15 +32,19 @@ import (
 //
 // One process reads a store file once: every caller for a file shares its
 // records and the stamp they were read at (a service's HTTP and gRPC roads
-// used to keep a copy each). The options are the caller's own and stay with
-// its store; they are a clock, for tests. Each call checks the file as it is
-// now, as before.
+// used to keep a copy each). The clock option is the caller's own and stays
+// with its store. Each call checks the file as it is now, as before.
 func NewFileAPIKeyStore(path string, opts ...APIKeyStoreOption) (APIKeyStore, error) {
 	if path == "" {
 		return nil, errors.New("auth: API key store path is empty")
 	}
-	f, _, err := fileKeyStores.get(writtenPath(path), "", "", func() (*fileAPIKeys, error) {
-		return &fileAPIKeys{path: filepath.Clean(path)}, nil
+	s := newAPIKeyStore(nil, opts)
+	rule := "the owner checked"
+	if s.anyOwner {
+		rule = "any owner"
+	}
+	f, _, err := fileKeyStores.get(writtenPath(path), rule, rule, func() (*fileAPIKeys, error) {
+		return &fileAPIKeys{path: filepath.Clean(path), anyOwner: s.anyOwner}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -50,7 +55,8 @@ func NewFileAPIKeyStore(path string, opts ...APIKeyStoreOption) (APIKeyStore, er
 	if err != nil {
 		return nil, err
 	}
-	return newAPIKeyStore(f, opts), nil
+	s.b = f
+	return s, nil
 }
 
 // fileKeyStores is the process's API-key files.
@@ -62,8 +68,17 @@ type fileStamp struct {
 	ino   uint64
 }
 
+// serviceUID is the user this process runs as; tests replace it.
+var serviceUID = os.Geteuid
+
+// storeOwnerOK: whoever owns the file can write keys into it, so it is root's
+// or the service's own.
+func storeOwnerOK(uid uint32, service int) bool { return uid == 0 || int64(uid) == int64(service) }
+
 type fileAPIKeys struct {
-	path   string
+	path     string
+	anyOwner bool // WithAnyAPIKeyFileOwner
+
 	mu     sync.Mutex
 	reads  int // times the file's content was read, for the tests
 	recs   []APIKeyRecord
@@ -73,8 +88,8 @@ type fileAPIKeys struct {
 }
 
 // refreshLocked re-reads the file when it changed. Callers hold f.mu.
-// Permissions are checked on every call, not only on a change: a chmod
-// does not change size or mtime.
+// Mode and owner are checked on every call, not only on a change: a chmod
+// or a chown does not change size or mtime.
 func (f *fileAPIKeys) refreshLocked() error {
 	st, err := os.Lstat(f.path) // #nosec G703 -- operator-configured store path; type and mode are checked below
 	if errors.Is(err, fs.ErrNotExist) {
@@ -89,6 +104,9 @@ func (f *fileAPIKeys) refreshLocked() error {
 	}
 	if perm := st.Mode().Perm(); perm&0o022 != 0 || perm&0o004 != 0 {
 		return fmt.Errorf("%w: %s is %#o", ErrAPIKeyStorePermissions, f.path, perm)
+	}
+	if uid, known := ownerOf(st); known && !f.anyOwner && !storeOwnerOK(uid, serviceUID()) {
+		return fmt.Errorf("%w: %s is owned by uid %d; want root (uid 0) or the user this service runs as (uid %d)", ErrAPIKeyStoreOwner, f.path, uid, serviceUID())
 	}
 	f.info = st
 	stamp := fileStamp{size: st.Size(), mtime: st.ModTime(), ino: inodeOf(st)}

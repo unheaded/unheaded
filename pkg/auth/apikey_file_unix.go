@@ -35,6 +35,15 @@ func inodeOf(st os.FileInfo) uint64 {
 	return 0
 }
 
+// ownerOf is the uid that owns the file.
+func ownerOf(st os.FileInfo) (uint32, bool) {
+	s, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return ^uint32(0), true // no owner to read: nobody's file
+	}
+	return s.Uid, true
+}
+
 // chownLike gives fh the owner and group st has.
 func chownLike(fh *os.File, st os.FileInfo) error {
 	s, ok := st.Sys().(*syscall.Stat_t)

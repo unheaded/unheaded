@@ -139,6 +139,8 @@ A version the code does not know is refused, never guessed at.
 
 `unheaded-cli apikey list` has a HASH column: a key marked `sha256` was made before. Make a new one in its place when it suits you. **Order when updating:** every service that reads the key store first, then migration 072 (where the store is the Well), then new keys. A service built before this does not know the new form: it refuses such a key, and with the file store it refuses the whole file.
 
+**The file store's owner** (`AUTH_APIKEY_STORE=file:<path>`): root, or the user the service runs as. A service refuses a file of anyone else, at start and at every read after, and names the file, its owner and the user it wants; repair it with `chown`. `unheaded-cli apikey`, which keeps the file for the services, takes any owner.
+
 ## What is measured
 
 Every service's `/metrics` carries these (ADR-160 layer A). `pkg/tls` and `pkg/crypto/mlsig` count them, so no service switches anything on. A service with TLS off has no TLS series.

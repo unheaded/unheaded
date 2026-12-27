@@ -21,7 +21,7 @@ import (
 // else the file /etc/unheaded/auth/apikeys.jsonl. Tests replace it.
 var openAPIKeyStore = func(ctx context.Context) (auth.APIKeyStore, string, error) {
 	spec := auth.DefaultAPIKeyStoreSpec()
-	s, err := auth.OpenAPIKeyStore(ctx, spec)
+	s, err := auth.OpenAPIKeyStore(ctx, spec, auth.WithAnyAPIKeyFileOwner())
 	return s, spec, err
 }
 
