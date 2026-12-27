@@ -131,3 +131,20 @@ func TestTheHelloHookKeepsTheCallersOwn(t *testing.T) {
 		t.Errorf("%v, %v, asked %d times", got, err, asked)
 	}
 }
+
+// A unit that only dials (TLS on, a CA, no certificate) serves plain HTTP,
+// and so does one whose certificate is there while TLS is off.
+func TestServesTLSNeedsAllThree(t *testing.T) {
+	devPKI(t)
+	if !pqtls.ServesTLS() {
+		t.Fatal("TLS on with a certificate and a key: not served")
+	}
+	for _, v := range []string{"UNHEADED_TLS_ENABLED", "UNHEADED_TLS_CERT", "UNHEADED_TLS_KEY_FILE"} {
+		t.Run(v, func(t *testing.T) {
+			t.Setenv(v, "")
+			if pqtls.ServesTLS() {
+				t.Errorf("TLS served without %s", v)
+			}
+		})
+	}
+}
