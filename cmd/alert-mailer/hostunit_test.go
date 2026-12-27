@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -396,7 +397,7 @@ func TestCheckConfig(t *testing.T) {
 	if n := h.relay.accepted.Load(); n != 0 {
 		t.Errorf("--check-config opened %d connection(s) to the relay", n)
 	}
-	if entries, _ := os.ReadDir(h.env["ALERT_MAILER_STATE_DIR"]); len(entries) != 0 {
+	if entries, err := os.ReadDir(h.env["ALERT_MAILER_STATE_DIR"]); err != nil || len(entries) != 0 {
 		t.Errorf("--check-config wrote into the state directory: %v", entries)
 	}
 
@@ -671,19 +672,7 @@ func TestAnAddressNotThereYetIsRetried(t *testing.T) {
 }
 
 func isAddrNotAvail(err error) bool {
-	var errno syscall.Errno
-	for e := err; e != nil; {
-		if en, ok := e.(syscall.Errno); ok {
-			errno = en
-			break
-		}
-		u, ok := e.(interface{ Unwrap() error })
-		if !ok {
-			break
-		}
-		e = u.Unwrap()
-	}
-	return errno == syscall.EADDRNOTAVAIL
+	return errors.Is(err, syscall.EADDRNOTAVAIL)
 }
 
 // 4. The boot record and the host-state file are read from host paths given

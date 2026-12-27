@@ -795,6 +795,7 @@ func TestTheStateOfTheVersionBefore(t *testing.T) {
 func TestATouchOutlivesADeathAnywhere(t *testing.T) {
 	t.Parallel()
 	for _, rel := range []r3relay{r3ok, r3refuse, r3lost} {
+		died := 0
 		for n := 1; n < 60; n++ {
 			w := r3new(t, r3day(9, 50))
 			w.touches = r3places(1, r3day(10, 0), 0)
@@ -827,6 +828,12 @@ func TestATouchOutlivesADeathAnywhere(t *testing.T) {
 			if r.untold > 0 || r.worst > time.Hour+5*time.Minute || pages > 2 {
 				t.Errorf("relay kind %d, dead at look %d: %+v, %d pages", rel, n, r, pages)
 			}
+			if left <= 0 {
+				died++
+			}
+		}
+		if died < 20 {
+			t.Errorf("relay kind %d: %d deaths of 59, too few to say anything", rel, died)
 		}
 	}
 }

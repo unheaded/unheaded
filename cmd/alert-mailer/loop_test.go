@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -45,9 +46,10 @@ func startLoop(t *testing.T, at time.Time, s Sender, before func(*Mailer)) *loop
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	l.stop = cancel
-	t.Cleanup(cancel)
 	a := &app{m: l.m, ls: &listeners{}, failed: l.failed}
-	go func() { l.code <- a.loop(ctx, l.tick) }()
+	over := make(chan struct{})
+	go func() { l.code <- a.loop(ctx, l.tick); close(over) }()
+	t.Cleanup(func() { cancel(); <-over }) // it writes its state last, into a directory that goes next
 	return l
 }
 
@@ -143,9 +145,18 @@ func (s *slowRelay) Send(m Message) error {
 // A stop waits for the mail in flight and starts no other.
 func TestAStopWaitsForTheMailInFlight(t *testing.T) {
 	s := &slowRelay{entered: make(chan struct{}, 4), release: make(chan struct{})}
-	l := startLoop(t, time.Date(2026, 10, 20, 2, 0, 0, 0, chicago), s, nil)
+	at := time.Date(2026, 10, 20, 2, 0, 0, 0, chicago)
+	l := startLoop(t, at, s, nil)
+	letGo := sync.OnceFunc(func() { close(s.release) })
+	t.Cleanup(letGo)
 	l.next(t)
-	l.next(t) // the look at the start and one tick are over: none holds the mailer
+	l.now.Store(at.Unix() + 60)
+	l.next(t)
+	for end := time.Now().Add(20 * time.Second); l.m.LastTick().Unix() != at.Unix()+60; time.Sleep(time.Millisecond) { // the loop waits, and holds nothing
+		if time.Now().After(end) {
+			t.Fatal("the look did not end")
+		}
+	}
 	first, second := make(chan error, 1), make(chan error, 1)
 	go func() { first <- page(l.m, alert("firing", "one", "fast")) }()
 	select {
@@ -165,7 +176,7 @@ func TestAStopWaitsForTheMailInFlight(t *testing.T) {
 		t.Fatalf("the program ended (%d) with a mail in flight", c)
 	case <-time.After(100 * time.Millisecond):
 	}
-	close(s.release)
+	letGo()
 	if err := <-first; err != nil {
 		t.Errorf("the mail in flight: %v", err)
 	}

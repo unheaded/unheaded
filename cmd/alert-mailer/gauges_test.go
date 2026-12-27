@@ -93,7 +93,11 @@ func TestMetricsAnswersWhileTheRelayHangs(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() { done <- page(m, alert("firing", "checkout", "fast")) }()
-	<-s.entered
+	select {
+	case <-s.entered:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no mail was tried")
+	}
 	defer func() { close(s.release); <-done }()
 
 	c := &http.Client{Timeout: 20 * time.Second}
