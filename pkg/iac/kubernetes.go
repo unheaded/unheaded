@@ -122,7 +122,8 @@ spec:
 	// Environment
 	if len(config.Environment) > 0 {
 		s += "          env:\n"
-		for k, v := range config.Environment {
+		for _, k := range sortedKeys(config.Environment) {
+			v := config.Environment[k]
 			s += fmt.Sprintf("            - name: %s\n              value: \"%s\"\n", k, v)
 		}
 	}

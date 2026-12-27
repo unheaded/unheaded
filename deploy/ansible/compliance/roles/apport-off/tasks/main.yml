@@ -22,6 +22,12 @@
       name: Service apport.service
   name: apport-off
   rescue:
+    - ansible.builtin.copy:
+        dest: /etc/default/apport
+        remote_src: true
+        src: '{{ uh_apport_off_1.backup_file }}'
+      name: Restore /etc/default/apport
+      when: uh_apport_off_1.backup_file is defined
     - ansible.builtin.fail:
         msg: apport-off failed a check; every file it changed was restored
       name: Fail after restoring

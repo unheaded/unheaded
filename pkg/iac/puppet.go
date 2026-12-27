@@ -120,7 +120,8 @@ func (r *PuppetRenderer) renderHiera(config ServiceConfig) string {
 %s::enabled: true
 `, config.Name, config.Name, config.Port, config.Name)
 
-	for k, v := range config.Environment {
+	for _, k := range sortedKeys(config.Environment) {
+		v := config.Environment[k]
 		s += fmt.Sprintf("%s::%s: '%s'\n", config.Name, k, v)
 	}
 

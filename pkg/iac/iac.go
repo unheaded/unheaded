@@ -25,6 +25,8 @@ package iac
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // Backend identifies an IaC output backend.
@@ -131,6 +133,10 @@ type NetworkSpec struct {
 	EgressAllowed []string // allowed egress destinations (CIDR or service names)
 	InternalOnly  bool     // only accessible from 10.10.10.0/24
 }
+
+// sortedKeys orders a map's keys, so that the same config renders the same
+// files.
+func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }
 
 // Validate checks that the ServiceConfig has all required fields.
 func (sc *ServiceConfig) Validate() error {

@@ -119,7 +119,8 @@ default['%s']['port'] = %d
 default['%s']['enabled'] = true
 `, config.Name, config.Name, config.Port, config.Name)
 
-	for k, v := range config.Environment {
+	for _, k := range sortedKeys(config.Environment) {
+		v := config.Environment[k]
 		s += fmt.Sprintf("default['%s']['%s'] = '%s'\n", config.Name, k, v)
 	}
 
@@ -130,7 +131,7 @@ func (r *ChefRenderer) renderMetadata(config ServiceConfig) string {
 	return fmt.Sprintf(`name '%s'
 maintainer 'Unheaded Project'
 maintainer_email 'stevie@bellis.tech'
-license 'MIT'
+license 'GPL-3.0-or-later'
 description 'Deploys the Unheaded %s service'
 version '0.1.0'
 chef_version '>= 16.0'
