@@ -42,6 +42,8 @@ The LICH is the automated adversary: fuzz harnesses, offensive campaign modules,
 | D5 | Privilege escalation |
 | D6 | Denial of service |
 
+A campaign that could not run (an unknown name; D1, D2, D5 and D6 when the gateway does not answer) is `[ERROR]`, not a pass. The exit code is 1 for an error or a finding.
+
 ## Workflow
 
 Pick a grimoire class → write or extend a harness with seeds (`tomb/lich/seeds/`) → run → triage crashes → file a finding in `compliance/findings/register.yaml` → fix with a regression test → harness stays in the suite.
