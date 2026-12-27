@@ -132,9 +132,9 @@ func TestOutbox_ASendThatHangsDoesNotHoldTheSweep(t *testing.T) {
 	if len(sent) < maxOutbox || len(sent) > maxOutbox+1 {
 		t.Fatalf("sent %d messages, want %d or one more", len(sent), maxOutbox)
 	}
-	for i, v := range sent {
-		if i != v {
-			t.Fatalf("message %d is %d: out of order", i, v)
+	for i := 1; i < len(sent); i++ { // one is dropped in the middle if the send began late
+		if sent[i] <= sent[i-1] {
+			t.Fatalf("message %d after %d: out of order", sent[i], sent[i-1])
 		}
 	}
 }

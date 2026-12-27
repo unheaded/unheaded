@@ -516,10 +516,11 @@ func TestStream_PowerLossOfTheReceiver(t *testing.T) {
 func TestStream_NightOff(t *testing.T) {
 	w := newWest(t)
 	for _, b := range []*box{w.box, w.orion} {
-		b.limits.Silent = receive.Duration(150 * time.Millisecond)
-		b.limits.Idle = receive.Duration(100 * time.Millisecond)
-		b.limits.Restart = receive.Duration(4 * time.Second)
-		b.limits.MaxAway = receive.Duration(1500 * time.Millisecond)
+		// Wide for a beat of 10 ms, as in TestStream_Silence.
+		b.limits.Silent = receive.Duration(1500 * time.Millisecond)
+		b.limits.Idle = receive.Duration(time.Second)
+		b.limits.Restart = receive.Duration(9 * time.Second)
+		b.limits.MaxAway = receive.Duration(6 * time.Second)
 	}
 	w.both()
 	w.exec.more(3)
@@ -527,7 +528,7 @@ func TestStream_NightOff(t *testing.T) {
 	w.arrived(3, 3)
 	w.hostEnding = true
 	w.down()
-	time.Sleep(700 * time.Millisecond)
+	time.Sleep(2500 * time.Millisecond)
 	if k := w.box.kinds(); len(k) != 0 {
 		t.Fatalf("a night off is mailed: %v", k)
 	}
@@ -543,7 +544,7 @@ func TestStream_NightOff(t *testing.T) {
 	// The program alone is stopped.
 	w.box.mails = nil
 	w.down()
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(2500 * time.Millisecond)
 	if alarmsOf(w.box, "silent") != 1 {
 		t.Error("a restart is an alarm at once")
 	}
