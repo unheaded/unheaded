@@ -305,7 +305,9 @@ func (gc *GRPCClient) streamMessagesWithRetry(ctx context.Context, topic string,
 	defer func() {
 		sc.closeCh()
 		gc.chanMu.Lock()
-		delete(gc.channels, topic)
+		if gc.channels[topic] == sc { // not a later stream's
+			delete(gc.channels, topic)
+		}
 		gc.chanMu.Unlock()
 	}()
 

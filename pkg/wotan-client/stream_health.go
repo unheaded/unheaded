@@ -123,7 +123,6 @@ func (c *Client) streamFor(topic string) *streamState {
 	return st
 }
 
-// setStreamUp records whether topic's stream is alive.
 // isClosed reports whether Close has been called.
 func (c *Client) isClosed() bool {
 	c.flusherMu.Lock()
@@ -131,6 +130,7 @@ func (c *Client) isClosed() bool {
 	return c.closed
 }
 
+// setStreamUp records whether topic's stream is alive.
 func (c *Client) setStreamUp(topic string, up bool) {
 	if c.isClosed() {
 		return // a stream torn down by Close is not an outage either

@@ -144,10 +144,10 @@ func (c *Client) enqueueFallback(topic string, payload []byte) {
 }
 
 // FlushFallbackQueue re-publishes buffered messages, oldest first. It stops at
-// the first network failure so the rest keep their order, drops entries older
-// than the max age, and joins again (once per topic) when Wotan has forgotten
-// the membership, which it does on restart. Returns the number delivered and
-// the last error.
+// the first network failure, or when Wotan's rate limiter says so, so the
+// rest keep their order. It drops entries older than the max age, and joins
+// again (once per topic) when Wotan has forgotten the membership, which it
+// does on restart. Returns the number delivered and the last error.
 func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error) {
 	c.flushMu.Lock()
 	defer c.flushMu.Unlock()
@@ -188,6 +188,10 @@ func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error
 			default:
 				netErr, appErr = c.doPublish(ctx, msg.topic, fresh.SubscriberID, msg.payload)
 			}
+		}
+		if errors.Is(appErr, ErrRateLimited) {
+			// Too fast, not refused: the next pass goes on from here.
+			netErr, appErr = appErr, nil
 		}
 		if netErr != nil {
 			err = netErr
