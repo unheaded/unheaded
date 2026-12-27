@@ -40,6 +40,8 @@ The window names the keys already enrolled only after the password is typed: the
   ```
 - **A later key**: a touch of a key already enrolled, within the last five minutes (the token's `auth_time`).
 
+The person must stay logged in on that page until the key is enrolled. If they log out, or their session ends or is revoked, on the way, the window says that the key was not enrolled: log in again and start over. The same holds while the session store cannot be asked.
+
 Either way the login must be later than the last change of the person's password or keys. The window logs in again for each key, so a person adding two keys notices nothing.
 
 Whether a key must give its PIN is fixed when it is enrolled: a key that verifies its user then is asked for its PIN at every login after. Set a key's PIN before enrolling it (a browser's security-key settings can set one); a key enrolled without one is never asked, and the fix is to remove it and enrol it again. A user has at most eight keys. The issuer must be able to write the users file's directory (the unit's `ReadWritePaths=/etc/unheaded/auth`; in compose, `configs/auth` owned by 16735, which `sudo scripts/gen-dev-keys.sh` sets). If it cannot, logins work and enrolment answers 500.

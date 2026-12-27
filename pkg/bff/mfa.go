@@ -35,7 +35,9 @@ import (
 // sessions keep none), then relays the issuer's enrolment calls; an account
 // that already has a key answers that login with a key step, so a later key
 // needs a touch of an enrolled one (POST /auth/keys/touch). Listing and
-// removing keys are host commands (ADR-157 section 2), not front routes;
+// removing keys are host commands (ADR-157 section 2), not front routes.
+// Each of the three enrolment calls needs the live session of the user it
+// was begun for: a logout or a revocation on the way ends the enrolment.
 // /auth/keys/begin passes on the names of the user's keys when the issuer
 // says them, for the page's "Add a security key" window.
 
@@ -382,6 +384,20 @@ func (b *BFF) keysBegin(w http.ResponseWriter, r *http.Request) {
 	b.enrolBeginWith(w, r, client, id.Subject, reply.AccessToken, req.Password, req.Code, reply.KeyNames)
 }
 
+// stillLoggedIn answers 401 unless the request carries a live session of the
+// user the enrolment was begun for. A session that cannot be checked is not
+// live. The step is spent either way: the person begins again.
+func (b *BFF) stillLoggedIn(w http.ResponseWriter, r *http.Request, p pending) bool {
+	id, err := b.Authenticator().Authenticate(r.Context(), r)
+	if err == nil && id.Subject == p.user {
+		return true
+	}
+	log.Warn().Err(err).Str("service", b.cfg.ServiceName).Str("user", p.user).Str("source", p.client).
+		Msg("bff: enrolment of a security key refused: no live session of the user who began it")
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
+	return false
+}
+
 // keysTouch is POST <base>/auth/keys/touch {assertions, password}: the touch
 // of an enrolled key a later key needs.
 func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
@@ -391,6 +407,9 @@ func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
 	p, ok := b.takePending(w, r, pendingEnrolTouch)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		return
+	}
+	if !b.stillLoggedIn(w, r, p) {
 		return
 	}
 	var req assertionBody
@@ -441,6 +460,9 @@ func (b *BFF) keysFinish(w http.ResponseWriter, r *http.Request) {
 	p, ok := b.takePending(w, r, pendingEnrolFinish)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
+		return
+	}
+	if !b.stillLoggedIn(w, r, p) {
 		return
 	}
 	var req finishBody
