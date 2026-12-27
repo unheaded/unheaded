@@ -60,8 +60,11 @@
                     bar.appendChild(seg);
                 }
             });
+            // A button, for the keyboard; its click is the row's.
+            const open = el('button', { text: fw.name + ' ' + fw.version });
+            open.type = 'button';
             const name = el('td', null, [
-                el('div', { text: fw.name + ' ' + fw.version }),
+                el('div', null, [open]),
                 fw.derived_from ? el('div', { text: 'mappings from ' + fw.derived_from, cls: 'muted' }) : null,
             ]);
             const row = el('tr', { cls: 'fw-row', title: 'show every requirement' }, [
@@ -242,6 +245,7 @@
 
     function renderProfiles(p) {
         noteSource('profiles', p);
+        document.getElementById('profiles-title').textContent = 'Control profiles'; // it may say "unavailable"
         document.getElementById('profiles-source').textContent =
             p.source === 'well' ? 'Source: The Well.' : 'Source: repository files (' + p.source + ').';
         const byName = {};
@@ -323,10 +327,26 @@
         });
     }
 
+    let wantedFramework = null; // the last one asked for: an older answer comes too late
+
     async function showFramework(id) {
-        const res = await fetch('/api/v1/compliance/frameworks/' + encodeURIComponent(id));
-        if (!res.ok) return;
-        currentFramework = await res.json();
+        wantedFramework = id;
+        let fw, why;
+        try {
+            const res = await fetch('/api/v1/compliance/frameworks/' + encodeURIComponent(id));
+            if (res.ok) fw = await res.json();
+            else why = 'unavailable (' + res.status + ')';
+        } catch (_e) {
+            why = 'unreachable';
+        }
+        if (wantedFramework !== id) return;
+        if (!fw) {
+            // Not the framework shown before, under a click on this one.
+            document.getElementById('fw-detail').style.display = 'none';
+            document.getElementById('cx-status').textContent = id + ': ' + why;
+            return;
+        }
+        currentFramework = fw;
         currentFilter = null;
         document.getElementById('fw-detail').style.display = 'block';
         document.getElementById('fw-csv').href = '/api/v1/compliance/frameworks/' + encodeURIComponent(id) + '?format=csv';

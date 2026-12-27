@@ -336,14 +336,14 @@
     function refreshServices()   { fetchJSON(CONFIG.api.services,   updateServicesData); }
     function refreshStats()      { fetchJSON(CONFIG.api.stats,      updateStatsData); }
     function refreshFlows()      { fetchJSON(CONFIG.api.flows,      updateFlowsData, flowsUnavailable); }
-    function refreshLatency()    { fetchJSON(CONFIG.api.latency,    updateLatencyData); }
+    function refreshLatency()    { fetchJSON(CONFIG.api.latency,    updateLatencyData, latencyUnavailable); }
     function refreshEBPFStats()  { fetchJSON(CONFIG.api.ebpfStats,  updateEBPFStats); }
     // limit=1000 (the server's cap): at ~70 events/s a 2 s poll is ~140 new
     // events, and the default 100 dropped the rest from the count when the WS
     // was down.
     function refreshEBPFEvents() { fetchJSON(CONFIG.api.ebpfEvents + '?limit=1000&after_seq=' + state.ebpfSeq, updateEBPFEvents); }
     function refreshHosts()      { fetchJSON(CONFIG.api.hosts,      updateHostsData); }
-    function refreshSummary()    { fetchJSON(CONFIG.api.summary,    updateSummaryData); }
+    function refreshSummary()    { fetchJSON(CONFIG.api.summary,    updateSummaryData, summaryUnavailable); }
     function refreshCrypto()     { fetchJSON(CONFIG.api.crypto,     updateCryptoData, cryptoUnavailable); }
     function refreshLLMEnergy()  { fetchJSON(CONFIG.api.llmEnergy,  updateLLMEnergyData, llmEnergyUnavailable); }
 
@@ -373,6 +373,15 @@
                   ' scraped targets over ~' + Math.round(data.window_seconds) + 's'
                 : 'No scrape pairs yet';
         }
+    }
+
+    // A 503: VictoriaMetrics is away. The header is not stale then, since the
+    // other polls go on, so the last rates must not stand as today's.
+    function summaryUnavailable(status, body) {
+        var why = (body && body.error) || 'the figures cannot be read (HTTP ' + status + ')';
+        [el.requestRate, el.errorRate5xx, el.latencyP95].forEach(function(e) { setText(e, '--'); });
+        if (el.requestRateCard) el.requestRateCard.title = why;
+        if (el.latencyP95Card) el.latencyP95Card.title = why;
     }
 
     // The crypto tile (ADR-160): four facts from /api/v1/crypto/summary, the
@@ -768,6 +777,12 @@
             renderLatencyCharts(data);
             renderLatencyP99Trend();
         }
+    }
+
+    // A 503: without an eBPF ingestor the numbers are VictoriaMetrics', and it
+    // is away. Say so in place of the last ones.
+    function latencyUnavailable(status, body) {
+        updateLatencyData({ message: (body && body.error) || 'the latency numbers cannot be read (HTTP ' + status + ')', source: 'none' });
     }
 
     var EBPF_COUNTERS = ['statPackets', 'statFlows', 'statLatencySamples', 'statErrors', 'statCompute',
@@ -1904,13 +1919,13 @@
     function renderLatencySummary(data) {
         var heroEl = document.getElementById('latency-hero');
         if (!el.latencySummaryGrid) return;
-        // Without an eBPF ingestor the backend times its own service health
-        // checks (source "service_health_checks", the last 500 per service,
-        // no 60 s window). Say so: the page called them eBPF samples (60s).
-        var fromChecks = data.source === 'service_health_checks';
+        // Without an eBPF ingestor the backend answers each service's HTTP
+        // request latency (source "victoriametrics", over 5 minutes). Say so:
+        // the page called them eBPF samples (60s).
+        var fromHTTP = data.source === 'victoriametrics';
         var freshEl = document.getElementById('latency-fresh');
         if (freshEl) {
-            freshEl.textContent = fromChecks ? 'source: service health checks (no eBPF ingestor)'
+            freshEl.textContent = fromHTTP ? 'source: HTTP requests in VictoriaMetrics, 5 min window (no eBPF ingestor)'
                 : (data.operations || data.percentiles) ? 'source: eBPF, 60s window' : '--';
         }
         var setHeroMsg = function(msg) {
@@ -1948,7 +1963,7 @@
             kpiTile('Ops over SLO', over + ' / ' + keys.length, over > 0 ? '#ff4757' : '#00d26a') +
             kpiTile('Global p50', g ? fmtLatency(g.p50, ' ') : '--', '') +
             kpiTile('Global p99', g ? fmtLatency(g.p99, ' ') : '--', g ? latencyHealthColor(g.p99) : '') +
-            kpiTile(fromChecks ? 'Samples (recent checks)' : 'Samples (60s)', formatNumber(samples), '') +
+            kpiTile(fromHTTP ? 'Samples (5 min)' : 'Samples (60s)', formatNumber(samples), '') +
             kpiTile('Active ops', '' + keys.length, '');
     }
 
@@ -2237,7 +2252,7 @@
                 '<div class="toast-title">' + esc(title) + '</div>' +
                 '<div class="toast-message">' + esc(message) + '</div>' +
             '</div>' +
-            '<button class="toast-close" type="button">&times;</button>';
+            '<button class="toast-close" type="button" aria-label="Close">&times;</button>';
         // No inline handler: the dashboard's CSP has script-src 'self'.
         toast.querySelector('.toast-close').addEventListener('click', function() { toast.remove(); });
         el.toastContainer.appendChild(toast);
@@ -2263,14 +2278,14 @@
     function formatNumber(n) {
         if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
         if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
-        return String(n);
+        return String(Math.round(n * 10) / 10); // a rate is a fraction
     }
 
     function formatBytes(b) {
         if (b >= 1e9) return (b / 1e9).toFixed(1) + 'GB';
         if (b >= 1e6) return (b / 1e6).toFixed(1) + 'MB';
         if (b >= 1e3) return (b / 1e3).toFixed(1) + 'KB';
-        return b + 'B';
+        return Math.round(b) + 'B';
     }
 
     function formatUptime(ms) {

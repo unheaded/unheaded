@@ -190,6 +190,9 @@ func TestSecurityHeadersMiddleware(t *testing.T) {
 			t.Errorf("the CSP lacks %s: %s", want, csp)
 		}
 	}
+	if !strings.Contains(csp, "connect-src 'self';") {
+		t.Errorf("a script on the page may connect elsewhere: %s", csp)
+	}
 	if strings.Contains(csp, "unsafe-") {
 		t.Errorf("the CSP allows %s", csp)
 	}

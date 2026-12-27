@@ -397,7 +397,8 @@
     transition: opacity var(--transition-fast);
 }
 
-.task-card:hover .card-actions {
+.task-card:hover .card-actions,
+.card-actions:focus-within {
     opacity: 1;
 }
 

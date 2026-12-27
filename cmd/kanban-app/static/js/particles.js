@@ -93,16 +93,8 @@
         }
 
         draw(ctx) {
-            const color = this.isGold ? CONFIG.colors.particle : CONFIG.colors.particleSecondary;
 
             // Draw glow
-            const gradient = ctx.createRadialGradient(
-                this.x, this.y, 0,
-                this.x, this.y, this.size * 4
-            );
-            gradient.addColorStop(0, color.replace(')', `, ${this.currentOpacity * 0.5})`).replace('rgb', 'rgba').replace('#4a9eff', 'rgba(74, 158, 255').replace('#2a5a99', 'rgba(42, 90, 153'));
-            gradient.addColorStop(1, 'transparent');
-
             ctx.beginPath();
             ctx.arc(this.x, this.y, this.size * 4, 0, Math.PI * 2);
             ctx.fillStyle = `rgba(74, 158, 255, ${this.currentOpacity * 0.1})`;

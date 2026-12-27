@@ -74,7 +74,23 @@ function renderSummary() {
   const bar = $("#bar"); bar.replaceChildren();
   for (const v of V) { const sp = document.createElement("span"); sp.style.width = `${(c[v] / n) * 100}%`; sp.style.background = `var(--${v})`; bar.append(sp); }
 }
+// The rows are drawn anew, so what a person has the focus on goes with them:
+// the note being typed, which nothing else holds until the typing stops, or
+// the button just pressed.
 function render() {
+  const a = document.activeElement, row = a?.closest?.(".row")?.dataset.id;
+  const typing = row && a.classList.contains("note-in") ? { v: a.value, from: a.selectionStart, to: a.selectionEnd } : null;
+  const button = row && !typing ? a.dataset.v : null;
+  draw();
+  if (!row) return;
+  const now = [...document.querySelectorAll(".row")].find(r => r.dataset.id === row);
+  const el = typing ? now?.querySelector(".note-in") : button && now?.querySelector(`.seg button[data-v="${button}"]`);
+  if (!el) return;
+  if (typing) el.value = typing.v;
+  el.focus({ preventScroll: true });
+  if (typing) el.setSelectionRange(typing.from, typing.to);
+}
+function draw() {
   renderSummary();
   const secs = [...new Set(ITEMS.map(i => i.sec))];
   let html = "";
@@ -106,7 +122,8 @@ async function save(id, patch) {
   render();
   const body = { v: next.v || "", note: next.note || "" };
   const run = (pending.get(id) || Promise.resolve()).then(() => post(id, body));
-  pending.set(id, run.catch(() => {}));
+  const mine = run.catch(() => {});
+  pending.set(id, mine);
   try {
     const r = await run;
     if (r.state && r.state.at) state[id] = r.state;
@@ -117,6 +134,7 @@ async function save(id, patch) {
     else if (e.status === 403) { writable = false; setStatus(`Not recorded: ${e.message}.`, true); }
     else setStatus(`Could not save ${it.name}: ${e.message}. Click again to retry.`, true);
   }
+  if (pending.get(id) === mine) pending.delete(id);
   render();
 }
 
@@ -130,7 +148,7 @@ $("#groups").addEventListener("input", e => {
   if (!e.target.classList.contains("note-in")) return;
   const id = e.target.closest(".row").dataset.id, val = e.target.value;
   clearTimeout(noteTimers[id]);
-  noteTimers[id] = setTimeout(() => { if ((state[id]?.note || "") !== val) save(id, { note: val }); }, 900);
+  noteTimers[id] = setTimeout(() => { delete noteTimers[id]; if ((state[id]?.note || "") !== val) save(id, { note: val }); }, 900);
 });
 $("#q").addEventListener("input", render);
 $("#sec").addEventListener("change", render);
@@ -186,13 +204,15 @@ function showOpened() {
 }
 window.addEventListener("hashchange", openItem);
 
-let sectionsBuilt = false;
+let sectionsBuilt = false, trouble = false;
+const sayLive = () => setStatus(writable ? "Verdicts are live and saved to the log." : "Read-only view: recording a verdict needs an operator or admin login.");
 async function load() {
   const headers = etag ? { "If-None-Match": etag } : {};
   let res;
   try { res = await fetch("/api/v1/state", { headers, cache: "no-cache" }); }
-  catch { setStatus("Lost the connection to Tyrin. Retrying…", true); return; }
-  if (res.status === 304) return;
+  catch { trouble = true; setStatus("Lost the connection to Tyrin. Retrying…", true); return; }
+  if (res.status === 304) { if (trouble) sayLive(); trouble = false; return; }
+  trouble = !res.ok;
   if (res.status === 401) { setStatus("Log in to see the verdicts.", true); return; }
   if (!res.ok) { setStatus(`Could not load state (${res.status}).`, true); return; }
   etag = res.headers.get("ETag") || "";
@@ -204,18 +224,16 @@ async function load() {
   for (const id of Object.keys(state)) if (!(id in d.verdicts)) delete state[id];
   for (const [id, st] of Object.entries(d.verdicts)) {
     if (document.activeElement?.id === "note-" + id) continue;   // don't clobber a note being typed
-    if (pending.has(id) && noteTimers[id]) continue;
+    if (pending.has(id) || noteTimers[id]) continue;             // nor one not saved yet
     state[id] = st;
   }
   if (!sectionsBuilt) {
     for (const s of [...new Set(ITEMS.map(i => i.sec))]) $("#sec").insertAdjacentHTML("beforeend", `<option>${esc(s)}</option>`);
     sectionsBuilt = true;
   }
-  const focused = document.activeElement?.id;
   render();
-  if (focused) document.getElementById(focused)?.focus();
   openItem();
-  setStatus(writable ? "Verdicts are live and saved to the log." : "Read-only view: recording a verdict needs an operator or admin login.");
+  sayLive();
 }
 load();
 setInterval(load, 10000);   // cheap: 304 unless the log changed

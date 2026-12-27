@@ -261,12 +261,12 @@
         <div class="log-page">
             <!-- Toolbar row 1: Service + Level + Search -->
             <div class="log-toolbar">
-                <label>Service:</label>
+                <label for="log-service">Service:</label>
                 <select id="log-service">
                     <option value="">All Services</option>
                 </select>
 
-                <label>Level:</label>
+                <label for="log-level">Level:</label>
                 <select id="log-level">
                     <option value="">All Levels</option>
                     <option value="trace">TRACE</option>
@@ -277,10 +277,10 @@
                     <option value="fatal">FATAL</option>
                 </select>
 
-                <label>Search:</label>
+                <label for="log-search">Search:</label>
                 <input type="text" id="log-search" placeholder="search the message..." maxlength="200">
 
-                <label>Range:</label>
+                <label for="log-timerange">Range:</label>
                 <select id="log-timerange">
                     <option value="5m">Last 5m</option>
                     <option value="15m" selected>Last 15m</option>

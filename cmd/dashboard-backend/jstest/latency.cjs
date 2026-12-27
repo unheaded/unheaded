@@ -72,13 +72,14 @@ h.run({
     intervals.refreshLatency[0](); await settle();
     check('no samples anywhere says so', /No latency data yet/.test(html('latency-hero')), true); // was "0.00 ms"
 
-    // No eBPF ingestor: the backend's health-check timings (east :20000,
-    // 2026-10-23), one entry per service and no window.
-    latency = { source: 'service_health_checks', percentiles: { http_health_architect: [{ max_ns: 9534830, mean_ns: 672934.422, min_ns: 287937, p50_ns: 529342, p90_ns: 1017900, p99_ns: 2763174, sample_count: 500 }] } };
+    // No eBPF ingestor: each service's HTTP request latency from
+    // VictoriaMetrics over 5 minutes (vmLatencyPercentiles), one entry per
+    // service and no window. The page called them eBPF, 60 s (2026-12-27).
+    latency = { source: 'victoriametrics', percentiles: { http_timeguru: [{ max_ns: 9534830, mean_ns: 672934.422, min_ns: 287937, p50_ns: 529342, p90_ns: 1017900, p99_ns: 2763174, sample_count: 500 }] } };
     intervals.refreshLatency[0](); await settle();
-    check('health-check samples are not called 60s', /Samples \(recent checks\)/.test(html('latency-summary-grid')), true); // was "Samples (60s)"
-    check('source is named', text('latency-fresh'), 'source: service health checks (no eBPF ingestor)'); // was "--"
+    check('they are not called 60s', /Samples \(5 min\)/.test(html('latency-summary-grid')), true); // was "Samples (60s)"
+    check('source is named', text('latency-fresh'), 'source: HTTP requests in VictoriaMetrics, 5 min window (no eBPF ingestor)'); // was "source: eBPF, 60s window"
     check('a panel without a probe', text('percentiles-send'), 'not measured: no eBPF events reach this dashboard');
-    check('hero is the health check op', /http_health_architect/.test(html('latency-hero')), true);
+    check('hero is the service', /http_timeguru/.test(html('latency-hero')), true);
   }
 });

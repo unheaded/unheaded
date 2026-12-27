@@ -2,7 +2,8 @@ syntax = "proto3";
 package unheaded.v1;
 option go_package = "unheaded/proto/unheaded/v1;unheadedv1";
 
-// KingdomMode represents the 2-bit state machine for Monad registers
+// KingdomMode represents the 2-bit state machine for Monad registers.
+// On the wire IDLE is 0b00 to CLOSED 0b11: one less than the numbers here.
 enum KingdomMode {
   KINGDOM_MODE_UNSPECIFIED = 0;
   KINGDOM_MODE_IDLE = 1;
@@ -24,22 +25,22 @@ message MonadRegister {
   // Timestamp (40-bit unix milliseconds)
   uint64 timestamp = 3;
 
-  // Source address block (128-bit IPv6)
+  // Source address (128-bit IPv6); not in the 20 bytes, Encode ignores it
   bytes source_address = 4;
 
-  // Destination address block (128-bit IPv6)
+  // Destination address (128-bit IPv6); not in the 20 bytes, Encode ignores it
   bytes destination_address = 5;
 
   // Sophia dictionary identifier (16-bit)
   uint32 sophia_dict_id = 6;
 
-  // Wotan sequence number (32-bit)
+  // Wotan sequence number; the server encodes its low 16 bits and drops the rest
   uint32 wotan_sequence = 7;
 
-  // Reserved field 1 (8-bit)
+  // Reserved field 1 (8-bit); Encode writes 0, Decode returns byte 13
   uint32 reserved1 = 8;
 
-  // Reserved field 2 (8-bit)
+  // Reserved field 2 (8-bit); Encode writes 0, Decode returns byte 14
   uint32 reserved2 = 9;
 
   // CRC-16/CCITT-FALSE checksum (16-bit)

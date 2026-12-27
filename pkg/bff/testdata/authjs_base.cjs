@@ -46,6 +46,7 @@ function run({ page, base, script, status }) {
     assert.strictEqual(calls[0][0], root + '/auth/me', name);
     ctx.window.unheadedAuth.logout();
     assert.strictEqual(calls[1][0], root + '/auth/logout', name);
+    await new Promise((r) => setImmediate(r)); // /auth/me has answered
     // An API call that answers 401 opens the login panel; its form posts to
     // this base.
     await ctx.window.fetch(root + '/api/v1/tasks');

@@ -220,21 +220,33 @@ const RunbookView = (function() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ card_sha256: detail.card_sha256 }),
-            });
+            }).catch(() => null);
             if (shownTask !== shown) return;
             button.disabled = false;
+            if (!resp) {
+                text.textContent = 'No answer: it may have been done. Open the card again to see.';
+                return;
+            }
             if (resp.status === 409) {
                 text.textContent = 'This card changed after it was opened: open it again to read it first.';
                 button.disabled = true;
                 return;
             }
             if (!resp.ok) {
-                text.textContent = 'Refused (' + resp.status + '): this takes an operator login.';
+                text.textContent = resp.status === 401 || resp.status === 403 ?
+                    'Refused (' + resp.status + '): this takes an operator login.' : 'Not done (' + resp.status + ').';
                 return;
             }
-            const again = await fetch('api/v1/tasks/' + encodeURIComponent(detail.id));
-            const now = again.ok ? await again.json() : null;
-            if (now && shownTask === shown) renderZhenOptIn(now);
+            // Without the card as it is now, what stood here is no longer so.
+            const again = await fetch('api/v1/tasks/' + encodeURIComponent(detail.id)).catch(() => null);
+            const now = again?.ok ? await again.json() : null;
+            if (shownTask !== shown) return;
+            if (now) {
+                renderZhenOptIn(now);
+                return;
+            }
+            text.textContent = 'Done. Open the card again to see it.';
+            button.disabled = true;
         };
     }
 

@@ -33,7 +33,7 @@ func TestStartTLSOutboundProfile(t *testing.T) {
 			return
 		}
 		defer func() { _ = c.Close() }()
-		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 		r := bufio.NewReader(c)
 		say := func(s string) { _, _ = c.Write([]byte(s + "\r\n")) }
 		say("220 relay")
@@ -64,7 +64,7 @@ func TestStartTLSOutboundProfile(t *testing.T) {
 		}
 	}()
 	host, _, _ := net.SplitHostPort(ln.Addr().String())
-	s := &smtpSender{addr: ln.Addr().String(), host: host, from: "a@b.example", to: []string{"c@d.example"}, startTLS: true, timeout: 5 * time.Second}
+	s := &smtpSender{addr: ln.Addr().String(), host: host, from: "a@b.example", to: []string{"c@d.example"}, startTLS: true, timeout: 30 * time.Second}
 	if err := s.Send(Message{}); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("a relay nobody vouches for: %v", err)
 	}

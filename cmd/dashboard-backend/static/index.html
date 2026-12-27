@@ -51,42 +51,42 @@
                     <div class="metric-card" id="metric-services">
                         <div class="metric-icon">&#x1F4E1;</div>
                         <div class="metric-content">
-                            <div class="metric-value" id="total-services">0</div>
+                            <div class="metric-value" id="total-services">--</div>
                             <div class="metric-label">Total Services</div>
                         </div>
                     </div>
                     <div class="metric-card healthy" id="metric-healthy">
                         <div class="metric-icon">&#x2705;</div>
                         <div class="metric-content">
-                            <div class="metric-value" id="healthy-services">0</div>
+                            <div class="metric-value" id="healthy-services">--</div>
                             <div class="metric-label">Healthy</div>
                         </div>
                     </div>
                     <div class="metric-card degraded" id="metric-degraded">
                         <div class="metric-icon">&#x26A0;</div>
                         <div class="metric-content">
-                            <div class="metric-value" id="degraded-services">0</div>
+                            <div class="metric-value" id="degraded-services">--</div>
                             <div class="metric-label">Degraded</div>
                         </div>
                     </div>
                     <div class="metric-card unhealthy" id="metric-unhealthy">
                         <div class="metric-icon">&#x274C;</div>
                         <div class="metric-content">
-                            <div class="metric-value" id="unhealthy-services">0</div>
+                            <div class="metric-value" id="unhealthy-services">--</div>
                             <div class="metric-label">Unhealthy</div>
                         </div>
                     </div>
                     <div class="metric-card" id="metric-ebpf-events">
                         <div class="metric-icon">&#x1F50D;</div>
                         <div class="metric-content">
-                            <div class="metric-value" id="ebpf-events-count">0</div>
+                            <div class="metric-value" id="ebpf-events-count">--</div>
                             <div class="metric-label">eBPF Events</div>
                         </div>
                     </div>
                     <div class="metric-card" id="metric-active-flows">
                         <div class="metric-icon">&#x1F310;</div>
                         <div class="metric-content">
-                            <div class="metric-value" id="active-flows-count">0</div>
+                            <div class="metric-value" id="active-flows-count">--</div>
                             <div class="metric-label">Active Flows</div>
                         </div>
                     </div>
@@ -146,7 +146,7 @@
             <section class="section section-gauges">
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem;">
                     <h2 class="section-title" style="margin-bottom:0;">System Resources</h2>
-                    <select id="host-selector" style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:0.25rem 0.5rem;font-family:var(--font-mono);font-size:0.75rem;">
+                    <select id="host-selector" aria-label="Host" style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:0.25rem 0.5rem;font-family:var(--font-mono);font-size:0.75rem;">
                         <option value="">…</option>
                     </select>
                 </div>
@@ -204,31 +204,31 @@
                 <div class="ebpf-stats-grid" id="ebpf-stats-grid">
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Packets Ingested</div>
-                        <div class="ebpf-stat-value" id="stat-packets">0</div>
+                        <div class="ebpf-stat-value" id="stat-packets">--</div>
                     </div>
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Flows Tracked</div>
-                        <div class="ebpf-stat-value" id="stat-flows">0</div>
+                        <div class="ebpf-stat-value" id="stat-flows">--</div>
                     </div>
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Latency Samples</div>
-                        <div class="ebpf-stat-value" id="stat-latency-samples">0</div>
+                        <div class="ebpf-stat-value" id="stat-latency-samples">--</div>
                     </div>
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Parse Errors</div>
-                        <div class="ebpf-stat-value error" id="stat-errors">0</div>
+                        <div class="ebpf-stat-value error" id="stat-errors">--</div>
                     </div>
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Compute Events</div>
-                        <div class="ebpf-stat-value" id="stat-compute">0</div>
+                        <div class="ebpf-stat-value" id="stat-compute">--</div>
                     </div>
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Anamnesis Events</div>
-                        <div class="ebpf-stat-value" id="stat-anamnesis">0</div>
+                        <div class="ebpf-stat-value" id="stat-anamnesis">--</div>
                     </div>
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Events/sec</div>
-                        <div class="ebpf-stat-value" id="stat-eps">0</div>
+                        <div class="ebpf-stat-value" id="stat-eps">--</div>
                     </div>
                     <div class="ebpf-stat-card">
                         <div class="ebpf-stat-label">Uptime</div>
@@ -246,9 +246,9 @@
                 <div class="flow-toolbar">
                     <h2 class="section-title">Network Flow Graph</h2>
                     <div class="flow-controls">
-                        <span class="flow-stat">Active Flows: <span id="flow-graph-count">0</span></span>
-                        <span class="flow-stat">Bytes/s: <span id="flow-bytes-sec">0</span></span>
-                        <span class="flow-stat">Packets/s: <span id="flow-pkts-sec">0</span></span>
+                        <span class="flow-stat">Active Flows: <span id="flow-graph-count">--</span></span>
+                        <span class="flow-stat">Bytes/s: <span id="flow-bytes-sec">--</span></span>
+                        <span class="flow-stat">Packets/s: <span id="flow-pkts-sec">--</span></span>
                         <button type="button" id="flow-pause">Pause</button>
                     </div>
                 </div>
@@ -344,7 +344,7 @@
                     <h2 class="section-title">Live Event Stream</h2>
                     <div class="event-controls">
                         <div class="event-topic-filter">
-                            <input type="text" id="event-topic-input" class="topic-input" placeholder="Filter by topic (e.g. ebpf.*)">
+                            <input type="text" id="event-topic-input" aria-label="Filter by topic" class="topic-input" placeholder="Filter by topic (e.g. ebpf.*)">
                         </div>
                         <div class="event-type-filters">
                             <button class="filter-btn active" data-type="all">All</button>
@@ -357,14 +357,14 @@
                     </div>
                     <div class="event-controls event-controls-2nd">
                         <div class="event-service-filter">
-                            <select id="event-service-select" class="service-select">
+                            <select id="event-service-select" aria-label="Service" class="service-select">
                                 <option value="">All Services</option>
                                 <option value="wotan">wotan</option>
                                 <option value="timeguru">timeguru</option>
                             </select>
                         </div>
                         <div class="event-host-filter">
-                            <input type="text" id="event-host-input" class="host-input" placeholder="Filter by host (e.g. east)">
+                            <input type="text" id="event-host-input" aria-label="Filter by host" class="host-input" placeholder="Filter by host (e.g. east)">
                         </div>
                     </div>
                 </div>
@@ -372,9 +372,9 @@
 
             <section class="section section-event-stream">
                 <div class="event-stream-stats">
-                    <span>Events: <strong id="event-stream-total">0</strong></span>
-                    <span>Visible: <strong id="event-stream-visible">0</strong></span>
-                    <span>Rate: <strong id="event-stream-rate">0</strong>/s</span>
+                    <span>Events: <strong id="event-stream-total">--</strong></span>
+                    <span>Visible: <strong id="event-stream-visible">--</strong></span>
+                    <span>Rate: <strong id="event-stream-rate">--</strong>/s</span>
                 </div>
                 <div class="event-stream-list" id="event-stream-list">
                     <!-- Live events scroll here -->
