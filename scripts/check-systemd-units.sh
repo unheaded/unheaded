@@ -7,7 +7,7 @@
 # known, ignoring" and runs the service without it. That is how 13 units shipped
 # `SystemCallFilter=~@privileged ~@resources ...`, where only @privileged was
 # ever denied (FND-003, ADR-098). This gate runs `systemd-analyze verify` on
-# each unit and fails on any complaint about the unit itself, except that its
+# all of them in one run and fails on any complaint about the unit itself, except that its
 # binary is not installed on this machine.
 set -euo pipefail
 
@@ -19,16 +19,38 @@ shopt -s nullglob
 units=("$DIR"/*.service "$DIR"/*.timer "$DIR"/*.path "$DIR"/*.socket)
 [[ ${#units[@]} -gt 0 ]] || { echo "check-systemd-units: no units in $DIR; refusing to pass vacuously" >&2; exit 2; }
 
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# verify UNIT...: what systemd says about these units. It names one by its path
+# ("/p/x.service:12: Unknown key") or by its name alone ("x.service: Service has
+# no ExecStart="; a template as x@test_instance.service). Lines about any other
+# unit are not this gate's, and the binary is expected to be absent here.
+verify() {
+	{ systemd-analyze verify "$@" 2>&1 || true; } >"$WORK/said"
+	printf '%s\n' "$@" | awk '
+		NR == FNR { path[$0] = 1; n = $0; sub(/.*\//, "", n); name[n] = 1; next }
+		/is not executable|No such file or directory/ { next }
+		{ who = $1; sub(/:([0-9]+:)*$/, "", who); sub(/@test_instance\./, "@.", who) }
+		who in path || who in name
+	' - "$WORK/said"
+}
+
+# A systemd-analyze that cannot start here says nothing about any unit, which
+# reads like 98 clean ones: it must find both kinds of fault in this one first.
+printf '[Service]\nNoSuchKey=1\n' >"$WORK/canary.service"
+[[ "$(verify "$WORK/canary.service" | wc -l)" -ge 2 ]] || {
+	echo "check-systemd-units: systemd-analyze verify does not judge a unit here; no verdict" >&2
+	sed 's/^/  /' "$WORK/said" >&2
+	exit 2
+}
+
 fail=0
-for u in "${units[@]}"; do
-	# Only lines about this file; the binary is expected to be absent here.
-	problems="$(systemd-analyze verify "$u" 2>&1 | grep -F "$u" | grep -v -e 'is not executable' -e 'No such file or directory' || true)"
-	if [[ -n "$problems" ]]; then
-		echo "[FAIL] $(basename "$u")"
-		printf '%s\n' "$problems" | sed 's/^/       /'
-		fail=1
-	fi
-done
+problems="$(verify "${units[@]}")"
+if [[ -n "$problems" ]]; then
+	printf '%s\n' "$problems" | sed 's/^/[FAIL] /'
+	fail=1
+fi
 if [[ $fail -ne 0 ]]; then
 	echo "check-systemd-units: systemd would silently ignore the directives above"
 	exit 1

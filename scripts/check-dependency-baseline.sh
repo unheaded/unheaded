@@ -80,12 +80,24 @@ for path, p in d.get("packages", {}).items():
 	done
 }
 
-current="$(current_set | sort -u)"
+# set -e inside: a reader that fails (git, python3, a manifest that is not JSON)
+# is an ecosystem not looked at, not one without packages. No `||` on this line:
+# bash would switch set -e off inside it.
+current="$(set -e; current_set | sort -u)"
+rc=$?
+if [[ $rc -ne 0 ]]; then
+	echo "[FAIL] a manifest could not be read (exit $rc); no verdict" >&2
+	exit 2
+fi
 if [[ -z "$current" ]]; then
 	echo "[FAIL] found no dependencies at all; the parsers are broken, refusing to pass vacuously" >&2
 	exit 2
 fi
 
+case "${1:-}" in
+"" | --list | --update) ;;
+*) echo "usage: $0 [--list | --update]" >&2; exit 2 ;;
+esac
 if [[ "${1:-}" == "--list" ]]; then
 	printf '%s\n' "$current"
 	exit 0
@@ -95,8 +107,8 @@ baseline=""
 if [[ -f "$BASELINE" ]]; then
 	baseline="$(grep -v '^#' "$BASELINE" | grep -v '^[[:space:]]*$' | sort -u)"
 fi
-added="$(set_comm -23 "$current" "$baseline")"
-removed="$(set_comm -13 "$current" "$baseline")"
+added="$(set_comm -23 "$current" "$baseline")" || exit 2
+removed="$(set_comm -13 "$current" "$baseline")" || exit 2
 
 if [[ "${1:-}" == "--update" ]]; then
 	if [[ -f "$BASELINE" && -n "$added" ]]; then

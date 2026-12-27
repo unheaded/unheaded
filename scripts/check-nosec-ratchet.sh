@@ -20,7 +20,8 @@
 # commit, where review can see it. --update only lowers; it refuses additions.
 # Some gosec options take findings away without touching this count: an
 # alternative tag (-nosec-tag, or NoSecAlternative in a -conf file), -conf
-# itself, -exclude-dir and -exclude-generated. A workflow that passes one to
+# itself, -exclude-dir, -exclude-generated, -exclude-rules, -include, -severity,
+# -confidence, and -no-fail, which keeps them and exits 0. A workflow that passes one to
 # gosec fails, and so does NoSecAlternative in any tracked file.
 #
 # Usage: scripts/check-nosec-ratchet.sh [--update]
@@ -43,7 +44,7 @@ logical_lines() {
 }
 hidden="$(for wf in .github/workflows/*; do
 	logical_lines "$wf" | grep -E 'gosec' |
-		grep -E -e '(^|[[:space:]])-{1,2}(nosec-tag|conf|exclude-dir|exclude-generated)([=[:space:]]|$)' |
+		grep -E -e '(^|[[:space:]])-{1,2}(nosec-tag|conf|exclude-dir|exclude-generated|exclude-rules|include|severity|confidence|no-fail)([=[:space:]]|$)' |
 		sed "s|^|$wf: |"
 done)"
 hidden+="$(git grep -n -e 'NoSecAlternative' -- ':!scripts/check-nosec-ratchet.sh' ':!scripts/test-check-nosec-ratchet.sh')"

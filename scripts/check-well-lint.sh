@@ -27,6 +27,7 @@ cd "$REPO_ROOT"
 # in-string '-- well:ignore' is not an option (S-CHAMPION-HARDENING Phase 4).
 mapfile -d '' FILES < <(git ls-files -z -- '*.sql' '*.go' '*.py' '*.conf' ':!scripts/well/well_lint.py' \
 	':!pkg/zhenrag/verbs.go' ':!raft/scripts/zhen_prompt_generated.py')
+((${#FILES[@]} > 0)) || { echo "[FAIL] git lists no file to lint here; refusing to pass on nothing" >&2; exit 2; }
 current="$(python3 scripts/well/well_lint.py --format json --fail-on NONE "${FILES[@]}" |
 	python3 -c '
 import collections, json, sys

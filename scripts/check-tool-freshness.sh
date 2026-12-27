@@ -41,6 +41,10 @@ TOOLS=(
 python3 -I - "$COOLDOWN_DAYS" "${TOOLS[@]}" <<'PY'
 import datetime, json, os, re, sys, urllib.error, urllib.request
 
+# Pins with no GitHub release to compare: Vector's Debian package comes from
+# its vendor's apt repository.
+OTHERWISE = {"VECTOR_DEB_VERSION"}
+
 cooldown = datetime.timedelta(days=int(sys.argv[1]))
 now = datetime.datetime.now(datetime.timezone.utc)
 headers = {"Accept": "application/vnd.github+json"}
@@ -105,6 +109,12 @@ def releases(repo):
     os.makedirs(CACHE, exist_ok=True)
     json.dump(out, open(path, "w"))
     return out
+
+# A pin of this file with no row below TOOLS would age unseen.
+rows = {row.split("|")[2] for row in sys.argv[2:]}
+for var in re.findall(r"^([A-Z0-9_]+_VERSION)=", open("scripts/lib/tool-pins.sh").read(), re.M):
+    if var not in rows and var not in OTHERWISE:
+        fail(f"scripts/lib/tool-pins.sh pins {var} and no row of TOOLS watches it")
 
 stale = 0
 for row in sys.argv[2:]:
@@ -197,10 +207,15 @@ def pypi(name):
     json.dump(out, open(path, "w"))
     return out
 
+exact = 0
 for line in open(".github/ci-python/requirements.in"):
     m = re.match(r"^([A-Za-z0-9._-]+)==([0-9.]+)\s*$", line)
     if not m:
+        # A floor (certifi>=...) is no pin; an == this cannot read is one.
+        if "==" in line.split("#")[0]:
+            fail(f"requirements.in: {line.strip()!r} is not name==x.y.z, so its age cannot be read")
         continue
+    exact += 1
     name, pinned = m.groups()
     rels = pypi(name)
     ripe = [v for v, t in rels.items() if now - datetime.datetime.fromisoformat(t.replace("Z", "+00:00")) >= cooldown]
@@ -212,5 +227,7 @@ for line in open(".github/ci-python/requirements.in"):
     else:
         print(f"[STALE] pypi {name} {pinned}; {target} has been out {cooldown.days}d or more (bump requirements.in, then scripts/ci-python-lock.sh)")
         stale += 1
+if not exact:
+    fail("requirements.in holds no name==x.y.z line")
 sys.exit(1 if stale else 0)
 PY

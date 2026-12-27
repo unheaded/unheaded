@@ -105,9 +105,12 @@ comm -13 "$TMP/overnow" "$TMP/over" >"$TMP/staleover"
 [[ -s "$TMP/staleover" ]] && report "[FAIL] allowlisted as over budget but now at or under ${BUDGET}; remove from $(basename "$OVER"):" "$TMP/staleover"
 
 # Membership.
-comm -23 <(cut -f1,2 "$TMP/cur" | sort -u) <(cut -f1,2 "$TMP/base" | sort -u) >"$TMP/new"
+# Through files, not two pipes: see lib/sets.sh.
+cut -f1,2 "$TMP/cur" | sort -u >"$TMP/curnames"
+cut -f1,2 "$TMP/base" | sort -u >"$TMP/basenames"
+comm -23 "$TMP/curnames" "$TMP/basenames" >"$TMP/new"
 [[ -s "$TMP/new" ]] && report "[FAIL] program(s) with no baseline row (review and --update):" "$TMP/new"
-comm -13 <(cut -f1,2 "$TMP/cur" | sort -u) <(cut -f1,2 "$TMP/base" | sort -u) >"$TMP/gone"
+comm -13 "$TMP/curnames" "$TMP/basenames" >"$TMP/gone"
 [[ -s "$TMP/gone" ]] && report "[FAIL] baseline rows for programs that no longer load (--update):" "$TMP/gone"
 
 ((rc == 0)) || exit 1

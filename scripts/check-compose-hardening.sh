@@ -13,6 +13,9 @@
 # name) and docs/security/compose-hardening-baseline-alt.txt (the other files,
 # as path:service). Both may only shrink: a listed service that is now
 # hardened, or no longer exists, fails the gate too (take it off the list).
+# A user: ${X:-1000} is its default. An overlay (compose.*.yml) only adds to
+# another file, so it is not asked for these settings, only that it takes none
+# away: no privileged, no read_only: false, no root or 1000 user.
 # Compliance evidence for UH-CTR-01 (ADR-097).
 #
 # Reads the compose files as written, like check-compose-log-caps.sh: the
@@ -28,13 +31,15 @@ BASELINE_ALT="${REPO_ROOT}/docs/security/compose-hardening-baseline-alt.txt"
 if [[ $# -gt 0 ]]; then
 	files=("$@")
 else
-	mapfile -t files < <(cd "$REPO_ROOT" && git ls-files | grep -E '(^|/)docker-compose[^/]*\.ya?ml$' | grep -v '^tomb/' | sort)
+	mapfile -t files < <(cd "$REPO_ROOT" && git ls-files | grep -E '(^|/)(docker-)?compose[^/]*\.ya?ml$' | grep -vE '^tomb/|/testdata/' | sort)
 fi
 [[ ${#files[@]} -gt 0 ]] || { echo "check-compose-hardening: no compose files; refusing to pass vacuously" >&2; exit 2; }
 
 python3 - "$REPO_ROOT" "$BASELINE" "$BASELINE_ALT" "${files[@]}" <<'PY'
 import os, re, sys, yaml
 root, baseline, baseline_alt, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+overlays = [f for f in files if os.path.basename(f).startswith("compose.")]
+files = [f for f in files if f not in overlays]
 
 def entries(path):
     return {l.strip() for l in open(path) if l.strip() and not l.startswith("#")}
@@ -53,13 +58,29 @@ def gaps(spec):
     if spec.get("privileged") is True:
         g.append("privileged removed")
     user = str(spec.get("user") or "")
-    uid = user.split(":")[0]
+    uid = re.split(r":(?![^{}]*\})", default_of(user))[0]
     if not uid:
         g.append("user: <own uid>")
     elif uid in ("1000", "root"):
         g.append(f"user other than {user}")
     elif uid == "0" and spec.get("network_mode") != "none":
         g.append("user other than root (root only for a network_mode: none one-shot)")
+    return g
+
+def default_of(s):
+    for _ in range(5):
+        s = re.sub(r"\$\{\w+:?-([^${}]*)\}", r"\1", s)
+    return s
+
+def taken_away(spec):
+    spec = spec or {}
+    g = []
+    if spec.get("privileged") is True:
+        g.append("privileged removed")
+    if spec.get("read_only") is False:
+        g.append("read_only: false removed")
+    if "user" in spec and re.split(r":(?![^{}]*\})", default_of(str(spec["user"])))[0] in ("", "0", "1000", "root"):
+        g.append(f"user other than {spec['user']}")
     return g
 
 fail, total, hardened, seen = False, 0, 0, set()
@@ -88,6 +109,18 @@ for f in files:
             fail = True
         elif not g and key in allowed:
             print(f"[FAIL] {key} is hardened now: remove it from {baseline if main else baseline_alt}")
+            fail = True
+
+for f in overlays:
+    try:
+        services = (yaml.safe_load(open(os.path.join(root, f))) or {}).get("services") or {}
+    except yaml.YAMLError as e:
+        print(f"[FAIL] {f}: not parseable YAML: {e}")
+        fail = True
+        continue
+    for name, spec in sorted(services.items()):
+        if g := taken_away(spec):
+            print(f"[FAIL] {f}:{name}: an overlay takes hardening away; needs {', '.join(g)}")
             fail = True
 
 for main, allowed, path in ((True, allowed_main, baseline), (False, allowed_alt, baseline_alt)):

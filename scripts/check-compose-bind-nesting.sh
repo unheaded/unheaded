@@ -17,14 +17,26 @@
 # That was fixed in B7. This keeps it fixed. It is a ratchet, not a cleanup
 # request: the tree has zero nested pairs as of 2026-09-23.
 #
+# Every tracked compose file is read, or the files named as arguments. Where
+# compose cannot resolve one (no docker, a ${VAR:?} that is not set, a file that
+# only adds to another) it is read as written, a variable by its default.
+#
 # Reads the resolved compose config, not the running containers — a running
 # stack reflects whatever was up when it started, which is ADR-093 rule 4.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-COMPOSE_FILE="${1:-docker-compose.yml}"
+if [[ $# -gt 0 ]]; then
+    files=("$@")
+else
+    tracked="$(git ls-files)" || { echo "check-compose-bind-nesting: git ls-files failed; cannot judge" >&2; exit 2; }
+    mapfile -t files < <(grep -E '(^|/)(docker-)?compose[^/]*\.ya?ml$' <<<"$tracked" | grep -vE '/testdata/|^runbooks/')
+fi
+[[ ${#files[@]} -gt 0 ]] || { echo "check-compose-bind-nesting: no compose files; refusing to pass vacuously" >&2; exit 2; }
 
+check_file() {
+local COMPOSE_FILE="$1" RESOLVED
 if [[ ! -f "$COMPOSE_FILE" ]]; then
     echo "check-compose-bind-nesting: no such file: $COMPOSE_FILE" >&2
     exit 2
@@ -38,13 +50,23 @@ else
 fi
 
 printf '%s' "$RESOLVED" | python3 -c '
-import sys, yaml
+import re, sys, yaml
 
 doc = yaml.safe_load(sys.stdin) or {}
 services = doc.get("services") or {}
 if not services:
     print("check-compose-bind-nesting: no services found — refusing to pass vacuously")
     sys.exit(2)
+
+def default_of(s):
+    """${VAR:-default} and ${VAR-default} as their default."""
+    for _ in range(5):
+        s = re.sub(r"\$\{\w+:?-([^${}]*)\}", r"\1", s)
+    return s
+
+def split_short(s):
+    """Split on the colons outside ${...}: ${VAR:?message} holds one."""
+    return re.split(r":(?![^{}]*\})", s)
 
 def targets(spec):
     out = []
@@ -53,9 +75,9 @@ def targets(spec):
             if v.get("type") == "bind" and v.get("target"):
                 out.append(v["target"])
         elif isinstance(v, str):
-            parts = v.split(":")
-            # host:container[:mode] — a named volume has no leading / or .
-            if len(parts) >= 2 and (parts[0].startswith("/") or parts[0].startswith(".")):
+            parts = split_short(default_of(v))
+            # host:container[:mode]. A named volume has no leading /, ., ~ or $.
+            if len(parts) >= 2 and parts[0][:1] in "/.~$":
                 out.append(parts[1])
     return out
 
@@ -81,3 +103,11 @@ if nested:
 total = sum(len(targets(s)) for s in services.values())
 print(f"[PASS] no nested bind mounts ({total} bind targets across {len(services)} services)")
 '
+}
+
+rc=0
+for f in "${files[@]}"; do
+    out="$(check_file "$f" 2>&1)" || { st=$?; ((rc == 1)) || rc=$st; }
+    printf '%s: %s\n' "$f" "$out"
+done
+exit "$rc"

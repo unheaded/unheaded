@@ -28,7 +28,18 @@ BASELINE="${REPO_ROOT}/docs/security/gosec-ratchet-baseline.txt"
 [ -f "${WORKFLOW}" ] || { echo "FAIL: missing ${WORKFLOW}"; exit 1; }
 [ -f "${BASELINE}" ] || { echo "FAIL: missing ${BASELINE}"; exit 1; }
 
-CURRENT="$(grep -oP '(?<=-exclude=)[A-Z0-9,]+' "${WORKFLOW}" | tr ',' '\n' | grep -E '^G[0-9]+$' | sort -u)"
+# Both guards below read the Go source with python3: without it, or without a
+# file list from git, there is no verdict.
+command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 not found; this gate does not pass by skipping" >&2; exit 2; }
+GO_FILES="$(git -C "${REPO_ROOT}" ls-files '*.go')"
+[ -n "${GO_FILES}" ] || { echo "FAIL: git lists no Go file here; refusing to pass on nothing" >&2; exit 2; }
+
+# -exclude in every form gosec reads: one dash or two, = or a space, quoted, and
+# on a continuation line. Go's flag package does not care for the case of a rule.
+CURRENT="$(sed -e ':a' -e '/\\$/N; s/\\\n/ /; ta' "${WORKFLOW}" |
+    grep -vE '^[[:space:]]*#' |
+    grep -oE -e "(^|[[:space:]])--?exclude[=[:space:]]+[\"']?[A-Za-z0-9]+([, ]+[Gg][0-9]+)*" |
+    grep -oE '[Gg][0-9]+' | tr '[:lower:]' '[:upper:]' | sort -u)"
 ALLOWED="$(grep -E '^G[0-9]+$' "${BASELINE}" | sort -u)"
 
 # NOTE: there is deliberately no early exit for an empty ${CURRENT} here.
@@ -44,8 +55,8 @@ ALLOWED="$(grep -E '^G[0-9]+$' "${BASELINE}" | sort -u)"
 
 # Any rule excluded in the workflow but absent from the baseline is a NEW
 # suppression. That is the thing this script exists to stop.
-ADDED="$(set_comm -23 "${CURRENT}" "${ALLOWED}")"
-REMOVED="$(set_comm -13 "${CURRENT}" "${ALLOWED}")"
+ADDED="$(set_comm -23 "${CURRENT}" "${ALLOWED}")" || exit 2
+REMOVED="$(set_comm -13 "${CURRENT}" "${ALLOWED}")" || exit 2
 
 if [ -n "${CURRENT}" ] && [ -n "${ADDED}" ]; then
     echo "============================================================"
@@ -78,11 +89,10 @@ fi
 # into a SQL statement whose first line was "// #nosec G201 -- ...".
 #
 # The build cannot catch this and neither can gosec. Check it directly.
-if command -v python3 >/dev/null 2>&1; then
-    SWALLOWED="$(cd "${REPO_ROOT}" && git ls-files '*.go' | python3 -c '
+if ! SWALLOWED="$(cd "${REPO_ROOT}" && printf '%s\n' "${GO_FILES}" | python3 -c '
 import sys
 bad=[]
-for f in sys.stdin.read().split():
+for f in sys.stdin.read().splitlines():
     try: src=open(f).read()
     except OSError: continue
     if "#nosec" not in src: continue
@@ -118,20 +128,21 @@ for f in sys.stdin.read().split():
         i+=1
     bad+=[f"{f}:{n}" for n in sorted(hit)]
 print("\n".join(bad))
-')"
-    if [ -n "${SWALLOWED}" ]; then
-        echo "============================================================"
-        echo "  FAIL: #nosec swallowed by a string literal"
-        echo "============================================================"
-        echo
-        # shellcheck disable=SC2086  # deliberate split: one rule ID per line
-    printf '    %s\n' ${SWALLOWED}
-        echo
-        echo "  The annotation is string CONTENT, not a comment — it suppresses"
-        echo "  nothing and corrupts the literal. Put it on the line ABOVE."
-        echo "============================================================"
-        exit 1
-    fi
+')"; then
+    echo "FAIL: the string-literal guard did not run; no verdict" >&2
+    exit 2
+fi
+if [ -n "${SWALLOWED}" ]; then
+    echo "============================================================"
+    echo "  FAIL: #nosec swallowed by a string literal"
+    echo "============================================================"
+    echo
+    printf '%s\n' "${SWALLOWED}" | sed 's/^/    /'
+    echo
+    echo "  The annotation is string CONTENT, not a comment — it suppresses"
+    echo "  nothing and corrupts the literal. Put it on the line ABOVE."
+    echo "============================================================"
+    exit 1
 fi
 
 # ── Guard 2: #nosec must LEAD its comment ────────────────────────────────────
@@ -156,7 +167,7 @@ fi
 # suppressed nothing, which is how the gosec job came to report findings
 # everyone believed were already handled. Catch it mechanically instead of
 # hoping the next reviewer spots it.
-SHADOWED="$(cd "${REPO_ROOT}" && git ls-files '*.go' | python3 -c '
+if ! SHADOWED="$(cd "${REPO_ROOT}" && printf '%s\n' "${GO_FILES}" | python3 -c '
 import re, sys
 
 def comment_start(line):
@@ -191,7 +202,7 @@ def comment_start(line):
 ATTEMPT = re.compile(r"#nosec\s+G[0-9]+")
 
 bad = []
-for f in sys.stdin.read().split():
+for f in sys.stdin.read().splitlines():
     try: src = open(f).read()
     except OSError: continue
     if "#nosec" not in src: continue
@@ -201,7 +212,10 @@ for f in sys.stdin.read().split():
         if i >= 0 and not l[i+2:].strip().startswith("#nosec"):
             bad.append(f"{f}:{n}")
 print("\n".join(bad))
-' 2>/dev/null || true)"
+')"; then
+    echo "FAIL: the leading-#nosec guard did not run; no verdict" >&2
+    exit 2
+fi
 if [ -n "${SHADOWED}" ]; then
     echo "============================================================"
     echo "  FAIL: #nosec does not lead its comment (annotation is inert)"

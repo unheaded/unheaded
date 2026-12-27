@@ -27,6 +27,9 @@ source "${REPO_ROOT}/scripts/lib/sets.sh"
 [[ -f "$BASELINE" ]] || { echo "[FAIL] ${BASELINE#"$REPO_ROOT"/} is missing" >&2; exit 2; }
 
 files=(docker-compose.yml monitoring/docker-compose.yml docker/docker-compose.loadbalancers.yml)
+for f in "${files[@]}"; do
+	grep -qE '^[[:space:]-]*image:' "$f" || { echo "check-image-digests: no image in $f (gone, or renamed?); refusing to pass vacuously" >&2; exit 2; }
+done
 refs="$(for f in "${files[@]}"; do
 	sed -nE 's/^[[:space:]-]*image:[[:space:]]*["'"'"']?([^"'"'"'[:space:]#]+).*/\1/p' "$f" | sed "s|^|$f |"
 done | LC_ALL=C sort -u)"
@@ -48,8 +51,8 @@ done <<<"$refs"
 current="$(printf '%s' "$current" | LC_ALL=C sort -u)"
 allowed="$(grep -vE '^(#|$)' "$BASELINE" | LC_ALL=C sort -u)"
 
-added="$(set_comm -23 "$current" "$allowed")"
-stale="$(set_comm -13 "$current" "$allowed")"
+added="$(set_comm -23 "$current" "$allowed")" || exit 2
+stale="$(set_comm -13 "$current" "$allowed")" || exit 2
 rc=0
 if [[ -n "$added" ]]; then
 	echo "[FAIL] image without a digest; read it with: docker buildx imagetools inspect <image>" >&2

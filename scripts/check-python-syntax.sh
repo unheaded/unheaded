@@ -32,95 +32,95 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${REPO_ROOT}" || exit 1
 
-FAILED=0
-COUNT=0
+command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 not found; this gate does not pass by skipping" >&2; exit 2; }
 
-while IFS= read -r f; do
-    [ -f "${f}" ] || continue
-    COUNT=$((COUNT + 1))
-    if ! err="$(python3 -m py_compile "${f}" 2>&1)"; then
-        if [ "${FAILED}" -eq 0 ]; then
-            echo "============================================================"
-            echo "  FAIL: Python files that do not parse"
-            echo "============================================================"
-            echo
-        fi
-        echo "  ${f}"
-        printf '%s\n' "${err}" | sed 's/^/      /'
-        echo
-        FAILED=$((FAILED + 1))
-    fi
-done < <(git ls-files '*.py')
+# One process for all of them, compiling in memory. Until 2026-12-27 each file
+# had its own (5 s), and py_compile's caches were cleaned up by deleting every
+# __pycache__ under the checkout, a virtual environment's among them.
+#
+# Notebooks: each code cell is compiled by itself. Cells are not a single
+# module (a NameError across cells is normal), so a finding names the cell
+# index, which is what Jupyter shows you. stdlib only; no nbformat.
+python3 -I - <<'PY'
+import json
+import subprocess
+import sys
+import warnings
 
-# Notebooks: compile each code cell independently. Cells are not a single
-# module — a NameError across cells is normal and expected — so this compiles
-# per cell and reports the cell index, which is what Jupyter shows you.
-# stdlib only (json + compile); no nbformat dependency.
-NB_COUNT=0
-while IFS= read -r f; do
-    [ -f "${f}" ] || continue
-    NB_COUNT=$((NB_COUNT + 1))
-    if ! err="$(python3 - "${f}" <<'PY' 2>&1
-import json, sys
-path = sys.argv[1]
-try:
-    nb = json.load(open(path, encoding="utf-8"))
-except Exception as e:
-    print(f"not valid notebook JSON: {e}")
-    sys.exit(1)
-bad = 0
-for i, cell in enumerate(nb.get("cells", [])):
-    if cell.get("cell_type") != "code":
-        continue
-    src = "".join(cell.get("source", []))
+warnings.simplefilter("ignore")     # an invalid escape is a warning, not a file that cannot run
 
-    # Strip IPython magics and shell escapes before compiling.
-    #
-    # `%matplotlib inline`, `!pip install foo` and `?obj` are legal notebook
-    # cell content — Jupyter transforms them away before Python ever sees them.
-    # compile() does not, so without this a perfectly runnable notebook fails
-    # this GATING check with "invalid syntax". No tracked notebook uses magics
-    # today, which made the trap latent rather than absent: the first person to
-    # add one would have turned CI red on working code.
-    #
-    # Blanking rather than deleting the line keeps reported line numbers
-    # aligned with the real cell.
-    src = "\n".join(
-        "" if ln.lstrip().startswith(("%", "!", "?")) else ln
-        for ln in src.split("\n")
-    )
 
+def tracked(pattern):
     try:
-        compile(src, f"{path}:cell{i}", "exec")
-    except SyntaxError as e:
-        bad += 1
-        print(f"cell {i}, line {e.lineno}: {e.msg}")
-sys.exit(1 if bad else 0)
+        out = subprocess.run(["git", "ls-files", "-z", pattern], check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f"FAIL: git ls-files: {e}", file=sys.stderr)
+        sys.exit(2)
+    return [f for f in out.split("\0") if f]
+
+
+def source(path):
+    """The file, or None when it is gone from the working tree."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def why_not(src, name):
+    try:
+        compile(src, name, "exec", dont_inherit=True)
+    except (SyntaxError, ValueError) as e:
+        return f"line {getattr(e, 'lineno', '?')}: {getattr(e, 'msg', None) or e}"
+    return None
+
+
+bad, py, notebooks = {}, 0, 0
+for path in tracked("*.py"):
+    src = source(path)
+    if src is None:
+        continue
+    py += 1
+    if why := why_not(src, path):
+        bad[path] = [why]
+
+for path in tracked("*.ipynb"):
+    src = source(path)
+    if src is None:
+        continue
+    notebooks += 1
+    try:
+        cells = json.loads(src).get("cells", [])
+    except (ValueError, AttributeError) as e:
+        bad[path] = [f"not valid notebook JSON: {e}"]
+        continue
+    for i, cell in enumerate(cells):
+        if cell.get("cell_type") != "code":
+            continue
+        # `%matplotlib inline`, `!pip install foo` and `?obj` are legal in a
+        # cell: Jupyter takes them out before Python sees them. Blanked, not
+        # deleted, so that line numbers stay those of the cell.
+        text = "\n".join("" if ln.lstrip().startswith(("%", "!", "?")) else ln
+                         for ln in "".join(cell.get("source", [])).split("\n"))
+        if why := why_not(text, f"{path}:cell{i}"):
+            bad.setdefault(path, []).append(f"cell {i}, {why}")
+
+if not py:
+    print("FAIL: git lists no Python file here; refusing to pass on nothing", file=sys.stderr)
+    sys.exit(2)
+if bad:
+    print("=" * 60)
+    print("  FAIL: Python files that do not parse")
+    print("=" * 60)
+    for path, whys in bad.items():
+        print(f"\n  {path}")
+        for why in whys:
+            print(f"      {why}")
+    print(f"\n  {len(bad)} of {py + notebooks} tracked Python files/notebooks do not compile.")
+    print("  A file that cannot parse cannot run, and no linter output about")
+    print("  it means anything until this passes.")
+    print("=" * 60)
+    sys.exit(1)
+print(f"PASS: all {py} tracked Python files and {notebooks} notebooks parse.")
 PY
-    )"; then
-        if [ "${FAILED}" -eq 0 ]; then
-            echo "============================================================"
-            echo "  FAIL: Python files that do not parse"
-            echo "============================================================"
-            echo
-        fi
-        echo "  ${f}"
-        printf '%s\n' "${err}" | sed 's/^/      /'
-        echo
-        FAILED=$((FAILED + 1))
-    fi
-done < <(git ls-files '*.ipynb')
-
-# py_compile litters __pycache__ next to sources; don't leave the tree dirty.
-find . -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
-
-if [ "${FAILED}" -gt 0 ]; then
-    echo "  ${FAILED} of $((COUNT + NB_COUNT)) tracked Python files/notebooks do not compile."
-    echo "  A file that cannot parse cannot run, and no linter output about"
-    echo "  it means anything until this passes."
-    echo "============================================================"
-    exit 1
-fi
-
-echo "PASS: all ${COUNT} tracked Python files and ${NB_COUNT} notebooks parse."
-exit 0

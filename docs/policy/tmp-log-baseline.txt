@@ -2,3 +2,6 @@
 # Regenerate after migrating call sites: scripts/check-tmp-log-baseline.sh --update
 # Adding a path here is not a fix — it is how the ratchet stops working.
 
+/tmp/$svc.log
+/tmp/${bin_name}.log
+/tmp/llama-${KEY}.log

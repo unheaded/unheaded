@@ -76,14 +76,14 @@ fi
 LOADER="${LOADER_DIR}/target/release/ebpf-load-check"
 
 echo "== building eBPF programs into ${TARGET}"
-if ! (cd "$EBPF" && CARGO_TARGET_DIR="${TARGET}/default" cargo build --release --workspace) >"$LOG" 2>&1; then
+if ! (cd "$EBPF" && CARGO_TARGET_DIR="${TARGET}/default" cargo build --release --locked --workspace) >"$LOG" 2>&1; then
     cat "$LOG" >&2
     echo "[FAIL] eBPF workspace build failed" >&2
     exit 1
 fi
 for v in $VARIANTS; do
     pkg="${v%%:*}" feat="${v#*:}"
-    if ! (cd "$EBPF" && CARGO_TARGET_DIR="${TARGET}/${feat}" cargo build --release -p "$pkg" --features "$feat") >"$LOG" 2>&1; then
+    if ! (cd "$EBPF" && CARGO_TARGET_DIR="${TARGET}/${feat}" cargo build --release --locked -p "$pkg" --features "$feat") >"$LOG" 2>&1; then
         cat "$LOG" >&2
         echo "[FAIL] build of ${pkg} --features ${feat} failed" >&2
         exit 1
@@ -167,9 +167,9 @@ failing="$(printf '%s\n' "$results" | awk '$2=="FAIL" {print $1}' | sort -u)"
 loading="$(printf '%s\n' "$results" | awk '$2=="OK" {print $1}' | sort -u)"
 known="$(sed 's/#.*//' "$KNOWN" | awk 'NF {print $1}' | sort -u)"
 
-unexpected="$(set_comm -23 "$failing" "$known")"
-now_loads="$(set_comm -12 "$known" "$loading")"
-stale="$(set_comm -23 "$known" "$(printf '%s\n' "$failing" "$loading" | grep . | sort -u)")"
+unexpected="$(set_comm -23 "$failing" "$known")" || exit 2
+now_loads="$(set_comm -12 "$known" "$loading")" || exit 2
+stale="$(set_comm -23 "$known" "$(printf '%s\n' "$failing" "$loading" | grep . | sort -u)")" || exit 2
 
 rc=0
 if [[ -n "$unexpected" ]]; then

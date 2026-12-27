@@ -207,7 +207,7 @@ unpin-ebpf: ## Remove pinned eBPF maps from /sys/fs/bpf/unheaded/
 
 test-ebpf-compat: ## Verify eBPF workspace builds for host target (type-checks only)
 	@echo "Type-checking eBPF workspace for host target..."
-	cd $(EBPF_DIR) && cargo check --target=$(shell rustup show active-toolchain | grep -oP 'x86_64[^ ]+' || echo "x86_64-unknown-linux-gnu")
+	cd $(EBPF_DIR) && cargo check --locked --target=$(shell rustup show active-toolchain | grep -oP 'x86_64[^ ]+' || echo "x86_64-unknown-linux-gnu")
 	@echo "✓ eBPF type-check passed"
 
 ##@ Testing

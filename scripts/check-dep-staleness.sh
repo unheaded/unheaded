@@ -17,6 +17,12 @@ watch=docs/policy/dependency-watch.md
 report=$(go list -m -json all | go run ./cmd/depaudit --max-age-months 24) || {
 	echo "FAIL: depaudit could not complete (proxy unreachable?)"; echo "$report" | grep ERROR | head; exit 1; }
 
+# The table is read by its columns: a report without this header, or without
+# one direct module, is not "nothing is stale".
+if ! grep -qE '^MODULE +PINNED +LATEST +RELEASED +MONTHS +KIND +STATUS' <<<"$report" || ! grep -q ' direct ' <<<"$report"; then
+	echo "FAIL: depaudit's report is not the table this gate reads; no verdict"; head -5 <<<"$report"; exit 2
+fi
+
 fail=0 stale=0
 while read -r mod months; do
 	stale=$((stale + 1))

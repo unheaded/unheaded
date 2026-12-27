@@ -168,7 +168,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-monad-mbc-
 
       - name: Check
-        run: cargo check --manifest-path crates/monad-mbc/Cargo.toml
+        run: cargo check --locked --manifest-path crates/monad-mbc/Cargo.toml
 
       - name: Clippy
         run: cargo clippy --locked --manifest-path crates/monad-mbc/Cargo.toml -- -D warnings

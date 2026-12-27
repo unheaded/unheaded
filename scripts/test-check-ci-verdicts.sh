@@ -262,6 +262,42 @@ ci_verdict_expect_bite "the download and tar on two lines, by a trailing pipe" t
 	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1curl -sSfL https://example.invalid/grype.tar.gz |\n\1  tar xz#'
 ci_verdict_expect_bite "wget piped to a shell" tool-fetch "${SBOM_WF}" \
 	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1wget -qO- https://example.invalid/install.sh | sh#'
+ci_verdict_expect_bite 'curl piped to sudo -E bash' tool-fetch "${SBOM_WF}" \
+	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1curl -sSfL https://example.invalid/i.sh | sudo -E bash -#'
+ci_verdict_expect_bite 'curl piped to /bin/bash' tool-fetch "${SBOM_WF}" \
+	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1curl -sSfL https://example.invalid/i.sh | /bin/bash#'
+ci_verdict_expect_bite 'curl piped to env X=1 zsh' tool-fetch "${SBOM_WF}" \
+	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1curl -sSfL https://example.invalid/i.sh | env X=1 zsh#'
+ci_verdict_expect_bite 'curl piped to python3' tool-fetch "${SBOM_WF}" \
+	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1curl -sSfL https://example.invalid/i.py | python3 -#'
+ci_verdict_expect_bite 'sh -c "$(curl ...)"' tool-fetch "${SBOM_WF}" \
+	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1sh -c "$(curl -sSfL https://example.invalid/i.sh)"#'
+ci_verdict_expect_bite 'bash <(curl ...)' tool-fetch "${SBOM_WF}" \
+	's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1bash <(curl -sSfL https://example.invalid/i.sh)#'
+
+echo "--- what passes: a download that a filter reads ---"
+ci_verdict_fresh_copy
+sed -i -E 's#^( +)\./scripts/ci-install-tools\.sh .* grype$#\1curl -sSfL https://example.invalid/a.json | python3 -c "import json"#' "${WORK}/tree/${SBOM_WF}"
+if out="$(CI_VERDICTS_ROOT="${WORK}/tree" CI_VERDICTS_TREE="${REPO_ROOT}" "${GATE}" 2>&1)" || ! grep -q '^\[FAIL\] tool-fetch: .*piped to a shell' <<<"${out}"; then
+	printf '  PASS  curl piped to python3 -c is a filter\n'
+	PASSED=$((PASSED + 1))
+else
+	printf '  FAIL  curl piped to python3 -c is a filter\n%s\n' "${out}"
+	FAILED=$((FAILED + 1))
+fi
+
+echo "--- a workflow no rule reads ---"
+ci_verdict_fresh_copy
+cp "${WORK}/tree/${SBOM_WF}" "${WORK}/tree/.github/workflows/unread.yaml"
+rc=0
+out="$(CI_VERDICTS_ROOT="${WORK}/tree" CI_VERDICTS_TREE="${REPO_ROOT}" "${GATE}" 2>&1)" || rc=$?
+if [ "${rc}" -eq 1 ] && grep -q '^\[FAIL\] workflow-names: .*unread\.yaml' <<<"${out}"; then
+	printf '  PASS  a .yaml workflow\n'
+	PASSED=$((PASSED + 1))
+else
+	printf '  FAIL  a .yaml workflow (exit %s)\n%s\n' "${rc}" "${out}"
+	FAILED=$((FAILED + 1))
+fi
 
 echo "--- no unattended apply (plan.yml and apply.yml deleted 2026-11-09) ---"
 ci_verdict_expect_bite "an apply with -auto-approve in a workflow" no-auto-apply "${SEC}" \

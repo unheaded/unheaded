@@ -11,11 +11,13 @@
 # not grow at all. Faster is allowed, so this is not a shrink-only gate:
 # a faster run passes and --update records it when someone chooses to. A
 # scenario that was skipped or not run is reported, not failed (the stack
-# decides what can be measured); a scenario with no baseline is new.
+# decides what can be measured); a scenario with no baseline is new. Reports
+# that measured no scenario of the baseline at all give no verdict.
 # --update keeps baseline entries the reports did not measure and writes
 # nothing when no report measured anything.
 #
-# Exit: 0 pass, 1 regression, 2 usage / missing baseline / wrong schema.
+# Exit: 0 pass, 1 regression, 2 usage / missing baseline / wrong schema /
+# nothing compared.
 # Needs the stack, so it runs from scripts/ci-local.sh (CI_LOCAL_PERF=1)
 # on west, not on GitHub.
 set -euo pipefail
@@ -100,6 +102,7 @@ lines="$(jq -rs --slurpfile b "$BASELINE" --argjson g "$P99_GROWTH" '
         | $base[$r.name] as $bl
         | if (($r.skipped // "") != "") then "SKIP \($r.name): \($r.skipped)"
           elif $bl == null then "NEW  \($r.name): p99=\($r.p99) ns error_ratio=\($r.error_ratio) (no baseline)"
+          elif ($r.error_ratio | type) != "number" then "FAIL \($r.name): the report gives no error_ratio"
           elif ($r.error_ratio > $bl.error_ratio) then "FAIL \($r.name): error_ratio \($r.error_ratio) > baseline \($bl.error_ratio)"
           elif (($r.n // 0) > 0 and $r.p99 > ($bl.p99 * $g)) then "FAIL \($r.name): p99 \($r.p99) ns > baseline \($bl.p99) ns x \($g)"
           else "OK   \($r.name): p99 \($r.p99) ns (baseline \($bl.p99)), error_ratio \($r.error_ratio) (baseline \($bl.error_ratio))"
@@ -112,5 +115,9 @@ echo "$lines"
 if grep -q '^FAIL' <<<"$lines"; then
     echo "perf regression against $BASELINE" >&2
     exit 1
+fi
+if ! grep -q '^OK ' <<<"$lines"; then
+    echo "no scenario of $BASELINE was measured; nothing compared, no verdict" >&2
+    exit 2
 fi
 echo "no perf regression against $BASELINE"

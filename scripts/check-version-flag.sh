@@ -9,7 +9,8 @@
 #   scripts/check-version-flag.sh                 build every main under ./cmd/ into a temp dir with
 #                                                 the Makefile's version ldflag, then check them
 #
-# Fails when a binary is missing, exits non-zero on --version, prints no
+# Fails when a binary is missing, exits non-zero on --version or is still
+# running after 5 s (it ignored the option and started serving), prints no
 # "(unheaded)", or reports "dev" / an empty version.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,7 +23,10 @@ mains() {
 	svc_pkgs | sed 's#.*/##'
 }
 
+# One list, taken once: a `go list` that fails inside < <( ) leaves only the
+# service binaries, or nothing, to check.
 bins=()
+if [[ $# -eq 0 || $1 == --bin-dir ]]; then names=$(set -e; mains); fi
 if [[ $# -eq 0 ]]; then
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
@@ -31,10 +35,10 @@ if [[ $# -eq 0 ]]; then
 	mapfile -t svc < <(svc_pkgs)
 	[[ ${#svc[@]} -gt 0 ]] || { echo "FAIL: build-binaries.sh lists no services/ binaries"; exit 1; }
 	go build -trimpath -ldflags "-X unheaded/pkg/cmdline.Version=${ver}" -o "$tmp/" "${svc[@]}"
-	while read -r n; do bins+=("$tmp/$n"); done < <(mains)
+	while read -r n; do bins+=("$tmp/$n"); done <<<"$names"
 elif [[ $1 == --bin-dir ]]; then
 	dir=${2:?--bin-dir needs a directory}
-	while read -r n; do bins+=("$dir/$n"); done < <(mains)
+	while read -r n; do bins+=("$dir/$n"); done <<<"$names"
 else
 	bins=("$@")
 fi
@@ -45,7 +49,7 @@ for b in "${bins[@]}"; do
 	if [[ ! -x $b ]]; then
 		echo "FAIL $name: no binary at $b"; fail=1; continue
 	fi
-	if ! out=$("$b" --version 2>&1); then
+	if ! out=$(timeout 5 "$b" --version </dev/null 2>&1); then
 		echo "FAIL $name: --version exited non-zero: ${out%%$'\n'*}"; fail=1; continue
 	fi
 	line=${out%%$'\n'*}

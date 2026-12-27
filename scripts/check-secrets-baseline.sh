@@ -37,7 +37,12 @@ MANIFEST="${REPO_ROOT}/docs/security/gitleaks-baseline-fingerprints.txt"
 # grep -c exits 1 on zero matches, so `|| echo 0` would append a SECOND line and
 # every later [ -gt ] would abort with "integer expression expected" — a rc=2
 # that reads as false and falls through to PASS. Collect the lines, then count.
-CURRENT_SET="$(grep -E '^[a-zA-Z0-9]' "${BASELINE}" | sort -u || true)"
+#
+# An entry is every line gitleaks reads as one: not blank, not a # comment,
+# blanks around it off. Reading only lines that begin with a letter or a digit
+# let .github/workflows/x.yml:rule:1 in unseen.
+entries() { sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^(#|$)/d' "$1" | sort -u; }
+CURRENT_SET="$(entries "${BASELINE}")" || exit 2
 CURRENT_N="$(printf '%s' "${CURRENT_SET}" | grep -c . || true)"
 : "${CURRENT_N:=0}"
 
@@ -59,18 +64,18 @@ if [ ! -f "${MANIFEST}" ]; then
     echo "  If you are genuinely establishing a baseline for the first"
     echo "  time, create it deliberately and say so in the commit:"
     echo
-    echo "    grep -E '^[a-zA-Z0-9]' .gitleaksignore | sort -u > \\"
+    echo "    grep -vE '^[[:space:]]*(#|\$)' .gitleaksignore | sort -u > \\"
     echo "      docs/security/gitleaks-baseline-fingerprints.txt"
     echo "============================================================"
     exit 1
 fi
 
-ALLOWED_SET="$(grep -E '^[a-zA-Z0-9]' "${MANIFEST}" | sort -u || true)"
+ALLOWED_SET="$(entries "${MANIFEST}")" || exit 2
 ALLOWED_N="$(printf '%s' "${ALLOWED_SET}" | grep -c . || true)"
 : "${ALLOWED_N:=0}"
 
 # Set difference: present in .gitleaksignore, absent from the manifest.
-ADDED="$(set_comm -23 "${CURRENT_SET}" "${ALLOWED_SET}" | grep -E '^[a-zA-Z0-9]' || true)"
+ADDED="$(set_comm -23 "${CURRENT_SET}" "${ALLOWED_SET}")" || exit 2
 
 if [ -n "${ADDED}" ]; then
     echo "============================================================"
@@ -96,7 +101,7 @@ if [ -n "${ADDED}" ]; then
 fi
 
 if [ "${CURRENT_N}" -lt "${ALLOWED_N}" ]; then
-    printf '%s\n' "${CURRENT_SET}" | grep -E '^[a-zA-Z0-9]' > "${MANIFEST}" || true
+    printf '%s\n' "${CURRENT_SET}" | sed '/^$/d' > "${MANIFEST}" || exit 2
     echo "PASS: baseline shrank ${ALLOWED_N} -> ${CURRENT_N}. Ceiling lowered."
     exit 0
 fi

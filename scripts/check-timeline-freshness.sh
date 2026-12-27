@@ -25,7 +25,7 @@
 # Exit codes:
 #   0  fresh (or --report mode)
 #   1  drift detected (--check mode only)
-#   2  invocation error (bad args, not in git repo, file missing)
+#   2  invocation error (bad args, not in git repo, file missing, shallow clone)
 #
 # Usage examples:
 #   ./scripts/check-timeline-freshness.sh --check
@@ -67,6 +67,13 @@ cd "$REPO_ROOT"
 
 if [[ ! -f "$TIMELINE_PATH" ]]; then
   err "timeline file not found: $TIMELINE_PATH"
+  exit 2
+fi
+
+# In a shallow clone the oldest commit it has seems to have touched every file,
+# so the timeline looks as young as HEAD.
+if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+  err "shallow clone: the timeline's age cannot be read (fetch the full history)"
   exit 2
 fi
 

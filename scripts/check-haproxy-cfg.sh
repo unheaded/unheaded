@@ -18,7 +18,8 @@
 #   HAPROXY_CHECK_SKIP_IMAGE=1    skip the image run (only where docker is absent;
 #                                 prints SKIP, never PASS, for that leg)
 #
-# Exit 0 when every leg passes, 1 when any config fails, 2 on a setup error.
+# Exit 0 when every leg that ran passes, 1 when any config fails, 2 on a setup
+# error or when no leg ran (no host binary and the image skipped).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -50,10 +51,9 @@ chmod 0600 "${CERTDIR}/dev.pem"
 # copied in too, because haproxy loads every non-hidden file in a `crt`
 # directory as a certificate. A README left there stopped the live edge
 # while this check, with a clean directory of its own, still passed.
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 while IFS= read -r f; do
-	[[ -n "$f" ]] && cp -- "${ROOT}/${f}" "${CERTDIR}/"
-done < <(git -C "$ROOT" ls-files -- docker/haproxy/edge/certs/)
+	[[ -n "$f" ]] && cp -- "${REPO_ROOT}/${f}" "${CERTDIR}/"
+done < <(git -C "$REPO_ROOT" ls-files -- docker/haproxy/edge/certs/)
 
 docker_ok=0
 if [[ "${HAPROXY_CHECK_SKIP_IMAGE:-0}" != "1" ]]; then
@@ -65,9 +65,10 @@ if [[ "${HAPROXY_CHECK_SKIP_IMAGE:-0}" != "1" ]]; then
 	fi
 fi
 
-fail=0
+fail=0 ran=0
 report() { # leg cfg rc output
 	local alerts
+	ran=$((ran + 1))
 	alerts="$(grep -c '\[ALERT\]' <<<"$4" || true)"
 	if [[ "$3" -eq 0 && "$alerts" -eq 0 ]]; then
 		echo "PASS  $2  ($1)"
@@ -107,5 +108,9 @@ done
 if [[ "$fail" -ne 0 ]]; then
 	echo "check-haproxy-cfg: FAIL"
 	exit 1
+fi
+if [[ "$ran" -eq 0 ]]; then
+	echo "check-haproxy-cfg: nothing was checked: no haproxy here and the image was skipped" >&2
+	exit 2
 fi
 echo "check-haproxy-cfg: PASS"
