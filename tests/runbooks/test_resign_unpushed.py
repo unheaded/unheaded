@@ -128,3 +128,32 @@ def test_verify_refuses_unsigned_commits(sandbox_git_repo):
             if "%G?" in (s.get(field) or ""):
                 failed |= harness.run_step(rb, s["name"], env=renv, field=field, cwd=work, check=False).returncode != 0
     assert failed, "an unsigned commit passed the signature check"
+
+
+def test_a_second_run_keeps_the_first_backup_and_an_unknown_option_stops(sandbox_git_repo):
+    env, work = sandbox_git_repo.env, sandbox_git_repo.work
+    for i in range(2):
+        (work / f"n{i}").write_text("x\n")
+        harness.git(work, "add", f"n{i}", env=env)
+        harness.git(work, "commit", "-q", "-m", f"n{i}", env=env)
+    script = str(harness.REPO / "scripts/resign-unpushed.py")
+    def run(*a):
+        return subprocess.run(["python3", script, str(work), "origin/develop", "--no-sign", *a], capture_output=True,
+                              text=True, env={**os.environ, **env}, timeout=120, check=False)
+    first = harness.git(work, "rev-parse", "HEAD", env=env).strip()
+    r = run("--dry-run", "--committer-name", "One")
+    assert r.returncode == 2 and harness.git(work, "rev-parse", "HEAD", env=env).strip() == first, r.stdout + r.stderr
+
+    assert run("--committer-name", "One").returncode == 0
+    second = harness.git(work, "rev-parse", "HEAD", env=env).strip()
+    first_map = (work / ".git/resign-map.txt").read_text()
+    assert run("--committer-name", "Two").returncode == 0
+    backup = "refs/backup/develop-before-resign"
+    assert harness.git(work, "rev-parse", backup, env=env).strip() == second
+    assert harness.git(work, "rev-parse", f"{backup}-{first[:8]}", env=env).strip() == first
+    assert (work / f".git/resign-map-{first[:8]}.txt").read_text() == first_map
+
+    # nothing changes: the same names again
+    third = harness.git(work, "rev-parse", "HEAD", env=env).strip()
+    assert "nothing to rewrite" in run("--committer-name", "Two").stdout
+    assert harness.git(work, "rev-parse", backup, env=env).strip() == second != third
