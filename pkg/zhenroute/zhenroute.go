@@ -64,11 +64,13 @@ type ClaudeInput struct {
 	Root     string             // the worktree ("" for text-only)
 	Branch   string
 	Check    string
-	Filter   *privacy.Filter
-	Prompt   string
-	Reason   string // route_reason of the leg
-	Family   string
-	Budget   claudebridge.NanoUSD
+	// CheckPath is where Check runs, relative to Root.
+	CheckPath string
+	Filter    *privacy.Filter
+	Prompt    string
+	Reason    string // route_reason of the leg
+	Family    string
+	Budget    claudebridge.NanoUSD
 }
 
 // Config is what Run needs besides the task.
@@ -338,7 +340,7 @@ func Run(ctx context.Context, cfg Config, t Task) (claudebridge.RouteOutcome, er
 			branch = champ.BranchSandbox()
 		}
 		r.Claude = func(ctx context.Context, p, reason, family string, budget claudebridge.NanoUSD) (claudebridge.ClaudeResult, error) {
-			return cfg.Claude(ctx, ClaudeInput{Champion: champ, Root: root, Branch: branch, Check: t.Check, Filter: cfg.Privacy,
+			return cfg.Claude(ctx, ClaudeInput{Champion: champ, Root: root, Branch: branch, Check: t.Check, CheckPath: t.CheckPath, Filter: cfg.Privacy,
 				Prompt: p, Reason: reason, Family: family, Budget: budget})
 		}
 	}
@@ -456,6 +458,13 @@ func LiveClaude(o LiveClaudeOptions) ClaudeLeg {
 		if taskCap <= 0 {
 			return claudebridge.ClaudeResult{}, fmt.Errorf("routed escalation: %w", claudebridge.ErrSpendCap)
 		}
+		// Taken now: once another process has spent past the cap a
+		// reservation is refused, and this leg's cost must be recorded then
+		// too.
+		record, err := daily.Reserve(0)
+		if err != nil {
+			return claudebridge.ClaudeResult{}, err
+		}
 		tmp, err := os.MkdirTemp("", "zhen-route-ledger-")
 		if err != nil {
 			return claudebridge.ClaudeResult{}, err
@@ -489,7 +498,7 @@ func LiveClaude(o LiveClaudeOptions) ClaudeLeg {
 		}
 		system := claudebridge.DefaultSystem
 		if in.Root != "" {
-			system = ClaudeSystem(in.Root, in.Branch, in.Check, "")
+			system = ClaudeSystem(in.Root, in.Branch, in.Check, in.CheckPath)
 		}
 		model := o.Model
 		if model == "" {
@@ -523,10 +532,8 @@ func LiveClaude(o LiveClaudeOptions) ClaudeLeg {
 			res = claudebridge.ClaudeResult{Text: reply.Text, Cost: reply.Cost}
 		}
 		if res.Cost > 0 {
-			if r, err := daily.Reserve(0); err == nil {
-				if _, err := r.Commit(res.Cost); err != nil {
-					log.Error("daily_ledger", "error", err.Error())
-				}
+			if _, err := record.Commit(res.Cost); err != nil {
+				log.Error("daily_ledger", "error", err.Error(), "cost_usd", res.Cost.USD())
 			}
 		}
 		return res, sendErr
