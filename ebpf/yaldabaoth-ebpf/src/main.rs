@@ -63,15 +63,15 @@
 #![no_main]
 
 use aya_ebpf::{
-    bindings::TC_ACT_OK,
+    bindings::{BPF_NOEXIST, TC_ACT_OK},
     helpers::{bpf_get_prandom_u32, bpf_ktime_get_ns},
     macros::{classifier, map},
     maps::{HashMap, RingBuf},
     programs::TcContext,
 };
 use monad_common::{
-    flags, AnamnesisEvent, ChaosMode, EventType, Monad, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH,
-    MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE,
+    flags, packet::atomic_add, AnamnesisEvent, ChaosMode, EventType, Monad, IPV6_FIXED_HDR_LEN,
+    IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE,
 };
 
 // ── BPF Maps ─────────────────────────────────────────────────────────────────
@@ -213,8 +213,8 @@ fn try_yaldabaoth(ctx: &mut TcContext) -> Result<i32, ()> {
     // that failed mid-mutation (Err above) is never shaped.
     ctx.set_mark(CHAOS_SKB_MARK);
 
-    // Emit CHAOS event (always — even if we corrupted the checksum, we still
-    // log the pre-corruption Monad so the dashboard knows what was valid).
+    // Emit CHAOS event (always, even if we corrupted the checksum). It carries
+    // the Monad as it leaves here, after the fault.
     let hop_id = cfg(CFG_HOP_ID) as u8;
     emit_event(EventType::Chaos as u8, hop_id, flow_label, &monad);
 
@@ -302,7 +302,7 @@ fn apply_delay(ctx: &mut TcContext, monad: &mut Monad, delay_us: u32) -> Result<
     // Store delay_us in scratch_r0 (bytes 14-15 of Monad) for userspace read.
     monad.set_scratch_r0(delay_us.min(0xFFFF) as u16);
     monad.set_flag(flags::CHAOS);
-    monad.recompute_checksum();
+    monad.reseal();
     write_monad_tc(ctx, MONAD_PKT_OFFSET, monad)
 }
 
@@ -352,12 +352,12 @@ fn apply_truncate(ctx: &mut TcContext, monad: &mut Monad) -> Result<(), ()> {
     Ok(())
 }
 
-/// CHAOS_MARKER: Set CHAOS flag, recompute CRC.  No data corruption.
+/// CHAOS_MARKER: Set CHAOS flag, recompute CRC (not under CUSTOM).  No data corruption.
 /// Used to tag a packet for "chaos observation" without breaking it.
 #[inline(always)]
 fn apply_marker(ctx: &mut TcContext, monad: &mut Monad) -> Result<(), ()> {
     monad.set_flag(flags::CHAOS);
-    monad.recompute_checksum();
+    monad.reseal();
     write_monad_tc(ctx, MONAD_PKT_OFFSET, monad)
 }
 
@@ -396,12 +396,13 @@ fn cfg(key: u32) -> u64 {
 
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(v) = STATS.get_ptr_mut(&key) {
-        unsafe {
-            *v = (*v).saturating_add(1);
-        }
-    } else {
-        let _ = STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { atomic_add(v, 1) };
     }
 }
 
