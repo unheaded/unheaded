@@ -134,6 +134,10 @@ func TestFlowCorrelator_GC(t *testing.T) {
 	// Add stale flow
 	fc.Add(makeEvent(ebpf.EventBirth, 0, 0x9999, 1000))
 
+	if removed := fc.GC(1000 + uint64(50*time.Millisecond)); removed != 0 || fc.Len() != 1 {
+		t.Fatalf("GC removed %d before the TTL, %d left; want 0 and 1", removed, fc.Len())
+	}
+
 	// GC with "now" far in the future
 	removed := fc.GC(1000 + uint64(time.Second.Nanoseconds()))
 	if removed != 1 {
@@ -176,19 +180,19 @@ func TestRateLimiter_Unlimited(t *testing.T) {
 func TestRateLimiter_DropsExcess(t *testing.T) {
 	rl := NewRateLimiter(10) // 10/sec
 
-	// Exhaust tokens quickly
-	allowed := 0
+	start, allowed := time.Now(), 0
 	for i := 0; i < 100; i++ {
 		if rl.Allow() {
 			allowed++
 		}
 	}
 
-	if allowed > 20 {
-		t.Errorf("allowed %d events, expected ~10 (some slack for refill)", allowed)
+	most := 10 + int(10*time.Since(start).Seconds()) + 1 // what was refilled meanwhile
+	if allowed < 10 || allowed > most {
+		t.Errorf("allowed %d events, want 10 to %d", allowed, most)
 	}
-	if rl.Dropped() == 0 {
-		t.Error("expected some dropped events")
+	if got := int(rl.Dropped()); got != 100-allowed {
+		t.Errorf("Dropped() = %d with %d of 100 allowed", got, allowed)
 	}
 }
 
@@ -331,7 +335,7 @@ func TestWotanPublisher_RejectedIsError(t *testing.T) {
 }
 
 func TestWotanPublisher_EmptyBatch(t *testing.T) {
-	pub := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	pub := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	err := pub.PublishBatch(context.Background(), TopicBirth, nil)
 	if err != nil {
 		t.Fatalf("empty batch should not error: %v", err)
@@ -341,7 +345,7 @@ func TestWotanPublisher_EmptyBatch(t *testing.T) {
 // ── Health handler tests ────────────────────────────────────────────────────
 
 func TestHealthHandler(t *testing.T) {
-	pub := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	pub := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	fc := NewFlowCorrelator(60 * time.Second)
 
 	handler := &healthHandler{

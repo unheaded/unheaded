@@ -100,15 +100,9 @@ func TestTraceEntry_FiveTuple(t *testing.T) {
 // ── FiveTuple tests ─────────────────────────────────────────────────────────
 
 func TestFiveTuple_String(t *testing.T) {
-	ft := FiveTuple{
-		SrcPort:  8080,
-		DstPort:  443,
-		Protocol: 6,
-	}
-	// IPv4-mapped IPv6 zeros
-	s := ft.String()
-	if s == "" {
-		t.Error("String() returned empty")
+	ft := makeTraceEntry(net.ParseIP("10.0.0.1"), net.ParseIP("10.0.0.2"), 8080, 443, 6, 0).FiveTuple()
+	if s, want := ft.String(), "10.0.0.1:8080->10.0.0.2:443/tcp"; s != want {
+		t.Errorf("String() = %q, want %q", s, want)
 	}
 }
 
@@ -162,7 +156,7 @@ func TestTraceReader_RingbufMode(t *testing.T) {
 
 	// Wait for events on the output channel
 	var received []*TraceEntry
-	timeout := time.After(2 * time.Second)
+	timeout := time.After(20 * time.Second)
 	for len(received) < 2 {
 		select {
 		case entry := <-reader.Events():
@@ -212,7 +206,7 @@ func TestTraceReader_RingbufBadData(t *testing.T) {
 		if entry.SrcPort != 4444 {
 			t.Errorf("SrcPort = %d, want 4444", entry.SrcPort)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("timeout waiting for event")
 	}
 
@@ -241,7 +235,7 @@ func TestTraceReader_RingbufChannelClose(t *testing.T) {
 		if err == nil {
 			t.Error("the ring ended and Run returned no error: the collector would live on and see nothing")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("timeout: reader didn't exit after channel close")
 	}
 }

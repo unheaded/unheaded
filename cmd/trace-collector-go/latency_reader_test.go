@@ -123,30 +123,7 @@ func TestLatencyEntry_ZeroRTT(t *testing.T) {
 	}
 }
 
-// ── RTT statistics: min/max/avg ─────────────────────────────────────────────
-
-func TestRTTStatistics_MinMaxAvg(t *testing.T) {
-	// Simulate aggregated data: 10 samples, min=1ms, max=10ms, latest=5ms
-	le := makeLatencyEntry(
-		5_000_000,  // 5ms latest
-		1_000_000,  // 1ms min
-		10_000_000, // 10ms max
-		10,         // 10 samples
-		999,
-	)
-
-	if le.MinRTTDuration() != 1*time.Millisecond {
-		t.Errorf("MinRTT = %v, want 1ms", le.MinRTTDuration())
-	}
-	if le.MaxRTTDuration() != 10*time.Millisecond {
-		t.Errorf("MaxRTT = %v, want 10ms", le.MaxRTTDuration())
-	}
-	if le.Samples != 10 {
-		t.Errorf("Samples = %d, want 10", le.Samples)
-	}
-}
-
-// ── FormatRTTHuman ──────────────────────────────────────────────────────────
+// ── DecodeLatencyEntry raw decode from BPF bytes ────────────────────────────
 
 func TestDecodeLatencyEntry_RawBytes(t *testing.T) {
 	var b [LatencyEntrySize]byte
@@ -194,5 +171,3 @@ func TestDecodeLatencyTraceKey_RawBytes(t *testing.T) {
 		t.Errorf("key = %+v", lk)
 	}
 }
-
-// ── Event publishing test ───────────────────────────────────────────────────

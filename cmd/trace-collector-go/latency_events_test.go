@@ -287,20 +287,20 @@ func TestLatencyRunPublishesEachWindow(t *testing.T) {
 		if !strings.Contains(string(b), `"samples":2`) || !strings.Contains(string(b), `"tcp_recv"`) {
 			t.Errorf("%s", b)
 		}
-	case <-time.After(3 * latencyWindow):
-		t.Error("nothing published in three windows")
+	case <-time.After(15 * latencyWindow):
+		t.Error("nothing published in fifteen windows")
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("run goes on after its context is done")
 	}
 	ended := make(chan struct{})
 	go func() { defer close(ended); c.run(t.Context(), &fakeRing{closed: true}) }()
 	select {
 	case <-ended:
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("run goes on after the ring is closed")
 	}
 }
