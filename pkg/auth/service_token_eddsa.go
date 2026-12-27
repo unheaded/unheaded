@@ -40,9 +40,18 @@ type ServiceTokenMinter struct {
 	signed int // tokens signed, for the tests: one for each target while its token is good
 }
 
+// mintedToken is a token with its two times by the wall clock, which is what
+// a receiver reads them by: a clock that was set, or a machine that slept,
+// makes a token too old or too new while hardly any time passed here.
 type mintedToken struct {
-	token string
-	exp   time.Time
+	token    string
+	iat, exp time.Time
+}
+
+// good reports whether the token has more than serviceTokenRefresh left and
+// was not minted in what is now the future.
+func (c mintedToken) good(now time.Time) bool {
+	return !now.Before(c.iat) && now.Before(c.exp.Add(-serviceTokenRefresh))
 }
 
 // NewServiceTokenMinter returns a minter for service name with its private
@@ -243,10 +252,12 @@ func (m *ServiceTokenMinter) Mint(target string, opts ...MintOption) (string, er
 		key = target + "\x00" + o.actor + "\x00" + strings.Join(o.actorRoles, ",") + "\x00" + strings.Join(o.actorAMR, ",") + "\x00" + strconv.FormatInt(o.actorAuth, 10)
 		act = &Actor{Sub: o.actor, Roles: o.actorRoles, Amr: o.actorAMR, AuthTime: o.actorAuth}
 	}
-	now := m.clock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if c, ok := m.cache[key]; ok && !o.fresh && now.Before(c.exp.Add(-serviceTokenRefresh)) {
+	// The wall clock alone, and read here: read before the wait for the lock,
+	// it could be older than the token another caller made meanwhile.
+	now := m.clock().Round(0)
+	if c, ok := m.cache[key]; ok && !o.fresh && c.good(now) {
 		return c.token, nil
 	}
 	exp := now.Add(EdDSAServiceTokenTTL)
@@ -276,7 +287,7 @@ func (m *ServiceTokenMinter) Mint(target string, opts ...MintOption) (string, er
 			m.cache = make(map[string]mintedToken)
 		}
 	}
-	m.cache[key] = mintedToken{token: tok, exp: exp}
+	m.cache[key] = mintedToken{token: tok, iat: now, exp: exp}
 	return tok, nil
 }
 
