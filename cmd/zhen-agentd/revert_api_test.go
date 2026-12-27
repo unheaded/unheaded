@@ -219,7 +219,8 @@ func TestRevertAPIRefuses(t *testing.T) {
 	// Another person cannot spend a nonce begun for stevie.
 	_, out = rr.challenge(admin(), rr.act)
 	other := with(func(i *auth.Identity) { i.Extra["act"] = "mallory" })
-	if code, _ := rr.revert(other, rr.act, out["nonce"].(string), `"good"`); code != 401 {
+	asked := rr.keys.verifies
+	if code, _ := rr.revert(other, rr.act, out["nonce"].(string), `"good"`); code != 401 || rr.keys.verifies != asked {
 		t.Errorf("another person's nonce: %d", code)
 	}
 	// An action the executor never wrote: 404.
@@ -414,6 +415,36 @@ func TestRevertIssuerVerify(t *testing.T) {
 		ts.Close()
 		if ok := tc.want != ""; (err == nil) != ok || (ok && cred != tc.want) {
 			t.Errorf("%s: %q, %v", name, cred, err)
+		}
+	}
+}
+
+// noLister is a snapshot store that cannot say whose a row is.
+type noLister struct{ champion.SnapshotStore }
+
+// With no front named nobody is served; with one, the daemon does not start
+// unless it can ask the issuer, over TLS and as itself.
+func TestBuildRevertAPI(t *testing.T) {
+	r := newExecRig(t)
+	t.Setenv("AUTH_KEY_FILE", filepath.Join(t.TempDir(), "absent.key"))
+	t.Setenv("AUTH_OIDC_ISSUER_URL", "")
+	t.Setenv(envRevertFronts, "")
+	a, err := buildRevertAPI(r.x, &r.snaps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr := &revertRig{execRig: r, api: a}
+	if code, _ := rr.challenge(admin(), 1); code != http.StatusForbidden {
+		t.Errorf("no front named: %d, want 403", code)
+	}
+	if _, err := buildRevertAPI(r.x, noLister{}); err == nil {
+		t.Error("a store that lists no rows is taken")
+	}
+	t.Setenv(envRevertFronts, "dashboard-backend")
+	for issuer, why := range map[string]string{"": "https", "http://127.0.0.1:1": "https", "https://127.0.0.1:1": "its own key"} {
+		t.Setenv("AUTH_OIDC_ISSUER_URL", issuer)
+		if a, err := buildRevertAPI(r.x, &r.snaps); err == nil || a != nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("issuer %q: %v, want %q", issuer, err, why)
 		}
 	}
 }

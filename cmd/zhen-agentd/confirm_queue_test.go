@@ -166,3 +166,35 @@ func TestToolExec_AnAgentLoopIsHeldHoweverCleanItsChain(t *testing.T) {
 		t.Fatal("the write happened")
 	}
 }
+
+// A direct user's write reaches the daemon's own roots only: the root is the
+// caller's word, and a Champion made for it would be bounded by nothing else.
+func TestToolExec_OnlyAllowedRoots(t *testing.T) {
+	srv, _ := toolExecServer(t, nil)
+	other := t.TempDir()
+	code, resp := postToolExec(t, srv, map[string]any{
+		"tool": "write_file", "args": map[string]any{"path": filepath.Join(other, "a"), "content": "x"}, "project_root": other,
+		"justification": []map[string]any{{"topic": "typed", "source_trust": "direct-user"}},
+	})
+	if code != http.StatusForbidden {
+		t.Errorf("a root outside the allow-list: %d %+v", code, resp)
+	}
+	if _, err := os.Stat(filepath.Join(other, "a")); !os.IsNotExist(err) {
+		t.Error("written in a root the daemon does not serve")
+	}
+}
+
+// A full queue takes no more, and the loop is told so: never "queued".
+func TestToolExec_FullQueueIsARefusal(t *testing.T) {
+	q := &memQueue{}
+	for range claudebridge.MaxPendingPerService {
+		q.rows = append(q.rows, claudebridge.QueuedCall{SourceService: "zhen-agentd", ExpiresAt: time.Now().Add(time.Hour)})
+	}
+	srv, root := toolExecServer(t, q)
+	code, resp := postToolExec(t, srv, map[string]any{
+		"tool": "write_file", "args": map[string]any{"path": filepath.Join(root, "a"), "content": "x"}, "emitted_by": "zhen-agent/m",
+	})
+	if code != http.StatusForbidden || resp.Status != "denied" || resp.QueueID != "" || len(q.rows) != claudebridge.MaxPendingPerService {
+		t.Errorf("full queue: %d %+v, %d rows", code, resp, len(q.rows))
+	}
+}
