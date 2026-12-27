@@ -143,6 +143,38 @@ func TestAudit_MappedDeviationIsWouldEnforceAndResetsTheSoak(t *testing.T) {
 	}
 }
 
+// A run that could not read a check a fix closes did not see a clean host.
+func TestSoak_UnevaluatedFixableCheckRestartsIt(t *testing.T) {
+	f := newEnfFixture(t, "audit")
+	f.opts.sshdDump = func(context.Context, string) (string, error) { return "", errors.New("no sshd") }
+	f.opts.loadModel = func(string) (*remediation.Model, error) { return &remediation.Model{}, nil }
+	rep, err := f.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.SoakCleanSince == nil {
+		t.Fatal("no fix closes anything here: the soak should have started")
+	}
+	key := ""
+	for _, c := range rep.Checks {
+		if c.Verdict == "unevaluated" {
+			key = c.Key
+		}
+	}
+	if key == "" {
+		t.Fatal("the fixture has no unevaluated check")
+	}
+	f.opts.loadModel = func(string) (*remediation.Model, error) {
+		return &remediation.Model{Fixes: []remediation.Fix{{ID: "x", Closes: []string{key}}}}, nil
+	}
+	if rep, err = f.run(t); err != nil {
+		t.Fatal(err)
+	}
+	if rep.SoakCleanSince != nil || len(rep.CriticalEvents) != 0 {
+		t.Fatalf("soak since %v with %s unread, events %v", rep.SoakCleanSince, key, rep.CriticalEvents)
+	}
+}
+
 func TestEnforcing_NeedsTheSoak(t *testing.T) {
 	f := newEnfFixture(t, "enforcing")
 	rep, err := f.run(t)

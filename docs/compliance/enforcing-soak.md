@@ -67,7 +67,8 @@ file changes. The agent keeps the clock itself in
 | `unheaded_baseline_breaker_open{fix}` | fixes the breaker held back this run |
 
 The clock restarts on: a deviation a fix would close, a run without a loadable
-snapshot (it cannot judge what enforcing would do), and any state tamper. It
+snapshot or with a check that a fix closes left unevaluated (it cannot judge
+what enforcing would do), and any state tamper. It
 only runs in audit; once enforcing is in effect it is left alone.
 
 Grafana: **Compliance: Baseline Enforcing Soak**
