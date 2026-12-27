@@ -64,6 +64,5 @@ def test_make_test_rust_covers_each_loader():
 def test_ci_local_covers_each_loader():
     # West runs this; GitHub's eBPF & Rust workflow may not be on.
     text = (REPO / "scripts/ci-local.sh").read_text(encoding="utf-8")
-    block = re.search(r"^\s*for ws in ([^;]*); do\n[^\n]*cargo test --locked", text, re.MULTILINE)
-    assert block, "no loop runs cargo test --locked"
-    assert sorted(block.group(1).split()) == LOADERS
+    loops = re.findall(r"^\s*for ws in ([^;]*); do\n[^\n]*cargo test --locked", text, re.MULTILINE)
+    assert LOADERS in [sorted(names.split()) for names in loops], loops

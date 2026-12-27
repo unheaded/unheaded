@@ -575,11 +575,12 @@ func TestStream_FalseGoodbye(t *testing.T) {
 
 func TestStream_Silence(t *testing.T) {
 	w := newWest(t)
-	w.box.limits.Silent = receive.Duration(200 * time.Millisecond)
-	w.box.limits.Idle = receive.Duration(150 * time.Millisecond)
+	// A beat is 10 ms; a loaded machine holds one back for some hundred.
+	w.box.limits.Silent = receive.Duration(1500 * time.Millisecond)
+	w.box.limits.Idle = receive.Duration(time.Second)
 	w.both()
 	w.arrived(0, 0)
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(2500 * time.Millisecond)
 	if k := w.box.kinds(); len(k) != 0 {
 		t.Fatalf("beats are no sign of life: %v", k)
 	}

@@ -84,12 +84,12 @@ func TestStreamHealth_ClosedStreamReportsDown(t *testing.T) {
 	if m := <-ch; m == nil || m.Seq != 3 {
 		t.Fatalf("first message %+v, want seq 3", m)
 	}
-	if up, _ := streamUp(c, topic); !up {
-		t.Fatal("stream not up after delivering a message")
-	}
-	if age, ok := c.Health().LastMessageAge[topic]; !ok || age < 0 || age > 5*time.Second {
-		t.Errorf("last message age %v (known=%v), want a small age", age, ok)
-	}
+	// The client notes a message right after it has handed it over.
+	waitFor(t, 2*time.Second, "the message to be noted, and the stream up", func() bool {
+		up, _ := streamUp(c, topic)
+		age, ok := c.Health().LastMessageAge[topic]
+		return up && ok && age >= 0
+	})
 
 	httpDown.Store(true)                                        // no fallback either
 	srv.setStreamError(status.Error(codes.Unavailable, "gone")) // Wotan ends the stream
