@@ -3,6 +3,7 @@
 // focus survive a redraw, a connection that came back is said to be back, and
 // a verdict recorded elsewhere shows after a note was typed here.
 // Run: node typing.cjs ../web/app.js
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('fs');
 let fails = 0;
 const check = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) fails++; console.log((ok ? 'ok   ' : 'FAIL ') + name + ': ' + JSON.stringify(got) + (ok ? '' : ' want ' + JSON.stringify(want))); };

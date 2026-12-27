@@ -4,6 +4,7 @@
 // Where auth.js sends its requests when the page is at the root and under a
 // path. node authjs_base.cjs <auth.js>
 'use strict';
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
@@ -67,4 +68,5 @@ function run({ page, base, script, status }) {
   const { ctx, calls } = run({ status: 200, page: 'https://h/', base: 'https://evil.example/', script: 'https://h/auth/auth.js' });
   await ctx.window.fetch('api/v1/tasks', { headers: {} });
   assert.ok(!(calls[1][1].headers instanceof Headers), 'header added to a cross-origin request');
+  process.exitCode = 0;
 })().catch((e) => { console.error(e); process.exit(1); });

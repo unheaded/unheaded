@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Stub DOM, fetch, WebSocket, timers and clock for running the real
 // static/dashboard.js under node. No browser, no dependencies.
+process.exitCode = 1; // a run that stops half way, waiting for what never comes, has failed
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[2], 'utf8');
 let now = 1_000_000;
