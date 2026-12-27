@@ -30,6 +30,7 @@ use aya_ebpf::{
     maps::{Array, HashMap, RingBuf},
     programs::XdpContext,
 };
+use monad_common::packet::option_size;
 use monad_common::{
     flags, AnamnesisEvent, EventType, Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH,
     MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE,
@@ -361,10 +362,10 @@ fn try_maglev_xdp(ctx: &XdpContext) -> Result<u32, ()> {
         return Ok(xdp_action::XDP_PASS);
     }
     let eth_mut = unsafe { &mut *eth_ptr };
-    // Save original src MAC, set dst to backend, set src to original dst (hairpin).
-    let orig_src = eth_mut.src;
+    // The frame leaves by the port it came in on: from this host's address, to the backend's.
+    let orig_dst = eth_mut.dst;
     eth_mut.dst = backend.mac_addr;
-    eth_mut.src = orig_src;
+    eth_mut.src = orig_dst;
 
     increment_stat(STAT_FORWARDED);
 
@@ -447,22 +448,15 @@ fn find_monad_option(opts_start: usize, opts_end: usize, data_end: usize) -> Res
 
         let opt_type = unsafe { core::ptr::read_volatile(offset as *const u8) };
 
-        if opt_type == 0 {
-            break;
-        }
-
-        if opt_type == 1 {
-            offset += 1;
-            continue;
-        }
-
+        // The byte after a Pad1 is the next option's type: option_size does not
+        // look at it.
         if offset + 2 > data_end {
             break;
         }
         let opt_data_len = unsafe { core::ptr::read_volatile((offset + 1) as *const u8) };
-        let opt_total = 2 + opt_data_len as usize;
+        let opt_total = option_size(opt_type, opt_data_len);
 
-        if opt_total < 2 || offset + opt_total > data_end {
+        if offset + opt_total > opts_end || offset + opt_total > data_end {
             break;
         }
 

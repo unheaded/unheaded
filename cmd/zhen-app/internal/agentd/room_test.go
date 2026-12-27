@@ -263,23 +263,24 @@ func TestAStopDoesNotWaitItsTurn(t *testing.T) {
 // TestAStopIsSentAgain: other programs share the app's address at the daemon
 // and can have spent its allowance. No other call is repeated.
 func TestAStopIsSentAgain(t *testing.T) {
-	base, refused, spend := limited(t, 4, 1)
+	base, refused, spend := limited(t, 1, 1)
 	c := clientAt(t, base, 20*time.Second, io.Discard)
 	spend()
 	if reply, err := c.PauseScheduler(t.Context(), named("olga"), true); err != nil || reply.Status != http.StatusOK || refused.Load() == 0 {
 		t.Errorf("a stop: %d %v, refused %d times", reply.Status, err, refused.Load())
 	}
+	// From here a spent allowance stays spent, however slow the machine is.
+	base, refused, spend = limited(t, 0, 1)
+	c = clientAt(t, base, 20*time.Second, io.Discard)
 	spend()
-	n := refused.Load()
-	if reply, err := c.PauseScheduler(t.Context(), named("olga"), false); err != nil || reply.Status != http.StatusTooManyRequests || refused.Load() != n+1 {
-		t.Errorf("a resume: %d %v, refused %d times", reply.Status, err, refused.Load()-n)
+	if reply, err := c.PauseScheduler(t.Context(), named("olga"), false); err != nil || reply.Status != http.StatusTooManyRequests || refused.Load() != 1 {
+		t.Errorf("a resume: %d %v, refused %d times", reply.Status, err, refused.Load())
 	}
 	// And it ends: with a daemon that refuses it for good, at the call's limit.
-	base, refused, spend = limited(t, 1, 1)
-	never := clientAt(t, base, 500*time.Millisecond, io.Discard)
-	spend()
+	refused.Store(0)
+	never := clientAt(t, base, 2*time.Second, io.Discard)
 	began := time.Now()
-	if reply, _ := never.PauseScheduler(t.Context(), named("olga"), true); reply.Status != http.StatusTooManyRequests || time.Since(began) > 5*time.Second || refused.Load() < 2 {
+	if reply, _ := never.PauseScheduler(t.Context(), named("olga"), true); reply.Status != http.StatusTooManyRequests || time.Since(began) > 10*time.Second || refused.Load() < 2 {
 		t.Errorf("%d after %s", reply.Status, time.Since(began))
 	}
 }

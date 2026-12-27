@@ -151,7 +151,7 @@ Per RFC 8200 §4, the following extension header processing rules MUST be implem
 | Support option data change-en-route (bit 5) | §4.2 | ✅ (chg=1 for Monad) | ✅ |
 | Chain Next Header values correctly | §4 | ✅ | ✅ |
 | Bounded iteration for verifier safety | RFC 9669 §3 | ✅ (MAX=8) | ✅ (MAX=16) |
-| Destination Options: IMPLEMENTED ✅ | §4.6 | ✅ process_destination_options | — |
+| Destination Options | §4.6 | ❌ header stepped over, options not read | — |
 | Routing Header: DEFERRED (see ADR-013) | §4.4 | ⏸️ skip (no validation) | ⏸️ skip |
 | Fragment Header: DEFERRED (see ADR-014) | §4.5 | ⏸️ drop on fragment | ⏸️ drop on fragment |
 

@@ -35,7 +35,7 @@
 #![no_main]
 
 use aya_ebpf::{
-    bindings::xdp_action,
+    bindings::{xdp_action, BPF_NOEXIST},
     helpers::{bpf_ktime_get_boot_ns, bpf_ktime_get_ns},
     macros::{map, xdp},
     maps::{HashMap, RingBuf},
@@ -44,6 +44,7 @@ use aya_ebpf::{
 use monad_common::{
     circuit_state as cs, flags, flow_action as fa,
     hop::{scope_verdict, ScopeVerdict, Unchecked, CHECK_MODE_ENFORCE, CHECK_MODE_OBSERVE},
+    packet::{atomic_add, option_size},
     AnamnesisEvent, EventType, Monad, SophiaEntry, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN,
     IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE,
 };
@@ -738,25 +739,16 @@ fn find_monad_option(opts_start: usize, opts_end: usize, data_end: usize) -> Res
 
         let opt_type = unsafe { core::ptr::read_volatile(offset as *const u8) };
 
-        // Pad byte (type 0) terminates option list.
-        if opt_type == 0 {
-            break;
-        }
-
-        // NOP (type 1) — single byte, no length field.
-        if opt_type == 1 {
-            offset += 1;
-            continue;
-        }
-
-        // Multi-byte option — need the length byte.
+        // The byte after a Pad1 is the next option's type: option_size does not
+        // look at it.
         if offset + 2 > data_end {
             break;
         }
         let opt_data_len = unsafe { core::ptr::read_volatile((offset + 1) as *const u8) };
-        let opt_total = 2 + opt_data_len as usize; // type + len + data
+        let opt_total = option_size(opt_type, opt_data_len);
 
-        if opt_total < 2 || offset + opt_total > data_end {
+        // Past the header's own end it is payload, not an option.
+        if offset + opt_total > opts_end || offset + opt_total > data_end {
             break;
         }
 
@@ -880,28 +872,29 @@ fn cfg(key: u32) -> u64 {
     }
 }
 
-/// Saturating increment of a STATS counter.
+/// Adds one to a STATS counter, which all CPUs share.
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(v) = STATS.get_ptr_mut(&key) {
-        unsafe {
-            *v = (*v).saturating_add(1);
-        }
-    } else {
-        let _ = STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { atomic_add(v, 1) };
     }
 }
 
-/// Saturating add of `n` to a STATS counter. `n` may be 0: the caller adds
+/// Adds `n` to a STATS counter. `n` may be 0: the caller adds
 /// without branching on it.
 #[inline(always)]
 fn add_stat(key: u32, n: u64) {
+    if STATS.get_ptr_mut(&key).is_none() {
+        let _ = STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(v) = STATS.get_ptr_mut(&key) {
-        unsafe {
-            *v = (*v).saturating_add(n);
-        }
-    } else {
-        let _ = STATS.insert(&key, &n, 0);
+        // SAFETY: as in increment_stat.
+        unsafe { atomic_add(v, n) };
     }
 }
 

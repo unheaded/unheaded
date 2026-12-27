@@ -35,6 +35,7 @@
 //! while allowing normal `cargo test` on the host.
 
 #![cfg_attr(not(test), no_std)]
+#![cfg_attr(target_arch = "bpf", feature(asm_experimental_arch))]
 #![deny(missing_docs)]
 
 // ── Protocol version ─────────────────────────────────────────────────────────
@@ -140,6 +141,9 @@ pub mod token_bucket;
 /// Which mode drops, the scope ruling for the four unchecked classes, and the
 /// ANOMALY rate limit, as `hop-ebpf` runs them (unit-tested off-target).
 pub mod hop;
+
+/// Option steps, zone masks and the shared-counter add, host-testable.
+pub mod packet;
 
 // ── S5 — MBC cartridges (ADR-108) ───────────────────────────────────────────
 
@@ -775,6 +779,16 @@ impl Monad {
         let region = self.crc_region();
         let crc = CrcCcitt::compute_monad(&region);
         self.checksum = crc.to_be_bytes();
+    }
+
+    /// Closes a changed Monad: recomputes the checksum, unless CUSTOM is set.
+    /// Then the checksum octets carry exponent keys, and a CRC written over
+    /// them would destroy what they say.
+    #[inline]
+    pub fn reseal(&mut self) {
+        if !self.has_flag(flags::CUSTOM) {
+            self.recompute_checksum();
+        }
     }
 
     /// Verify the CRC-16/CCITT checksum.  Returns `true` if valid.
@@ -2680,6 +2694,20 @@ mod tests {
         assert_eq!(cpu_flags::ZERO & cpu_flags::NEGATIVE, 0);
         assert_eq!(cpu_flags::ZERO & cpu_flags::CARRY, 0);
         assert_eq!(cpu_flags::NEGATIVE & cpu_flags::CARRY, 0);
+    }
+
+    #[test]
+    fn reseal_leaves_the_exponent_keys_of_a_custom_monad() {
+        let mut m = Monad::new();
+        m.set_flag(flags::CHAOS);
+        m.reseal();
+        assert!(m.verify_checksum());
+
+        m.set_flag(flags::CUSTOM);
+        m.checksum = [0x12, 0x34];
+        m.set_flag(flags::CHAOS);
+        m.reseal();
+        assert_eq!(m.checksum, [0x12, 0x34]);
     }
 
     #[test]

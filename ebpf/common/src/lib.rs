@@ -8,6 +8,7 @@
 //! All types here are #[repr(C)] for stable ABI across the kernel boundary.
 
 #![cfg_attr(not(test), no_std)]
+#![cfg_attr(target_arch = "bpf", feature(asm_experimental_arch))]
 
 /// 128-bit Trace ID for distributed tracing across the kingdom.
 /// Follows W3C Trace Context format: 16 bytes = 128 bits.
@@ -265,9 +266,221 @@ pub const TCP_FLAG_PSH: u8 = 0x08;
 pub const TCP_FLAG_ACK: u8 = 0x10;
 pub const TCP_FLAG_URG: u8 = 0x20;
 
+/// Adds `n` to a u64 that every CPU adds to: a counter in a map that is not per
+/// CPU. A plain read, add and write loses the count of a CPU that ran between.
+///
+/// The BPF target has no `AtomicU64::fetch_add` (rustc sets no atomic CAS for
+/// it), so there it is the kernel's own locked add.
+///
+/// # Safety
+/// `p` is a valid, 8-byte aligned pointer: a map value the verifier has seen
+/// checked for NULL, or a u64 of the caller's.
+#[inline(always)]
+pub unsafe fn atomic_add(p: *mut u64, n: u64) {
+    #[cfg(target_arch = "bpf")]
+    core::arch::asm!("lock *(u64 *)({p} + 0) += {n}", p = in(reg) p, n = in(reg) n);
+    #[cfg(not(target_arch = "bpf"))]
+    core::sync::atomic::AtomicU64::from_ptr(p).fetch_add(n, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Says whether an IPv4 packet is a later piece of a fragmented one: its
+/// payload starts in the middle of the datagram, so there is no TCP or UDP
+/// header to read ports, flags or options from. `frag_off` is the header field
+/// as it stands in the packet (network byte order).
+#[inline(always)]
+pub const fn ipv4_is_later_fragment(frag_off: u16) -> bool {
+    u16::from_be(frag_off) & 0x1FFF != 0
+}
+
+/// TCP state machine transition based on flags.
+#[inline(always)]
+pub fn tcp_state_transition(
+    current: ConnectionState,
+    flags: u8,
+    is_forward: bool,
+) -> ConnectionState {
+    let is_syn = flags & TCP_FLAG_SYN != 0;
+    let is_ack = flags & TCP_FLAG_ACK != 0;
+    let is_fin = flags & TCP_FLAG_FIN != 0;
+    let is_rst = flags & TCP_FLAG_RST != 0;
+
+    // RST always goes to Closed
+    if is_rst {
+        return ConnectionState::Closed;
+    }
+
+    match current {
+        ConnectionState::Unknown => {
+            if is_syn && !is_ack {
+                ConnectionState::SynSent
+            } else if is_syn && is_ack {
+                ConnectionState::SynReceived
+            } else {
+                // Mid-stream pickup, assume established
+                ConnectionState::Established
+            }
+        }
+        ConnectionState::SynSent => {
+            if is_syn && is_ack {
+                ConnectionState::SynReceived
+            } else if is_ack {
+                ConnectionState::Established
+            } else {
+                current
+            }
+        }
+        ConnectionState::SynReceived => {
+            if is_ack && !is_syn {
+                ConnectionState::Established
+            } else {
+                current
+            }
+        }
+        ConnectionState::Established => {
+            if is_fin {
+                if is_forward {
+                    ConnectionState::FinWait1
+                } else {
+                    ConnectionState::CloseWait
+                }
+            } else {
+                current
+            }
+        }
+        ConnectionState::FinWait1 => {
+            if is_fin && is_ack {
+                ConnectionState::TimeWait
+            } else if is_fin {
+                ConnectionState::Closing
+            } else if is_ack {
+                ConnectionState::FinWait2
+            } else {
+                current
+            }
+        }
+        ConnectionState::FinWait2 => {
+            if is_fin {
+                ConnectionState::TimeWait
+            } else {
+                current
+            }
+        }
+        ConnectionState::CloseWait => {
+            if is_fin {
+                ConnectionState::LastAck
+            } else {
+                current
+            }
+        }
+        ConnectionState::Closing => {
+            if is_ack {
+                ConnectionState::TimeWait
+            } else {
+                current
+            }
+        }
+        ConnectionState::LastAck => {
+            if is_ack {
+                ConnectionState::Closed
+            } else {
+                current
+            }
+        }
+        // Nothing moves TimeWait on to Closed: the entry goes when the LRU map
+        // evicts it. A new SYN on either is a new connection on the same ports.
+        ConnectionState::TimeWait | ConnectionState::Closed => {
+            if is_syn && !is_ack {
+                ConnectionState::SynSent
+            } else {
+                current
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── atomic_add ───────────────────────────────────────────
+
+    /// What the counters need of it: no add of another CPU is lost.
+    #[test]
+    fn atomic_add_loses_no_count() {
+        struct Shared(core::cell::UnsafeCell<u64>);
+        // SAFETY: the threads touch the value only through atomic_add.
+        unsafe impl Sync for Shared {}
+        let c = Shared(core::cell::UnsafeCell::new(0));
+        let c = &c;
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(move || {
+                    for _ in 0..200_000 {
+                        // SAFETY: a live, aligned u64.
+                        unsafe { atomic_add(c.0.get(), 1) };
+                    }
+                });
+            }
+        });
+        // SAFETY: the threads are joined.
+        assert_eq!(unsafe { *c.0.get() }, 800_000);
+    }
+
+    // ── IPv4 fragments ───────────────────────────────────────
+
+    #[test]
+    fn only_a_nonzero_offset_is_a_later_fragment() {
+        assert!(!ipv4_is_later_fragment(0));
+        assert!(!ipv4_is_later_fragment(0x4000u16.to_be())); // DF
+        assert!(!ipv4_is_later_fragment(0x2000u16.to_be())); // MF, the first piece
+        assert!(ipv4_is_later_fragment(0x2001u16.to_be())); // MF, a middle piece
+        assert!(ipv4_is_later_fragment(0x00B9u16.to_be())); // the last piece
+        assert!(ipv4_is_later_fragment(0x1FFFu16.to_be()));
+    }
+
+    // ── TCP states ───────────────────────────────────────────
+
+    fn walk(from: ConnectionState, segments: &[(u8, bool)]) -> ConnectionState {
+        segments
+            .iter()
+            .fold(from, |s, &(flags, fwd)| tcp_state_transition(s, flags, fwd))
+    }
+
+    #[test]
+    fn a_connection_opens_and_closes() {
+        let syn = (TCP_FLAG_SYN, true);
+        let syn_ack = (TCP_FLAG_SYN | TCP_FLAG_ACK, false);
+        let ack = (TCP_FLAG_ACK, true);
+        let fin = (TCP_FLAG_FIN | TCP_FLAG_ACK, true);
+        let open = walk(ConnectionState::Unknown, &[syn, syn_ack, ack]);
+        assert_eq!(open, ConnectionState::Established);
+        assert_eq!(walk(open, &[fin]), ConnectionState::FinWait1);
+        assert_eq!(
+            walk(open, &[(TCP_FLAG_RST, false)]),
+            ConnectionState::Closed
+        );
+    }
+
+    /// The flow key is the 5-tuple, so a client that takes the same port again
+    /// opens its new connection on the old entry.
+    #[test]
+    fn a_syn_reopens_a_finished_flow() {
+        for done in [ConnectionState::Closed, ConnectionState::TimeWait] {
+            assert_eq!(
+                walk(done, &[(TCP_FLAG_SYN, true)]),
+                ConnectionState::SynSent,
+                "{done:?}"
+            );
+            // Only a new SYN does: late segments of the old connection do not.
+            for late in [
+                TCP_FLAG_ACK,
+                TCP_FLAG_FIN | TCP_FLAG_ACK,
+                TCP_FLAG_SYN | TCP_FLAG_ACK,
+            ] {
+                assert_eq!(walk(done, &[(late, true)]), done, "{done:?} {late:#x}");
+            }
+        }
+    }
 
     #[test]
     fn accept_flags() {

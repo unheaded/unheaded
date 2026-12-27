@@ -56,7 +56,7 @@ struct Cli {
     #[arg(long, value_delimiter = ',')]
     only: Option<Vec<String>>,
 
-    /// Dry run — validate ELF objects without loading into kernel
+    /// Dry run — check that the objects exist and are trusted; nothing is parsed or loaded
     #[arg(long)]
     dry_run: bool,
 
@@ -230,7 +230,7 @@ fn dry_run(cli: &Cli, programs: &[&str]) -> Result<()> {
         let path = cli.obj_dir.join(elf_filename(name));
         let metadata =
             std::fs::metadata(&path).with_context(|| format!("Cannot stat {}", path.display()))?;
-        info!("[dry-run] {} — {} bytes, valid ELF", name, metadata.len());
+        info!("[dry-run] {} — {} bytes, not parsed", name, metadata.len());
     }
 
     info!("[dry-run] All {} objects validated", programs.len());
@@ -254,12 +254,17 @@ fn load_packet_marker(cli: &Cli) -> Result<Ebpf> {
 
     prog.load()
         .context("Failed to load packet_marker into kernel")?;
-    prog.attach(&cli.interface, XdpFlags::default())
+    let (flags, mode) = if cli.xdp_skb_mode {
+        (XdpFlags::SKB_MODE, "SKB/generic")
+    } else {
+        (XdpFlags::default(), "native")
+    };
+    prog.attach(&cli.interface, flags)
         .with_context(|| format!("Failed to attach XDP to {}", cli.interface))?;
 
     info!(
-        "  packet_marker attached to {} (XDP, flags=default)",
-        cli.interface
+        "  packet_marker attached to {} (XDP, mode={})",
+        cli.interface, mode
     );
     Ok(ebpf)
 }
