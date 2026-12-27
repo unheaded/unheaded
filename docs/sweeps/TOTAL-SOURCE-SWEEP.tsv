@@ -3592,11 +3592,11 @@ scripts/clean-artifacts.sh	PENDING
 scripts/coding-gate-agent.sh	PENDING			
 scripts/coding-gate-ci.sh	PENDING			
 scripts/coding-gate-probe.sh	PENDING			
-scripts/compliance/check-edge-tls.sh	PENDING			
-scripts/compliance/check-findings-register.sh	PENDING			
-scripts/compliance/check-service-auth.sh	PENDING			
+scripts/compliance/check-edge-tls.sh	SWEPT	TRIMMED	e4d0b311	mended: long-form volumes are read, and an option set beside the default must ask for TLS 1.3 too
+scripts/compliance/check-findings-register.sh	SWEPT	CLEAN		
+scripts/compliance/check-service-auth.sh	SWEPT	CLEAN		
 scripts/compliance/import-frameworks.py	PENDING			
-scripts/compliance/sign-attestation.sh	PENDING			
+scripts/compliance/sign-attestation.sh	SWEPT	CLEAN		
 scripts/coverage-trend.sh	PENDING			
 scripts/cross-compile.sh	PENDING			
 scripts/cuirass-lxd-trust.sh	PENDING			
@@ -3647,12 +3647,12 @@ scripts/gen-haproxy-dev-cert.sh	PENDING
 scripts/gen-man.sh	PENDING			
 scripts/gen-prom-keep-list.py	PENDING			
 scripts/generate-sbom.sh	PENDING			
-scripts/git-hooks/commit-msg	PENDING			
-scripts/git-hooks/post-commit	PENDING			
-scripts/git-hooks/pre-commit	PENDING			
-scripts/git-hooks/test-commit-msg.sh	PENDING			
-scripts/git-hooks/test-post-commit.sh	PENDING			
-scripts/git-hooks/test-pre-commit.sh	PENDING			
+scripts/git-hooks/commit-msg	SWEPT	CLEAN		
+scripts/git-hooks/post-commit	SWEPT	CLEAN		
+scripts/git-hooks/pre-commit	SWEPT	TRIMMED	0e747a62	mended: gofmt, rustfmt, SPDX and workflow YAML judge the staged content; a git that fails blocks
+scripts/git-hooks/test-commit-msg.sh	SWEPT	CLEAN		
+scripts/git-hooks/test-post-commit.sh	SWEPT	TRIMMED	0e747a62	mended: waits up to 30 s for a background job at nice 19
+scripts/git-hooks/test-pre-commit.sh	SWEPT	TRIMMED	0e747a62	mended: runs in a throwaway repository, not in the caller's index; new cases for staged content and a failing git
 scripts/host/executor_diff_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/host/model_parity_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/host/nft-apply-confirm.sh	PENDING			
@@ -3838,49 +3838,49 @@ scripts/wait-for-healthy.sh	PENDING
 scripts/wave14-rag-baseline.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/wave14-score-runB.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/well-reconcile-kanban.sh	PENDING			
-scripts/well/batch-apply.sh	PENDING			
-scripts/well/batch-rollback.sh	PENDING			
-scripts/well/index-drops-after-2026-11-15.sh	PENDING			
-scripts/well/make-tls.sh	PENDING			
-scripts/well/offsite-check.sh	PENDING			
-scripts/well/offsite-copy.sh	PENDING			
+scripts/well/batch-apply.sh	SWEPT	CLEAN		
+scripts/well/batch-rollback.sh	SWEPT	TRIMMED	546881d8	mended: says which batch file is not there to read roles from
+scripts/well/index-drops-after-2026-11-15.sh	SWEPT	TRIMMED	546881d8	mended: a failed query was printed as no candidates
+scripts/well/make-tls.sh	SWEPT	TRIMMED	546881d8	mended: refuses a directory in the repo before making it, and through a link
+scripts/well/offsite-check.sh	SWEPT	TRIMMED	546881d8	mended: a listing cut short by an error fails and prunes nothing; east's copy to renew
+scripts/well/offsite-copy.sh	SWEPT	TRIMMED	546881d8	mended: LATEST on east names the set that was copied; installed copy to renew
 scripts/well/render-k8s-initdb.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/well/restore-drill.sh	PENDING			
-scripts/well/set-role-limits.sh	PENDING			
-scripts/well/set-role-passwords.sh	PENDING			
-scripts/well/test-api-keys.sh	PENDING			
-scripts/well/test-audit-chain.sh	PENDING			
-scripts/well/test-audit-stream.sh	PENDING			
-scripts/well/test-backup-restore.sh	PENDING			
-scripts/well/test-batch-apply.sh	PENDING			
-scripts/well/test-bff-front-roles.sh	PENDING			
-scripts/well/test-bff-sessions.sh	PENDING			
-scripts/well/test-board-writers.sh	PENDING			
-scripts/well/test-compliance-schema.sh	PENDING			
-scripts/well/test-config.sh	PENDING			
-scripts/well/test-converge-live-app.sh	PENDING			
-scripts/well/test-deploy-journal.sh	PENDING			
-scripts/well/test-expectation-findings.sh	PENDING			
-scripts/well/test-health-bridge.sh	PENDING			
-scripts/well/test-health-partitions.sh	PENDING			
-scripts/well/test-identity.sh	PENDING			
-scripts/well/test-llm-requests.sh	PENDING			
-scripts/well/test-log-events.sh	PENDING			
-scripts/well/test-logstore-budget.sh	PENDING			
-scripts/well/test-migrate.sh	PENDING			
-scripts/well/test-offsite-check.sh	PENDING			
-scripts/well/test-pq-groups.sh	PENDING			
-scripts/well/test-retention.sh	PENDING			
-scripts/well/test-slo-definitions.sh	PENDING			
-scripts/well/test-tyrin-audit.sh	PENDING			
-scripts/well/test-zhen-agent-runs.sh	PENDING			
-scripts/well/test-zhen-app.sh	PENDING			
-scripts/well/test-zhen-captures.sh	PENDING			
-scripts/well/test-zhen-confirm.sh	PENDING			
-scripts/well/test-zhen-conversations.sh	PENDING			
-scripts/well/test-zhen-database.sh	PENDING			
+scripts/well/restore-drill.sh	SWEPT	TRIMMED	546881d8	mended: refuses a container name that is taken, waits 300 s, a set without a table is no pass; installed copy to renew
+scripts/well/set-role-limits.sh	SWEPT	CLEAN		
+scripts/well/set-role-passwords.sh	SWEPT	CLEAN		
+scripts/well/test-api-keys.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-audit-chain.sh	SWEPT	TRIMMED	9c91b56f	mended: a fuzz run that wrote no event fails
+scripts/well/test-audit-stream.sh	SWEPT	TRIMMED	9c91b56f	mended: a Go step that ran nothing or skipped fails
+scripts/well/test-backup-restore.sh	SWEPT	TRIMMED	9c91b56f	mended: a server log that cannot be read is not free of passwords; two refusals need their reason
+scripts/well/test-batch-apply.sh	SWEPT	CLEAN		
+scripts/well/test-bff-front-roles.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-bff-sessions.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-board-writers.sh	SWEPT	TRIMMED	9c91b56f	mended: waits a loaded host can meet, and an event seen twice counts
+scripts/well/test-compliance-schema.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-config.sh	SWEPT	TRIMMED	9c91b56f	mended: says when the server is not ready; a taken subnet is drawn again; not run here (needs sudo)
+scripts/well/test-converge-live-app.sh	SWEPT	FLAGGED		its converge script was applied in October; two sealed runbooks call --live: remove the SET_DIR mode when they are next sealed
+scripts/well/test-deploy-journal.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-expectation-findings.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-health-bridge.sh	SWEPT	CLEAN		
+scripts/well/test-health-partitions.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; waits for the reader's lock
+scripts/well/test-identity.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-llm-requests.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-log-events.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-logstore-budget.sh	SWEPT	TRIMMED	9c91b56f	mended: one second to spare in the budget instead of half of one
+scripts/well/test-migrate.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; waits up to 30 s for the held lock
+scripts/well/test-offsite-check.sh	SWEPT	TRIMMED	546881d8	new cases: age, LATEST naming an absent set, an unreadable directory
+scripts/well/test-pq-groups.sh	SWEPT	TRIMMED	9c91b56f	mended: clean-up also took containers of a run whose pid begins with this one's; a taken subnet is drawn again; not run here (needs sudo)
+scripts/well/test-retention.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; the second run must name its purges
+scripts/well/test-slo-definitions.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-tyrin-audit.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-zhen-agent-runs.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-zhen-app.sh	SWEPT	CLEAN		
+scripts/well/test-zhen-captures.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it
+scripts/well/test-zhen-confirm.sh	SWEPT	TRIMMED	9c91b56f	mended: a refusal counts only when the server gave it; a Go step that ran nothing or skipped fails
+scripts/well/test-zhen-conversations.sh	SWEPT	TRIMMED	9c91b56f	mended: the unknown client must fail by the CHECK; two unused helpers and a login out
+scripts/well/test-zhen-database.sh	SWEPT	TRIMMED	9c91b56f	mended: a Go step that ran nothing fails
 scripts/well/well_lint.py	PENDING			
-scripts/well/zhen-copy-rows.sh	PENDING			
+scripts/well/zhen-copy-rows.sh	SWEPT	CLEAN		
 scripts/well/zhen-schema-fingerprint.sql	PENDING			
 scripts/well/zhen_schema_diff.py	PENDING			
 scripts/wireguard/psk-gate.sh	SWEPT	CLEAN		
@@ -4354,6 +4354,8 @@ tests/scripts/test_two_brains_ci.py	PENDING
 tests/scripts/test_two_brains_scripts.py	PENDING			
 tests/scripts/test_upc_mbc_patch_opcode.py	PENDING			
 tests/scripts/test_well_lint_manifest.py	PENDING			
+tests/scripts/test_well_proofs.py	PENDING			
+tests/scripts/test_well_scripts.py	PENDING			
 tests/scripts/test_wotan_host_config.py	PENDING			
 tests/scripts/test_write_front_session_env.py	PENDING			
 tests/scripts/test_write_front_session_env.sh	PENDING			
