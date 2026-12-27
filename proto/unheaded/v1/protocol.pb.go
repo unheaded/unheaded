@@ -25,7 +25,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// KingdomMode represents the 2-bit state machine for Monad registers
+// KingdomMode represents the 2-bit state machine for Monad registers.
+// On the wire IDLE is 0b00 to CLOSED 0b11: one less than the numbers here.
 type KingdomMode int32
 
 const (
@@ -153,17 +154,17 @@ type MonadRegister struct {
 	KingdomMode KingdomMode `protobuf:"varint,2,opt,name=kingdom_mode,json=kingdomMode,proto3,enum=unheaded.v1.KingdomMode" json:"kingdom_mode,omitempty"`
 	// Timestamp (40-bit unix milliseconds)
 	Timestamp uint64 `protobuf:"varint,3,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	// Source address block (128-bit IPv6)
+	// Source address (128-bit IPv6); not in the 20 bytes, Encode ignores it
 	SourceAddress []byte `protobuf:"bytes,4,opt,name=source_address,json=sourceAddress,proto3" json:"source_address,omitempty"`
-	// Destination address block (128-bit IPv6)
+	// Destination address (128-bit IPv6); not in the 20 bytes, Encode ignores it
 	DestinationAddress []byte `protobuf:"bytes,5,opt,name=destination_address,json=destinationAddress,proto3" json:"destination_address,omitempty"`
 	// Sophia dictionary identifier (16-bit)
 	SophiaDictId uint32 `protobuf:"varint,6,opt,name=sophia_dict_id,json=sophiaDictId,proto3" json:"sophia_dict_id,omitempty"`
-	// Wotan sequence number (32-bit)
+	// Wotan sequence number; the server encodes its low 16 bits and drops the rest
 	WotanSequence uint32 `protobuf:"varint,7,opt,name=wotan_sequence,json=wotanSequence,proto3" json:"wotan_sequence,omitempty"`
-	// Reserved field 1 (8-bit)
+	// Reserved field 1 (8-bit); Encode writes 0, Decode returns byte 13
 	Reserved1 uint32 `protobuf:"varint,8,opt,name=reserved1,proto3" json:"reserved1,omitempty"`
-	// Reserved field 2 (8-bit)
+	// Reserved field 2 (8-bit); Encode writes 0, Decode returns byte 14
 	Reserved2 uint32 `protobuf:"varint,9,opt,name=reserved2,proto3" json:"reserved2,omitempty"`
 	// CRC-16/CCITT-FALSE checksum (16-bit)
 	// Computed over bytes 0-17, stored in bytes 18-19
