@@ -27,60 +27,60 @@ cmd/akira/restart.go	SWEPT	CLEAN
 cmd/akira/restart_test.go	PENDING			
 cmd/alert-mailer/again_test.go	PENDING			
 cmd/alert-mailer/alertmanager_log_test.go	PENDING			
-cmd/alert-mailer/beat.go	PENDING			
+cmd/alert-mailer/beat.go	SWEPT	CLEAN		
 cmd/alert-mailer/beat_fuzz_test.go	PENDING			
 cmd/alert-mailer/beat_review_test.go	PENDING			
 cmd/alert-mailer/beat_test.go	PENDING			
-cmd/alert-mailer/boot.go	PENDING			
+cmd/alert-mailer/boot.go	SWEPT	CLEAN		
 cmd/alert-mailer/boot_test.go	PENDING			
-cmd/alert-mailer/canary.go	PENDING			
+cmd/alert-mailer/canary.go	SWEPT	CLEAN		
 cmd/alert-mailer/canary_test.go	PENDING			
-cmd/alert-mailer/config.go	PENDING			
-cmd/alert-mailer/critical.go	PENDING			
+cmd/alert-mailer/config.go	SWEPT	CLEAN		
+cmd/alert-mailer/critical.go	SWEPT	CLEAN		low: a cut text can end inside a character; the lock is held over a subscribe (5 s)
 cmd/alert-mailer/critical_test.go	PENDING			
 cmd/alert-mailer/critical_wire_test.go	PENDING			
 cmd/alert-mailer/delivery_test.go	PENDING			
 cmd/alert-mailer/ended_test.go	PENDING			
-cmd/alert-mailer/files.go	PENDING			
+cmd/alert-mailer/files.go	SWEPT	CLEAN		
 cmd/alert-mailer/gauges_test.go	PENDING			
 cmd/alert-mailer/hang_test.go	PENDING			
-cmd/alert-mailer/heartbeat.go	PENDING			
+cmd/alert-mailer/heartbeat.go	SWEPT	CLEAN		
 cmd/alert-mailer/heartbeat_fuzz_test.go	PENDING			
 cmd/alert-mailer/heartbeat_test.go	PENDING			
 cmd/alert-mailer/hostunit_test.go	PENDING			
-cmd/alert-mailer/line.go	PENDING			
+cmd/alert-mailer/line.go	SWEPT	CLEAN		
 cmd/alert-mailer/line_test.go	PENDING			
-cmd/alert-mailer/listen.go	PENDING			
-cmd/alert-mailer/mailer.go	PENDING			
+cmd/alert-mailer/listen.go	SWEPT	CLEAN		
+cmd/alert-mailer/mailer.go	SWEPT	TRIMMED	4d0b2075	mended: times written under a clock that ran ahead held a silent pipeline's mail and owed mails; tickets cut by max_alerts were in no digest
 cmd/alert-mailer/mailer_test.go	PENDING			
-cmd/alert-mailer/main.go	PENDING			
+cmd/alert-mailer/main.go	SWEPT	CLEAN		
 cmd/alert-mailer/main_test.go	PENDING			
 cmd/alert-mailer/once_test.go	PENDING			
-cmd/alert-mailer/owed.go	PENDING			
+cmd/alert-mailer/owed.go	SWEPT	CLEAN		
 cmd/alert-mailer/pipeline_test.go	PENDING			
 cmd/alert-mailer/race_off_test.go	PENDING			
 cmd/alert-mailer/race_on_test.go	PENDING			
-cmd/alert-mailer/ready.go	PENDING			
+cmd/alert-mailer/ready.go	SWEPT	CLEAN		low: a stall of the ticks is not seen for the step after the clock was set back
 cmd/alert-mailer/review_gaps_test.go	PENDING			
 cmd/alert-mailer/review_test.go	PENDING			
 cmd/alert-mailer/samples_test.go	PENDING			
 cmd/alert-mailer/second_review_test.go	PENDING			
 cmd/alert-mailer/sim_test.go	PENDING			
-cmd/alert-mailer/smtp.go	PENDING			
+cmd/alert-mailer/smtp.go	SWEPT	CLEAN		
 cmd/alert-mailer/smtp_tls_test.go	PENDING			
-cmd/alert-mailer/standby.go	PENDING			
+cmd/alert-mailer/standby.go	SWEPT	CLEAN		
 cmd/alert-mailer/standby_test.go	PENDING			
 cmd/alert-mailer/third_review_test.go	PENDING			
 cmd/alert-mailer/webhook_auth_test.go	PENDING			
-cmd/alert-policy/canary.go	PENDING			
+cmd/alert-policy/canary.go	SWEPT	CLEAN		
 cmd/alert-policy/canary_test.go	PENDING			
-cmd/alert-policy/main.go	PENDING			
+cmd/alert-policy/main.go	SWEPT	CLEAN		low: writes in place, because single files are mounted; pipeline.silent_after has no upper bound; max_alerts 50 for tickets is fixed in code
 cmd/alert-policy/main_test.go	PENDING			
 cmd/alert-policy/module_rules_test.go	PENDING			
-cmd/alert-policy/runbooks.go	PENDING			
-cmd/alert-policy/snooze.go	PENDING			
+cmd/alert-policy/runbooks.go	SWEPT	CLEAN		
+cmd/alert-policy/snooze.go	SWEPT	CLEAN		
 cmd/alert-policy/snooze_test.go	PENDING			
-cmd/alert-policy/well.go	PENDING			
+cmd/alert-policy/well.go	SWEPT	CLEAN		
 cmd/alert-policy/well_test.go	PENDING			
 cmd/anomaly/bridge_linux.go	SWEPT	CLEAN		low: a failed forward drops the rest of the drained batch, with a log line only
 cmd/anomaly/bridge_other.go	SWEPT	CLEAN		
@@ -88,7 +88,7 @@ cmd/anomaly/main.go	SWEPT	TRIMMED	9951e8e5	mended: a taken port fails the start;
 cmd/anomaly/main_test.go	PENDING			
 cmd/audit-receiver/main.go	PENDING			
 cmd/audit-receiver/main_test.go	PENDING			
-cmd/audit-sender/main.go	PENDING			
+cmd/audit-sender/main.go	SWEPT	CLEAN		
 cmd/audit-sender/main_test.go	PENDING			
 cmd/cask-verify/main.go	PENDING			
 cmd/cask-verify/main_test.go	PENDING			
@@ -723,33 +723,33 @@ cmd/tyrin/start_wait_test.go	PENDING
 cmd/tyrin/testmain_test.go	PENDING			
 cmd/unheaded-aide/main.go	SWEPT	TRIMMED	fb008d98	mended: a report with no entry was a clean tree; init could leave an older database to promote; review printed control characters of a file name. Open: accept and check at once overwrite each other's state
 cmd/unheaded-aide/main_test.go	PENDING			
-cmd/unheaded-auth/authorize.go	PENDING			
+cmd/unheaded-auth/authorize.go	SWEPT	CLEAN		low: the counter's help leaves out too_many
 cmd/unheaded-auth/authorize_security_test.go	PENDING			
 cmd/unheaded-auth/authorize_test.go	PENDING			
-cmd/unheaded-auth/backchannel.go	PENDING			
+cmd/unheaded-auth/backchannel.go	SWEPT	TRIMMED	a906485b	mended: a logout that ended no session was answered 200 and its jti spent; anyone could use up the provider's rate
 cmd/unheaded-auth/backchannel_test.go	PENDING			
 cmd/unheaded-auth/bff_lockout_test.go	PENDING			
 cmd/unheaded-auth/clients.go	SWEPT	CLEAN		
 cmd/unheaded-auth/clients_test.go	PENDING			
-cmd/unheaded-auth/enrol.go	PENDING			
+cmd/unheaded-auth/enrol.go	SWEPT	CLEAN		
 cmd/unheaded-auth/enrol_test.go	PENDING			
 cmd/unheaded-auth/factors_test.go	PENDING			
 cmd/unheaded-auth/fed_review_test.go	PENDING			
-cmd/unheaded-auth/fedcmd.go	PENDING			
+cmd/unheaded-auth/fedcmd.go	SWEPT	CLEAN		
 cmd/unheaded-auth/fedcmd_test.go	PENDING			
 cmd/unheaded-auth/federate_e2e_test.go	PENDING			
-cmd/unheaded-auth/federation.go	PENDING			
+cmd/unheaded-auth/federation.go	SWEPT	TRIMMED	a906485b	follows backchannel.go (comment)
 cmd/unheaded-auth/federation_test.go	PENDING			
 cmd/unheaded-auth/fuzz_authorize_test.go	PENDING			
 cmd/unheaded-auth/fuzz_test.go	PENDING			
-cmd/unheaded-auth/hostowner.go	PENDING			
+cmd/unheaded-auth/hostowner.go	SWEPT	CLEAN		
 cmd/unheaded-auth/hostowner_test.go	PENDING			
-cmd/unheaded-auth/issuer.go	PENDING			
+cmd/unheaded-auth/issuer.go	SWEPT	CLEAN		
 cmd/unheaded-auth/issuer_binding_test.go	PENDING			
 cmd/unheaded-auth/issuer_test.go	PENDING			
-cmd/unheaded-auth/jit.go	PENDING			
+cmd/unheaded-auth/jit.go	SWEPT	TRIMMED	a906485b	mended: a long name was cut inside a character, and the Well refused the account
 cmd/unheaded-auth/jit_test.go	PENDING			
-cmd/unheaded-auth/keycmd.go	PENDING			
+cmd/unheaded-auth/keycmd.go	SWEPT	CLEAN		
 cmd/unheaded-auth/keycmd_test.go	PENDING			
 cmd/unheaded-auth/keygate_e2e_test.go	PENDING			
 cmd/unheaded-auth/keys_test.go	PENDING			
@@ -757,36 +757,36 @@ cmd/unheaded-auth/lockout.go	SWEPT	FLAGGED		counts a whole IPv6 address, so one 
 cmd/unheaded-auth/lockout_file_test.go	PENDING			
 cmd/unheaded-auth/login_fronts_test.go	PENDING			
 cmd/unheaded-auth/logkeys_test.go	PENDING			
-cmd/unheaded-auth/main.go	PENDING			
-cmd/unheaded-auth/mfa_assert.go	PENDING			
+cmd/unheaded-auth/main.go	SWEPT	CLEAN		
+cmd/unheaded-auth/mfa_assert.go	SWEPT	CLEAN		
 cmd/unheaded-auth/mfa_assert_test.go	PENDING			
-cmd/unheaded-auth/mfa_login.go	PENDING			
+cmd/unheaded-auth/mfa_login.go	SWEPT	CLEAN		
 cmd/unheaded-auth/mfa_login_test.go	PENDING			
-cmd/unheaded-auth/mfastate.go	PENDING			
+cmd/unheaded-auth/mfastate.go	SWEPT	CLEAN		
 cmd/unheaded-auth/mfastate_test.go	PENDING			
 cmd/unheaded-auth/oauth_test.go	PENDING			
 cmd/unheaded-auth/passwd_test.go	PENDING			
-cmd/unheaded-auth/providers.go	PENDING			
+cmd/unheaded-auth/providers.go	SWEPT	TRIMMED	a906485b	mended: says the SCIM pauses each minute. Open: a provider's up gauge never goes back to 0
 cmd/unheaded-auth/providers_test.go	PENDING			
-cmd/unheaded-auth/public.go	PENDING			
+cmd/unheaded-auth/public.go	SWEPT	TRIMMED	a906485b	follows backchannel.go
 cmd/unheaded-auth/public_test.go	PENDING			
-cmd/unheaded-auth/ready.go	PENDING			
+cmd/unheaded-auth/ready.go	SWEPT	CLEAN		
 cmd/unheaded-auth/ready_test.go	PENDING			
 cmd/unheaded-auth/review_fixes_test.go	PENDING			
 cmd/unheaded-auth/review_reset_test.go	PENDING			
-cmd/unheaded-auth/scim.go	PENDING			
+cmd/unheaded-auth/scim.go	SWEPT	TRIMMED	a906485b	mended: the paused gauge forgot a pause at a restart and kept it after a resume. Open: a disable whose sessions could not be ended is only logged
 cmd/unheaded-auth/scim_test.go	PENDING			
 cmd/unheaded-auth/static/login.css	PENDING			
 cmd/unheaded-auth/static/login.js	PENDING			
 cmd/unheaded-auth/testlog_test.go	PENDING			
 cmd/unheaded-auth/token.go	SWEPT	CLEAN		
-cmd/unheaded-auth/tty_linux.go	PENDING			
-cmd/unheaded-auth/tty_other.go	PENDING			
-cmd/unheaded-auth/usercmd.go	PENDING			
+cmd/unheaded-auth/tty_linux.go	SWEPT	CLEAN		
+cmd/unheaded-auth/tty_other.go	SWEPT	CLEAN		
+cmd/unheaded-auth/usercmd.go	SWEPT	CLEAN		low: the file lock is held while a password is typed
 cmd/unheaded-auth/usercmd_test.go	PENDING			
-cmd/unheaded-auth/users.go	PENDING			
-cmd/unheaded-auth/usersseen.go	PENDING			
-cmd/unheaded-auth/usersync.go	PENDING			
+cmd/unheaded-auth/users.go	SWEPT	CLEAN		low: the directory is not synced after the rename
+cmd/unheaded-auth/usersseen.go	SWEPT	CLEAN		
+cmd/unheaded-auth/usersync.go	SWEPT	CLEAN		
 cmd/unheaded-auth/usersync_test.go	PENDING			
 cmd/unheaded-auth/wiki_limits_test.go	PENDING			
 cmd/unheaded-baseline/enforce.go	SWEPT	CLEAN		
@@ -941,36 +941,36 @@ cmd/waf/src/rules/mod.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/waf/src/rules/parser.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/waf/src/server.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/waf/src/tls.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
-cmd/warden/artifacts.go	PENDING			
+cmd/warden/artifacts.go	SWEPT	CLEAN		
 cmd/warden/artifacts_test.go	PENDING			
-cmd/warden/beat.go	PENDING			
+cmd/warden/beat.go	SWEPT	TRIMMED	acc1bb12	mended: a receipts file that hangs held a goroutine for each read; a receipt of a day to come hid the true ones
 cmd/warden/beat_test.go	PENDING			
-cmd/warden/check.go	PENDING			
-cmd/warden/eval.go	PENDING			
-cmd/warden/eval_file.go	PENDING			
+cmd/warden/check.go	SWEPT	CLEAN		
+cmd/warden/eval.go	SWEPT	TRIMMED	acc1bb12	mended: looks counted before a module was switched off were counted on when it was on again
+cmd/warden/eval_file.go	SWEPT	CLEAN		
 cmd/warden/eval_file_test.go	PENDING			
-cmd/warden/eval_http.go	PENDING			
+cmd/warden/eval_http.go	SWEPT	TRIMMED	acc1bb12	mended: a job's last success ahead of the clock counted as fresh
 cmd/warden/eval_http_test.go	PENDING			
-cmd/warden/eval_unit.go	PENDING			
+cmd/warden/eval_unit.go	SWEPT	CLEAN		
 cmd/warden/eval_unit_test.go	PENDING			
 cmd/warden/harness_test.go	PENDING			
-cmd/warden/main.go	PENDING			
+cmd/warden/main.go	SWEPT	CLEAN		
 cmd/warden/main_test.go	PENDING			
-cmd/warden/output.go	PENDING			
+cmd/warden/output.go	SWEPT	CLEAN		
 cmd/warden/output_test.go	PENDING			
-cmd/warden/plan.go	PENDING			
-cmd/warden/promtext.go	PENDING			
+cmd/warden/plan.go	SWEPT	CLEAN		
+cmd/warden/promtext.go	SWEPT	CLEAN		
 cmd/warden/promtext_test.go	PENDING			
 cmd/warden/provoke_test.go	PENDING			
-cmd/warden/report.go	PENDING			
+cmd/warden/report.go	SWEPT	CLEAN		
 cmd/warden/report_test.go	PENDING			
 cmd/warden/review_test.go	PENDING			
-cmd/warden/rules.go	PENDING			
+cmd/warden/rules.go	SWEPT	CLEAN		low: writes the generated rule file in place, because a single file is mounted
 cmd/warden/rules_test.go	PENDING			
-cmd/warden/ruletest.go	PENDING			
-cmd/warden/run.go	PENDING			
+cmd/warden/ruletest.go	SWEPT	CLEAN		
+cmd/warden/run.go	SWEPT	CLEAN		low: the last journal line is wrong when only state.json fails
 cmd/warden/run_test.go	PENDING			
-cmd/warden/state.go	PENDING			
+cmd/warden/state.go	SWEPT	CLEAN		
 cmd/warden/state_test.go	PENDING			
 cmd/warden/status_module_test.go	PENDING			
 cmd/well-migrate/main.go	SWEPT	CLEAN		
@@ -1906,21 +1906,21 @@ pkg/audit/storage/file.go	PENDING
 pkg/audit/storage/storage.go	PENDING			
 pkg/audit/storage/storage_coverage_test.go	PENDING			
 pkg/audit/storage/storage_test.go	PENDING			
-pkg/auditstream/config.go	PENDING			
-pkg/auditstream/disk/disk.go	PENDING			
+pkg/auditstream/config.go	SWEPT	CLEAN		
+pkg/auditstream/disk/disk.go	SWEPT	CLEAN		
 pkg/auditstream/disk/disk_test.go	PENDING			
-pkg/auditstream/disk/files.go	PENDING			
-pkg/auditstream/disk/memdisk/memdisk.go	PENDING			
+pkg/auditstream/disk/files.go	SWEPT	CLEAN		
+pkg/auditstream/disk/memdisk/memdisk.go	SWEPT	CLEAN		
 pkg/auditstream/disk/owned_test.go	PENDING			
-pkg/auditstream/hub/hub.go	PENDING			
+pkg/auditstream/hub/hub.go	SWEPT	CLEAN		low: a line that fits full and not the second stream would be tried for ever; no tap makes one of that length
 pkg/auditstream/hub/hub_test.go	PENDING			
 pkg/auditstream/hub/part_test.go	PENDING			
-pkg/auditstream/keys.go	PENDING			
-pkg/auditstream/keys_go127.go	PENDING			
+pkg/auditstream/keys.go	SWEPT	CLEAN		
+pkg/auditstream/keys_go127.go	SWEPT	CLEAN		low: the split by build line is no longer needed at go 1.27
 pkg/auditstream/keys_test.go	PENDING			
-pkg/auditstream/line.go	PENDING			
+pkg/auditstream/line.go	SWEPT	CLEAN		
 pkg/auditstream/line_test.go	PENDING			
-pkg/auditstream/own.go	PENDING			
+pkg/auditstream/own.go	SWEPT	CLEAN		
 pkg/auditstream/receive/again_test.go	PENDING			
 pkg/auditstream/receive/alarm.go	PENDING			
 pkg/auditstream/receive/config.go	PENDING			
@@ -1931,27 +1931,27 @@ pkg/auditstream/receive/rows.go	PENDING
 pkg/auditstream/receive/server.go	PENDING			
 pkg/auditstream/receive/store.go	PENDING			
 pkg/auditstream/receive/verify.go	PENDING			
-pkg/auditstream/send/send.go	PENDING			
+pkg/auditstream/send/send.go	SWEPT	CLEAN		
 pkg/auditstream/send/send_test.go	PENDING			
-pkg/auditstream/spool/spool.go	PENDING			
+pkg/auditstream/spool/spool.go	SWEPT	CLEAN		
 pkg/auditstream/spool/spool_test.go	PENDING			
 pkg/auditstream/tap/author_test.go	PENDING			
-pkg/auditstream/tap/blank.go	PENDING			
+pkg/auditstream/tap/blank.go	SWEPT	CLEAN		
 pkg/auditstream/tap/blank_test.go	PENDING			
-pkg/auditstream/tap/command.go	PENDING			
-pkg/auditstream/tap/events.go	PENDING			
-pkg/auditstream/tap/exec.go	PENDING			
-pkg/auditstream/tap/journal.go	PENDING			
+pkg/auditstream/tap/command.go	SWEPT	CLEAN		
+pkg/auditstream/tap/events.go	SWEPT	CLEAN		
+pkg/auditstream/tap/exec.go	SWEPT	CLEAN		
+pkg/auditstream/tap/journal.go	SWEPT	CLEAN		low: a run of only too long entries is read again after a restart
 pkg/auditstream/tap/live_test.go	PENDING			
 pkg/auditstream/tap/manuals_test.go	PENDING			
 pkg/auditstream/tap/places_test.go	PENDING			
 pkg/auditstream/tap/race_off_test.go	PENDING			
 pkg/auditstream/tap/race_on_test.go	PENDING			
-pkg/auditstream/tap/shell.go	PENDING			
-pkg/auditstream/tap/tap.go	PENDING			
+pkg/auditstream/tap/shell.go	SWEPT	CLEAN		
+pkg/auditstream/tap/tap.go	SWEPT	CLEAN		
 pkg/auditstream/tap/tap_test.go	PENDING			
 pkg/auditstream/tap/well_integration_test.go	PENDING			
-pkg/auditstream/wire.go	PENDING			
+pkg/auditstream/wire.go	SWEPT	CLEAN		
 pkg/auth/amr_test.go	PENDING			
 pkg/auth/apikey.go	SWEPT	CLEAN		
 pkg/auth/apikey_file.go	SWEPT	TRIMMED	ded217a1	a revoke keeps the store's mode, owner and group
@@ -1963,35 +1963,35 @@ pkg/auth/apikey_store_test.go	PENDING
 pkg/auth/apikey_test.go	PENDING			
 pkg/auth/apikey_well.go	SWEPT	CLEAN		
 pkg/auth/apikey_well_test.go	PENDING			
-pkg/auth/audit.go	PENDING			
+pkg/auth/audit.go	SWEPT	CLEAN		
 pkg/auth/audit_bench_test.go	PENDING			
-pkg/auth/audit_encode.go	PENDING			
+pkg/auth/audit_encode.go	SWEPT	CLEAN		
 pkg/auth/audit_encode_test.go	PENDING			
 pkg/auth/audit_one_trail_test.go	PENDING			
-pkg/auth/audit_rotate.go	PENDING			
+pkg/auth/audit_rotate.go	SWEPT	TRIMMED	f08797de	mended: after a write that stopped inside a line the next event was glued to it. Open: a half line from before a restart is not looked for
 pkg/auth/audit_rotate_root_test.go	PENDING			
 pkg/auth/audit_rotate_test.go	PENDING			
 pkg/auth/audit_sink_test.go	PENDING			
-pkg/auth/audit_stream_other.go	PENDING			
-pkg/auth/audit_stream_unix.go	PENDING			
+pkg/auth/audit_stream_other.go	SWEPT	CLEAN		
+pkg/auth/audit_stream_unix.go	SWEPT	CLEAN		
 pkg/auth/audit_test.go	PENDING			
 pkg/auth/audit_unix_test.go	PENDING			
 pkg/auth/auth.go	SWEPT	TRIMMED	ded217a1	JWTValidator, a stub nothing used, removed; package comment names the credentials of ADR-103
 pkg/auth/auth_test.go	PENDING			
-pkg/auth/authtest/authtest.go	PENDING			
+pkg/auth/authtest/authtest.go	SWEPT	CLEAN		
 pkg/auth/authtest/isolate_test.go	PENDING			
 pkg/auth/bff_support_test.go	PENDING			
-pkg/auth/canary.go	PENDING			
+pkg/auth/canary.go	SWEPT	CLEAN		low: hashes every uhk_ word of a header under one lock
 pkg/auth/canary_test.go	PENDING			
 pkg/auth/enabled_metric_test.go	PENDING			
 pkg/auth/fuzz_test.go	PENDING			
-pkg/auth/internal/once/once.go	PENDING			
-pkg/auth/jwks.go	PENDING			
+pkg/auth/internal/once/once.go	SWEPT	CLEAN		
+pkg/auth/jwks.go	SWEPT	CLEAN		
 pkg/auth/jwks_lifetime_test.go	PENDING			
 pkg/auth/jwks_test.go	PENDING			
 pkg/auth/jwks_tls_test.go	PENDING			
-pkg/auth/jwt.go	PENDING			
-pkg/auth/jwt_eddsa.go	PENDING			
+pkg/auth/jwt.go	SWEPT	CLEAN		
+pkg/auth/jwt_eddsa.go	SWEPT	CLEAN		
 pkg/auth/jwt_eddsa_test.go	PENDING			
 pkg/auth/jwt_test.go	PENDING			
 pkg/auth/keys.go	SWEPT	CLEAN		
@@ -1999,7 +1999,7 @@ pkg/auth/keys_test.go	PENDING
 pkg/auth/main_test.go	PENDING			
 pkg/auth/middleware_grpc.go	SWEPT	CLEAN		
 pkg/auth/middleware_grpc_test.go	PENDING			
-pkg/auth/once.go	PENDING			
+pkg/auth/once.go	SWEPT	CLEAN		
 pkg/auth/once_bench_test.go	PENDING			
 pkg/auth/once_review_test.go	PENDING			
 pkg/auth/once_test.go	PENDING			
@@ -2012,14 +2012,14 @@ pkg/auth/revocation_test.go	PENDING
 pkg/auth/service_handler.go	SWEPT	CLEAN		
 pkg/auth/service_handler_test.go	PENDING			
 pkg/auth/service_token.go	SWEPT	CLEAN		
-pkg/auth/service_token_eddsa.go	PENDING			
+pkg/auth/service_token_eddsa.go	SWEPT	TRIMMED	f08797de	mended: after the clock was set back, or a sleep, a cached token was refused by every receiver
 pkg/auth/service_token_eddsa_test.go	PENDING			
 pkg/auth/service_token_test.go	PENDING			
 pkg/auth/setup.go	SWEPT	TRIMMED	ded217a1	AUTH_ENABLED that is neither true nor false is logged as an error; auth stays off
 pkg/auth/setup_eddsa_test.go	PENDING			
 pkg/auth/setup_test.go	PENDING			
 pkg/auth/skip_nil_test.go	PENDING			
-pkg/auth/testutil.go	PENDING			
+pkg/auth/testutil.go	SWEPT	DELETED	79962a76	called by its own tests only
 pkg/auth/tokens_only_test.go	PENDING			
 pkg/baremetal/baremetal_extended_test.go	PENDING			
 pkg/baremetal/image/argv_test.go	PENDING			
@@ -2581,17 +2581,17 @@ pkg/events/events_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/events/integration_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/events/router.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/events/router_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/expectations/beat.go	PENDING			
+pkg/expectations/beat.go	SWEPT	CLEAN		
 pkg/expectations/beat_test.go	PENDING			
-pkg/expectations/coverage.go	PENDING			
+pkg/expectations/coverage.go	SWEPT	TRIMMED	acc1bb12	one check stood there twice
 pkg/expectations/coverage_test.go	PENDING			
-pkg/expectations/evaluators.go	PENDING			
-pkg/expectations/expectations.go	PENDING			
+pkg/expectations/evaluators.go	SWEPT	CLEAN		
+pkg/expectations/expectations.go	SWEPT	CLEAN		
 pkg/expectations/expectations_test.go	PENDING			
 pkg/expectations/generators_test.go	PENDING			
-pkg/expectations/receipt.go	PENDING			
+pkg/expectations/receipt.go	SWEPT	CLEAN		
 pkg/expectations/receipt_test.go	PENDING			
-pkg/expectations/seen.go	PENDING			
+pkg/expectations/seen.go	SWEPT	CLEAN		
 pkg/expectations/seen_test.go	PENDING			
 pkg/expectations/tree_test.go	PENDING			
 pkg/gjallarhorn/types.go	SWEPT	CLEAN		
@@ -2945,18 +2945,18 @@ pkg/observability/observability.go	PENDING
 pkg/observability/observability_test.go	PENDING			
 pkg/observability/prometheus.go	PENDING			
 pkg/observability/zerolog.go	PENDING			
-pkg/oidcrp/discovery.go	PENDING			
-pkg/oidcrp/fakeidp/fakeidp.go	PENDING			
+pkg/oidcrp/discovery.go	SWEPT	CLEAN		
+pkg/oidcrp/fakeidp/fakeidp.go	SWEPT	CLEAN		
 pkg/oidcrp/fakeidp/fakeidp_test.go	PENDING			
-pkg/oidcrp/fetch.go	PENDING			
-pkg/oidcrp/flow.go	PENDING			
+pkg/oidcrp/fetch.go	SWEPT	CLEAN		
+pkg/oidcrp/flow.go	SWEPT	CLEAN		
 pkg/oidcrp/flow_test.go	PENDING			
 pkg/oidcrp/fuzz_test.go	PENDING			
-pkg/oidcrp/jwks.go	PENDING			
-pkg/oidcrp/jwt.go	PENDING			
+pkg/oidcrp/jwks.go	SWEPT	TRIMMED	a906485b	mended: a key the provider withdrew was believed until a restart or an unknown kid. Open: the lock is held over a fetch (10 s at most)
+pkg/oidcrp/jwt.go	SWEPT	CLEAN		
 pkg/oidcrp/jwt_isolated_test.go	PENDING			
 pkg/oidcrp/jwt_test.go	PENDING			
-pkg/oidcrp/oauthonly.go	PENDING			
+pkg/oidcrp/oauthonly.go	SWEPT	TRIMMED	a906485b	mended: a long name was cut inside a character
 pkg/oidcrp/oauthonly_fuzz_test.go	PENDING			
 pkg/oidcrp/oauthonly_test.go	PENDING			
 pkg/oidcrp/parse_test.go	PENDING			
@@ -3318,9 +3318,9 @@ pkg/waf/scoring.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/scoring_extended_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/waf.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/waf_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
-pkg/wardenbeat/client.go	PENDING			
+pkg/wardenbeat/client.go	SWEPT	CLEAN		
 pkg/wardenbeat/client_test.go	PENDING			
-pkg/wardenbeat/sender.go	PENDING			
+pkg/wardenbeat/sender.go	SWEPT	TRIMMED	acc1bb12	mended: a digest day of a clock that ran ahead hid the true days, and the other mailer sent a second digest
 pkg/wardenbeat/sender_test.go	PENDING			
 pkg/webauthn/assertion.go	PENDING			
 pkg/webauthn/assertion_test.go	PENDING			
