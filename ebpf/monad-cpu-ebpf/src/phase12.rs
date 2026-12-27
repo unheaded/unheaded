@@ -8,7 +8,8 @@
 //! (DP-409); ADR-074 keeps the paths not taken.
 //!
 //! Per the Architect addendum:
-//! - PROC_TABLE widens from `[u32; 20]` to `[u32; 21]` (slot[20] = `page_dir_base`)
+//! - PROC_TABLE widens from `[u32; 20]` to `[u32; 21]` (slot[20] = `page_dir_base`);
+//!   ADR-077 added slot[21], so a row is `[u32; 22]` today
 //! - Allocator A1: fixed per-pid pgd region at `RAM_MAP[0x00F00000 + pid*0x1000]`
 //! - Context switch: save/restore `page_dir_base` + chunked TLB flush
 
@@ -23,7 +24,7 @@ pub const PER_PID_PGD_BASE: u32 = 0x00F0_0000;
 #[allow(dead_code)]
 pub const PGD_SIZE_BYTES: u32 = 4096;
 
-/// Maximum supported processes (matches PROC_TABLE Array<[u32; 21]> max_entries=8).
+/// Maximum supported processes (matches PROC_TABLE's max_entries).
 /// Widened from 4 → 8 in Phase 1.3 IMPL per ADR-075 D-1 to support
 /// init + sh + 5 user commands with one slot of test headroom.
 #[allow(dead_code)]
@@ -195,15 +196,8 @@ pub const PROC_FORK_RESERVED: u32 = 0x8000_0000;
 #[cfg(feature = "phase12-option-a")]
 #[inline(always)]
 pub fn phase12_option_a_on_context_switch(_cpu: &mut MbcCpuState, _new_pid: u8) {
-    // Real implementation lands in the post-pre-work phase. The contract:
-    //   1. Save current cpu.page_dir_base into PROC_TABLE[current_pid][20]
-    //   2. Load next  cpu.page_dir_base from PROC_TABLE[new_pid][20]
-    //      (or compute via pgd_base_for_pid(new_pid) for fixed-region allocator)
-    //   3. Trigger SYS_FLUSH_TLB-equivalent (chunked 8/tick — already implemented)
-    //   4. Update cpu.current_pid = new_pid
-    //
-    // Stub for verifier measurement; implementation lands when xv6 SYS_SCHED_YIELD
-    // path is wired to call this hook (Phase 1.2 Step N+).
+    // Empty: scheduler_context_switch itself saves and loads page_dir_base and
+    // flushes the TLB, in every build.
 }
 
 // ───────────────────────────────────────────────────────────────────────
@@ -214,7 +208,7 @@ pub fn phase12_option_a_on_context_switch(_cpu: &mut MbcCpuState, _new_pid: u8) 
 #[inline(always)]
 #[allow(dead_code)]
 pub fn phase12_noop_on_context_switch(_cpu: &mut MbcCpuState, _new_pid: u8) {
-    // Default: no Phase 1.2 active. xv6 boots in flat-mode (mmu_enabled=0).
+    // Empty, as above.
 }
 
 #[cfg(test)]
@@ -270,12 +264,12 @@ mod tests {
     }
 
     #[test]
-    fn fixed_region_fits_in_first_16kib_above_base() {
-        // Allocator A1: 4 pids × 4 KiB = 16 KiB total reserved.
+    fn fixed_region_is_one_page_per_pid() {
+        // Allocator A1: 8 pids × 4 KiB = 32 KiB reserved.
         let last_pid_top = pgd_base_for_pid((MAX_PROCESSES - 1) as u8) + PGD_SIZE_BYTES;
         let total_used = last_pid_top - PER_PID_PGD_BASE;
         assert_eq!(total_used, MAX_PROCESSES * PGD_SIZE_BYTES);
-        assert_eq!(total_used, 16 * 1024);
+        assert_eq!(total_used, 32 * 1024);
     }
 
     // ── Gate 4 — N-way concurrent isolation (2026-05-31) ───────────────────

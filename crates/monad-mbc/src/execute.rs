@@ -918,10 +918,12 @@ impl Cpu {
                         }
                     } else if syscall_nr == lsys::SYS_SCHED_YIELD {
                         // ── SYS_SCHED_YIELD(158): Voluntary context switch (Level 4c) ──
+                        // The return value is the caller's: set it before the
+                        // switch loads the next process's registers.
+                        self.state.regs[0] = 0;
                         if self.state.num_processes > 1 {
                             self.scheduler_context_switch();
                         }
-                        self.state.regs[0] = 0;
                     // ── Level 5b FUZIX-critical syscalls ─────────────────
                     } else if syscall_nr == lsys::SYS_READ {
                         // SYS_READ(3): r1=fd, r2=buf_addr, r3=len.
@@ -972,12 +974,12 @@ impl Cpu {
                                 // Child exited.
                                 self.state.regs[0] = target_pid;
                             } else {
-                                // Not exited — yield and retry.
+                                // Not exited: rewind the caller's PC, so it
+                                // runs this INT again, then yield.
+                                self.state.pc = self.state.pc.wrapping_sub(1);
                                 if self.state.num_processes > 1 {
                                     self.scheduler_context_switch();
                                 }
-                                // Back up PC to re-execute on next tick.
-                                self.state.pc = self.state.pc.wrapping_sub(1);
                                 return Ok(());
                             }
                         } else {
