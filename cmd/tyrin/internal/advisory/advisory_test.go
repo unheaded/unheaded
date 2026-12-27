@@ -92,6 +92,17 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+// A tree with nothing in it is a wrong -root, not a clean bill.
+func TestBuildEmptyTree(t *testing.T) {
+	osvRoot := t.TempDir()
+	osvCopy(t, osvRoot, "Go", time.Unix(1, 0), map[string]string{
+		"GO-1": `{"id":"GO-1","affected":[{"package":{"name":"x","ecosystem":"Go"}}]}`,
+	})
+	if r, err := Build(t.TempDir(), osvRoot, "", "c", nil, time.Now()); err == nil {
+		t.Fatalf("report %+v, want an error", r)
+	}
+}
+
 func TestBuildWithoutOSV(t *testing.T) {
 	tree := t.TempDir()
 	write(t, filepath.Join(tree, "go.mod"), "module m\n")

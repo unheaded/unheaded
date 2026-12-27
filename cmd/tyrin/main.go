@@ -249,6 +249,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	// What was not read was not judged: say each, and do not pass on it.
+	unread := 0
+	for _, w := range res.Warnings {
+		_, _ = fmt.Fprintf(stderr, "tyrin check: %q:%d: %s\n", w.Path, w.Line, w.Msg)
+		if w.Line == 0 { // a whole file or directory
+			unread++
+		}
+	}
+	if len(res.Files) == 0 {
+		return fail(fmt.Errorf("no manifest read under %s: nothing was checked", *root))
+	}
 	vs := collect.Check(res, verdicts, collect.CheckPolicy{
 		RequireVerdict: *reqVerd, WarnUnpinnedActions: *warnPin, WarnImageNoDigest: *warnDigs,
 	})
@@ -263,6 +274,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if collect.Failed(vs) {
 		return 1
+	}
+	if unread > 0 {
+		return fail(fmt.Errorf("%d manifests or directories not read: not checked", unread))
 	}
 	return 0
 }
@@ -605,24 +619,32 @@ func advisoriesHandler(path string) http.Handler {
 			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no advisories report yet (tyrin enrich writes it daily)"})
 			return
 		}
-		mu.Lock()
-		defer mu.Unlock()
-		if cache == nil || !fi.ModTime().Equal(mod) {
+		// The lock covers the cache, not the write: a client that reads
+		// slowly must not hold the others up.
+		body, problem := func() ([]byte, string) {
+			mu.Lock()
+			defer mu.Unlock()
+			if cache != nil && fi.ModTime().Equal(mod) {
+				return cache, ""
+			}
 			r, err := advisory.Load(path)
 			if err != nil {
-				httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "the advisories report does not read"})
-				return
+				return nil, "the advisories report does not read"
 			}
 			b, err := json.Marshal(r)
 			if err != nil {
-				httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "the advisories report does not encode"})
-				return
+				return nil, "the advisories report does not encode"
 			}
 			cache, mod = b, fi.ModTime()
+			return cache, ""
+		}()
+		if problem != "" {
+			httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": problem})
+			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(cache)
+		_, _ = w.Write(body)
 	})
 }
 
@@ -772,34 +794,45 @@ func newVEXServer(path string, signer *gungnir.Signer) *vexServer {
 	return &vexServer{path: path, signer: signer}
 }
 
-// load returns the current document, building it when the report changed.
-// The caller holds v.mu.
-func (v *vexServer) load(w http.ResponseWriter) bool {
+// current returns the document, building it when the report changed, or its
+// signed envelope; else a status and what to say. Nothing is written to a
+// client under v.mu: one that reads slowly must not hold the others up.
+func (v *vexServer) current(sign bool) (body []byte, code int, problem string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	fi, err := os.Stat(v.path)
 	if err != nil {
-		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no advisories report yet (tyrin enrich writes it daily)"})
-		return false
+		return nil, http.StatusNotFound, "no advisories report yet (tyrin enrich writes it daily)"
 	}
 	if v.doc == nil || !fi.ModTime().Equal(v.mod) {
 		b, _, err := vexOf(v.path)
 		if err != nil {
-			httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "the advisories report does not read as a VEX document"})
-			return false
+			return nil, http.StatusInternalServerError, "the advisories report does not read as a VEX document"
 		}
 		v.doc, v.env, v.mod = b, nil, fi.ModTime()
 	}
-	return true
+	if !sign {
+		return v.doc, http.StatusOK, ""
+	}
+	if v.env == nil {
+		env, err := signed.Sign(v.signer, signed.PurposeVEX, v.doc)
+		if err != nil {
+			return nil, http.StatusInternalServerError, "could not sign the VEX document"
+		}
+		v.env = env
+	}
+	return v.env, http.StatusOK, ""
 }
 
 func (v *vexServer) plain(w http.ResponseWriter, _ *http.Request) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !v.load(w) {
+	body, code, problem := v.current(false)
+	if problem != "" {
+		httputil.WriteJSON(w, code, map[string]string{"error": problem})
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.cyclonedx+json; version=1.6")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(v.doc)
+	_, _ = w.Write(body)
 }
 
 func (v *vexServer) signed(w http.ResponseWriter, _ *http.Request) {
@@ -807,20 +840,12 @@ func (v *vexServer) signed(w http.ResponseWriter, _ *http.Request) {
 		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": verdict.NoExportKey})
 		return
 	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !v.load(w) {
+	body, code, problem := v.current(true)
+	if problem != "" {
+		httputil.WriteJSON(w, code, map[string]string{"error": problem})
 		return
-	}
-	if v.env == nil {
-		env, err := signed.Sign(v.signer, signed.PurposeVEX, v.doc)
-		if err != nil {
-			httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not sign the VEX document"})
-			return
-		}
-		v.env = env
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(v.env)
+	_, _ = w.Write(body)
 }

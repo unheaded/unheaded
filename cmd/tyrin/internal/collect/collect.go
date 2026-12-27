@@ -88,7 +88,7 @@ type Finding struct {
 	Version   string    `json:"version,omitempty"`
 	Path      string    `json:"path"` // repo-relative, slash form
 	Line      int       `json:"line"`
-	Scope     string    `json:"scope,omitempty"`  // rust: dev|build|workspace; container: from|copy-from|compose; github: uses
+	Scope     string    `json:"scope,omitempty"`  // rust: dev|build|workspace; container: from|copy-from|compose; github: uses; go: replace
 	Digest    string    `json:"digest,omitempty"` // container: @sha256:...
 	Pinned    bool      `json:"pinned"`           // github: ref is a 40-hex SHA; container: has digest
 }
