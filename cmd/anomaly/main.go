@@ -104,6 +104,8 @@ func main() {
 	wotanAddr := flag.String("wotan", "", "Wotan HTTP address: publish anomaly.scores there (default: in-process intake)")
 	wotanGRPC := flag.String("wotan-grpc", "", "Wotan gRPC address for streams (default: the --wotan host on port "+fmt.Sprint(ports.WotanGRPC)+")")
 	noCart := flag.Bool("no-cartridge", false, "run the service without the cartridge bridge")
+	maxFlows := flag.Int("max-flows", anomaly.DefaultMaxFlows, "flows kept with their last score; past it the lowest scores go first")
+	flowTTL := flag.Duration("flow-ttl", anomaly.DefaultFlowTTL, "how long a flow that is not scored again is kept")
 	cmdline.Parse(cmdline.Spec{
 		Name:     "anomaly",
 		Purpose:  "Run the Anomaly Detection service and bridge MBC cartridge scores into it (ADR-108).",
@@ -128,6 +130,7 @@ func main() {
 	}
 	svc := anomaly.NewService(log, wc)
 	svc.ListenAddr = *listen
+	svc.MaxFlows, svc.FlowTTL = *maxFlows, *flowTTL
 	svc.Auth = auth.LoadServiceAuthConfig("anomaly")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -146,7 +149,9 @@ func main() {
 			// anomaly-bridge, used to do it.
 			out = func(ctx context.Context, b []byte) error { return wc.Publish(ctx, anomaly.ScoreTopic, b) }
 		}
+		svc.SetBridge(true)
 		go func() {
+			defer svc.SetBridge(false)
 			if err := runBridge(ctx, *pinDir, out, os.Stderr); err != nil && !errors.Is(err, context.Canceled) {
 				fmt.Fprintf(os.Stderr, "anomaly: cartridge bridge: %v\n", err)
 			}
