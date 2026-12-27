@@ -170,6 +170,19 @@ func TestGitSignatures_UnsignedFails(t *testing.T) {
 	}
 }
 
+// No commit read is no evidence, not "0 of 0 unsigned".
+func TestGitSignatures_NothingReadIsNoRecord(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	recs, err := (&GitSignatures{RepoDir: bin}).Collect(context.Background(), []crosswalk.Source{{Kind: crosswalk.KindGitSignatures, Ref: "develop"}})
+	if err != nil || len(recs) != 0 {
+		t.Errorf("%+v %v", recs, err)
+	}
+}
+
 func TestGitSignatures_RejectsOptionLikeRef(t *testing.T) {
 	g := &GitSignatures{RepoDir: t.TempDir(), Depth: 10}
 	for _, ref := range []string{"--output=/tmp/x", "-n1", "a b"} {
@@ -184,14 +197,14 @@ func TestGateScripts(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{"ok.sh": "exit 0\n", "bad.sh": "echo nope >&2; exit 3\n", "slow.sh": "sleep 5\n"} {
+	for name, body := range map[string]string{"ok.sh": "exit 0\n", "bad.sh": "echo nope >&2; exit 3\n", "slow.sh": "sleep 600 & echo $! >child.new; mv child.new child; wait\n"} {
 		if err := os.WriteFile(filepath.Join(root, "scripts", name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	g := &GateScripts{RepoDir: root, Timeout: 500 * time.Millisecond}
+	g := &GateScripts{RepoDir: root, Timeout: time.Minute}
 	src := func(p string) crosswalk.Source { return crosswalk.Source{Kind: crosswalk.KindGateScript, Ref: p} }
-	recs, err := g.Collect(context.Background(), []crosswalk.Source{src("scripts/ok.sh"), src("scripts/bad.sh"), src("scripts/slow.sh")})
+	recs, err := g.Collect(context.Background(), []crosswalk.Source{src("scripts/ok.sh"), src("scripts/bad.sh")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,10 +218,62 @@ func TestGateScripts(t *testing.T) {
 	if r := got["scripts/bad.sh"]; r.Verdict != crosswalk.VerdictFail || !strings.Contains(r.Detail, "exit 3") {
 		t.Errorf("bad = %+v", r)
 	}
-	// A timeout is not a verdict on the control: no record.
-	if r, ok := got["scripts/slow.sh"]; ok {
-		t.Errorf("timed-out script produced %+v", r)
+	// A timeout is not a verdict on the control: no record. What the script
+	// started ends with it.
+	g.Timeout = 2 * time.Second
+	recs, err = g.Collect(context.Background(), []crosswalk.Source{src("scripts/slow.sh")})
+	if err != nil || len(recs) != 0 {
+		t.Errorf("timed-out script: %+v, %v", recs, err)
 	}
+	wantGone(t, filepath.Join(root, "child"))
+}
+
+// wantGone waits for the process whose pid file holds to be gone, or dead
+// and not yet reaped.
+func wantGone(t *testing.T, file string) {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := filepath.Join("/proc", strings.TrimSpace(string(b)), "stat")
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if s, err := os.ReadFile(stat); err != nil || strings.Contains(string(s), ") Z ") {
+			return
+		}
+	}
+	t.Error("a child of a script that was cut off is still running")
+}
+
+// A probe that hangs is cut off with its script: the child held the output
+// open, and the collector waited for it past its own time limit.
+func TestRunScriptEndsWithItsContext(t *testing.T) {
+	pid := filepath.Join(t.TempDir(), "child")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := RunScript(ctx, "local", fmt.Sprintf("sleep 600 & echo $! >%q.new; mv %q.new %q; wait\n", pid, pid, pid), true)
+		done <- err
+	}()
+	for end := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(pid); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the script never started its child")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a script cut off gave no error")
+		}
+	case <-time.After(time.Minute):
+		t.Error("the collector still waits for a script that was cut off")
+	}
+	wantGone(t, pid)
 }
 
 func TestGateScripts_RejectsPathsOutsideScripts(t *testing.T) {
@@ -422,6 +487,18 @@ func TestAttestations(t *testing.T) {
 	for _, ref := range []string{"compliance/attestations/future.yaml", "compliance/attestations/missing.yaml"} {
 		if r, ok := got[ref]; ok {
 			t.Errorf("%s produced %+v; a future-dated or missing attestation is not evidence", ref, r)
+		}
+	}
+
+	// It ends with the day before expires_at.
+	for at, want := range map[time.Time]crosswalk.Verdict{
+		time.Date(2027, 8, 31, 23, 59, 59, 0, time.UTC): crosswalk.VerdictPass,
+		time.Date(2027, 9, 1, 0, 0, 0, 0, time.UTC):     crosswalk.VerdictFail,
+	} {
+		now = at
+		recs, err := a.Collect(context.Background(), []crosswalk.Source{src("current.yaml")})
+		if err != nil || len(recs) != 1 || recs[0].Verdict != want {
+			t.Errorf("at %s: %+v %v, want %s", at, recs, err, want)
 		}
 	}
 

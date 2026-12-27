@@ -1063,6 +1063,7 @@ func RunScript(ctx context.Context, host, script string, local bool) (string, er
 		cmd = exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, "sh -s") // #nosec G204 -- host matched the ref regex; the remote command is constant
 	}
 	cmd.Stdin = strings.NewReader(script)
+	ownGroup(cmd)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	// A probe's own command may fail (auditd inactive exits 3); the script
