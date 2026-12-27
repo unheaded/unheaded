@@ -64,6 +64,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"unheaded/pkg/cmdline"
@@ -137,7 +138,27 @@ func readOut(path string) ([]byte, error) {
 // writePublic writes a certificate: public material, readable by all. The
 // private keys beside it are written 0600.
 func writePublic(path string, data []byte) error {
-	return os.WriteFile(path, data, 0644) // #nosec G306 -- 0644: X.509 certificates are public material
+	return writeFile(path, data, 0644)
+}
+
+// writeFile writes path in place, with mode also when the file is there: the
+// compose stack mounts single certificates, and a rename would leave those
+// containers the old one. A symlink is refused: as root this writes into
+// directories the services own (scripts/gen-dev-certs.sh), and a service must
+// not choose which file root overwrites.
+func writeFile(path string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, mode) // #nosec G304 -- operator-chosen output directory
+	if err != nil {
+		return err
+	}
+	err = f.Chmod(mode) // before the bytes: a key never lies under a wider mode
+	if err == nil {
+		err = f.Truncate(0)
+	}
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	return errors.Join(err, f.Close())
 }
 
 // firstCert is the first CERTIFICATE block of a PEM file, as PEM.
@@ -178,7 +199,7 @@ func newCA(kind unheadedtls.Kind, keyFile string) (*unheadedtls.CA, error) {
 	if err != nil {
 		return nil, fmt.Errorf("NewCAOf(%s): %w", kind, err)
 	}
-	if err := os.WriteFile(keyFile, ca.KeyPEM(), 0600); err != nil {
+	if err := writeFile(keyFile, ca.KeyPEM(), 0600); err != nil {
 		return nil, fmt.Errorf("write %s: %w", keyFile, err)
 	}
 	return ca, nil
@@ -344,7 +365,7 @@ func generate(o options, stdout io.Writer) error {
 			if err := writePublic(certPath, cert.CertPEM); err != nil {
 				return fmt.Errorf("write %s: %w", certPath, err)
 			}
-			if err := os.WriteFile(keyPath, cert.KeyPEM, 0600); err != nil {
+			if err := writeFile(keyPath, cert.KeyPEM, 0600); err != nil {
 				return fmt.Errorf("write %s: %w", keyPath, err)
 			}
 			fmt.Fprintf(stdout, "  %s: cert=%s key=%s (%s, TTL=%s)\n", svc.Name, certPath, keyPath, it.ca.Kind(), o.ttl)
