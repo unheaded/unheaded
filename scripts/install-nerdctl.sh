@@ -8,6 +8,11 @@
 #   - CNI plugins to /opt/cni/bin/
 #
 # Prerequisites: containerd must already be installed and running.
+#
+# NERDCTL_SHA256 and CNI_SHA256: the archives' sha256, required, because root
+# unpacks them. They are in the release's SHA256SUMS (nerdctl) and in the
+# .sha256 file beside the archive (CNI plugins). No value is recorded in this
+# repository.
 
 set -euo pipefail
 
@@ -19,6 +24,13 @@ CNI_DIR="/opt/cni/bin"
 
 log()  { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 die()  { log "FATAL: $*"; exit 1; }
+
+# fetch <url> <file> <variable that holds its sha256>
+fetch() {
+    [[ "${!3:-}" =~ ^[0-9a-f]{64}$ ]] || die "set $3 to the sha256 of $1"
+    curl -fsSL "$1" -o "$2"
+    echo "${!3}  $2" | sha256sum -c --quiet - || die "$1 does not match $3"
+}
 
 # Normalize architecture
 case "$ARCH" in
@@ -48,25 +60,25 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 # Install nerdctl
 log "Downloading nerdctl v${NERDCTL_VERSION} (${ARCH})..."
-curl -fsSL "https://github.com/containerd/nerdctl/releases/download/v${NERDCTL_VERSION}/nerdctl-${NERDCTL_VERSION}-linux-${ARCH}.tar.gz" \
-    -o "${TMP_DIR}/nerdctl.tar.gz"
+fetch "https://github.com/containerd/nerdctl/releases/download/v${NERDCTL_VERSION}/nerdctl-${NERDCTL_VERSION}-linux-${ARCH}.tar.gz" \
+    "${TMP_DIR}/nerdctl.tar.gz" NERDCTL_SHA256
 
 log "Installing nerdctl to ${INSTALL_DIR}..."
-sudo tar -xzf "${TMP_DIR}/nerdctl.tar.gz" -C "${INSTALL_DIR}" nerdctl
+sudo tar --no-same-owner -xzf "${TMP_DIR}/nerdctl.tar.gz" -C "${INSTALL_DIR}" nerdctl
 sudo chmod 755 "${INSTALL_DIR}/nerdctl"
 log "nerdctl installed: $(nerdctl --version 2>/dev/null)"
 
 # Install CNI plugins
-if [[ -d "$CNI_DIR" ]] && ls "${CNI_DIR}"/*.bridge 2>/dev/null || ls "${CNI_DIR}/bridge" 2>/dev/null; then
+if [[ -e "${CNI_DIR}/bridge" ]]; then
     log "CNI plugins appear to already be installed at ${CNI_DIR}"
 else
     log "Downloading CNI plugins v${CNI_VERSION} (${ARCH})..."
-    curl -fsSL "https://github.com/containernetworking/plugins/releases/download/v${CNI_VERSION}/cni-plugins-linux-${ARCH}-v${CNI_VERSION}.tgz" \
-        -o "${TMP_DIR}/cni-plugins.tgz"
+    fetch "https://github.com/containernetworking/plugins/releases/download/v${CNI_VERSION}/cni-plugins-linux-${ARCH}-v${CNI_VERSION}.tgz" \
+        "${TMP_DIR}/cni-plugins.tgz" CNI_SHA256
 
     log "Installing CNI plugins to ${CNI_DIR}..."
     sudo mkdir -p "${CNI_DIR}"
-    sudo tar -xzf "${TMP_DIR}/cni-plugins.tgz" -C "${CNI_DIR}"
+    sudo tar --no-same-owner -xzf "${TMP_DIR}/cni-plugins.tgz" -C "${CNI_DIR}"
     log "CNI plugins installed"
 fi
 
@@ -76,4 +88,4 @@ log "  nerdctl: $(which nerdctl) ($(nerdctl --version 2>/dev/null))"
 log "  CNI:     ${CNI_DIR}/ ($(ls "${CNI_DIR}" 2>/dev/null | wc -l) plugins)"
 log "  containerd: $(containerd --version 2>/dev/null)"
 log ""
-log "Installation complete. containerd + nerdctl ready for Operation Three Crowns."
+log "Installation complete. containerd + nerdctl ready."

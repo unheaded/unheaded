@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -55,9 +54,9 @@ var traceIDCounter int64
 
 // Config holds service configuration
 type Config struct {
-	Port          string
-	WotanAddr     string // HTTP control plane (subscribe, publish)
-	WotanGRPCAddr string // gRPC data plane (streaming) — preferred for perf
+	Listen        []string // TIMEGURU_LISTEN; default every interface on PORT
+	WotanAddr     string   // HTTP control plane (subscribe, publish)
+	WotanGRPCAddr string   // gRPC data plane (streaming) — preferred for perf
 	TimelinePath  string
 	SyncDir       string // directory for synced timeline files (JSON/YAML/MD)
 }
@@ -73,10 +72,13 @@ func main() {
 	log.Info().Msg("THE ORACLE'S ANTRE AWAKENS — Timeguru Service v1.0.0")
 
 	// Load config from environment with defensive defaults
-	config := loadConfig()
+	config, err := loadConfig()
+	if err != nil {
+		log.Fatal().Err(err).Msg("settings: refusing to start")
+	}
 
 	log.Info().
-		Str("port", config.Port).
+		Strs("listen", config.Listen).
 		Str("wotan_http", config.WotanAddr).
 		Str("wotan_grpc", config.WotanGRPCAddr).
 		Str("timeline_path", config.TimelinePath).
@@ -211,7 +213,7 @@ func main() {
 	// HTTP server with defensive timeouts
 	srv := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
-		Addr:              ":" + config.Port,
+		Addr:              config.Listen[0],
 		Handler:           srvHandler,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -224,8 +226,8 @@ func main() {
 	defer stop()
 
 	// Service discovery registration (best-effort, nil conn until transport.Connect)
-	discovery.Start(ctx, wotan, "timeguru", ports.PortOf(":"+config.Port, ports.Timeguru))
-	healthreport.StartService(ctx, wotan, "timeguru", healthreport.HealthURL(":"+config.Port, ports.PortOf(":"+config.Port, ports.Timeguru))) // ADR-029: a vote on Akira's ballot
+	discovery.Start(ctx, wotan, "timeguru", ports.PortOf(srv.Addr, ports.Timeguru))
+	healthreport.StartService(ctx, wotan, "timeguru", healthreport.HealthURL(srv.Addr, ports.PortOf(srv.Addr, ports.Timeguru))) // ADR-029: a vote on Akira's ballot
 
 	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is a
 	// startup failure, never a plaintext listener.
@@ -234,19 +236,22 @@ func main() {
 		log.Fatal().Err(err).Msg("TLS: refusing to start")
 	}
 
-	// Start HTTP server in goroutine. Bind synchronously so that anything
-	// announced below can be fetched the moment the announcement lands.
-	ln, err := net.Listen("tcp", srv.Addr)
+	// Start the HTTP server on every address or none. Bind synchronously so
+	// that anything announced below can be fetched the moment the
+	// announcement lands.
+	lns, err := httputil.ListenAll(config.Listen)
 	if err != nil {
-		log.Fatal().Err(err).Str("addr", srv.Addr).Msg("HTTP listen failed")
+		log.Fatal().Err(err).Msg("HTTP listen failed")
 	}
-	go func() {
-		log.Info().Str("addr", ":"+config.Port).Bool("tls", tlsOn).Msg("HTTP server listening")
-		log.Info().Msg("endpoints: /health, /timeline, /milestones, /api/v1/timeline/{sync,import,tasks,stream}")
-		if err := utls.Serve(srv, ln); err != nil && err != http.ErrServerClosed {
-			log.Fatal().Err(err).Msg("HTTP server failed")
-		}
-	}()
+	log.Info().Strs("listen", config.Listen).Bool("tls", tlsOn).Msg("HTTP server listening")
+	log.Info().Msg("endpoints: /health, /timeline, /milestones, /api/v1/timeline/{sync,import,tasks,stream}")
+	for _, ln := range lns {
+		go func() {
+			if err := utls.Serve(srv, ln); err != nil && err != http.ErrServerClosed {
+				log.Fatal().Err(err).Msg("HTTP server failed")
+			}
+		}()
+	}
 
 	// Announce the timeline loaded at startup. The file watcher publishes on
 	// change, but a restarted timeguru with new content would otherwise stay
@@ -308,9 +313,13 @@ func newMetricsHandler(lp *logagg.Publisher) (http.HandlerFunc, error) {
 	}, nil
 }
 
-func loadConfig() Config {
+func loadConfig() (Config, error) {
+	listen, err := httputil.ListenSetting("TIMEGURU_LISTEN", getEnv("PORT", defaultPort))
+	if err != nil {
+		return Config{}, err
+	}
 	config := Config{
-		Port:          getEnv("PORT", defaultPort),
+		Listen:        listen,
 		WotanAddr:     getEnv("WOTAN_ADDR", defaultWotanAddr),
 		WotanGRPCAddr: getEnv("WOTAN_GRPC_ADDR", "localhost:18001"),
 		TimelinePath:  getEnv("TIMELINE_PATH", defaultTimelinePath),
@@ -318,9 +327,6 @@ func loadConfig() Config {
 	}
 
 	// Defensive: validate all paths
-	if config.Port == "" {
-		config.Port = defaultPort
-	}
 	if config.WotanAddr == "" {
 		config.WotanAddr = defaultWotanAddr
 	}
@@ -330,7 +336,7 @@ func loadConfig() Config {
 		config.SyncDir = filepath.Dir(config.TimelinePath)
 	}
 
-	return config
+	return config, nil
 }
 
 // getEnv retrieves environment variable with fallback

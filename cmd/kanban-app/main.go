@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -60,6 +61,7 @@ var staticFiles embed.FS
 // Config holds server configuration
 type Config struct {
 	Port            string
+	Listen          []string // KANBAN_LISTEN; empty: every interface on Port
 	TimeGuruAddr    string
 	WotanAddr       string
 	ReadTimeout     time.Duration
@@ -347,20 +349,53 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 // Start starts the HTTP server. A configuration auth cannot use is an
 // error here, so the service exits instead of serving writes open.
 func (s *Server) Start() error {
-	tlsOn, err := s.buildHTTPServer()
+	lns, err := s.listen()
 	if err != nil {
 		return err
 	}
+	return s.serve(lns)
+}
+
+// listen builds the server and opens every address it is to serve on, or
+// none (pkg/httputil): never up on part of the list.
+func (s *Server) listen() ([]net.Listener, error) {
+	tlsOn, err := s.buildHTTPServer()
+	if err != nil {
+		return nil, err
+	}
+	addrs := s.config.listenAddrs()
+	lns, err := httputil.ListenAll(addrs)
+	if err != nil {
+		return nil, err
+	}
 
 	log.Info().
-		Str("port", s.config.Port).
+		Str("listen", strings.Join(addrs, ",")).
 		Bool("tls", tlsOn).
 		Str("timeguru", s.config.TimeGuruAddr).
 		Str("wotan", s.config.WotanAddr).
 		Bool("wotan_enabled", s.taskManager != nil).
 		Msg("Starting kanban-app server")
 
-	return utls.ListenAndServe(s.httpServer)
+	return lns, nil
+}
+
+// serve answers on lns until one of them ends: Shutdown ends them all, and
+// one that fails stops the program.
+func (s *Server) serve(lns []net.Listener) error {
+	errc := make(chan error, len(lns))
+	for _, ln := range lns {
+		go func() { errc <- utls.Serve(s.httpServer, ln) }()
+	}
+	return <-errc
+}
+
+// listenAddrs is where the board listens.
+func (c Config) listenAddrs() []string {
+	if len(c.Listen) > 0 {
+		return c.Listen
+	}
+	return []string{":" + c.Port}
 }
 
 // buildHTTPServer sets s.httpServer from the configuration and the
@@ -373,7 +408,7 @@ func (s *Server) buildHTTPServer() (tlsOn bool, err error) {
 
 	s.httpServer = &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
-		Addr:              ":" + s.config.Port,
+		Addr:              s.config.listenAddrs()[0],
 		Handler:           handler,
 		ReadTimeout:       s.config.ReadTimeout,
 		WriteTimeout:      s.config.WriteTimeout,
@@ -1180,7 +1215,7 @@ func main() {
 	cmdline.Parse(cmdline.Spec{
 		Name:    "kanban-app",
 		Purpose: "Serve the Kingdom Kanban board (the Crest) and its API.",
-		Details: "Configured by environment: PORT, TIMEGURU_ADDR, WOTAN_ADDR, WOTAN_GRPC_ADDR.",
+		Details: "Configured by environment: PORT, KANBAN_LISTEN, TIMEGURU_ADDR, WOTAN_ADDR, WOTAN_GRPC_ADDR.",
 	})
 	wotanClient.InitServiceIdentity("kanban-app") // ADR-103 §6: every Wotan call carries kanban-app's service token
 	// Settings that would stop the start are read before anything is opened:
@@ -1204,8 +1239,15 @@ func main() {
 	})
 
 	// Load config
+	port := getEnv("PORT", "20001")
+	listen, err := httputil.ListenSetting("KANBAN_LISTEN", port)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "kanban-app: %v; refusing to start\n", err)
+		os.Exit(1)
+	}
 	cfg := Config{
-		Port:            getEnv("PORT", "20001"),
+		Port:            port,
+		Listen:          listen,
 		TimeGuruAddr:    getEnv("TIMEGURU_ADDR", "localhost:19000"),
 		WotanAddr:       getEnv("WOTAN_ADDR", "localhost:18000"),
 		ReadTimeout:     30 * time.Second,
@@ -1261,8 +1303,8 @@ func main() {
 	discoveryCtx, discoveryCancel := context.WithCancel(context.Background())
 	defer discoveryCancel()
 	kanbanCrit.Store(critalert.Attach(discoveryCtx, wc, "kanban-app")) // ADR-147 Phase 8
-	discovery.Start(discoveryCtx, wc, "kanban-app", ports.PortOf(":"+cfg.Port, ports.KanbanApp))
-	healthreport.StartService(discoveryCtx, wc, "kanban-app", healthreport.HealthURL(":"+cfg.Port, ports.PortOf(":"+cfg.Port, ports.KanbanApp))) // ADR-029: a vote on Akira's ballot
+	discovery.Start(discoveryCtx, wc, "kanban-app", ports.PortOf(listen[0], ports.KanbanApp))
+	healthreport.StartService(discoveryCtx, wc, "kanban-app", healthreport.HealthURL(listen[0], ports.PortOf(listen[0], ports.KanbanApp))) // ADR-029: a vote on Akira's ballot
 
 	// Wotan for tasks (WOTAN_ENABLED=false: standalone mode, no Wotan).
 	var server *Server

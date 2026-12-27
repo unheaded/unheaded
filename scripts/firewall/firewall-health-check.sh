@@ -33,16 +33,23 @@ check() {
     fi
 }
 
+# The login as a curl config, read through a pipe (--config <(fw_auth)): an
+# argument is readable by every process on the host, and may be recorded.
+fw_auth() {
+    local cred="${OPNSENSE_API_KEY}:${OPNSENSE_API_SECRET}"
+    cred="${cred//\\/\\\\}"
+    printf 'user = "%s"\n' "${cred//\"/\\\"}"
+}
+
 # check_api NAME URL [PATTERN] — an authenticated OPNsense API check.
 #
 # Credentials must never reach check(), which runs its argument through `eval`.
 # Interpolating them into that string breaks on any secret containing a space
-# or a glob, and EXECUTES anything after a ';', '$(' or a backtick. Run curl
-# directly with the secret as a properly quoted single argument instead — the
-# same form scripts/bare-metal/validate-host-a.sh:201 already uses.
+# or a glob, and EXECUTES anything after a ';', '$(' or a backtick. -f: a
+# refused login (401) is a failed check, not a reachable API.
 check_api() {
     local name="$1" url="$2" pattern="${3:-}" body ok=1
-    if body="$(curl -sk -u "${OPNSENSE_API_KEY}:${OPNSENSE_API_SECRET}" "$url" 2>/dev/null)"; then
+    if body="$(curl -sfk --config <(fw_auth) "$url" 2>/dev/null)"; then
         if [ -n "$pattern" ] && ! printf '%s' "$body" | grep -qi -- "$pattern"; then
             ok=0
         fi

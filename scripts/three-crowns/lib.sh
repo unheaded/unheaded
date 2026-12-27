@@ -94,6 +94,22 @@ tc_record() {
     echo "${key}=${val}" >> "$REPORT_FILE"
 }
 
+# ── Refuse on a host that runs the stack ────────────────────────────────
+# The phases stop, replace and tear down what they find: the compose project,
+# wg0's keys, the FRR and BIRD configs. That is right on a clean slate only,
+# and phase 0's own look at the slate just warns.
+refuse_live_stack() {
+    local running
+    command -v docker >/dev/null 2>&1 || return 0
+    if ! running=$(sudo docker ps --filter name=unheaded- --format '{{.Names}}'); then
+        tc_fail "cannot list this host's containers, so cannot tell whether the stack runs here"
+        exit 1
+    fi
+    [[ -z "$running" ]] && return 0
+    tc_fail "the stack runs on this host ($(wc -l <<<"$running") containers); this phase would take it down. Nothing changed."
+    exit 1
+}
+
 # ── Doom Range port scan ────────────────────────────────────────────────
 doom_range_scan() {
     local host="$1"

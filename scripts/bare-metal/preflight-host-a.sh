@@ -360,8 +360,8 @@ fi
 # ============ SUMMARY ============
 print_header "PREFLIGHT CHECK SUMMARY"
 
-echo "Checks Passed: ${GREEN}${checks_passed}${NC}"
-echo "Checks Failed: ${RED}${checks_failed}${NC}"
+echo -e "Checks Passed: ${GREEN}${checks_passed}${NC}"
+echo -e "Checks Failed: ${RED}${checks_failed}${NC}"
 
 if [[ $checks_failed -eq 0 ]]; then
   echo ""

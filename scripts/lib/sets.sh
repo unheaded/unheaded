@@ -26,8 +26,10 @@ set_comm() {
 	a="$(mktemp)" || return 2
 	b="$(mktemp)" || { rm -f "$a"; return 2; }
 	# grep exits 1 on an empty set; that is not an error here, even under set -e.
-	{ printf '%s\n' "$2" | grep . | LC_ALL=C sort -u || true; } >"$a"
-	{ printf '%s\n' "$3" | grep . | LC_ALL=C sort -u || true; } >"$b"
+	# A sort or a write that fails is one: an empty side would pass a ratchet.
+	{ printf '%s\n' "$2" | { grep . || [ $? -eq 1 ]; } | LC_ALL=C sort -u; } >"$a" &&
+		{ printf '%s\n' "$3" | { grep . || [ $? -eq 1 ]; } | LC_ALL=C sort -u; } >"$b" ||
+		{ echo "set_comm: cannot write a sorted set in ${TMPDIR:-/tmp}" >&2; rm -f "$a" "$b"; return 2; }
 	LC_ALL=C comm "$flags" "$a" "$b"
 	rc=$?
 	rm -f "$a" "$b"

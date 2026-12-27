@@ -196,8 +196,8 @@ func checkDocker(args []string, container string, b bounds) error {
 }
 
 // checkOpen looks at what process pid holds open now: every TCP connection
-// must have one of this run's ports on one end and loopback on the other, no
-// UDP socket may have a peer, and no file may lie in a live directory. A
+// must have one of this run's ports on one end and loopback on the other, every
+// listener one of its ports on loopback, no UDP socket may have a peer, and no file may lie in a live directory. A
 // process that is gone holds nothing.
 func checkOpen(pid int, b bounds) error {
 	proc := "/proc/" + strconv.Itoa(pid)
@@ -257,6 +257,9 @@ func (b bounds) checkSocket(table, local, remote string) error {
 	if r.Port() == 0 { // listening (or not connected yet)
 		if l.Port() != 0 && !slices.Contains(b.ports, int(l.Port())) {
 			return what
+		}
+		if l.Port() != 0 && !l.Addr().Unmap().IsLoopback() {
+			return fmt.Errorf("%s socket %s listens beyond loopback", table, l)
 		}
 		return nil
 	}
@@ -349,14 +352,16 @@ func TestGuard(t *testing.T) {
 		table, local, remote string
 		ok                   bool
 	}{
-		{"tcp", "0100007F:6979", "00000000:0000", true},                                                  // listens on 27001
-		{"tcp", "0100007F:C000", "0100007F:697A", true},                                                  // dials 27002
-		{"tcp6", "0000000000000000FFFF00000100007F:6979", "0000000000000000FFFF00000100007F:C000", true}, // accepted on 27001
-		{"tcp", "0100007F:C000", "0100007F:4650", false},                                                 // dials 18000
-		{"tcp", "00000000:4650", "00000000:0000", false},                                                 // listens on 18000
-		{"tcp", "0100007F:C000", "0200A8C0:697A", false},                                                 // 27002 of another host
-		{"udp", "0100007F:C000", "3500007F:0035", false},                                                 // asks a name server
-		{"udp", "00000000:C000", "00000000:0000", true},                                                  // no peer
+		{"tcp", "0100007F:6979", "00000000:0000", true},                                                   // listens on 27001
+		{"tcp", "0100007F:C000", "0100007F:697A", true},                                                   // dials 27002
+		{"tcp6", "0000000000000000FFFF00000100007F:6979", "0000000000000000FFFF00000100007F:C000", true},  // accepted on 27001
+		{"tcp", "0100007F:C000", "0100007F:4650", false},                                                  // dials 18000
+		{"tcp", "00000000:4650", "00000000:0000", false},                                                  // listens on 18000
+		{"tcp", "00000000:6979", "00000000:0000", false},                                                  // 27001 on every interface
+		{"tcp6", "00000000000000000000000000000000:6979", "00000000000000000000000000000000:0000", false}, // the same over IPv6
+		{"tcp", "0100007F:C000", "0200A8C0:697A", false},                                                  // 27002 of another host
+		{"udp", "0100007F:C000", "3500007F:0035", false},                                                  // asks a name server
+		{"udp", "00000000:C000", "00000000:0000", true},                                                   // no peer
 	} {
 		if err := b.checkSocket(s.table, s.local, s.remote); (err == nil) != s.ok {
 			t.Errorf("socket %s %s %s: %v", s.table, s.local, s.remote, err)

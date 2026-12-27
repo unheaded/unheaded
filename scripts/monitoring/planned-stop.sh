@@ -10,6 +10,8 @@
 #   scripts/monitoring/planned-stop.sh --list           # active marks: scope and UTC end
 #   scripts/monitoring/planned-stop.sh --end wotan      # end one mark now
 #   scripts/monitoring/planned-stop.sh --end            # end every mark now
+#   scripts/monitoring/planned-stop.sh --max            # the longest mark it writes
+#   scripts/monitoring/planned-stop.sh --check 8h       # 0 if it would write one that long; writes nothing
 #
 # It writes unheaded_planned_stop_until_timestamp_seconds{scope} into
 # planned_stop.prom in huginn's textfile directory (PLANNED_STOP_DIR,
@@ -24,7 +26,14 @@
 #
 # The directory is root's: as a normal user the write goes through
 # PLANNED_STOP_SUDO (default "sudo -n"; empty writes directly, for tests).
-# Scope: [a-z0-9][a-z0-9_.-]{0,63}. Duration: <n>m, <n>h or <n>d, at most 30d.
+# Scope: [a-z0-9][a-z0-9_.-]{0,63}. Duration: <n>m, <n>h or <n>d.
+#
+# The longest mark is defaults.planned_stop_max of the registry of expected
+# signals, which bounds what the generated rules honour too (wiki/Expectations.md,
+# "Planned stops"). Read from the first of these there is: PLANNED_STOP_REGISTRY
+# (a path), the registry of the repository this script is in,
+# /etc/unheaded/expectations.yaml. With none, or none that has the key, 30d.
+# PLANNED_STOP_MAX overrides it. A value that cannot be read is refused.
 # A mark past its time is dropped on the next write.
 set -euo pipefail
 
@@ -32,8 +41,68 @@ dir="${PLANNED_STOP_DIR:-/var/lib/unheaded/textfile}"
 file="${dir}/planned_stop.prom"
 metric="unheaded_planned_stop_until_timestamp_seconds"
 scope_re='^[a-z0-9][a-z0-9_.-]{0,63}$'
-usage() { sed -n '5,13p' "$0"; }
+usage() { sed -n '5,15p' "$0"; }
+longest_default=30d # pkg/expectations has the same two (defaultPlannedStop, maxPlannedStop)
+longest_bound=90d
 bad() { echo "planned-stop: $*" >&2; exit 2; }
+
+# seconds <duration>: in seconds, or 1 for what is no duration over zero.
+seconds() {
+    [[ "$1" =~ ^([0-9]{1,6})([mhd])$ ]] || return 1
+    local n=$((10#${BASH_REMATCH[1]})) unit=60
+    case "${BASH_REMATCH[2]}" in
+        h) unit=3600 ;;
+        d) unit=86400 ;;
+    esac
+    ((n > 0)) || return 1
+    echo $((n * unit))
+}
+
+# registry: the path of the registry to read, or nothing when there is none.
+registry() {
+    if [[ -n "${PLANNED_STOP_REGISTRY:-}" ]]; then
+        echo "$PLANNED_STOP_REGISTRY"
+        return
+    fi
+    local f
+    for f in "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../config/monitoring/expectations.yaml" /etc/unheaded/expectations.yaml; do
+        # A directory that may not be entered hides a registry: longest says so.
+        if [[ -e "$f" || (-d "$(dirname "$f")" && ! -x "$(dirname "$f")") ]]; then
+            echo "$f"
+            return
+        fi
+    done
+}
+
+# longest: the longest mark, as written. There may be no YAML parser here, so
+# the key is read from a line of its own; written any other way it is refused,
+# not taken for absent.
+longest() {
+    local v="${PLANNED_STOP_MAX:-}" from=PLANNED_STOP_MAX f text found secs
+    if [[ -z "$v" ]]; then
+        f="$(registry)"
+        [[ -n "$f" ]] || { echo "$longest_default"; return; }
+        text="$(sed -E '/^[[:space:]]*#/d; s/[[:space:]]#.*//' "$f")" || bad "cannot read ${f}, which says how long a mark may be"
+        found="$(grep -E "planned_stop_max[\"']?[[:space:]]*:" <<<"$text" || true)"
+        [[ -n "$found" ]] || { echo "$longest_default"; return; }
+        from="planned_stop_max of ${f}"
+        [[ "$found" =~ ^[[:space:]]+planned_stop_max:[[:space:]]+[\"\']?([0-9]+[mhd])[\"\']?[[:space:]]*$ ]] ||
+            bad "${from}: want one line 'planned_stop_max: <n>m, <n>h or <n>d', got '${found}'"
+        v="${BASH_REMATCH[1]}"
+    fi
+    secs="$(seconds "$v")" || bad "${from} '${v}': want <n>m, <n>h or <n>d, over zero"
+    ((secs <= $(seconds "$longest_bound"))) || bad "${from} '${v}': at most ${longest_bound}"
+    echo "$v"
+}
+
+# checked <duration>: its seconds; exits 2 if no mark may be that long.
+checked() {
+    local secs max
+    secs="$(seconds "$1")" || bad "duration '$1': want <n>m, <n>h or <n>d"
+    max="$(longest)" || exit 2
+    ((secs <= $(seconds "$max"))) || bad "duration '$1': at most ${max}"
+    echo "$secs"
+}
 
 # marks: "scope until" per line, from the current file, past ones dropped.
 marks() {
@@ -85,18 +154,17 @@ case "${1:-}" in
         echo "[ok] ended every planned stop"
     fi
     ;;
+--max)
+    longest
+    ;;
+--check)
+    checked "${2:-}" >/dev/null
+    ;;
 *)
     scope="$1"
     dur="${2:-}"
     [[ "$scope" =~ $scope_re ]] || bad "scope '$scope': want all, an SLO or a container name ([a-z0-9][a-z0-9_.-]{0,63})"
-    [[ "$dur" =~ ^([0-9]+)(m|h|d)$ ]] || bad "duration '$dur': want <n>m, <n>h or <n>d"
-    n="${BASH_REMATCH[1]}"
-    case "${BASH_REMATCH[2]}" in
-        m) secs=$((10#$n * 60)) ;;
-        h) secs=$((10#$n * 3600)) ;;
-        d) secs=$((10#$n * 86400)) ;;
-    esac
-    ((secs > 0 && secs <= 30 * 86400)) || bad "duration '$dur': at most 30d"
+    secs="$(checked "$dur")" || exit 2
     until=$(($(date +%s) + secs))
     write "$( { marks | awk -v s="$scope" '$1 != s'; echo "$scope $until"; } | sed '/^$/d')"
     echo "[ok] planned stop of ${scope} until $(date -u -d "@$until" +%Y-%m-%dT%H:%M:%SZ)"

@@ -293,6 +293,9 @@ func TestRefused(t *testing.T) {
 		"no host-up limit":        {sub("  host_up_limit: 14d\n", ""), "defaults.host_up_limit"},
 		"limit of a year":         {sub("host_up_limit: 14d", "host_up_limit: 365d"), "at most"},
 		"review in a year":        {sub("review_after: 90d", "review_after: 400d"), "at most"},
+		"mark of no time":         {sub("  gap_max_age: 30d\n", "  gap_max_age: 30d\n  planned_stop_max: 0d\n"), "defaults.planned_stop_max"},
+		"mark in words":           {sub("  gap_max_age: 30d\n", "  gap_max_age: 30d\n  planned_stop_max: a month\n"), "defaults.planned_stop_max"},
+		"mark of a year":          {sub("  gap_max_age: 30d\n", "  gap_max_age: 30d\n  planned_stop_max: 365d\n"), "at most 90d"},
 		"gap of a year":           {sub("gap_max_age: 30d", "gap_max_age: 365d"), "at most"},
 		"ceiling of a year":       {sub("unit: 1d,", "unit: 400d,"), "at most"},
 		"present, with cadence":   {with(row("series", "b", "match: b\nform: present\nproduced_by: x\ncadence: 40d\nmax_silence: 400d")), "cadence means nothing"},
@@ -416,6 +419,25 @@ func TestIncludedRows(t *testing.T) {
 	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	if old := f.OldGaps(now); len(old) != 1 || old[0].Signal != "pihole/log-source/dns" {
 		t.Errorf("OldGaps = %+v, want only the one of 2026-11-03", old)
+	}
+}
+
+// TestLogOfAModulesUnit: with the module's switch off its units are quiet by
+// choice, so the rule on their log goes with the module's own rules.
+func TestLogOfAModulesUnit(t *testing.T) {
+	unit := strings.Replace(unitRow, "    boot: enabled\n", "    boot: enabled\n    module: zhen\n", 1)
+	timer := strings.NewReplacer("west/unit/app", "west/timer/quiet", "kind: unit", "kind: timer", "app.service", "quiet.timer",
+		"boot: enabled", "module: zhen\n    cadence: 24h").Replace(unitRow)
+	f := mustLoad(t, goodHead+unit+timer)
+	for signal, want := range map[string]string{
+		"west/log-source/app": "zhen", "west/log-source/quiet": "zhen", "pihole/log-source/dns": "",
+	} {
+		if r, ok := f.Row(signal); !ok || r.Module != want {
+			t.Errorf("%s: module %q (row %v), want %q", signal, r.Module, ok, want)
+		}
+	}
+	if r, _ := mustLoad(t, goodHead+unitRow).Row("west/log-source/app"); r.Module != "" {
+		t.Errorf("a platform unit's log went to module %q", r.Module)
 	}
 }
 

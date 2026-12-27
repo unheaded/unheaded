@@ -12,9 +12,8 @@
 # manifest.yaml, image.iso.sha256). Unset, the pack keeps .todo markers and the
 # script says loudly that it is UNSIGNED: not evidence. Where the production
 # seed lives is ADR-105 open question E4; never commit or print one.
-# `sign --purpose manifest` refuses a manifest that does not validate, so while
-# the scaffold fields below are "TBD", a signing run fails loudly rather than
-# producing a signed bad pack.
+# While a .todo placeholder is in the pack a signing run fails: the scan and
+# benchmark numbers below were not measured.
 #
 # Free to use. Free to share.
 set -euo pipefail
@@ -53,12 +52,16 @@ BUILD_DATE_UTC=$(date -u -d "@$SOURCE_DATE_EPOCH" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/n
 mkdir -p "$WORK/manifest/overlay-patches"
 
 # Step 2: anchor metadata
-ANCHOR_CODENAME=$(grep -E '^\s*release_codename\s*=' ../anchor.nix | sed -E 's/.*"([^"]+)".*/\1/' | head -1 || echo "bookworm")
-ANCHOR_VERSION=$(grep -E '^\s*release_version\s*=' ../anchor.nix | sed -E 's/.*"([^"]+)".*/\1/' | head -1 || echo "12.0")
+TREE="$(cd "$(dirname "$0")/.." && pwd)"
+anchor() { sed -nE "s/^\s*$1\s*=\s*\"([^\"]+)\".*/\1/p" "$TREE/anchor.nix" | head -1; }
+ANCHOR_CODENAME=$(anchor codename)
+[ -n "$ANCHOR_CODENAME" ] || { echo "FAIL: no codename in $TREE/anchor.nix" >&2; exit 1; }
+ANCHOR_VERSION=$(anchor version) # null until the first build
+ANCHOR_VERSION="${ANCHOR_VERSION:-TBD}"
 
 # Step 3: overlay inventory
-PATCH_COUNT=$(find ../overlay/patches -name '*.patch' | wc -l)
-for P in ../overlay/patches/*.patch; do
+PATCH_COUNT=$(find "$TREE/overlay/patches" -name '*.patch' | wc -l)
+for P in "$TREE"/overlay/patches/*.patch; do
     [ -f "$P" ] && cp "$P" "$WORK/manifest/overlay-patches/"
 done
 
@@ -129,6 +132,13 @@ YAML
 # Step 9-10: ISO hash line, then sign (custody entry, manifest, ISO hash)
 echo "$ISO_SHA  $(basename "$ISO_PATH")" > "$WORK/manifest/image.iso.sha256"
 if [ -n "$YGGDRASIL_BUILD_KEY" ]; then
+    # The scan, benchmark and doctor results above are placeholders that read
+    # as passes. No signature goes on them, whatever the schema accepts.
+    TODO=$(find "$WORK/manifest" -name '*.todo' -printf '%f ' | sort)
+    if [ -n "$TODO" ]; then
+        echo "FAIL: not signing: nothing measured these: $TODO" >&2
+        exit 1
+    fi
     # The build's custody entry is the last one: sign it, append its signature.
     N=$(( $(grep -c '^  - timestamp_utc:' "$WORK/manifest/manifest.yaml") - 1 ))
     "$YGGDRASIL_EVIDENCE" sign --key "$YGGDRASIL_BUILD_KEY" --purpose custody-entry \
@@ -163,6 +173,6 @@ echo
 echo "=== SCAFFOLD MODE ==="
 echo "This evidence pack contains .todo placeholders for SBOM, CVE scan, CIS,"
 echo "upc-doctor, and signatures. The real implementation lights up at task #65"
-echo "(packer pipeline) + task #68 (evidence pack) tandem. The tarball is"
-echo "structurally complete and validates against schema/manifest-v1.yaml at"
-echo "the field level; the .todo files are the fields the runbook fills in."
+echo "(packer pipeline) + task #68 (evidence pack) tandem. The results in"
+echo "manifest.yaml (CVE counts, CIS score, upc-doctor) are placeholders, not"
+echo "measurements; the .todo files name what the runbook fills in."

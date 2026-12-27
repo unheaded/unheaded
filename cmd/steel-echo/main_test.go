@@ -179,9 +179,11 @@ func TestServe_LatencyKnob(t *testing.T) {
 	if d := time.Since(start); d < 80*time.Millisecond {
 		t.Fatalf("/ answered in %v, want >= 80ms", d)
 	}
+	// The knob at its cap: far enough from the limit for a loaded machine.
+	h = newTestServer(t, knobs{latency: 10 * time.Second}).handler()
 	start = time.Now()
 	get(t, h, "/health")
-	if d := time.Since(start); d > 50*time.Millisecond {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("/health took %v: latency knob must not slow health", d)
 	}
 }

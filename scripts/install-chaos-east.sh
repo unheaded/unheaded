@@ -25,7 +25,7 @@ for arg in "$@"; do
 	--apply) APPLY=1 ;;
 	--binary=*) BINARY="${arg#--binary=}" ;;
 	-h | --help)
-		sed -n '2,24p' "$0"
+		sed -n '2,19p' "$0"
 		exit 0
 		;;
 	*)
@@ -111,13 +111,16 @@ run install -m 0644 "$DROPIN_SRC" "$DROPIN_DIR/east.conf"
 echo "== polkit rule (rendered from the allowlist) =="
 if [ "$APPLY" -eq 1 ]; then
 	install -d -m 0755 /etc/polkit-1/rules.d
-	CHAOS_ALLOWLIST="$ETC_DIR/allowlist.yaml" "$BIN_DST" render-polkit >"$POLKIT_DST"
-	chmod 0644 "$POLKIT_DST"
+	CHAOS_ALLOWLIST="$ETC_DIR/allowlist.yaml" "$BIN_DST" render-polkit >"$POLKIT_DST.new"
+	# polkitd reads *.rules only: a render that fails leaves the old rule.
+	chmod 0644 "$POLKIT_DST.new"
+	mv -f "$POLKIT_DST.new" "$POLKIT_DST"
 	echo "wrote $POLKIT_DST"
 else
 	printf 'DRY  %s render-polkit > %s\n' "$BIN_DST" "$POLKIT_DST"
 	echo "--- rule that would be written ---"
-	CHAOS_ALLOWLIST="$ALLOWLIST_SRC" go run "$REPO_ROOT/cmd/chaos-controller" render-polkit 2>/dev/null || true
+	CHAOS_ALLOWLIST="$ALLOWLIST_SRC" go run "$REPO_ROOT/cmd/chaos-controller" render-polkit ||
+		echo "(cannot be rendered here: --apply would stop at this step)"
 	echo "--- end rule ---"
 fi
 

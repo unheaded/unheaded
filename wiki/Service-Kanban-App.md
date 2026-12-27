@@ -5,6 +5,7 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 | | |
 |---|---|
 | Container | `unheaded-kanban` (live on west), port 20001 |
+| Listens on | every interface on `PORT` (20001), or what `KANBAN_LISTEN` names in its place: `host:port`, comma-separated. Every address binds or the board does not start. A container's health check asks `127.0.0.1` |
 | Cards | The Well, `unheaded_app.kanban_tasks` as role `app_kanban` over TLS. The binary carries no cards (see below) and has no local copy (ADR-147) |
 | Live updates | The page hangs on one stream (`/api/v1/stream`). What others write in the Well shows within seconds (see "Several writers"); editing `references/timeline.md` updates the board with no restart (working in compose since 2026-09-21) |
 | Writes | need the database: while it does not answer the cards stay readable and the board says it is read-only |
@@ -94,7 +95,7 @@ This repository's Traefik has no route to the board: its `web` entry is plain HT
 
 ## Hardening
 
-Per-IP token bucket (120 req/min, burst 30), 1 MB request limit, strict field validation, restrictive CORS, CSP and frame headers, `X-Request-ID` on every request. Code: `main.go` (handlers), `runbooks.go` (runbooks, progress, agent runs), `middleware.go`, `pgstore.go` (The Well), `well_wait.go` (waiting for it), `cardwrite.go` (a change over HTTP), `boardcopy.go` and `wellsync.go` (the copy and its renewal), `store.go` (the store interface), `timeline.go`, `wotan.go`; front end in `static/` (embedded in the binary; `kanban/` at the repo root is an older scaffold).
+Per-IP token bucket (120 req/min, burst 30; `/health`, `/ready`, `/metrics` and the streams pass it), 1 MB request limit, strict field validation, restrictive CORS, CSP and frame headers, `X-Request-ID` on every request. Code: `main.go` (handlers), `runbooks.go` (runbooks, progress, agent runs), `middleware.go`, `pgstore.go` (The Well), `well_wait.go` (waiting for it), `cardwrite.go` (a change over HTTP), `boardcopy.go` and `wellsync.go` (the copy and its renewal), `store.go` (the store interface), `timeline.go`, `wotan.go`; front end in `static/` (embedded in the binary; `kanban/` at the repo root is an older scaffold).
 
 Decisions: ADR-020 (bug fixes), ADR-025 (mobile), ADR-038 (git audit trail, dormant), ADR-041 (timeline sync), ADR-044 (task detail / status query), ADR-106 §6 (agent runs).
 

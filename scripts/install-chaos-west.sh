@@ -25,7 +25,7 @@ for arg in "$@"; do
 	case "$arg" in
 	--apply) APPLY=1 ;;
 	-h | --help)
-		sed -n '2,24p' "$0"
+		sed -n '2,20p' "$0"
 		exit 0
 		;;
 	*)

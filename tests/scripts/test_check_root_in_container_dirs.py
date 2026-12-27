@@ -63,7 +63,9 @@ def test_which_binds_count(tmp_path, volume, rc):
     assert gate(tmp_path)[0] == rc
 
 
-@pytest.mark.parametrize("unit,rc", [("User=svc\nExecStart=/a.sh\n", 0), ("User=root\nExecStart=/a.sh\n", 1), ("ExecStartPre=-/bin/bash /a.sh\n", 1), ("DynamicUser=yes\nExecStart=/a.sh\n", 0)])
+@pytest.mark.parametrize("unit,rc", [("User=svc\nExecStart=/a.sh\n", 0), ("User=root\nExecStart=/a.sh\n", 1), ("ExecStartPre=-/bin/bash /a.sh\n", 1), ("DynamicUser=yes\nExecStart=/a.sh\n", 0),
+                                     ("User=svc\nExecStart=+/a.sh\n", 1), ("User=svc\nExecStart=/bin/true\nExecStopPost=-+/bin/bash /a.sh\n", 1), ("DynamicUser=yes\nExecStartPre=!/a.sh\n", 1),
+                                     ("User=svc\nExecStart=-/a.sh +x\n", 0)])
 def test_which_units_count(tmp_path, unit, rc):
     # b keeps the gate from having nothing to look at.
     more = {"deploy/systemd/b.service": "[Service]\nExecStart=/b.sh\n", "scripts/b.sh": "true\n"}

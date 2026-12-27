@@ -108,3 +108,14 @@ def test_fetch_is_generic_and_bounded(imp, monkeypatch):
     answer(b"x" * 1025)
     with pytest.raises(SystemExit):
         imp.fetch_gzip(imp.HIPAA_ECFR)
+
+
+def test_every_download_sends_the_generic_name(imp, monkeypatch):
+    seen = []
+    monkeypatch.setattr(imp.urllib.request, "urlopen", lambda req, timeout: seen.append(req) or Reply(b"x"))
+    for url in (imp.CSF_REFS_XLSX, imp.FEDRAMP_XLSX, imp.CIS_UBUNTU2404, imp.OSCAL):
+        assert imp.fetch(url)
+    imp.fetch_gzip(imp.HIPAA_ECFR)
+    # NIST's CPRT refuses urllib's own name, so there must be one.
+    assert {r.get_header("User-agent") for r in seen} == {"compliance-catalog-import/1.0"}
+    assert not [r.full_url for r in seen if "unheaded" in str(r.header_items()).lower() + r.full_url]

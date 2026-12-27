@@ -779,7 +779,7 @@ func Coverage(t Tree, f *File) []error {
 		if r.RuleHeldSince.Time().After(time.Now().Add(aheadOfUTC)) {
 			stale("rule_held_since %s has not come yet: its age would never be told", r.RuleHeldSince)
 		}
-		if r.Module != "" && !exists("modules/"+r.Module+"/module.yaml") {
+		if r.Module != "" && r.LogID == "" && !exists("modules/"+r.Module+"/module.yaml") { // an included log source has its unit row's
 			stale("stale: no module %s", r.Module)
 		}
 		// How often the tree says the thing is due: 0 when it does not say, and

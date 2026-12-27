@@ -34,8 +34,8 @@
 # set kept.
 #
 # Root: the sets belong to ClickHouse's uid, and docker's socket is root
-# anyway. The password stays in the container's environment: the query runs
-# through `docker exec ... sh -c`, never in the host's argv.
+# anyway. The password stays in the container's environment, where the client
+# reads it: a process in there is one of the host, and so are its arguments.
 #
 # Environment:
 #   CH_CONTAINER          default unheaded-clickhouse
@@ -90,13 +90,14 @@ fi
 # The answer is a container's: at most 4 KiB of it is read.
 ch() {
 	# shellcheck disable=SC2016 # expanded inside the container, on purpose
-	"${DOCKER[@]}" exec -i "$C" sh -c 'exec clickhouse-client --user "${CLICKHOUSE_USER:-default}" --password "${CLICKHOUSE_PASSWORD:-}" --query "$1"' sh "$1" 2>/dev/null | head -c 4096
+	"${DOCKER[@]}" exec -i "$C" sh -c 'exec clickhouse-client --user "${CLICKHOUSE_USER:-default}" --query "$1"' sh "$1" 2>/dev/null | head -c 4096
 }
 
 # The old layout: what is there and not here. Only names with side files of
 # root's own beside them are looked at: any other is ClickHouse's doing.
 taken=0
-for name in $(store_set names --own "$DROP" ch); do
+OLD="$(store_set names --own "$DROP" ch)" || { echo "[$TAG] the old layout is not read (reason above); the backup goes on" >&2; OLD=""; }
+for name in $OLD; do
 	if got="$(store_set --gid "$CH_UID" adopt "$DROP" "$name" "$SETS")"; then
 		[[ "$got" == there ]] || { taken=$((taken + 1)); echo "[$TAG] taken over from the old layout: $name (files, bytes: ${got#adopted })"; }
 	else
@@ -120,17 +121,22 @@ read -r FILES BYTES <<<"$got"
 IMAGE="$("${DOCKER[@]}" inspect -f '{{.Config.Image}}' "$C")"
 printf 'NAME=%s\nDB=%s\nTABLE=%s\nFROM=%s\nCUTOFF=%s\nROWS=%s\nIMAGE=%s\nBYTES=%s\n' \
 	"$NAME" "$DB" "$TABLE" "$FROM" "$CUTOFF" "$ROWS" "$IMAGE" "$BYTES" | store_set put "$SETS" "$NAME.meta.env" 0600
+# On the disk before LATEST names it and ClickHouse's own copy goes.
+sync -f "$SETS"
 printf '%s\n' "$NAME" | store_set put "$SETS" LATEST 0600
 store_set drop "$DROP" "$NAME" || echo "[$TAG] ClickHouse's copy of $NAME is still in $DROP" >&2
 
 # Retention: the newest KEEP here; there, whatever is older than those.
-mapfile -t HAVE < <(store_set names "$SETS" ch)
+NAMES="$(store_set names "$SETS" ch)" || { echo "[$TAG] the set $NAME is kept, but retention cannot list $SETS" >&2; exit 1; }
+mapfile -t HAVE <<<"$NAMES"
 for old in "${HAVE[@]:KEEP}"; do
 	store_set drop "$SETS" "$old"
 	echo "[$TAG] retention removed $old"
 done
 if ((${#HAVE[@]} >= KEEP)); then
-	gone="$(store_set prune "$DROP" ch "${HAVE[KEEP - 1]}")"
+	# The new set is complete: what stays there is a warning, not a failure.
+	gone="$(store_set prune "$DROP" ch "${HAVE[KEEP - 1]}")" || echo "[$TAG] old sets are left in ClickHouse's directory (reason above)" >&2
+	[[ "$gone" =~ ^[0-9]+$ ]] || gone=0
 	((gone == 0)) || echo "[$TAG] retention removed $gone from ClickHouse's directory"
 fi
 

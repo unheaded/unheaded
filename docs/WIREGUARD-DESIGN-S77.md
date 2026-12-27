@@ -51,7 +51,7 @@ WireGuard's key agreement is Curve25519 only. Someone who records the tunnel tod
 
 ## Setup + verify scripts
 
-- `scripts/wireguard/setup-wireguard.sh` — generates both keypairs and the PSK on WEST, writes `/etc/wireguard/wg0.conf` on each host, enables `wg-quick@wg0`. `ListenPort = 51820`, `Endpoint =` per peer, `PersistentKeepalive = 25`.
+- `scripts/wireguard/setup-wireguard.sh` — generates both keypairs and the PSK on WEST, writes `/etc/wireguard/wg0.conf` on each host, enables `wg-quick@wg0`; the previous file stays as `wg0.conf.previous`. An overlay that is up on both hosts but silent keeps its keys unless `--redeploy` is given. `ListenPort = 51820`, `Endpoint =` per peer, `PersistentKeepalive = 25`.
 - `scripts/wireguard/verify-wireguard.sh` — checks `wg0` exists on both hosts, pings each peer's overlay address, and reads `wg show` for a recent handshake and nonzero transfer. Prints PASS/FAIL/WARN lines.
 
 ## Cross-host BPF flow graph

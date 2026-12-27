@@ -104,3 +104,30 @@ def test_missing_argument(fx):
                        text=True, timeout=30, check=False)
     assert r.returncode == 2
     assert list(fx["tf"].iterdir()) == []
+
+
+def test_no_manifest_keeps_the_old_textfile(fx):
+    """No module.yaml where the unit looks (an install that missed one) is not
+    "no listener": the last run must age, so the alert on it fires."""
+    assert run(fx, ["0.0.0.0:20111"]).returncode == 0
+    before = (fx["tf"] / "module_listeners.prom").read_bytes()
+    (fx["src"] / "zhen/module.yaml").unlink()
+    r = run(fx, ["0.0.0.0:20111"])
+    assert r.returncode == 1 and "module.yaml" in r.stderr
+    assert (fx["tf"] / "module_listeners.prom").read_bytes() == before
+
+
+def test_a_planted_name_is_not_written_through(fx, tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("its own")
+    (fx["tf"] / ".module_listeners.prom.tmp").symlink_to(victim)
+    assert run(fx, ["127.0.0.1:20111"]).returncode == 0
+    assert victim.read_text() == "its own"
+    out = fx["tf"] / "module_listeners.prom"
+    assert not out.is_symlink() and out.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_write_that_fails_leaves_nothing(fx):
+    (fx["tf"] / "module_listeners.prom").mkdir()
+    assert run(fx, ["127.0.0.1:20111"]).returncode != 0
+    assert [p.name for p in fx["tf"].iterdir()] == ["module_listeners.prom"]

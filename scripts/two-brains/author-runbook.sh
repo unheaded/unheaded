@@ -19,13 +19,14 @@
 #      fails or any high or medium finding was raised: it checks which are
 #      still open and applies those
 #   5. authorship written by this script, not by a model: authored_by
-#      zhen-local (claude if Claude patched), reviewed_by claude-opus-5-5,
-#      approved_by "", status draft, dry_run_test
+#      zhen-local (claude if Claude changed the file), reviewed_by
+#      claude-opus-5-5 ("" if no review came back), approved_by "", status
+#      draft, dry_run_test
 #
 # Prints one JSON summary line on stdout:
-#   {name, local_revisions, claude_findings, findings_applied, claude_patched, harness, cost}
-# and installs the runbook at runbooks/<category>/<name>.yaml unless
-# --no-install. Nothing is committed and nothing is pushed.
+#   {name, local_revisions, reviewed, claude_findings, findings_applied, claude_patched, harness, cost}
+# and installs the runbook at runbooks/<category>/<name>.yaml when the harness
+# passes, unless --no-install. Nothing is committed and nothing is pushed.
 #
 # Options:
 #   --brief FILE         brief (default docs/runbook-briefs/<name>.md)
@@ -87,6 +88,7 @@ else
 	WORK="$AGENT_WT_ROOT/runbook-$NAME-$stamp.d" # logs, routing file, review: outside the worktree
 	mkdir -p "$WT" "$WORK"
 fi
+REVIEWER=claude-opus-5-5 # the model the review asks, and the name it is recorded under
 log() { printf '[author-runbook %s] %s\n' "$NAME" "$*" >&2; }
 
 if [[ -n "${ZHEN_CLAUDE:-}" ]]; then ZC=("$ZHEN_CLAUDE"); else ZC=(go run "$R/cmd/zhen-claude"); fi
@@ -200,7 +202,7 @@ findings="[]" nfind=0 patched=false author=zhen-local reviewer="" applied=none r
 if [[ -n "$RESUME" ]]; then
 	findings="$(cat "$WORK/findings.json")"
 	nfind="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$findings")"
-	reviewer=claude-opus-5-5 applied=no harness_local=resumed
+	reviewer=$REVIEWER applied=no harness_local=resumed
 	log "resume: $nfind finding(s) taken as unapplied"
 else
 	log "worktree $WT; local draft"
@@ -213,6 +215,7 @@ else
 
 	if [[ -f "$WT/$REL" && "$CLAUDE" != off ]]; then
 		snap "local draft of $REL"
+		reviewed=1
 		if [[ "$CLAUDE" == fake ]]; then
 			cp "$FAKE_FINDINGS" "$WORK/review.txt"
 		else
@@ -228,25 +231,30 @@ $(sed -n '/^Rules:/,$p' "$WT/docs/runbook-briefs/SCHEMA.md")
 --- draft $REL
 $(cat "$WT/$REL")"
 			set +e
-			(cd "$R" && "${ZC[@]}" -tools none -privacy strict -effort low -max-tokens 6000 -daily-cap-usd "$CAP" "${ledger_args[@]}" \
-				-capture "$CAPTURE" -p "$review_prompt") >"$WORK/review.txt" 2>"$WORK/review.log"
+			(cd "$R" && "${ZC[@]}" -model "$REVIEWER" -tools none -privacy strict -effort low -max-tokens 6000 -daily-cap-usd "$CAP" "${ledger_args[@]}" \
+				-capture "$CAPTURE" -p "$review_prompt") >"$WORK/review.txt" 2>"$WORK/review.log" || reviewed=0
 			set -e
 		fi
+		# Exit 1: no JSON array in the answer, which is no review, not "no findings".
 		findings="$(python3 - "$WORK/review.txt" <<'PY'
 import json, re, sys
 t = open(sys.argv[1]).read()
 m = re.search(r"\[.*\]", t, re.S)
 try:
-    f = json.loads(m.group(0)) if m else []
-    f = [x for x in f if isinstance(x, dict) and x.get("finding")]
+    f = json.loads(m.group(0)) if m else None
 except ValueError:
-    f = []
-print(json.dumps(f))
+    f = None
+print(json.dumps([x for x in f or [] if isinstance(x, dict) and x.get("finding")]))
+sys.exit(f is None)
 PY
-)"
+)" || reviewed=0
 		nfind="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$findings")"
-		printf '%s\n' "$findings" >"$WORK/findings.json"
-		reviewer=claude-opus-5-5
+		if ((reviewed)); then
+			printf '%s\n' "$findings" >"$WORK/findings.json" # what --resume-patch takes
+			reviewer=$REVIEWER
+		else
+			log "NOT REVIEWED: no usable answer (see $WORK/review.txt, review.log); reviewed_by stays empty"
+		fi
 		log "review: $nfind finding(s)"
 		if ((nfind > 0)); then
 			cp "$WT/$REL" "$WORK/reviewed.yaml"
@@ -292,12 +300,17 @@ $findings
 
 Then run run_check; it must pass. Current check output:
 $(harness >/dev/null 2>&1; cat "$WORK/harness.txt")"
+	cp "$WT/$REL" "$WORK/before-patch.yaml"
 	set +e
 	(cd "$R" && "${ZC[@]}" -route auto -family runbook-patch -worktree "$WT" -run-check runbook-check -check-path "$REL" \
 		-routing "$WORK/routing.yaml" -checks "$R/configs/zhen-checks.yaml" -effort low -max-tokens 4096 \
 		-daily-cap-usd "$CAP" "${ledger_args[@]}" -capture "$CAPTURE" -p "$patch_prompt") >"$WORK/claude-patch.json" 2>"$WORK/claude-patch.log"
 	set -e
-	patched=true author=claude
+	if cmp -s "$WORK/before-patch.yaml" "$WT/$REL"; then
+		log "Claude changed nothing (see $WORK/claude-patch.log)"
+	else
+		patched=true author=claude
+	fi
 fi
 [[ -f "$WT/$REL" ]] && set_meta "$author" "$reviewer"
 snap "final $REL (authored_by $author)"
@@ -305,12 +318,14 @@ result=fail
 harness && result=pass
 cost1="$(ledger_total)"
 cost="$(python3 -c 'import sys; print(f"{max(0.0, float(sys.argv[2]) - float(sys.argv[1])):.6f}")' "$cost0" "$cost1")"
-if ((INSTALL)) && [[ -f "$WT/$REL" ]]; then
+if ((INSTALL)) && [[ "$result" == pass ]]; then
 	mkdir -p "$R/runbooks/$CAT"
 	cp "$WT/$REL" "$R/$REL"
+elif ((INSTALL)); then
+	log "not installed: the harness fails (see $WORK/harness.txt); the draft stays in $WT"
 fi
 python3 -c 'import json,sys
-n,lr,cf,cp,h,c,wt,hl,ap=sys.argv[1:10]
-print(json.dumps({"name":n,"local_revisions":int(lr),"claude_findings":int(cf),"findings_applied":ap,"claude_patched":cp=="true","harness":h,"harness_local_draft":hl,"cost":float(c),"worktree":wt}, sort_keys=True))' \
-	"$NAME" "$revisions" "$nfind" "$patched" "$result" "$cost" "$WT" "$harness_local" "$applied"
+n,lr,cf,cp,h,c,wt,hl,ap,rv=sys.argv[1:11]
+print(json.dumps({"name":n,"local_revisions":int(lr),"reviewed":rv!="","claude_findings":int(cf),"findings_applied":ap,"claude_patched":cp=="true","harness":h,"harness_local_draft":hl,"cost":float(c),"worktree":wt}, sort_keys=True))' \
+	"$NAME" "$revisions" "$nfind" "$patched" "$result" "$cost" "$WT" "$harness_local" "$applied" "$reviewer"
 [[ "$result" == pass ]]

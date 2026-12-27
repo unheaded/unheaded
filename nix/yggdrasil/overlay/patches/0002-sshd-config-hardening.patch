@@ -48,4 +48,4 @@
 +
 +# Idle session limits (CIS §5.2.16-17).
 +ClientAliveInterval 300
-+ClientAliveCountMax 0
++ClientAliveCountMax 3

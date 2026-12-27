@@ -384,6 +384,23 @@ func TestStartRefusesExposedFiles(t *testing.T) {
 	}
 }
 
+func TestStartRefusesALockWaitItCannotRead(t *testing.T) {
+	f := newFixture(t)
+	cfg := issuerConfig{IssuerURL: "https://auth.example", KeyFile: f.keyFile, UsersFile: f.usersFile}
+	for _, v := range []string{"", "2s"} {
+		t.Setenv(envLockWait, v)
+		if _, err := newIssuer(cfg); err != nil {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+	for _, v := range []string{"soon", "10", "0s", "-1s"} {
+		t.Setenv(envLockWait, v)
+		if _, err := newIssuer(cfg); err == nil || !strings.Contains(err.Error(), envLockWait) {
+			t.Errorf("%q: %v, want an error naming %s", v, err, envLockWait)
+		}
+	}
+}
+
 func TestStartRefusesBadConfig(t *testing.T) {
 	f := newFixture(t)
 	for name, cfg := range map[string]issuerConfig{

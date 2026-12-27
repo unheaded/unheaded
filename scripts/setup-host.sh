@@ -212,9 +212,14 @@ setup_lxd() {
     log_info "Setting up LXD..."
 
     # Check if LXD is already initialized
-    if lxd waitready --timeout=10 2>/dev/null && lxc network list | grep -q lxdbr0; then
-        log_info "LXD already initialized, skipping..."
-        return
+    if lxd waitready --timeout=10 2>/dev/null; then
+        local networks
+        networks="$(lxc network list --format csv)" ||
+            { log_error "cannot list LXD's networks: not initializing over what may be there"; exit 1; }
+        if grep -q '^lxdbr0,' <<<"$networks"; then
+            log_info "LXD already initialized, skipping..."
+            return
+        fi
     fi
 
     # Initialize LXD with preseed. No core.trust_password: the fallback value
@@ -265,10 +270,9 @@ setup_networking() {
     sysctl -w net.ipv4.ip_forward=1
     sysctl -w net.ipv6.conf.all.forwarding=1
 
-    # Make permanent
-    cat >> /etc/sysctl.conf <<EOF
-
-# Unheaded networking
+    # Make permanent: a file of its own, so a second run changes nothing.
+    cat > /etc/sysctl.d/60-unheaded.conf <<EOF
+# Unheaded networking (scripts/setup-host.sh)
 net.ipv4.ip_forward = 1
 net.ipv6.conf.all.forwarding = 1
 net.ipv4.conf.all.rp_filter = 1
@@ -280,7 +284,7 @@ net.ipv4.conf.all.accept_source_route = 0
 net.ipv6.conf.all.accept_source_route = 0
 EOF
 
-    sysctl -p
+    sysctl -p /etc/sysctl.d/60-unheaded.conf
 
     log_success "Networking configured"
 }
@@ -295,7 +299,15 @@ install_nix() {
     fi
 
     # Install Nix (multi-user)
-    curl -L https://nixos.org/nix/install | sh -s -- --daemon
+    # to a file first: a page that breaks off half way must not run as root.
+    local installer
+    installer="$(mktemp)"
+    if ! curl -fsSL --proto '=https' https://nixos.org/nix/install -o "$installer" || ! sh "$installer" --daemon; then
+        rm -f "$installer"
+        log_error "Nix was not installed"
+        exit 1
+    fi
+    rm -f "$installer"
 
     # Source nix
     if [[ -f /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then
@@ -304,9 +316,8 @@ install_nix() {
 
     # Enable flakes
     mkdir -p ~/.config/nix
-    cat > ~/.config/nix/nix.conf <<EOF
-experimental-features = nix-command flakes
-EOF
+    grep -qs '^experimental-features' ~/.config/nix/nix.conf ||
+        echo 'experimental-features = nix-command flakes' >> ~/.config/nix/nix.conf
 
     log_success "Nix installed"
 }
@@ -316,15 +327,17 @@ setup_ebpf() {
     log_info "Setting up eBPF environment..."
 
     # Check if BPF filesystem is mounted
-    if ! mount | grep -q /sys/fs/bpf; then
+    # (findmnt, not mount | grep -q: grep leaves at the first match, mount dies
+    # of the closed pipe, and a second bpffs would hide every pin.)
+    if ! findmnt -n -t bpf -M /sys/fs/bpf >/dev/null; then
         mount -t bpf bpf /sys/fs/bpf
-        echo "bpf /sys/fs/bpf bpf defaults 0 0" >> /etc/fstab
+        grep -qE '^[^#[:space:]]+[[:space:]]+/sys/fs/bpf[[:space:]]' /etc/fstab ||
+            echo "bpf /sys/fs/bpf bpf defaults 0 0" >> /etc/fstab
     fi
 
     # Increase rlimit for locked memory (required for eBPF)
-    cat >> /etc/security/limits.conf <<EOF
-
-# Unheaded eBPF
+    cat > /etc/security/limits.d/60-unheaded.conf <<EOF
+# Unheaded eBPF (scripts/setup-host.sh)
 * soft memlock unlimited
 * hard memlock unlimited
 EOF
@@ -373,10 +386,12 @@ setup_kingdom_shutdown() {
     project_root="$(cd "$script_dir/.." && pwd)"
 
     # Copy scripts
-    cp "$project_root/scripts/kingdom-shutdown.sh" /opt/unheaded/bin/kingdom-shutdown.sh
-    chmod +x /opt/unheaded/bin/kingdom-shutdown.sh
-    cp "$project_root/scripts/kingdom-startup.sh" /opt/unheaded/bin/kingdom-startup.sh
-    chmod +x /opt/unheaded/bin/kingdom-startup.sh
+    install -m 0755 "$project_root/scripts/kingdom-shutdown.sh" "$project_root/scripts/kingdom-startup.sh" /opt/unheaded/bin/
+    # What they call beside themselves, and where the compose files are.
+    install -d -m 0755 /opt/unheaded/bin/monitoring
+    install -m 0755 "$project_root/scripts/monitoring/maintenance.sh" "$project_root/scripts/monitoring/planned-stop.sh" /opt/unheaded/bin/monitoring/
+    [[ -e /etc/unheaded/kingdom.env ]] ||
+        printf 'KINGDOM_ROOT=%s\n' "$project_root" > /etc/unheaded/kingdom.env
 
     # Install systemd units
     cp "$project_root/systemd/kingdom-shutdown.service" /etc/systemd/system/kingdom-shutdown.service

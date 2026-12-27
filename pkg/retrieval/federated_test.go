@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"unheaded/pkg/agent"
@@ -228,21 +229,23 @@ func TestFederated_Deadline_SlowBackendSkipped(t *testing.T) {
 		"ignoring": func(t *testing.T) *fake { return wedged(t, "slow") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			var o outcomes
-			good := answering("good", hit{"g", "c", "local", 1})
-			t0 := time.Now()
-			refs, contents, err := New([]Backend{slow(t), good}, 50*time.Millisecond, o.record).Retrieve(context.Background(), "q", 5)
-			if d := time.Since(t0); d > 200*time.Millisecond {
-				t.Fatalf("held %v", d)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantTopics(t, refs, "g retrieval-unavailable/slow")
-			wantTexts(t, contents, "g")
-			if o.count("slow=timeout") != 1 || o.count("good=ok") != 1 {
-				t.Fatalf("outcomes %v", o.got)
-			}
+			synctest.Test(t, func(t *testing.T) { // its clock moves for the deadline alone
+				var o outcomes
+				good := answering("good", hit{"g", "c", "local", 1})
+				t0 := time.Now()
+				refs, contents, err := New([]Backend{slow(t), good}, 50*time.Millisecond, o.record).Retrieve(context.Background(), "q", 5)
+				if d := time.Since(t0); d != 50*time.Millisecond {
+					t.Fatalf("held %v, want the deadline", d)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantTopics(t, refs, "g retrieval-unavailable/slow")
+				wantTexts(t, contents, "g")
+				if o.count("slow=timeout") != 1 || o.count("good=ok") != 1 {
+					t.Fatalf("outcomes %v", o.got)
+				}
+			})
 		})
 	}
 }
@@ -370,20 +373,22 @@ func TestFederated_PanicIsAnError(t *testing.T) {
 }
 
 func TestFederated_CancelledParentReturnsPromptly(t *testing.T) {
-	var o outcomes
-	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(10*time.Millisecond, cancel)
-	t0 := time.Now()
-	_, _, err := New([]Backend{blocked("a"), wedged(t, "b")}, time.Minute, o.record).Retrieve(ctx, "q", 5)
-	if d := time.Since(t0); d > 500*time.Millisecond {
-		t.Fatalf("held %v", d)
-	}
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err %v", err)
-	}
-	if o.count("a=timeout")+o.count("b=timeout") != 0 {
-		t.Fatalf("a cancelled caller is not a slow backend: %v", o.got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var o outcomes
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(10*time.Millisecond, cancel)
+		t0 := time.Now()
+		_, _, err := New([]Backend{blocked("a"), wedged(t, "b")}, time.Minute, o.record).Retrieve(ctx, "q", 5)
+		if d := time.Since(t0); d != 10*time.Millisecond {
+			t.Fatalf("held %v after the caller left", d-10*time.Millisecond)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err %v", err)
+		}
+		if o.count("a=timeout")+o.count("b=timeout") != 0 {
+			t.Fatalf("a cancelled caller is not a slow backend: %v", o.got)
+		}
+	})
 }
 
 func TestFederated_ParallelCalls(t *testing.T) {

@@ -109,6 +109,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `scripts/live-path-inventory.sh --report` | Writes `docs/LIVE-PATHS.md`: every binary by the strongest evidence that something runs it (ADR-093) |
 | `scripts/sweep/unreached-evidence.sh LIST` | One TSV row of evidence per Go package no binary imports (ADR-090 input); read-only |
 | `scripts/sweep-ledger-step1.py [--apply]` | ADR-090 sweep step 1: marks generated and vendored files `SKIPPED` in the file ledger; dry run by default |
+| `scripts/sweep-ledger-sync.py [--apply]` | Brings the ADR-090 file ledger level with the tree: a removed file is marked `DELETED` with its commit, a new source file is added `PENDING`, a judged row is never changed. Run it at the start of a sweep session, before `sweep-ledger-step1.py`; dry run by default |
 | `scripts/relicense-mit-to-gpl.sh [--apply]` | Rewrites MIT licence headers to GPL-3.0-or-later (decision 12, 2026-10-27); dry run by default, refuses pending tracked changes |
 | `scripts/kingdom-health.sh` | `make health`: the ADR-073 lint ratchet, vulnerability scans, tests, branch hygiene and doc drift in one read-only run with a PASS/FAIL summary |
 | `scripts/qa-smoke.sh` | Measures the running dev stack against the demo baseline (the staging ladder's bar); exit 1 on a regression |

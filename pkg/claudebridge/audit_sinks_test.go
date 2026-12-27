@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -63,35 +64,33 @@ func (a *recordingAuditor) counts() (int, int) {
 }
 
 func TestMultiAuditor_FansOutDespiteSlowAndPanickingSinks(t *testing.T) {
-	fast := &recordingAuditor{}
-	slow := &recordingAuditor{delay: 300 * time.Millisecond}
-	bad := &recordingAuditor{panic: true}
-	m := MultiAuditor{bad, slow, fast}
+	synctest.Test(t, func(t *testing.T) {
+		fast := &recordingAuditor{}
+		slow := &recordingAuditor{delay: 300 * time.Millisecond}
+		bad := &recordingAuditor{panic: true}
+		m := MultiAuditor{bad, slow, fast}
 
-	done := make(chan struct{})
-	go func() {
-		m.Request(context.Background(), RequestRecord{Conversation: "c"})
-		m.ToolCall(context.Background(), ToolRecord{Conversation: "c", Name: "read_file"})
-		close(done)
-	}()
-	// The fast sink sees the request before the slow one finishes.
-	deadline := time.After(250 * time.Millisecond)
-	for {
-		if r, _ := fast.counts(); r == 1 {
-			break
-		}
-		select {
-		case <-deadline:
+		done := make(chan struct{})
+		go func() {
+			m.Request(context.Background(), RequestRecord{Conversation: "c"})
+			m.ToolCall(context.Background(), ToolRecord{Conversation: "c", Name: "read_file"})
+			close(done)
+		}()
+		// Everything that can run has run, and the slow sink is still asleep.
+		synctest.Wait()
+		if r, _ := fast.counts(); r != 1 {
 			t.Fatal("fast sink was held up by the slow one")
-		case <-time.After(5 * time.Millisecond):
 		}
-	}
-	<-done
-	for name, a := range map[string]*recordingAuditor{"fast": fast, "slow": slow} {
-		if r, tc := a.counts(); r != 1 || tc != 1 {
-			t.Errorf("%s sink: %d requests, %d tool calls; want 1, 1", name, r, tc)
+		if r, _ := slow.counts(); r != 0 {
+			t.Fatal("the slow sink is done: this shows nothing")
 		}
-	}
+		<-done
+		for name, a := range map[string]*recordingAuditor{"fast": fast, "slow": slow} {
+			if r, tc := a.counts(); r != 1 || tc != 1 {
+				t.Errorf("%s sink: %d requests, %d tool calls; want 1, 1", name, r, tc)
+			}
+		}
+	})
 }
 
 // fakeRequestSink records rows; it can fail or block.

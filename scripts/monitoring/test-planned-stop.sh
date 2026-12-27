@@ -11,6 +11,10 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 export PLANNED_STOP_DIR="$T" PLANNED_STOP_SUDO=
 F="$T/planned_stop.prom"
+# The limit of these tests is their own, whatever the repository's registry says.
+export PLANNED_STOP_REGISTRY="$T/registry.yaml"
+unset PLANNED_STOP_MAX
+printf 'defaults:\n  planned_stop_max: 30d     # a comment: 90d\n' >"$PLANNED_STOP_REGISTRY"
 pass=0
 fail=0
 check() { # check <name> <command...>
@@ -62,7 +66,7 @@ lines_ok() {
     done <"$F"
 }
 check "8 every line is one huginn forwards" lines_ok
-check "8 no file is left beside it" bash -c "[[ \"\$(ls -A '$T' | grep -v -x -e planned_stop.prom -e before)\" == '' ]]"
+check "8 no file is left beside it" bash -c "[[ \"\$(ls -A '$T' | grep -v -x -e planned_stop.prom -e before -e registry.yaml)\" == '' ]]"
 
 bash "$SCRIPT" --end >/dev/null
 check "9 --end with no scope empties the marks" bash -c "[[ $(samples) -eq 0 ]] && [[ \$(grep -c '^# ' '$F') -eq 2 ]] && [[ \$(wc -l <'$F') -eq 2 ]]"
@@ -73,7 +77,7 @@ check "9 --end with no scope empties the marks" bash -c "[[ $(samples) -eq 0 ]] 
 # ContainerStopped and reads every SLO good (review 2026-11-15, REV-2). Read
 # from the script, never run: it stops the stack.
 SHUTDOWN="$(cd "$(dirname "$0")/.." && pwd)/kingdom-shutdown.sh"
-default="$(sed -n 's/^PLANNED_FOR=\([0-9][0-9]*[mh]\)$/\1/p' "$SHUTDOWN")"
+default="$(sed -n 's/^PLANNED_FOR="${KINGDOM_PLANNED_FOR:-\([0-9][0-9]*[mh]\)}"$/\1/p' "$SHUTDOWN")"
 hours_ok() { # the default is minutes or hours, at most 12h
     local d="$1"
     case "$d" in
@@ -90,11 +94,65 @@ check "10 kingdom-shutdown --help names --planned" bash -c "bash '$SHUTDOWN' --h
 # 11. A dry run changes nothing on the host: neither script calls a helper of
 # this directory but through run(), which only prints it. Without it a
 # rehearsal silenced the live Alertmanager for six hours (2026-12-26). Read
-# from the scripts, never run.
+# from the scripts, never run. (--check writes nothing.)
 STARTUP="$(dirname "$SHUTDOWN")/kingdom-startup.sh"
 for f in "$STARTUP" "$SHUTDOWN"; do
-    check "11 $(basename "$f") calls its monitoring helpers through run" bash -c "[[ \$(grep -cE '^[^#]*/monitoring/(maintenance|planned-stop)\.sh\" ' '$f') -eq 2 ]] && ! grep -E '^[^#]*/monitoring/(maintenance|planned-stop)\.sh\" ' '$f' | grep -qv '^run '"
+    check "11 $(basename "$f") calls its monitoring helpers through run" bash -c "[[ \$(grep -E '^[^#]*/monitoring/(maintenance|planned-stop)\.sh\" ' '$f' | grep -cv -- ' --check ') -eq 2 ]] && ! grep -E '^[^#]*/monitoring/(maintenance|planned-stop)\.sh\" ' '$f' | grep -v -- ' --check ' | grep -qv '^run '"
 done
+
+# 12. The longest mark is a setting: the registry's, an override, or 30d.
+max_is() { # <want> [VAR=value...]
+    local want="$1"; shift
+    [[ "$(env "$@" bash "$SCRIPT" --max 2>/dev/null)" == "$want" ]]
+}
+refuses() { # [VAR=value...]: --max and a mark exit 2, and nothing is written
+    local st=0 st2=0
+    rm -f "$F"
+    env "$@" bash "$SCRIPT" --max >/dev/null 2>&1 || st=$?
+    env "$@" bash "$SCRIPT" all 1m >/dev/null 2>&1 || st2=$?
+    [[ "$st" -eq 2 && "$st2" -eq 2 && ! -e "$F" ]]
+}
+R="$T/other.yaml"
+reg() { printf 'defaults:\n%b' "$1" >"$R"; }
+O="PLANNED_STOP_REGISTRY=$R"
+check "12 the registry's value" max_is 30d
+reg '  planned_stop_max: "45d"\n'
+check "12 another value, quoted" max_is 45d "$O"
+env "$O" bash "$SCRIPT" all 45d >/dev/null
+check "12 a mark as long as that is written" near "$(value all)" "$(($(date +%s) + 45 * 86400))"
+st=0; env "$O" bash "$SCRIPT" all 46d >/dev/null 2>&1 || st=$?
+check "12 a longer one is not" test "$st" -eq 2
+check "12 the environment wins" max_is 2h "$O" PLANNED_STOP_MAX=2h
+check "12 kingdom-shutdown takes the same limit" bash -c "env '$O' bash '$SHUTDOWN' --planned 45d --help >/dev/null 2>&1 && ! env '$O' bash '$SHUTDOWN' --planned 46d --help >/dev/null 2>&1"
+reg '  gap_max_age: 60d\n  # planned_stop_max: 60d\n'
+check "12 a registry without the key: 30d" max_is 30d "$O"
+for v in '' 0d 91d 30 30s -1d abc 1d12h 99999999999999999999d '~' '30d\n  planned_stop_max: 40d'; do
+    reg "  planned_stop_max: $v\n"
+    check "12 refused: '$v'" refuses "$O"
+done
+printf 'defaults: {planned_stop_max: 40d}\n' >"$R"
+check "12 refused: not on a line of its own" refuses "$O"
+check "12 refused: a registry that is not there" refuses "PLANNED_STOP_REGISTRY=$T/none.yaml"
+check "12 refused: a registry that cannot be read (a directory)" refuses "PLANNED_STOP_REGISTRY=$T"
+check "12 refused: a bad override" refuses PLANNED_STOP_MAX=soon
+st=0; PLANNED_STOP_MAX=soon bash "$SCRIPT" --end >/dev/null 2>&1 || st=$?
+check "12 a mark can be ended all the same" test "$st" -eq 0
+
+# 13. Where it looks: beside itself in a repository, then /etc/unheaded (here a
+# directory of the test), then 30d.
+mkdir -p "$T/repo/scripts/monitoring" "$T/repo/config/monitoring" "$T/etc"
+sed "s#/etc/unheaded/expectations.yaml;#$T/etc/expectations.yaml;#" "$SCRIPT" >"$T/repo/scripts/monitoring/planned-stop.sh"
+found_max() { env -u PLANNED_STOP_REGISTRY bash "$T/repo/scripts/monitoring/planned-stop.sh" --max; }
+check "13 neither file: 30d" test "$(found_max)" = 30d
+printf 'defaults:\n  planned_stop_max: 20d\n' >"$T/etc/expectations.yaml"
+check "13 the installed one" test "$(found_max)" = 20d
+printf 'defaults:\n  planned_stop_max: 10d\n' >"$T/repo/config/monitoring/expectations.yaml"
+check "13 the repository's own first" test "$(found_max)" = 10d
+
+# 14. maintenance.sh --planned asks before it silences anything (the address
+# answers nobody).
+out="$(PLANNED_STOP_MAX=1h AM_URL=http://127.0.0.1:1 bash "$(dirname "$SCRIPT")/maintenance.sh" --planned 2h test 2>&1 || true)"
+check "14 maintenance --planned refuses first" grep -q 'nothing silenced' <<<"$out"
 
 echo "planned-stop: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

@@ -272,7 +272,7 @@ done
 
 if [ "$HANDSHAKE" -ne 1 ]; then
 	log "no handshake within ${TIMEOUT}s"
-	APPLIED=0
+	# APPLIED stays 1: a signal in the middle of this rollback runs it again.
 	rollback || true
 	DONE=1
 	exit 1

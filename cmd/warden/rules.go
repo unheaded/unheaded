@@ -141,10 +141,6 @@ const (
 	// maxHold bounds for:. A longer hold would never end on a host that is off
 	// at night; a row of form over that asks for one is refused.
 	maxHold = time.Hour
-	// plannedMax is the longest mark scripts/monitoring/planned-stop.sh
-	// writes. One that ends later was not written by it (a file edited by
-	// hand, a clock that was wrong): it excuses nothing.
-	plannedMax = 30 * 24 * time.Hour
 )
 
 // rule is one alerting rule.
@@ -337,14 +333,15 @@ func (b *builder) since(expr string, grace time.Duration) string {
 
 // unlessPlanned keeps a rule quiet under a planned-stop mark of a host
 // (planned-stop.sh): one for everything there, or one for the container the
-// rule is about, where one is named. A mark that has ended, or that ends
-// later than any the script writes, excuses nothing.
-func unlessPlanned(expr, host, container string) string {
+// rule is about, where one is named. A mark that has ended excuses nothing, nor
+// does one that ends later than any the script writes (planned_stop_max): a
+// file edited by hand, a clock that was wrong.
+func (b *builder) unlessPlanned(expr, host, container string) string {
 	scope := eq("scope", "all")
 	if container != "" {
 		scope = "scope=~" + strconv.Quote("all|"+regexp.QuoteMeta(container))
 	}
-	return lines(expr, fmt.Sprintf("unless on () (max(%s <= time() + %s) > time())", sel(seriesPlanned, eq("host", host), scope), seconds(plannedMax)))
+	return lines(expr, fmt.Sprintf("unless on () (max(%s <= time() + %s) > time())", sel(seriesPlanned, eq("host", host), scope), seconds(b.f.Defaults.LongestPlannedStop())))
 }
 
 // unlessStopped is unlessPlanned for a row whose series a container makes, by
@@ -356,7 +353,7 @@ func (b *builder) unlessStopped(r expectations.Row, expr string) string {
 	if _, ok := b.f.Container(host, r.ProducedBy); !ok {
 		return expr
 	}
-	return unlessPlanned(expr, host, r.ProducedBy)
+	return b.unlessPlanned(expr, host, r.ProducedBy)
 }
 
 // upOf is the up of a scrape row's target.
@@ -510,7 +507,7 @@ func (b *builder) scrape(r expectations.Row) {
 	down := b.whileThere(r, lines(
 		fmt.Sprintf("max_over_time(%s[%s]) == 0", up, r.MaxSilence),
 		fmt.Sprintf("and present_over_time(%s[%s]%s)", up, window(interval), offset(w-interval))))
-	b.add(r, alertScrape, "down", b.since(unlessPlanned(down, r.Host, r.ProducedBy), w), settled(interval),
+	b.add(r, alertScrape, "down", b.since(b.unlessPlanned(down, r.Host, r.ProducedBy), w), settled(interval),
 		fmt.Sprintf("%s on %s has answered no scrape for %s", subject, r.Host, r.MaxSilence),
 		fmt.Sprintf("every sample of %s in %s is 0, and the stack has run for longer than that", up, r.MaxSilence))
 	gone := fmt.Sprintf("absent_over_time(%s[%s])", up, r.MaxSilence)
@@ -521,7 +518,7 @@ func (b *builder) scrape(r expectations.Row) {
 		gone = lines(gone, fmt.Sprintf("and on () (min_over_time(%s[%s]) == 1)", sel(seriesUp, eq("job", federateJob)), r.MaxSilence))
 		read = fmt.Sprintf("no sample of %s for %s while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job", up, r.MaxSilence)
 	}
-	b.add(r, alertScrape, "absent", b.since(unlessPlanned(gone, r.Host, ""), w), settled(interval),
+	b.add(r, alertScrape, "absent", b.since(b.unlessPlanned(gone, r.Host, ""), w), settled(interval),
 		fmt.Sprintf("%s on %s is not among the targets", subject, r.Host), read)
 }
 
@@ -580,7 +577,7 @@ func (b *builder) ready(r expectations.Row) {
 	notReady := b.whileThere(r, lines(
 		fmt.Sprintf("max_over_time(%s[%s]) == 0", g, r.MaxSilence),
 		fmt.Sprintf("and present_over_time(%s[%s]%s)", g, window(interval), offset(w-interval))))
-	b.add(r, alertReady, "not-ready", b.since(unlessPlanned(notReady, r.Host, ""), w), settled(interval),
+	b.add(r, alertReady, "not-ready", b.since(b.unlessPlanned(notReady, r.Host, ""), w), settled(interval),
 		fmt.Sprintf("%s on %s has said for %s that it is not ready", r.Service, r.Host, r.MaxSilence),
 		fmt.Sprintf("every sample of %s in %s is 0: its own /ready does not answer 200", g, r.MaxSilence))
 	// A target that is down is the scrape's finding: one alert a cause.
@@ -618,6 +615,9 @@ func (b *builder) ships(r expectations.Row, expr string) string {
 	if !ok {
 		return expr
 	}
+	if r.Module != "" { // the host's own row, which says this of the platform's file, is not in the module's
+		b.isAlways(r, sel(seriesLogLines, eq("host", r.Host), eq("unit", "expectations-test")), valuesCount)
+	}
 	return lines("(", indent(expr), ")", fmt.Sprintf("and on () (sum(increase(%s[%s])) > 0)", sel(seriesLogLines, eq("host", r.Host)), whole.MaxSilence))
 }
 
@@ -640,10 +640,10 @@ func (b *builder) logSource(r expectations.Row) {
 			host := b.f.ClockHost(r)
 			for _, s := range b.f.ForHost(host) {
 				if s.Kind == expectations.KindScrape && s.Match == b.o.LogJob && s.Owed() {
-					return unlessPlanned(expr, host, s.ProducedBy)
+					return b.unlessPlanned(expr, host, s.ProducedBy)
 				}
 			}
-			return unlessPlanned(expr, host, "")
+			return b.unlessPlanned(expr, host, "")
 		}
 		// The first line after a longer silence makes the series, and one
 		// sample has no rise: a count that was not there when the window

@@ -10,8 +10,7 @@
 #   globals.sql      roles and tablespaces (pg_dumpall --globals-only
 #                    --no-role-passwords: no password hashes; role passwords
 #                    come from the environment, W-07, and are set again after
-#                    a restore with scripts/well/set-role-passwords.sh;
-#                    holds password hashes, hence 0600)
+#                    a restore with scripts/well/set-role-passwords.sh)
 #   <db>.dump        pg_dump -Fc of every database that accepts connections
 #                    (enumerated from pg_database, never a fixed list),
 #                    except WELL_BACKUP_EXCLUDE (Zhen's database has its own
@@ -25,7 +24,8 @@
 #   SHA256SUMS       over every file above
 # It is written under a .partial name and renamed only when every step has
 # passed, including pg_restore -l over each dump. Any failure exits non-zero
-# and leaves no set behind. Retention deletes only complete well-* sets.
+# and leaves no set behind; what a killed run left is removed by the next
+# one. One run at a time per root (flock). Retention deletes only complete well-* sets.
 #
 # Environment:
 #   WELL_BACKUP_DIR  root (default ~/backups/unheaded; refused inside the repo)
@@ -101,11 +101,12 @@ disks_of_path() {
 if [[ "${WELL_BACKUP_OTHER_DISK:-0}" == 1 ]]; then
 	DATA="$("${DOCKER[@]}" inspect "$C" --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}')"
 	[[ -n "$DATA" ]] || { echo "[well] cannot find $C's data directory on the host" >&2; exit 1; }
-	data_disks="$(disks_of_path "$DATA" | paste -sd' ')" || true
-	set_disks="$(disks_of_path "$ROOT" | paste -sd' ')" || true
+	data_disks="$(disks_of_path "$DATA" | paste -sd' ')" || data_disks=""
+	set_disks="$(disks_of_path "$ROOT" | paste -sd' ')" || set_disks=""
 	[[ -n "$data_disks" ]] || { echo "[well] cannot tell which disk holds $DATA" >&2; exit 1; }
 	[[ -n "$set_disks" ]] || { echo "[well] cannot tell which disk holds $ROOT" >&2; exit 1; }
-	shared="$(comm -12 <(tr ' ' '\n' <<<"$data_disks") <(tr ' ' '\n' <<<"$set_disks") | paste -sd' ')" || true
+	shared="$(comm -12 <(tr ' ' '\n' <<<"$data_disks") <(tr ' ' '\n' <<<"$set_disks") | paste -sd' ')" ||
+		{ echo "[well] cannot compare the disks of $DATA and $ROOT" >&2; exit 1; }
 	[[ -z "$shared" ]] || { echo "[well] refusing: $ROOT and the data ($DATA) share disk(s): $shared" >&2; exit 1; }
 	echo "[well] data on $data_disks, sets on $set_disks"
 fi
@@ -118,6 +119,12 @@ DAY="$(date -u +%F)" T="$(date -u +%H%M%S)"
 FINAL="$ROOT/$DAY/well-${T}Z"
 PART="$ROOT/$DAY/.partial-well-${T}Z"
 [[ ! -e "$FINAL" ]] || { echo "[well] $FINAL already exists" >&2; exit 1; }
+exec {LOCK}<"$ROOT"
+flock -n "$LOCK" || { echo "[well] another backup writes in $ROOT" >&2; exit 1; }
+# Nobody else writes here now, so a .partial set is a killed run's: a whole
+# dump, which nothing else would ever remove.
+find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name '.partial-well-[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
+	-path "$ROOT/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/*" -exec rm -rf -- {} + -printf '[well] removed what a killed run left: %f\n'
 mkdir -p "$PART"
 cleanup() { [[ -d "$PART" ]] && rm -rf -- "$PART"; }
 trap cleanup EXIT
@@ -129,8 +136,9 @@ exec_su pg_dumpall -U "$ROLE" --globals-only --no-role-passwords >"$PART/globals
 ! grep -qiE "PASSWORD '(SCRAM|md5)" "$PART/globals.sql" || { echo "[well] globals dump holds password hashes" >&2; exit 1; }
 grep -q '^CREATE ROLE' "$PART/globals.sql" || { echo "[well] globals dump has no roles" >&2; exit 1; }
 [[ "$SU" =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "[well] unexpected superuser name '$SU'" >&2; exit 1; }
-printf 'superuser=%s\nserver_version=%s\n' "$SU" \
-	"$(exec_su psql -X -At -U "$ROLE" -d postgres -c 'SHOW server_version_num')" >"$PART/cluster.env"
+VERSION="$(exec_su psql -X -At -v ON_ERROR_STOP=1 -U "$ROLE" -d postgres -c 'SHOW server_version_num')" && [[ "$VERSION" =~ ^[0-9]+$ ]] ||
+	{ echo "[well] cannot read the server's version" >&2; exit 1; }
+printf 'superuser=%s\nserver_version=%s\n' "$SU" "$VERSION" >"$PART/cluster.env"
 
 mapfile -t DBS < <(exec_su psql -X -At -v ON_ERROR_STOP=1 -U "$ROLE" -d postgres \
 	-c "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1")
@@ -196,12 +204,16 @@ chmod 0600 "$PART"/*
 mv -- "$PART" "$FINAL"
 chmod 0700 "$FINAL"
 trap - EXIT
-printf '%s\n' "${FINAL#"$ROOT"/}" >"$ROOT/.LATEST.tmp" && chmod 0644 "$ROOT/.LATEST.tmp" && mv -f "$ROOT/.LATEST.tmp" "$ROOT/LATEST"
+printf '%s\n' "${FINAL#"$ROOT"/}" >"$ROOT/.LATEST.tmp"
+chmod 0644 "$ROOT/.LATEST.tmp"
+mv -f "$ROOT/.LATEST.tmp" "$ROOT/LATEST"
 
 # Retention: newest $KEEP complete sets survive. Only well-<time>Z
 # directories directly under a date directory are candidates.
-mapfile -t SETS < <(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name 'well-[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
-	-path "$ROOT/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/*" | sort -r)
+FOUND="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name 'well-[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
+	-path "$ROOT/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/*" | sort -r)" ||
+	{ echo "[well] $FINAL is kept, but retention cannot list $ROOT" >&2; exit 1; }
+mapfile -t SETS <<<"$FOUND"
 for old in "${SETS[@]:KEEP}"; do
 	rm -rf -- "$old"
 	rmdir --ignore-fail-on-non-empty -- "$(dirname "$old")"
@@ -222,6 +234,8 @@ if [[ -n "${WELL_METRICS_DIR:-}" ]]; then
 		echo "${metric}_size_bytes $(du -sb "$FINAL" | cut -f1)"
 		echo "${metric}_databases ${#DBS[@]}"
 		echo "${metric}_rows $(awk -F'\t' 'NR > 1 {n += $3} END {print n + 0}' "$FINAL/rowcounts.tsv")"
-	} >"$m" && chmod 0644 "$m" && mv -f "$m" "$WELL_METRICS_DIR/$file"
+	} >"$m"
+	chmod 0644 "$m"
+	mv -f "$m" "$WELL_METRICS_DIR/$file"
 fi
 echo "[well] backup complete: $FINAL ($(du -sh "$FINAL" | cut -f1)); sets retained: $((${#SETS[@]} < KEEP ? ${#SETS[@]} : KEEP))"

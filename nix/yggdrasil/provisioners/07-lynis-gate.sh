@@ -12,13 +12,14 @@ echo "=== Installing lynis ==="
 DEBIAN_FRONTEND=noninteractive apt-get install -y -q lynis
 
 echo "=== Running lynis audit ==="
+rm -f /var/log/lynis-report.dat # an older audit must not answer for this one
 lynis audit system --quick --no-colors --quiet > /tmp/lynis-report.txt 2>&1 || true
 
 # Extract hardening index
-HARDENING=$(grep "^hardening_index" /var/log/lynis-report.dat 2>/dev/null | cut -d= -f2)
-if [ -z "$HARDENING" ]; then
+HARDENING=$(grep "^hardening_index" /var/log/lynis-report.dat 2>/dev/null | cut -d= -f2 || true)
+if ! [[ "$HARDENING" =~ ^[0-9]+$ ]]; then
     echo "FAIL: could not extract hardening_index from lynis report"
-    cat /tmp/lynis-report.txt | tail -30
+    tail -30 /tmp/lynis-report.txt
     exit 1
 fi
 
@@ -26,7 +27,7 @@ echo "=== Lynis hardening index: $HARDENING (min: $MIN_HARDENING_SCORE) ==="
 if [ "$HARDENING" -lt "$MIN_HARDENING_SCORE" ]; then
     echo "FAIL: hardening index $HARDENING < required $MIN_HARDENING_SCORE"
     echo "=== Top suggestions ==="
-    grep "^Suggestion\[\]" /var/log/lynis-report.dat | head -20
+    grep "^suggestion\[\]" /var/log/lynis-report.dat | head -20 || true
     exit 1
 fi
 
@@ -62,6 +63,7 @@ if [ "$CIS_PERCENT" -lt "$MIN_CIS_PERCENT" ]; then
 fi
 
 # Emit a machine-readable cis-benchmark.json for the evidence pack
+mkdir -p /var/lib/yggdrasil
 cat > /var/lib/yggdrasil/cis-benchmark.json <<JSON
 {
   "benchmark": "CIS Debian Linux 12 Benchmark",
@@ -73,5 +75,4 @@ cat > /var/lib/yggdrasil/cis-benchmark.json <<JSON
 }
 JSON
 
-mkdir -p /var/lib/yggdrasil
 echo "=== Step 07 complete (hardening=$HARDENING, cis=$CIS_PERCENT%) ==="

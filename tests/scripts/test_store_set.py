@@ -3,6 +3,7 @@
 """scripts/backup/store-set.py: root's one way into a directory a container
 writes. Nothing planted there is followed, printed or waited for."""
 
+import fcntl
 import hashlib
 import os
 import pathlib
@@ -281,3 +282,69 @@ def test_key(dirs):
     (src / "admin.key").unlink()
     (src / "admin.key").symlink_to(secret)
     assert quiet(tool("key", src, "admin.key")).returncode == 1
+
+
+def test_what_a_killed_run_left_goes(dirs):
+    """Each run names its set by the second, so nobody asks for that name again."""
+    src, dest, _ = dirs
+    dead = "ch-20261220T041500Z"
+    (dest / f".partial-{dead}/data").mkdir(parents=True)
+    (dest / f".partial-{dead}/data/part.bin").write_bytes(b"x" * 100)
+    (dest / f"{dead}.SHA256SUMS").write_bytes(b"")
+    (dest / ".partial-notes").mkdir()  # not a set's name: not ours to remove
+    p = tool("copy", src, NAME, dest, NAME)
+    assert p.returncode == 0, p.stderr
+    assert left(dest) == [".partial-notes", NAME, f"{NAME}.SHA256SUMS"]
+
+
+def test_two_runs_do_not_share_a_directory(dirs):
+    src, dest, _ = dirs
+    (dest / ".partial-ch-20261220T041500Z").mkdir()
+    fd = os.open(dest, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        p = tool("copy", src, NAME, dest, NAME)
+        assert p.returncode == 1 and b"another run" in p.stderr
+        assert left(dest) == [".partial-ch-20261220T041500Z"]  # the other run's work
+    finally:
+        os.close(fd)
+
+
+def test_every_partial_set_goes_first(dirs):
+    """Of its own name, which would be refused for ever, and of any other."""
+    src, dest, _ = dirs
+    for n in (NAME, "ch-20261225T041500Z", "vm-20261224T041500Z"):
+        (dest / f".partial-{n}/data").mkdir(parents=True)
+        (dest / f".partial-{n}/data/part.bin").write_bytes(b"half")
+    (dest / ".partial-notes").mkdir()  # no set's: not this program's to remove
+    p = tool("copy", src, NAME, dest, NAME)
+    assert p.returncode == 0, p.stderr
+    assert left(dest) == [".partial-notes", NAME, f"{NAME}.SHA256SUMS"]
+
+
+def test_two_runs_do_not_meet(dirs):
+    """A run in progress keeps its partial set: the other one is refused."""
+    src, dest, _ = dirs
+    (dest / f".partial-{NAME}").mkdir()
+    fd = os.open(dest, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        p = tool("copy", src, NAME, dest, NAME)
+        assert p.returncode == 1 and b"another run" in p.stderr
+        assert left(dest) == [f".partial-{NAME}"]
+    finally:
+        os.close(fd)
+
+
+def test_an_empty_set_is_refused(dirs):
+    src, dest, _ = dirs
+    (src / "ch-20261225T041500Z/data").mkdir(parents=True)
+    p = tool("copy", src, "ch-20261225T041500Z", dest, "ch-20261225T041500Z")
+    assert p.returncode == 1 and b"the set is empty" in p.stderr
+    assert left(dest) == []
+
+
+def test_an_error_of_the_system_names_no_file(dirs):
+    """The exception's own text holds the name; the line has the reason alone."""
+    p = quiet(tool("names", dirs[0] / "SECRET", "ch"))
+    assert (p.returncode, p.stderr) == (1, b"[store-set] names: No such file or directory\n")

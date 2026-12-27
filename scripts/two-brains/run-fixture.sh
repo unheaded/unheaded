@@ -62,6 +62,8 @@ PY
 )
 fi
 
+((${#FIXTURES[@]})) || { echo "no fixture for family $FAMILY, split $SPLIT, limit $LIMIT" >&2; exit 2; }
+
 if [[ -n "${ZHEN_CLAUDE:-}" ]]; then
 	ZC=("$ZHEN_CLAUDE")
 else

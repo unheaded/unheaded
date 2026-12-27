@@ -11,6 +11,12 @@ tests:
   # Every row's series is there and fresh: nothing fires.
   - interval: 1m
     input_series:
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"expectations-test\"}"
+        values: "0+10x70"
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-zhen-backup.service\",level=\"info\"}"
+        values: "0+10x70"
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"zhen-agentd.service\",level=\"info\"}"
+        values: "0+10x70"
       - series: "unheaded_module_enabled{module=\"zhen\"}"
         values: "1x70"
       - series: "unheaded_service_ready{job=\"zhen-agentd\",service=\"zhen-agentd\"}"
@@ -22,6 +28,9 @@ tests:
       - series: "zhen_scheduler_heartbeat_timestamp_seconds"
         values: "0+60x70"
     alert_rule_test:
+      - eval_time: 1h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
       - eval_time: 1h
         alertname: ExpectedScrapeDown
         exp_alerts: []
@@ -38,8 +47,37 @@ tests:
   # No row's series is there; the hosts ship and the federation works. The
   # twin of every row says so, and a rule on too much of something is quiet.
   - interval: 1m
-    input_series: []
+    input_series:
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"expectations-test\"}"
+        values: "0+10x70"
     alert_rule_test:
+      - eval_time: 1h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "log-source"
+              severity: "warning"
+              signal: "west/log-source/unheaded-zhen-backup"
+              unit: "unheaded-zhen-backup.service"
+              urgency: "none"
+            exp_annotations:
+              summary: "no line from unheaded-zhen-backup on west in 14d at all: no line from unheaded-zhen-backup on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/unheaded-zhen-backup: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-zhen-backup.service\"} for 14d: zero lines is not quiet"
+              runbook_url: "wiki/Expectations.md#log-source"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "log-source"
+              severity: "warning"
+              signal: "west/log-source/zhen-agentd"
+              unit: "zhen-agentd.service"
+              urgency: "none"
+            exp_annotations:
+              summary: "no line from zhen-agentd on west in 28d at all: no line from zhen-agentd on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/zhen-agentd: no sample of unheaded_log_lines_total{host=\"west\",unit=\"zhen-agentd.service\"} for 28d: zero lines is not quiet"
+              runbook_url: "wiki/Expectations.md#log-source"
       - eval_time: 1h
         alertname: ExpectedScrapeDown
         exp_alerts:

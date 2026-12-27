@@ -95,12 +95,13 @@ echo "[5.2] SSH server hardening (additional to provisioner 01)"
 # KexAlgorithms: the post-quantum hybrid sntrup761x25519 first (ADR-105).
 # The bookworm anchor ships OpenSSH 9.2, which has no ML-KEM; switch the
 # first entry to mlkem768x25519-sha256 at the trixie anchor bump.
+# ClientAliveCountMax: 0 turns the check off since OpenSSH 8.2.
 cat >> /etc/ssh/sshd_config.d/cis-yggdrasil.conf <<'EOF'
 Protocol 2
 LogLevel INFO
 MaxAuthTries 4
 ClientAliveInterval 300
-ClientAliveCountMax 0
+ClientAliveCountMax 3
 LoginGraceTime 60
 AllowUsers yggdrasil
 Banner /etc/issue.net
@@ -128,6 +129,7 @@ echo "=== Restart auditd ==="
 systemctl restart auditd 2>/dev/null || echo "WARN: auditd restart deferred to next boot"
 
 echo "=== Restart sshd to pick up new config ==="
+sshd -t
 systemctl restart ssh
 
 echo "=== Step 05 complete (CIS L1 baseline applied) ==="

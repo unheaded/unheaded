@@ -210,6 +210,11 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		return nil, err
 	}
 	cfg.IssuerURL = iu
+	// Read again at each enrolment; here so that a bad value stops the start
+	// and not the first person who enrols a key.
+	if _, err := lockWait(); err != nil {
+		return nil, err
+	}
 	if len(cfg.Audiences) == 0 {
 		cfg.Audiences = []string{defaultAudience}
 	}

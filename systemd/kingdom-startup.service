@@ -12,6 +12,8 @@ Wants=network-online.target docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# KINGDOM_ROOT: the checkout with docker-compose.yml (scripts/setup-host.sh).
+EnvironmentFile=-/etc/unheaded/kingdom.env
 ExecStart=/opt/unheaded/bin/kingdom-startup.sh --force --docker-only
 
 # Hardening (S-LOW-FRUIT Phase 3), partial on purpose: the script runs docker

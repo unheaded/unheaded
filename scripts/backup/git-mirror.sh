@@ -101,14 +101,16 @@ cmd_push() {
 # Every local ref must be on east at the same commit. Refs only east has
 # (deleted or renamed here) are fine: that is the point.
 cmd_check() {
-	local remote missing=0 name sha
+	local remote refs missing=0 name sha
 	remote="$(git -C "$REPO" ls-remote "$DEST")"
+	refs="$(git -C "$REPO" for-each-ref --format='%(objectname) %(refname)')" && [[ -n "$refs" ]] ||
+		{ echo "[git-mirror] FAIL: cannot list the refs of $REPO" >&2; return 1; }
 	while read -r sha name; do
 		if ! grep -qxF "$sha	$name" <<<"$remote"; then
 			echo "[git-mirror] behind: $name ($(git -C "$REPO" log -1 --format='%cr' "$sha"))"
 			missing=$((missing + 1))
 		fi
-	done < <(git -C "$REPO" for-each-ref --format='%(objectname) %(refname)')
+	done <<<"$refs"
 	if [[ $missing -gt 0 ]]; then
 		echo "[git-mirror] FAIL: $missing ref(s) not on $DEST at west's commit" >&2
 		return 1

@@ -12,8 +12,8 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -q quilt
 
 echo "=== Applying Yggdrasil overlay patches ==="
 if [ ! -f "$OVERLAY_PATCHES_DIR/series" ]; then
-    echo "WARN: no series file at $OVERLAY_PATCHES_DIR/series — skipping overlay apply"
-    exit 0
+    echo "FAIL: no series file at $OVERLAY_PATCHES_DIR/series: the image would ship without the hardening patches"
+    exit 1
 fi
 
 cd /
@@ -21,7 +21,11 @@ export QUILT_PATCHES="$OVERLAY_PATCHES_DIR"
 export QUILT_SERIES="$OVERLAY_PATCHES_DIR/series"
 
 # Defense in depth — verify patch count + LOC delta budget per OS-FORK-DISCIPLINE.md §8
-PATCH_COUNT=$(grep -cv '^#' "$QUILT_SERIES" 2>/dev/null || echo 0)
+PATCH_COUNT=$(awk 'NF && !/^#/ { n++ } END { print n + 0 }' "$QUILT_SERIES")
+if [ "$PATCH_COUNT" -eq 0 ]; then
+    echo "FAIL: $QUILT_SERIES names no patch"
+    exit 1
+fi
 if [ "$PATCH_COUNT" -gt 50 ]; then
     echo "FAIL: patch count $PATCH_COUNT exceeds OS-FORK-DISCIPLINE.md §8 budget (50)"
     exit 1
@@ -31,7 +35,8 @@ TOTAL_LOC=0
 while IFS= read -r p; do
     [ -z "$p" ] && continue
     [[ "$p" =~ ^# ]] && continue
-    LOC=$(diffstat -p1 -t "$OVERLAY_PATCHES_DIR/$p" 2>/dev/null | tail -n+2 | awk -F, '{sum += $2 + $3} END {print sum+0}')
+    # diffstat -t: INSERTED,DELETED,MODIFIED,FILENAME
+    LOC=$(diffstat -p1 -t "$OVERLAY_PATCHES_DIR/$p" | tail -n+2 | awk -F, '{sum += $1 + $2 + $3} END {print sum+0}')
     TOTAL_LOC=$((TOTAL_LOC + LOC))
 done < "$QUILT_SERIES"
 

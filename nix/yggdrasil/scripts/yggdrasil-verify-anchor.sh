@@ -15,10 +15,10 @@ fi
 # anchor.nix's keys are `codename` and `version` (not release_*: that
 # spelling never matched, so this script failed on every run until the
 # first PR touching nix/yggdrasil/ exercised it, 2026-10-28).
-CODENAME=$(grep -E '^\s*codename\s*=' "$ANCHOR_FILE" | sed -E 's/.*"([^"]+)".*/\1/' | head -1)
-VERSION_LINE=$(grep -E '^\s*version\s*=' "$ANCHOR_FILE" | head -1)
+CODENAME=$(grep -E '^\s*codename\s*=' "$ANCHOR_FILE" | sed -E 's/.*"([^"]+)".*/\1/' | head -1 || true)
+VERSION_LINE=$(grep -E '^\s*version\s*=' "$ANCHOR_FILE" | head -1 || true)
 VERSION=$(echo "$VERSION_LINE" | sed -nE 's/.*"([^"]+)".*/\1/p')
-YGG_VERSION=$(grep -E '^\s*yggdrasil_version\s*=' "$ANCHOR_FILE" | sed -E 's/.*"([^"]+)".*/\1/' | head -1)
+YGG_VERSION=$(grep -E '^\s*yggdrasil_version\s*=' "$ANCHOR_FILE" | sed -E 's/.*"([^"]+)".*/\1/' | head -1 || true)
 
 if [ -z "$CODENAME" ]; then
     echo "FAIL: anchor.nix missing codename"

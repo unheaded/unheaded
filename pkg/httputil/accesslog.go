@@ -17,6 +17,11 @@ import (
 // dashboard 114 of them, kanban 28).
 var probePaths = map[string]bool{"/health": true, "/ready": true, "/live": true, "/metrics": true}
 
+// IsProbePath says whether path is one a monitor asks on a schedule. A rate
+// limit passes these: a probe behind the address of a busy client would else
+// read 429 and call a service down that is only busy.
+func IsProbePath(path string) bool { return probePaths[path] }
+
 // AccessRecord is one answered request.
 type AccessRecord struct {
 	Method     string

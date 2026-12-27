@@ -54,6 +54,9 @@ HIPAA_ECFR = f"https://www.ecfr.gov/api/versioner/v1/full/{HIPAA_DATE}/title-45.
 HIPAA_VERSIONS = (f"https://www.ecfr.gov/api/versioner/v1/versions/title-45.json?part=164&subpart=C"
                   f"&issue_date%5Blte%5D={HIPAA_DATE}")
 MAX_BYTES = 64 << 20
+# What every publisher is told: a generic name, no project and no address.
+# NIST's CPRT answers 403 to urllib's own.
+CLIENT = "compliance-catalog-import/1.0"
 
 # ElementTree resolves no external entities; expat >= 2.4.1 also caps entity
 # amplification ("billion laughs"). That is the control behind the B314/B405
@@ -64,9 +67,8 @@ if pyexpat.version_info < (2, 4, 1):
 
 
 def fetch(url):
-    # Only the fixed https URLs defined above are ever fetched. NIST's CPRT
-    # answers 403 to urllib's default User-Agent, so identify ourselves.
-    req = urllib.request.Request(url, headers={"User-Agent": "unheaded-compliance-import (+https://github.com/unheaded/unheaded)"})
+    # Only the fixed https URLs defined above are ever fetched.
+    req = urllib.request.Request(url, headers={"User-Agent": CLIENT})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = r.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -75,8 +77,8 @@ def fetch(url):
 
 
 def fetch_gzip(url):
-    """eCFR answers 406 to a client that takes no compression. The client name is generic."""
-    req = urllib.request.Request(url, headers={"User-Agent": "compliance-catalog-import/1.0", "Accept-Encoding": "gzip"})
+    """eCFR answers 406 to a client that takes no compression."""
+    req = urllib.request.Request(url, headers={"User-Agent": CLIENT, "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = r.read(MAX_BYTES + 1)
         encoding = r.headers.get("Content-Encoding", "")

@@ -12,6 +12,8 @@ Before=shutdown.target reboot.target halt.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# KINGDOM_ROOT: the checkout with docker-compose.yml (scripts/setup-host.sh).
+EnvironmentFile=-/etc/unheaded/kingdom.env
 ExecStart=/bin/true
 ExecStop=/opt/unheaded/bin/kingdom-shutdown.sh --force
 

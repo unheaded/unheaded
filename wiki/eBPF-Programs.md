@@ -203,8 +203,8 @@ Lab and debugging tools, run as root by hand; nothing in the stack calls them. T
 
 | Script | What |
 |---|---|
-| `scripts/load-ebpf.sh [--dry-run] [--verbose]` | Loads packet-marker, flow-tracker, latency-probe and syscall-tracer and pins their maps under `/sys/fs/bpf/unheaded/` |
-| `scripts/unload-ebpf.sh` | Detaches XDP and the TC filters from the interface and removes the pinned programs and maps |
+| `scripts/load-ebpf.sh [--dry-run] [--verbose]` | Loads packet-marker, flow-tracker, latency-probe and syscall-tracer and pins their maps under `/sys/fs/bpf/unheaded/`. `bpftool` with libbpf 1.x refuses these objects (legacy `maps` section, ADR-065) |
+| `scripts/unload-ebpf.sh` | Detaches from the interface the XDP program and TC filters that are pinned there (another's stay) and removes the pinned programs and maps |
 | `scripts/shield-monitor.sh [SECS]` | Prints shield-ebpf's `STATS`, `ERROR_COUNTERS` and ANAMNESIS ring positions every few seconds (the Phase 10 tap-tomb lab) |
 | `scripts/stress-cannon.py` | Floods IPv6 with Monad Hop-by-Hop options through kernel UDP sockets, so the packets cross XDP and TC (`--rate`, `--mode ramp\|baseline`, `--threads`) |
 | `scripts/fast_inject.py [COUNT]` | Sends COUNT raw IPv6 frames with flow label 0xDE on an AF_PACKET socket, with no delay |

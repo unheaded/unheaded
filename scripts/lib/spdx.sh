@@ -39,7 +39,7 @@ SPDX_HEAD_LINES=25
 # spdx_files LANGS: print tracked first-party files for a comma list of
 # extensions (go,rs,py,sh), one path per line, relative to the repo root.
 spdx_files() {
-	local langs=$1 globs=() l
+	local langs=$1 globs=() l tracked
 	IFS=, read -r -a _langs <<<"$langs"
 	for l in "${_langs[@]}"; do
 		case "$l" in
@@ -50,7 +50,9 @@ spdx_files() {
 			;;
 		esac
 	done
-	git ls-files -- "${globs[@]}" | grep -vE "$SPDX_EXCLUDE_RE" || true
+	# A git that fails is not an empty tree: the gate would pass on no file.
+	tracked="$(git ls-files -- "${globs[@]}")" || return 2
+	grep -vE "$SPDX_EXCLUDE_RE" <<<"$tracked" || [ $? -eq 1 ]
 }
 
 # spdx_has_header FILE: 0 if FILE carries an SPDX identifier near the top.
