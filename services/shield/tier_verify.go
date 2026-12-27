@@ -165,8 +165,14 @@ func (tv *TierVerifier) VerifyPacket(pkt *PQCPacketInfo, sovereignSig *Sovereign
 		return result
 
 	default:
-		result.Skipped = true
-		result.SkipReason = fmt.Sprintf("unknown tier %d: verification skipped", tier)
+		// Skipped counts as passed; a tier nobody defined must not.
+		result.PQCResult = &PQCVerifyResult{
+			FailStep: StepAlgoCompliance,
+			FailMsg:  fmt.Sprintf("unknown tier %d: nothing verified", tier),
+			SigRef:   pkt.SigRef,
+			KeyRef:   pkt.KeyRef,
+			SeqNum:   pkt.SeqNum,
+		}
 		tv.updateState(result)
 		return result
 	}
@@ -220,12 +226,14 @@ func (tv *TierVerifier) updateState(result *TierVerifyResult) {
 	}
 
 	if result.PQCResult != nil {
-		s := tv.stateMgr.Read()
-		s.LastVerifyNs = durationNsU32(result.PQCResult.Duration)
-		if seq := uint32(result.PQCResult.SeqNum); seq > s.SeqHighWater {
-			s.SeqHighWater = seq
-		}
-		tv.stateMgr.Write(s)
+		// One edit under the lock: Read then Write put back the counters of
+		// a packet verified in between.
+		tv.stateMgr.Apply(func(s *wotan.PQCState) {
+			s.LastVerifyNs = durationNsU32(result.PQCResult.Duration)
+			if seq := uint32(result.PQCResult.SeqNum); seq > s.SeqHighWater {
+				s.SeqHighWater = seq
+			}
+		})
 	}
 }
 

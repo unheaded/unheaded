@@ -309,8 +309,9 @@ func (v *PQCVerifier) checkReplay(flowKey string, seqNum uint16) bool {
 				w.bitmap[i] = 0
 			}
 		} else {
-			for i := w.maxSeq + 1; i <= seqNum; i++ {
-				idx := i % w.windowSz
+			// By count: i <= seqNum is always true for a uint16 at 65535.
+			for n := uint16(1); n <= diff; n++ {
+				idx := (w.maxSeq + n) % w.windowSz
 				w.bitmap[idx/8] &^= 1 << (idx % 8)
 			}
 		}

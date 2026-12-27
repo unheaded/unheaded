@@ -273,8 +273,39 @@ func (s *Service) Evaluate(ctx context.Context, req *Request) *Decision {
 	return decision
 }
 
-// AddRule adds a new rule.
+// checkRule refuses a rule that would not do what it says: a condition on a
+// field or with an operator matchesRule does not know was passed over, so the
+// rule matched every request, and an action Middleware does not know lets the
+// request through ahead of the rules after it.
+func checkRule(rule *Rule) error {
+	for i, c := range rule.Conditions {
+		switch c.Field {
+		case "source_ip", "path", "method":
+		default:
+			return fmt.Errorf("condition %d: field %q: want source_ip, path or method", i, c.Field)
+		}
+		if c.Operator != "" && c.Operator != "equals" {
+			return fmt.Errorf("condition %d: operator %q: only equals is known", i, c.Operator)
+		}
+		if _, ok := c.Value.(string); !ok {
+			return fmt.Errorf("condition %d: value of %s: want a string", i, c.Field)
+		}
+	}
+	if len(rule.Conditions) == 0 {
+		return nil // matches nothing
+	}
+	switch rule.Action {
+	case ActionAllow, ActionBlock, ActionChallenge, ActionLog, ActionThrottle:
+		return nil
+	}
+	return fmt.Errorf("action %q: want allow, block, challenge, log or throttle", rule.Action)
+}
+
+// AddRule adds a new rule, or replaces the one with its ID.
 func (s *Service) AddRule(rule *Rule) error {
+	if err := checkRule(rule); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -371,10 +402,12 @@ func (s *Service) getSortedRules() []*Rule {
 	for _, r := range s.rules {
 		rules = append(rules, r)
 	}
-	// Sort by priority (lower number = higher priority)
+	// Sort by priority (lower number = higher priority), then by ID: the map's
+	// order would let two rules of one priority take turns at winning.
 	for i := 0; i < len(rules)-1; i++ {
 		for j := i + 1; j < len(rules); j++ {
-			if rules[i].Priority > rules[j].Priority {
+			if rules[i].Priority > rules[j].Priority ||
+				(rules[i].Priority == rules[j].Priority && rules[i].ID > rules[j].ID) {
 				rules[i], rules[j] = rules[j], rules[i]
 			}
 		}
@@ -387,7 +420,8 @@ func (s *Service) matchesRule(req *Request, rule *Rule) bool {
 	for _, cond := range rule.Conditions {
 		switch cond.Field {
 		case "source_ip":
-			if req.SourceIP != cond.Value {
+			want, ok := cond.Value.(string)
+			if !ok || !sameSource(req.SourceIP, want) {
 				return false
 			}
 		case "path":
@@ -401,6 +435,31 @@ func (s *Service) matchesRule(req *Request, rule *Rule) bool {
 		}
 	}
 	return len(rule.Conditions) > 0
+}
+
+// sameSource compares a request's source with a rule's: as text, or as
+// addresses. Middleware passes RemoteAddr ("ip:port"), and an IPv4 client of
+// a dual-stack listener arrives as ::ffff:a.b.c.d.
+func sameSource(got, want string) bool {
+	if got == want {
+		return true
+	}
+	a, aok := sourceAddr(got)
+	b, bok := sourceAddr(want)
+	return aok && bok && a == b
+}
+
+// sourceAddr is the address in "ip" or "ip:port", unmapped and with no zone.
+func sourceAddr(s string) (netip.Addr, bool) {
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		ap, perr := netip.ParseAddrPort(s)
+		if perr != nil {
+			return netip.Addr{}, false
+		}
+		addr = ap.Addr()
+	}
+	return addr.Unmap().WithZone(""), true
 }
 
 func (s *Service) registerDefaultRules() {
@@ -436,16 +495,10 @@ func (s *Service) recordBlock() {
 // address. The field is the caller's, up to the whole body: a key of the
 // string itself made a bucket for each string, kept for ever (review X-04).
 func rateKey(source string) string {
-	addr, err := netip.ParseAddr(source)
-	if err != nil {
-		// Service.Middleware passes RemoteAddr, "ip:port".
-		ap, perr := netip.ParseAddrPort(source)
-		if perr != nil {
-			return "invalid"
-		}
-		addr = ap.Addr()
+	addr, ok := sourceAddr(source)
+	if !ok {
+		return "invalid"
 	}
-	addr = addr.Unmap() // PrefixFrom below drops an IPv6 zone
 	if addr.Is4() {
 		return addr.String()
 	}

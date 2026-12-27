@@ -102,6 +102,10 @@ func (sv *SovereignVerifier) VerifySovereign(pkt *PQCPacketInfo, sov *SovereignS
 
 		verifyResult := sv.verifier.Verify(&slotPkt)
 		if verifyResult.Passed {
+			// The family is that of the signature verified, not the one the
+			// slot claims: two of one family must not count as two.
+			sr.AlgoID = verifyResult.AlgoID
+			sr.Family = AlgoFamily(verifyResult.AlgoID)
 			sr.Valid = true
 			result.ValidCount++
 			familiesSeen[sr.Family] = true
