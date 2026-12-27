@@ -826,7 +826,7 @@ cmd/unheaded-crypto-facts/main.go	PENDING
 cmd/unheaded-daemon/auth_e2e_test.go	PENDING			
 cmd/unheaded-daemon/auth_wrap_test.go	PENDING			
 cmd/unheaded-daemon/backend_test.go	PENDING			
-cmd/unheaded-daemon/chaos_action.go	PENDING			
+cmd/unheaded-daemon/chaos_action.go	SWEPT	TRIMMED	f1a93f5d	mended: chaos allowed on an instance nobody desires, which nothing would start again
 cmd/unheaded-daemon/chaos_action_test.go	PENDING			
 cmd/unheaded-daemon/containerspec_fuzz_test.go	PENDING			
 cmd/unheaded-daemon/desired_store.go	PENDING			
@@ -841,15 +841,15 @@ cmd/unheaded-daemon/internal/lxd/client_test.go	SWEPT	DELETED	e38cddf9	S-REAL-ST
 cmd/unheaded-daemon/internal/state/state.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/internal/state/state_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/logagg_metrics_test.go	PENDING			
-cmd/unheaded-daemon/lxd_rest.go	PENDING			
+cmd/unheaded-daemon/lxd_rest.go	SWEPT	FLAGGED		restart is graceful only: a wedged instance is never restarted. Proposal: force after a failed graceful one
 cmd/unheaded-daemon/lxd_rest_pq_test.go	PENDING			
 cmd/unheaded-daemon/lxd_rest_test.go	PENDING			
-cmd/unheaded-daemon/main.go	PENDING			
+cmd/unheaded-daemon/main.go	SWEPT	TRIMMED	f1a93f5d	mended: a lost state file with prune deleted every managed instance; poll_interval 0 panicked. Open: a changed image or label on an existing instance is no drift
 cmd/unheaded-daemon/main_test.go	PENDING			
 cmd/unheaded-daemon/observability_test.go	PENDING			
 cmd/unheaded-daemon/proxy_device.go	PENDING			
 cmd/unheaded-daemon/proxy_device_test.go	PENDING			
-cmd/unheaded-daemon/reconcile_now.go	PENDING			
+cmd/unheaded-daemon/reconcile_now.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/reconcile_now_test.go	PENDING			
 cmd/unheaded-daemon/reconcile_test.go	PENDING			
 cmd/unheaded-keygen/main.go	PENDING			
@@ -1022,7 +1022,7 @@ cmd/zhen-agentd/audit_wellint_test.go	PENDING
 cmd/zhen-agentd/auth_e2e_test.go	PENDING			
 cmd/zhen-agentd/authstart.go	PENDING			
 cmd/zhen-agentd/authstart_test.go	PENDING			
-cmd/zhen-agentd/bind.go	PENDING			
+cmd/zhen-agentd/bind.go	SWEPT	CLEAN		
 cmd/zhen-agentd/bind_test.go	PENDING			
 cmd/zhen-agentd/confirm_queue_test.go	PENDING			
 cmd/zhen-agentd/conversations.go	PENDING			
@@ -1044,7 +1044,7 @@ cmd/zhen-agentd/models.go	PENDING
 cmd/zhen-agentd/modelswap_json_test.go	PENDING			
 cmd/zhen-agentd/modelswap_metrics.go	PENDING			
 cmd/zhen-agentd/modelswap_test.go	PENDING			
-cmd/zhen-agentd/module_gate.go	PENDING			
+cmd/zhen-agentd/module_gate.go	SWEPT	CLEAN		
 cmd/zhen-agentd/module_gate_test.go	PENDING			
 cmd/zhen-agentd/morning_report.go	PENDING			
 cmd/zhen-agentd/morning_report_test.go	PENDING			
@@ -1063,17 +1063,17 @@ cmd/zhen-agentd/redteam_test.go	PENDING
 cmd/zhen-agentd/revert_api.go	PENDING			
 cmd/zhen-agentd/revert_api_test.go	PENDING			
 cmd/zhen-agentd/review_note.go	PENDING			
-cmd/zhen-agentd/scheduler.go	PENDING			
-cmd/zhen-agentd/scheduler_http.go	PENDING			
+cmd/zhen-agentd/scheduler.go	SWEPT	TRIMMED	86ac44c1	mended: pause, remove and stop did not reach jobs already due; a huge interval wrapped round; an unsaved change read as not made
+cmd/zhen-agentd/scheduler_http.go	SWEPT	CLEAN		
 cmd/zhen-agentd/scheduler_test.go	PENDING			
 cmd/zhen-agentd/start_wait_test.go	PENDING			
-cmd/zhen-agentd/toolexec.go	PENDING			
+cmd/zhen-agentd/toolexec.go	SWEPT	FLAGGED		tools run on the request's context: a client that goes away cuts a live runbook off part-way. Proposal: detach runbook_execute
 cmd/zhen-agentd/toolexec_justification_test.go	PENDING			
 cmd/zhen-agentd/uifronts.go	PENDING			
 cmd/zhen-agentd/uifronts_test.go	PENDING			
 cmd/zhen-agentd/usage_test.go	PENDING			
 cmd/zhen-agentd/whoami_test.go	PENDING			
-cmd/zhen-agentd/worker.go	PENDING			
+cmd/zhen-agentd/worker.go	SWEPT	TRIMMED	86ac44c1	mended: card text could rebuild its closing marker; a file name could leave another out of the commit; a title cut inside a character
 cmd/zhen-agentd/worker_gpu_test.go	PENDING			
 cmd/zhen-agentd/worker_hold_test.go	PENDING			
 cmd/zhen-agentd/worker_hold_wiring_test.go	PENDING			
@@ -2096,18 +2096,18 @@ pkg/champion/adv_branch_test.go	PENDING
 pkg/champion/adv_runcheck_test.go	PENDING			
 pkg/champion/adv_teach_test.go	PENDING			
 pkg/champion/audit_test.go	PENDING			
-pkg/champion/branchsandbox.go	PENDING			
+pkg/champion/branchsandbox.go	SWEPT	CLEAN		
 pkg/champion/branchsandbox_test.go	PENDING			
-pkg/champion/chain.go	PENDING			
-pkg/champion/champion.go	PENDING			
+pkg/champion/chain.go	SWEPT	CLEAN		
+pkg/champion/champion.go	SWEPT	CLEAN		
 pkg/champion/champion_test.go	PENDING			
 pkg/champion/confirm.go	PENDING			
 pkg/champion/confirm_test.go	PENDING			
 pkg/champion/confirmbind_test.go	PENDING			
-pkg/champion/confirmcall.go	PENDING			
+pkg/champion/confirmcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: a pending call with no deadline never expired
 pkg/champion/confirmcall_fuzz_test.go	PENDING			
 pkg/champion/confirmcall_test.go	PENDING			
-pkg/champion/dispatch.go	PENDING			
+pkg/champion/dispatch.go	SWEPT	TRIMMED	1c0fcb3e	mended: a dry_run that is not a boolean ran live
 pkg/champion/dispatch_test.go	PENDING			
 pkg/champion/humanhold_test.go	PENDING			
 pkg/champion/integration_test.go	PENDING			
@@ -2132,12 +2132,12 @@ pkg/champion/runbookapproval_test.go	PENDING
 pkg/champion/runbookmanifest.go	PENDING			
 pkg/champion/runbookmanifest_test.go	PENDING			
 pkg/champion/runbookonce_test.go	PENDING			
-pkg/champion/runbookseal.go	PENDING			
+pkg/champion/runbookseal.go	SWEPT	CLEAN		
 pkg/champion/runbookseal_test.go	PENDING			
-pkg/champion/runcheck.go	PENDING			
+pkg/champion/runcheck.go	SWEPT	TRIMMED	1c0fcb3e	mended: a misspelt field in the checks file was dropped
 pkg/champion/runcheck_systemd_test.go	PENDING			
 pkg/champion/runcheck_test.go	PENDING			
-pkg/champion/safeopen_linux.go	PENDING			
+pkg/champion/safeopen_linux.go	SWEPT	CLEAN		
 pkg/champion/safeopen_other.go	PENDING			
 pkg/champion/safeopen_test.go	PENDING			
 pkg/champion/schedule.go	PENDING			
@@ -2145,7 +2145,7 @@ pkg/champion/schedule_test.go	PENDING
 pkg/champion/taint_test.go	PENDING			
 pkg/champion/teach.go	PENDING			
 pkg/champion/teach_test.go	PENDING			
-pkg/champion/toolcall.go	PENDING			
+pkg/champion/toolcall.go	SWEPT	TRIMMED	1c0fcb3e	mended: Rule 1 passed an argument spelled Path
 pkg/champion/toolcall_test.go	PENDING			
 pkg/champion/tools.go	PENDING			
 pkg/champion/tools_test.go	PENDING			
@@ -2154,7 +2154,7 @@ pkg/champion/write.go	PENDING
 pkg/champion/write_atomic_test.go	PENDING			
 pkg/champion/write_test.go	PENDING			
 pkg/claudebridge/adv_describe_test.go	PENDING			
-pkg/claudebridge/audit.go	PENDING			
+pkg/claudebridge/audit.go	SWEPT	CLEAN		
 pkg/claudebridge/audit_sinks.go	PENDING			
 pkg/claudebridge/audit_sinks_test.go	PENDING			
 pkg/claudebridge/autoroute.go	PENDING			
@@ -2170,14 +2170,14 @@ pkg/claudebridge/credentials.go	PENDING
 pkg/claudebridge/fake_api_test.go	PENDING			
 pkg/claudebridge/familycap_test.go	PENDING			
 pkg/claudebridge/filter.go	PENDING			
-pkg/claudebridge/gate.go	PENDING			
+pkg/claudebridge/gate.go	SWEPT	CLEAN		
 pkg/claudebridge/local.go	PENDING			
 pkg/claudebridge/local_test.go	PENDING			
 pkg/claudebridge/prices.go	PENDING			
 pkg/claudebridge/privacy/bite_off.go	PENDING			
 pkg/claudebridge/privacy/bite_on.go	PENDING			
-pkg/claudebridge/privacy/classify.go	PENDING			
-pkg/claudebridge/privacy/filter.go	PENDING			
+pkg/claudebridge/privacy/classify.go	SWEPT	TRIMMED	fcb740b2	mended: a file name read as a git pattern made an untracked file repository text. Open: uncommitted edits to a tracked file count as repository text
+pkg/claudebridge/privacy/filter.go	SWEPT	TRIMMED	fcb740b2	mended: an unknown privacy mode was treated as standard
 pkg/claudebridge/privacy/filter_test.go	PENDING			
 pkg/claudebridge/privacy/privacy.go	PENDING			
 pkg/claudebridge/privacy/privacy_test.go	PENDING			
@@ -2404,12 +2404,12 @@ pkg/deploy/artifact/storage.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G
 pkg/deploy/artifact/storage_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/cuirassdriver/authorizer_test.go	PENDING			
 pkg/deploy/cuirassdriver/cuirasstest/fake.go	PENDING			
-pkg/deploy/cuirassdriver/driver.go	PENDING			
+pkg/deploy/cuirassdriver/driver.go	SWEPT	TRIMMED	b93882c3	mended: the stable endpoint lost on an unreadable state or a refused move; a wrong health or proxy spec refused before a delete
 pkg/deploy/cuirassdriver/driver_test.go	PENDING			
 pkg/deploy/cuirassdriver/e2e_test.go	PENDING			
 pkg/deploy/cuirassdriver/fake_test.go	PENDING			
 pkg/deploy/cuirassdriver/ping_test.go	PENDING			
-pkg/deploy/cuirassdriver/rollback.go	PENDING			
+pkg/deploy/cuirassdriver/rollback.go	SWEPT	CLEAN		
 pkg/deploy/cuirassdriver/rollback_test.go	PENDING			
 pkg/deploy/deploy.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/deploy_engine_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
@@ -2432,14 +2432,14 @@ pkg/deploy/pipeline/stage_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E
 pkg/deploy/pipeline/strategy.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/pipeline/strategy_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/rollback/history.go	PENDING			
-pkg/deploy/rollback/rollback.go	PENDING			
+pkg/deploy/rollback/rollback.go	SWEPT	TRIMMED	a29907c8	mended: two rollbacks of one service at once; Cancel did not stop the work; a live record returned. Finished rollbacks are never pruned
 pkg/deploy/rollback/rollback_test.go	PENDING			
 pkg/deploy/strategy/bluegreen.go	PENDING			
-pkg/deploy/strategy/canary.go	PENDING			
+pkg/deploy/strategy/canary.go	SWEPT	TRIMMED	c340d9ca	mended: rolled back reported with traffic or instances still on the canary; Rollback silent after a promotion
 pkg/deploy/strategy/driver_test.go	PENDING			
 pkg/deploy/strategy/recreate.go	PENDING			
 pkg/deploy/strategy/rolling.go	PENDING			
-pkg/deploy/strategy/strategy.go	PENDING			
+pkg/deploy/strategy/strategy.go	SWEPT	FLAGGED		Strategy.Status and Rollback are called by tests only; proposal: drop them from the interface
 pkg/deploy/strategy/strategy_test.go	PENDING			
 pkg/discovery/callers_test.go	PENDING			
 pkg/discovery/config.go	PENDING			
@@ -3032,9 +3032,9 @@ pkg/runtime/sandbox_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/runtime/volume.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/runtime/volume_stub.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/runtime/volume_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/sandbox/hostgit.go	PENDING			
+pkg/sandbox/hostgit.go	SWEPT	CLEAN		
 pkg/sandbox/hostgit_test.go	PENDING			
-pkg/sandbox/sandbox.go	PENDING			
+pkg/sandbox/sandbox.go	SWEPT	TRIMMED	f037ec30	mended: a check could open the Docker and LXD sockets of its user's groups; a limit under a second became 0
 pkg/sandbox/sandbox_systemd_test.go	PENDING			
 pkg/sandbox/sandbox_test.go	PENDING			
 pkg/scheduler/affinity.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
@@ -4054,7 +4054,7 @@ services/sword/events.go	PENDING
 services/sword/history.go	PENDING			
 services/sword/history_test.go	PENDING			
 services/sword/hold_test.go	PENDING			
-services/sword/sword.go	PENDING			
+services/sword/sword.go	SWEPT	TRIMMED	c8cd0b85	mended: rollback with the failed release's own health and proxy; error check off when no threshold; bad thresholds accepted; rollback begun while stopping
 services/sword/sword_test.go	PENDING			
 services/tassets/tassets.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/tassets/tassets_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
@@ -4222,8 +4222,8 @@ services/wotan/proto/replication_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/topic.pb.go	SKIPPED			generated
 services/wotan/proto/topic.proto	PENDING			
 services/wotan/proto/topic_grpc.pb.go	SKIPPED			generated
-services/yaldabaoth/abort.go	PENDING			
-services/yaldabaoth/allowlist.go	PENDING			
+services/yaldabaoth/abort.go	SWEPT	TRIMMED	606a26b6	mended: an abort during the checks did not stop the start
+services/yaldabaoth/allowlist.go	SWEPT	TRIMMED	606a26b6	mended: a huge delay overflowed under max_delay; an alternation in a pattern was not anchored. Open: network_partition is 100% loss whatever max_loss_percent says
 services/yaldabaoth/allowlist_fuzz_test.go	PENDING			
 services/yaldabaoth/allowlist_test.go	PENDING			
 services/yaldabaoth/audit.go	PENDING			
@@ -4239,7 +4239,7 @@ services/yaldabaoth/inject_netem.go	PENDING
 services/yaldabaoth/inject_netem_test.go	PENDING			
 services/yaldabaoth/inject_systemd.go	PENDING			
 services/yaldabaoth/inject_systemd_test.go	PENDING			
-services/yaldabaoth/journal.go	PENDING			
+services/yaldabaoth/journal.go	SWEPT	FLAGGED		a failed revert is retried at the TTL, at start and by revert-all only. Proposal: retry on a timer
 services/yaldabaoth/journal_test.go	PENDING			
 services/yaldabaoth/journal_well.go	PENDING			
 services/yaldabaoth/journal_well_test.go	PENDING			
