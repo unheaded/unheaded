@@ -31,6 +31,33 @@ say() { echo "nft-apply-confirm: $*"; logger -t unheaded-nft -- "$*" 2>/dev/null
 mkdir -p "$STATE"
 chmod 0700 "$STATE"
 
+# Every statement of a ruleset outside braces, one a line: comments, quoted
+# text and what is in the braces are dropped, a backslash joins two lines.
+statements() {
+	awk '{
+		if (sub(/\\$/, "")) { held = held $0 " "; next }
+		$0 = held $0; held = ""
+		n = length($0); q = 0
+		for (i = 1; i <= n; i++) {
+			c = substr($0, i, 1)
+			if (c == "\"") { q = !q; continue }
+			if (q) continue
+			if (c == "#") break
+			if (c == "{") { if (depth++ == 0) out = out "{"; continue }
+			if (c == "}") { depth--; if (depth == 0) out = out "\n"; continue }
+			if (depth == 0) out = out (c == ";" ? "\n" : c)
+		}
+		if (depth == 0) out = out "\n"
+	}
+	END { printf "%s%s", out, held }' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d'
+}
+# table_there: 0 the table is there, 1 it is not; a list nft cannot give ends the run.
+table_there() {
+	local tables
+	tables="$("$NFT" list tables)" || die "nft list tables failed; nothing changed"
+	grep -qx 'table inet unheaded' <<<"$tables"
+}
+
 cmd="${1:-}"
 case "$cmd" in
 apply)
@@ -39,12 +66,17 @@ apply)
 	[[ "$secs" =~ ^[0-9]+$ && "$secs" -ge 30 && "$secs" -le 3600 ]] || die "timeout must be 30-3600 seconds"
 	[[ -e "$STATE/pending.nft" ]] && die "an apply is already pending: confirm or rollback first"
 	grep -qE '^table inet unheaded( |$)' "$file" || die "$file does not define table inet unheaded"
-	if grep -E '^[[:space:]]*(table|delete table|flush ruleset)' "$file" | grep -vqE 'table inet unheaded'; then
-		die "$file touches something other than table inet unheaded"
-	fi
+	other="$(statements "$file" | grep -vE '^((add|delete|destroy|flush)[[:space:]]+)?table[[:space:]]+inet[[:space:]]+unheaded([[:space:]]*\{)?$|^(re)?define[[:space:]]' || true)"
+	[[ -z "$other" ]] || die "$file touches something other than table inet unheaded: $(head -n 1 <<<"$other")"
 	"$NFT" -c -f "$file" || die "$file fails nft -c; nothing applied"
 
-	if "$NFT" list table inet unheaded >"$STATE/previous.nft" 2>/dev/null; then :; else : >"$STATE/previous.nft"; fi
+	# "There was none" makes a rollback remove the table, so it has to be known,
+	# not taken from a list that failed.
+	if table_there; then
+		"$NFT" list table inet unheaded >"$STATE/previous.nft" && [[ -s "$STATE/previous.nft" ]] || die "cannot save the present table; nothing applied"
+	else
+		: >"$STATE/previous.nft"
+	fi
 	cp "$file" "$STATE/pending.nft"
 	# Arm first, apply second.
 	if ! "$SYSTEMD_RUN" --unit="$UNIT" --on-active="${secs}s" --timer-property=AccuracySec=1s "$SELF" rollback; then
@@ -72,7 +104,7 @@ rollback)
 		"$NFT" -f "$STATE/restore.nft"
 		say "rolled back to the previous inet unheaded table"
 	else
-		"$NFT" delete table inet unheaded 2>/dev/null || true
+		if table_there; then "$NFT" delete table inet unheaded || die "rollback failed: table inet unheaded is still applied"; fi
 		say "rolled back: inet unheaded removed (there was none before)"
 	fi
 	rm -f "$STATE/pending.nft" "$STATE/previous.nft" "$STATE/restore.nft"
