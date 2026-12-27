@@ -14,6 +14,10 @@ Every runbook:
   action           shell | manual
   host             west | east, or ${VAR} for a declared parameter/env key
   step-name-dup    step names unique
+  nothing-to-run   steps has an entry; preconditions, rollback and verification
+                   are lists of mappings; a precondition has a check, a shell
+                   step a command or verify, a shell rollback a command and a
+                   verification a command or check (run-runbook.py refuses these)
   bash-n           `bash -n` accepts every shell command, verify, rollback
                    command and precondition check (manual text is prose
                    with placeholders, so it is not parsed)
@@ -103,7 +107,7 @@ def local_model_clears_bar(root):
 # Shell text that cannot be taken back. In a runbook with a status, a step
 # that does this must be manual: the operator runs it, the runner never does.
 IRREVERSIBLE = [
-    (re.compile(r"\bgit\s+push\b"), "git push"),
+    (re.compile(r"\bgit\s+(?:-[Cc]\s+\S+\s+)*push\b"), "git push"),
     (re.compile(r"\bpg_restore\b"), "pg_restore"),
     (re.compile(r"\bdropdb\b"), "dropdb"),
     (re.compile(r"\bDROP\s+(TABLE|DATABASE|ROLE|SCHEMA)\b", re.IGNORECASE), "DROP"),
@@ -217,6 +221,9 @@ def check_file(path, rel, root, one=False):
         for i, st in enumerate(steps if section == "steps" else entries(rb, "rollback")):
             check_step(section, i, st, declared, strict, add, seen if section == "steps" else None)
 
+    if isinstance(rb.get("steps"), list) and not steps:
+        add("nothing-to-run", "steps", "steps is empty")
+    check_nothing_to_run(rb, add)
     for i, pc in enumerate(entries(rb, "preconditions")):
         if isinstance(pc, dict) and isinstance(pc.get("check"), str):
             err = bash_n(pc["check"])
@@ -232,6 +239,28 @@ def check_file(path, rel, root, one=False):
                 if err:
                     add("bash-n", f"verification[{i}].{field}", err)
     return out
+
+
+def check_nothing_to_run(rb, add):
+    """A check with no text passes whatever the machine looks like."""
+    for section, fields in (("preconditions", ("check",)), ("steps", ("command", "verify")),
+                            ("rollback", ("command",)), ("verification", ("command", "check"))):
+        v = rb.get(section)
+        if section == "rollback" and isinstance(v, dict):
+            v = v.get("steps")
+        if v and not isinstance(v, list):
+            if section != "steps":  # steps: required-key said it
+                add("nothing-to-run", section, f"{section} is not a list")
+            continue
+        for i, e in enumerate(v or []):
+            if not isinstance(e, dict):
+                if section in ("preconditions", "verification"):  # else step-key said it
+                    add("nothing-to-run", f"{section}[{i}]", "not a mapping")
+            elif section == "verification" and e.get("action", "shell") not in ACTIONS:
+                add("action", f"{section}[{i}]", f"{e['action']!r} not in {'/'.join(ACTIONS)}")
+            elif (section == "preconditions" or e.get("action", "shell") == "shell") and not any(
+                    isinstance(e.get(f), str) and e[f].strip() for f in fields):
+                add("nothing-to-run", f"{section}[{i}]", f"no {' or '.join(fields)}: it would pass without looking")
 
 
 def check_strict_meta(meta, root, add, one=False):
