@@ -893,6 +893,7 @@ func TestParseFlags(t *testing.T) {
 		{"zero body", []string{"--max-body", "0"}, "--max-body", nil},
 		{"huge body", []string{"--max-body", "1099511627776"}, "--max-body", nil},
 		{"zero conns", []string{"--max-conns", "0"}, "--max-conns", nil},
+		{"fewer conns than listeners", []string{"--listen", "127.0.0.1:20103", "--listen", "[::1]:20103", "--max-conns", "1"}, "--max-conns", nil},
 		{"operand", []string{"extra"}, "", nil},
 		{"no tls flags exist", []string{"--cert", "/x"}, "", nil},
 		{"no plaintext switch exists", []string{"--insecure"}, "", nil},
