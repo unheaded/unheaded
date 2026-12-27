@@ -3,7 +3,8 @@
 # Copyright (c) 2024-2026 Stevie Bellis.
 # Generate Go code from protobuf definitions
 
-set -e
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # Add GOPATH/bin to PATH for protoc plugins. Split from the export so a failing
 # `go env` is visible rather than silently producing PATH=$PATH:/bin.
@@ -21,13 +22,14 @@ fi
 # Check if protoc-gen-go is installed
 if ! command -v protoc-gen-go &> /dev/null; then
     echo "protoc-gen-go not found. Installing..."
-    go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+    go install google.golang.org/protobuf/cmd/protoc-gen-go    # the version go.mod names
 fi
 
 # Check if protoc-gen-go-grpc is installed
 if ! command -v protoc-gen-go-grpc &> /dev/null; then
     echo "protoc-gen-go-grpc not found. Installing..."
-    go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+    # A module of its own, so not in go.mod: the version the .pb.go files name.
+    go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.1
 fi
 
 echo "Generating Go code from protobuf..."
@@ -41,10 +43,9 @@ protoc --go_out=. --go_opt=paths=source_relative \
 # already start with the SPDX line.
 SPDX_LINE="// SPDX-License-Identifier: GPL-3.0-or-later"
 for f in *.pb.go; do
-    if ! head -n 1 "$f" | grep -q "SPDX-License-Identifier"; then
-        tmp="$(mktemp)"
-        { echo "$SPDX_LINE"; cat "$f"; } > "$tmp"
-        mv "$tmp" "$f"
+    if ! grep -q "SPDX-License-Identifier" <<<"$(head -n 1 "$f")"; then
+        # In place: a mktemp file moved over it would leave it 0600.
+        sed -i "1i ${SPDX_LINE}" "$f"
         echo "  + injected SPDX header into $f"
     fi
 done

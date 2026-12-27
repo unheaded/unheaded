@@ -42,7 +42,13 @@ cd "$REPO_ROOT"
 WEBUI_URL="${ZHEN_WEBUI_URL:-https://localhost:20103}"
 PROMPTS="eval/memory-ablation/prompts.jsonl"
 DATE="$(date +%Y-%m-%d)"
-OUT="eval/memory-ablation/results-${DATE}.md"
+RESULT="eval/memory-ablation/results-${DATE}.md"
+OUT="${RESULT}.part"    # takes its name when every prompt was answered
+# The grades are written into it by hand: a second run the same day must not take them.
+if [[ -e "$RESULT" ]]; then
+    echo "$RESULT exists; move it away first" >&2
+    exit 1
+fi
 
 # The UI is https only, hybrid key exchange only (ADR-138): curl needs
 # OpenSSL 3.5 or later, and checks the front's certificate against
@@ -75,7 +81,11 @@ if [[ ! -f "$PROMPTS" ]]; then
     exit 1
 fi
 
-NUM_PROMPTS=$(grep -c '^{' "$PROMPTS" || echo 0)
+NUM_PROMPTS=$(grep -c '^{' "$PROMPTS" || true)
+if [[ "$NUM_PROMPTS" -eq 0 ]]; then
+    echo "no prompts in $PROMPTS" >&2
+    exit 1
+fi
 echo "prompts: $NUM_PROMPTS"
 
 # Header
@@ -126,30 +136,30 @@ while IFS= read -r line; do
         # would conflate them; we want the model to see real turns.
         prior_q=$(printf '%s' "$prior" | sed -n 's/^Q: \(.*\)/\1/p' | head -1)
         if [[ -n "$prior_q" ]]; then
-            curl -s --max-time 60 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
+            curl -sf --max-time 60 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
                 -H 'Content-Type: application/json' \
                 -d "$(python3 -c "import json,sys; print(json.dumps({'question': sys.argv[1], 'session_id': sys.argv[2]}))" "$prior_q" "$SESSION_A")" \
                 > /dev/null
         fi
     fi
-    answer_A=$(curl -s --max-time 120 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
+    answer_A=$(curl -sf --max-time 120 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
         -H 'Content-Type: application/json' \
         -d "$(python3 -c "import json,sys; print(json.dumps({'question': sys.argv[1], 'session_id': sys.argv[2]}))" "$prompt" "$SESSION_A")" \
-        | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); print(d.get('answer','(none)'))")
+        | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); print(d['answer'])")
 
     # Run B: cold session, no prior. Same prompt, but the model has zero
     # context — it must answer from training knowledge alone.
     SESSION_B="ablation-off-$id"
-    answer_B=$(curl -s --max-time 120 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
+    answer_B=$(curl -sf --max-time 120 -b "$COOKIES" -X POST "$WEBUI_URL/api/v1/query" \
         -H 'Content-Type: application/json' \
         -d "$(python3 -c "import json,sys; print(json.dumps({'question': sys.argv[1], 'session_id': sys.argv[2]}))" "$prompt" "$SESSION_B")" \
-        | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); print(d.get('answer','(none)'))")
+        | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); print(d['answer'])")
 
     # Append to the markdown table. Truncate each answer to 140 chars
     # for the table; full answers go in the appendix below.
-    answer_A_short=$(printf '%s' "$answer_A" | tr '\n' ' ' | head -c 140)
-    answer_B_short=$(printf '%s' "$answer_B" | tr '\n' ' ' | head -c 140)
-    printf '| %s | %s | %s | %s | _ | _ | _ |\n' "$id" "$kind" "$answer_A_short" "$answer_B_short" >> "$OUT"
+    answer_A_short="${answer_A//$'\n'/ }"
+    answer_B_short="${answer_B//$'\n'/ }"
+    printf '| %s | %s | %s | %s | _ | _ | _ |\n' "$id" "$kind" "${answer_A_short:0:140}" "${answer_B_short:0:140}" >> "$OUT"
 
     # And append full bodies to the appendix.
     {
@@ -229,6 +239,7 @@ load-bearing decision criterion.
 **Phase 3 acceptance:** H2 produces a number. H2-pass keeps recall on; H2-fail does not block ship — it flips a config and we move forward.
 EOF
 
+mv "$OUT" "$RESULT"
 echo ""
-echo "Done: $OUT"
+echo "Done: $RESULT"
 echo "Now hand-grade per the instructions at the bottom of the file."
