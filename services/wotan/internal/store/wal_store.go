@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/storage/wal"
 )
@@ -61,17 +62,21 @@ func NewWALStore(walDir string, capacity int) (*WALStore, error) {
 // recover replays WAL entries to rebuild the in-memory index and hot cache.
 func (s *WALStore) recover() error {
 	ctx := context.Background()
-	count := 0
-	return s.wal.Scan(ctx, 0, func(seq uint64, data []byte) error {
+	skipped := 0
+	err := s.wal.Scan(ctx, 0, func(seq uint64, data []byte) error {
 		msg, err := DecodeMessage(data)
 		if err != nil {
-			return nil // Skip corrupt entries
+			skipped++
+			return nil
 		}
 		s.index[msg.ID] = seq
 		s.addToHot(msg)
-		count++
 		return nil
 	})
+	if skipped > 0 {
+		log.Warn().Int("entries", skipped).Msg("wal_store_undecodable_entries_skipped")
+	}
+	return err
 }
 
 // addToHot adds a message to the hot cache, evicting oldest if at capacity.

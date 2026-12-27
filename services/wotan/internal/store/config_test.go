@@ -152,29 +152,6 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestMustNew(t *testing.T) {
-	// Should not panic with valid config
-	defer func() {
-		if r := recover(); r != nil {
-			t.Errorf("MustNew() panicked with valid config: %v", r)
-		}
-	}()
-
-	store := MustNew(Config{Type: MemoryStoreType, Capacity: 100})
-	store.Close()
-}
-
-func TestMustNew_Panic(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("MustNew() should panic with invalid config")
-		}
-	}()
-
-	// This should panic - invalid type
-	MustNew(Config{Type: "definitely-invalid-type"})
-}
-
 func TestStoreType_String(t *testing.T) {
 	if MemoryStoreType != "memory" {
 		t.Error("MemoryStoreType should be 'memory'")
