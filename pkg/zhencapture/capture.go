@@ -265,7 +265,7 @@ func (w *Writer) encode(r *Record) ([]byte, int, bool, error) {
 		if k == "schema" || k == "id" || k == "ts" {
 			continue
 		}
-		v[k] = s.walk(val)
+		v[k] = s.walk(val, false, false)
 	}
 	v["redactions"] = s.redactions
 	v["truncated"] = s.truncated
@@ -282,22 +282,34 @@ type scrubber struct {
 	truncated  bool
 }
 
-func (s *scrubber) walk(v any) any {
+// walk redacts and caps v. A tool's input is another program's data, whose
+// keys say what is a secret ({"password": "hunter2222"}): keyed is set inside
+// one, and secret below a key that names one, where numbers go too.
+func (s *scrubber) walk(v any, keyed, secret bool) any {
 	switch x := v.(type) {
+	case json.Number:
+		if secret {
+			s.redactions++
+			return keyedTag
+		}
+		return x
 	case string:
 		red, n := Redact(x)
+		if secret && n == 0 && red != "" {
+			red, n = keyedTag, 1
+		}
 		s.redactions += n
 		cut, t := Truncate(red, s.limit)
 		s.truncated = s.truncated || t
 		return cut
 	case map[string]any:
 		for k, sub := range x {
-			x[k] = s.walk(sub)
+			x[k] = s.walk(sub, keyed || k == "input", secret || keyed && namesSecret(k))
 		}
 		return x
 	case []any:
 		for i, sub := range x {
-			x[i] = s.walk(sub)
+			x[i] = s.walk(sub, keyed, secret)
 		}
 		return x
 	default:
