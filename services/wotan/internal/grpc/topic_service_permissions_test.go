@@ -123,3 +123,50 @@ func TestPermissions_GRPCNoSectionIsOpen(t *testing.T) {
 		t.Fatalf("no section: # refused: %v", err)
 	}
 }
+
+// What a reload does not reach, today: permissions are judged when a stream
+// opens, so one already open goes on delivering a topic its identity has
+// since lost. (The same holds for a token that expires meanwhile.) Whoever
+// makes a reload re-judge open streams turns this test around.
+func TestPermissions_AnOpenStreamKeepsWhatAReloadTookAway(t *testing.T) {
+	w := newPermittedWotan(t)
+	cfg := w.svc.Permissions.(*api.TopicConfig)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := w.publish(t, w.f.Bearer("captain", "wotan"), "alerts.critical", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	st, err := chatpb.NewTopicStreamClient(w.conn).StreamTopics(withToken(ctx, w.f.Bearer("timeguru", "wotan")),
+		&chatpb.TopicStreamRequest{TopicPattern: "alerts.critical", DisplayName: "timeguru"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Recv(); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "wotan.yaml")
+	yml := `topics:
+  auto_approve: [timeguru, captain]
+  permissions:
+    services:
+      captain:
+        subscribe: ["#"]
+        publish: ["alerts.*"]
+`
+	if err := os.WriteFile(path, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.Reload(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.streamErr(t, "timeguru", "alerts.critical"); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("a new stream after the reload: %v, want PermissionDenied", err)
+	}
+	if err := w.publish(t, w.f.Bearer("captain", "wotan"), "alerts.critical", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Recv(); err != nil {
+		t.Fatalf("the open stream ended (%v): a reload reaches it now, so say so here and in the wiki", err)
+	}
+}
