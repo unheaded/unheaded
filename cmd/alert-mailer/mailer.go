@@ -670,16 +670,16 @@ func (m *Mailer) Ticket(w Webhook) error {
 	defer m.publish()
 	m.keep(m.takeCanary(w.Alerts), false)
 	if w.Truncated > 0 {
-		m.cutTickets(w.Truncated)
+		m.cut("tickets", w.Truncated)
 	}
 	return m.save()
 }
 
-// cutTickets writes down for the digest that a hand-over of tickets was cut
-// (max_alerts): Alertmanager counts what it cut as told. One line, of the last
-// one, however often it hands the group over before the digest.
-func (m *Mailer) cutTickets(n int) {
-	const mark = "Alertmanager cut tickets: "
+// cut writes down for the digest that a hand-over of pages or of tickets was
+// cut (max_alerts): Alertmanager counts what it cut as told. One line for each
+// kind, of the last one, however often it hands the group over before the digest.
+func (m *Mailer) cut(kind string, n int) {
+	mark := "Alertmanager cut " + kind + ": "
 	m.st.Resolved = slices.DeleteFunc(m.st.Resolved, func(l string) bool { return strings.HasPrefix(l, mark) })
 	m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s%d left out of a hand-over at %s (max_alerts); they are in its own list and in no mail", mark, n, m.now().In(m.cfg.Loc).Format("Jan 2 15:04")))
 }
