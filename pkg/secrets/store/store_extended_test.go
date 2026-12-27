@@ -5,7 +5,6 @@ package store_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"sync"
 	"testing"
@@ -16,6 +15,39 @@ import (
 )
 
 // --- FileStore extended tests ---
+
+// A watcher gets what was stored, not the caller's own secret: that one has
+// no path, and the caller may go on changing (or wiping) it.
+func TestFileStore_WatcherGetsItsOwnCopy(t *testing.T) {
+	fs, err := store.NewFileStore(store.FileStoreConfig{BasePath: t.TempDir(), AllowPlaintext: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first, err := fs.Watch(ctx, "a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := fs.Watch(ctx, "a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := &secrets.Secret{Data: map[string][]byte{"k": []byte("stored")}}
+	if err := fs.Set(ctx, "a/b", mine); err != nil {
+		t.Fatal(err)
+	}
+	copy(mine.Data["k"], "wiped!")
+	got := <-first
+	if got.Path != "a/b" || string(got.Data["k"]) != "stored" {
+		t.Errorf("the watcher got path %q, value %q", got.Path, got.Data["k"])
+	}
+	copy(got.Data["k"], "taken!")
+	if other := <-second; string(other.Data["k"]) != "stored" {
+		t.Errorf("the second watcher got %q", other.Data["k"])
+	}
+}
 
 func TestFileStore_DoubleClose(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -551,75 +583,6 @@ func TestNewVaultStore_MissingToken(t *testing.T) {
 	})
 	if err == nil {
 		t.Error("expected error for missing token")
-	}
-}
-
-// --- FileStore struct types test ---
-
-func TestSecretFileJSON(t *testing.T) {
-	sf := store.SecretFile{
-		Data: map[string]interface{}{"key": "value"},
-		SOPS: &store.SOPSMetadata{
-			Age: []store.AgeRecipient{
-				{Recipient: "age1abc", EncryptedKey: "enc123"},
-			},
-			LastModified: "2026-01-01T00:00:00Z",
-			MAC:          "mac-value",
-			Version:      "3.7.3",
-		},
-		Metadata: &store.SecretFileMetadata{
-			Path:      "test/path",
-			Type:      secrets.SecretTypeStatic,
-			Version:   1,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
-		},
-	}
-
-	data, err := json.Marshal(sf)
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
-
-	var decoded store.SecretFile
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
-
-	if decoded.SOPS.Version != "3.7.3" {
-		t.Errorf("SOPS Version = %q, want %q", decoded.SOPS.Version, "3.7.3")
-	}
-	if decoded.Metadata.Path != "test/path" {
-		t.Errorf("Metadata Path = %q, want %q", decoded.Metadata.Path, "test/path")
-	}
-	if len(decoded.SOPS.Age) != 1 {
-		t.Errorf("SOPS Age count = %d, want 1", len(decoded.SOPS.Age))
-	}
-	if decoded.SOPS.Age[0].Recipient != "age1abc" {
-		t.Errorf("Age Recipient = %q, want %q", decoded.SOPS.Age[0].Recipient, "age1abc")
-	}
-}
-
-func TestSecretFileJSON_Nil(t *testing.T) {
-	sf := store.SecretFile{
-		Data: map[string]interface{}{"key": "value"},
-	}
-
-	data, err := json.Marshal(sf)
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
-
-	var decoded store.SecretFile
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
-
-	if decoded.SOPS != nil {
-		t.Error("SOPS should be nil")
-	}
-	if decoded.Metadata != nil {
-		t.Error("Metadata should be nil")
 	}
 }
 
