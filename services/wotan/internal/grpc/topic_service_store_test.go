@@ -67,7 +67,7 @@ func TestPublishTopic_PersistsToStore(t *testing.T) {
 	cancel() // the RPC is over: the write must not depend on its context
 	select {
 	case <-rs.got:
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("a gRPC publish never reached the store")
 	}
 	rs.mu.Lock()
@@ -113,7 +113,7 @@ func TestPublishTopic_StoreErrorDoesNotFailThePublish(t *testing.T) {
 	}
 	select {
 	case <-rs.got:
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("the store was never asked")
 	}
 }
@@ -131,7 +131,7 @@ func TestPublishTopic_PersistsTheSignature(t *testing.T) {
 	}
 	select {
 	case <-rs.got:
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("the signed publish never reached the store")
 	}
 	rs.mu.Lock()

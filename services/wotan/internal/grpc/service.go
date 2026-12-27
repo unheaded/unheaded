@@ -143,10 +143,13 @@ func (s *ChatService) StreamMessages(
 	metrics.StreamsActive.WithLabelValues(req.RoomId).Inc()
 	defer metrics.StreamsActive.WithLabelValues(req.RoomId).Dec()
 
-	// Send historical messages if requested
+	// Send historical messages if requested. A message that came between the
+	// subscription and this read is in both: it is sent from here only.
+	var through int64
 	if req.Since != nil && req.Since.AsTime().Before(time.Now()) {
 		historicalMessages := rm.GetMessagesSince(req.Since.AsTime())
 		for _, msg := range historicalMessages {
+			through = max(through, msg.Seq)
 			event := &chatpb.MessageEvent{
 				Id:          msg.ID.String(),
 				CreatorId:   msg.CreatorID.String(),
@@ -189,6 +192,10 @@ func (s *ChatService) StreamMessages(
 					Str("room_id", req.RoomId).
 					Msg("stream_closed_by_server")
 				return status.Error(codes.Unavailable, "stream closed by server")
+			}
+
+			if event.Type == wotan.EventMessageCreated && event.Message.Seq != 0 && event.Message.Seq <= through {
+				continue
 			}
 
 			// Convert wotan event to protobuf event

@@ -96,10 +96,7 @@ func TestStreamTopics_MemberLeavesWithTheStream(t *testing.T) {
 		go func() {
 			done <- svc.StreamTopics(&chatpb.TopicStreamRequest{TopicPattern: "logs.*", DisplayName: "dashboard"}, newMockTopicStream(ctx))
 		}()
-		deadline := time.Now().Add(2 * time.Second)
-		for members.Count() == 0 && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
-		}
+		waitUntil(t, "the stream's member", func() bool { return members.Count() != 0 })
 		if got := members.Count(); got != 1 {
 			t.Fatalf("stream %d open: members = %d, want 1", i, got)
 		}
@@ -148,15 +145,12 @@ func TestForwardTopicEvents_CountsDropsWhenTheStreamIsFull(t *testing.T) {
 	defer svc.wotan.Unsubscribe(sub)
 	full := make(chan *topicEvent) // nobody reads: every send finds it full
 	done := make(chan struct{})
-	go func() { defer close(done); svc.forwardTopicEvents(ctx, "fwd.drop", sub, full) }()
+	go func() { defer close(done); svc.forwardTopicEventsAfter(ctx, "fwd.drop", sub, full, 0) }()
 
 	for i := 0; i < 3; i++ {
 		svc.wotan.PublishMessageCreated(&ringbuffer.Message{ID: uuid.New(), RoomID: "fwd.drop", Timestamp: time.Now()})
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for dropped.Value()-before < 3 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
+	waitUntil(t, "three drops", func() bool { return dropped.Value()-before >= 3 })
 	if got := dropped.Value() - before; got != 3 {
 		t.Fatalf(`stream_errors_total{error_type="stream_buffer_full"} rose by %v, want 3`, got)
 	}

@@ -80,8 +80,8 @@ type TopicService struct {
 	// Store is the persistent message store the HTTP publish path also
 	// writes to (nil: memory-only, as in tests). Without it, gRPC-only
 	// publishers (signed config.* and drift.*) lived only in the ring buffer
-	// and were gone after a restart. The store keeps no signature (FND-020),
-	// so a replayed signed message no longer verifies: it fails closed.
+	// and were gone after a restart. A signed message is stored with its
+	// signature (FND-020).
 	Store store.MessageStore
 }
 
@@ -273,19 +273,37 @@ func (s *TopicService) StreamTopics(
 	defer metrics.StreamsActive.WithLabelValues(TopicStreamsLabel).Dec()
 	metrics.StreamsTotal.WithLabelValues(TopicStreamsLabel).Inc()
 
+	// Replay what is held above the client's cursor (since_seq < 0: nothing).
+	// Until the client is nearly level no subscription is open: a live event
+	// waits in a buffer of 100, so what arrived during a long replay was
+	// dropped there, and the client's cursor then stood above it.
+	since := req.SinceSeq
+	if since >= 0 {
+		for {
+			upper := s.roomManager.LastSeq()
+			// Seqs are global across topics and in memory. A cursor above the
+			// newest seq this process has assigned is from before a restart:
+			// replay what is held, or messages published between the restart
+			// and the reconnect are lost.
+			if since > upper {
+				since = 0
+			}
+			sent, err := s.replay(ctx, stream, s.matchingTopics(req.TopicPattern), since, upper)
+			if err != nil {
+				return err
+			}
+			since = upper
+			if sent <= replayNearlyLevel {
+				break
+			}
+		}
+	}
+
 	// Every message from here on has a higher seq. A topic the watcher finds
 	// later replays its messages above this, which it took before the
 	// watcher subscribed (see watchTopicsForPattern).
 	startSeq := s.roomManager.LastSeq()
-
-	// Get initial list of topics matching the pattern
-	allRooms := s.roomManager.List()
-	var matchingTopics []string
-	for _, rm := range allRooms {
-		if MatchTopic(req.TopicPattern, rm.ID) {
-			matchingTopics = append(matchingTopics, rm.ID)
-		}
-	}
+	matchingTopics := s.matchingTopics(req.TopicPattern)
 
 	// Track active subscriptions per topic. The watcher adds to the map, so
 	// teardown first stops it and every forwarder (cancel, then wait), and
@@ -310,6 +328,17 @@ func (s *TopicService) StreamTopics(
 			Msg("subscribed_to_topic")
 	}
 
+	// What came between the replay above and the subscriptions. The
+	// forwarders skip these: such a message is in the ring and in the
+	// subscription, and went out twice.
+	var through int64
+	if since >= 0 {
+		through = s.roomManager.LastSeq()
+		if _, err := s.replay(ctx, stream, matchingTopics, since, through); err != nil {
+			return err
+		}
+	}
+
 	// Create a shared channel for fanning in events from all subscriptions.
 	// It is never closed: closing it here (the last defer, so the first to
 	// run, before cancel) let a forwarder still holding an event send on a
@@ -321,7 +350,7 @@ func (s *TopicService) StreamTopics(
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			s.forwardTopicEvents(ctx, topicName, sub, eventChan)
+			s.forwardTopicEventsAfter(ctx, topicName, sub, eventChan, through)
 		}()
 	}
 
@@ -331,59 +360,6 @@ func (s *TopicService) StreamTopics(
 		defer workers.Done()
 		s.watchTopicsForPattern(ctx, memberID, req.TopicPattern, startSeq, subscriptions, eventChan, &workers)
 	}()
-
-	// Replay historical messages if requested (SinceSeq >= 0 replays from that sequence)
-	if req.SinceSeq >= 0 {
-		// Seqs are global across topics and in memory. A cursor above the
-		// newest seq this process has assigned is from before a restart:
-		// replay what is held, or messages published between the restart and
-		// the reconnect are lost. (Before seqs were global this could only be
-		// judged for single-topic streams.)
-		upper := s.roomManager.LastSeq()
-		since := req.SinceSeq
-		if since > upper {
-			since = 0
-		}
-
-		// Every matching topic's messages after the cursor, merged in seq
-		// order, so a replay cut short never leaves a lower seq unsent behind
-		// the client's cursor. Seqs above upper may still be landing in a
-		// ring already read; the live subscription delivers them.
-		type held struct {
-			topic string
-			msg   *ringbuffer.Message
-		}
-		var replay []held
-		for _, topicName := range matchingTopics {
-			rm, err := s.roomManager.Get(topicName)
-			if err != nil {
-				continue
-			}
-			for _, msg := range rm.Buffer.GetAfter(since, 0) {
-				if msg.Seq > upper {
-					break
-				}
-				replay = append(replay, held{topicName, msg})
-			}
-		}
-		sort.Slice(replay, func(i, j int) bool { return replay[i].msg.Seq < replay[j].msg.Seq })
-
-		for _, h := range replay {
-			topicName, msg := h.topic, h.msg
-			event := s.messageEvent(topicName, msg, msg.Timestamp, chatpb.TopicEventType_TOPIC_MESSAGE_PUBLISHED)
-
-			if err := stream.Send(event); err != nil {
-				logger.FromContext(ctx).Error().
-					Err(err).
-					Str("topic", topicName).
-					Msg("stream_send_error_historical")
-				metrics.StreamErrors.WithLabelValues(topicName, "send_error").Inc()
-				return status.Error(codes.Aborted, "failed to send message")
-			}
-
-			metrics.StreamMessagesSent.WithLabelValues(topicName, "MESSAGE_PUBLISHED").Inc()
-		}
-	}
 
 	// Stream live messages
 	for {
@@ -426,24 +402,69 @@ func (s *TopicService) StreamTopics(
 	}
 }
 
+// replayNearlyLevel is the most messages a replay round may have sent for
+// StreamTopics to call the client level and open its live subscriptions;
+// it is well under their buffer of 100.
+const replayNearlyLevel = 50
+
+// matchingTopics lists the topics that exist now and match pattern.
+func (s *TopicService) matchingTopics(pattern string) []string {
+	var out []string
+	for _, rm := range s.roomManager.List() {
+		if MatchTopic(pattern, rm.ID) {
+			out = append(out, rm.ID)
+		}
+	}
+	return out
+}
+
+// replay sends the held messages of topics with since < seq <= upper, merged
+// in seq order, so a replay cut short never leaves a lower seq unsent behind
+// the client's cursor. It returns how many it sent.
+func (s *TopicService) replay(ctx context.Context, stream chatpb.TopicStream_StreamTopicsServer, topics []string, since, upper int64) (int, error) {
+	type held struct {
+		topic string
+		msg   *ringbuffer.Message
+	}
+	var msgs []held
+	for _, topic := range topics {
+		rm, err := s.roomManager.Get(topic)
+		if err != nil {
+			continue
+		}
+		for _, msg := range rm.Buffer.GetAfter(since, 0) {
+			if msg.Seq > upper {
+				break
+			}
+			msgs = append(msgs, held{topic, msg})
+		}
+	}
+	sort.Slice(msgs, func(i, j int) bool { return msgs[i].msg.Seq < msgs[j].msg.Seq })
+
+	for _, h := range msgs {
+		event := s.messageEvent(h.topic, h.msg, h.msg.Timestamp, chatpb.TopicEventType_TOPIC_MESSAGE_PUBLISHED)
+		if err := stream.Send(event); err != nil {
+			logger.FromContext(ctx).Error().
+				Err(err).
+				Str("topic", h.topic).
+				Msg("stream_send_error_historical")
+			metrics.StreamErrors.WithLabelValues(h.topic, "send_error").Inc()
+			return 0, status.Error(codes.Aborted, "failed to send message")
+		}
+		metrics.StreamMessagesSent.WithLabelValues(h.topic, "MESSAGE_PUBLISHED").Inc()
+	}
+	return len(msgs), nil
+}
+
 // topicEvent is a helper struct for fan-in of events from multiple subscriptions
 type topicEvent struct {
 	topic   string
 	pbEvent *chatpb.TopicEvent
 }
 
-// forwardTopicEvents forwards events from a subscription to a shared channel
-func (s *TopicService) forwardTopicEvents(
-	ctx context.Context,
-	topic string,
-	sub *wotan.Subscription,
-	eventChan chan<- *topicEvent,
-) {
-	s.forwardTopicEventsAfter(ctx, topic, sub, eventChan, 0)
-}
-
-// forwardTopicEventsAfter is forwardTopicEvents skipping created messages
-// with seq <= skipThrough: ones already replayed from the ring.
+// forwardTopicEventsAfter forwards events from a subscription to a shared
+// channel, skipping created messages with seq <= skipThrough: ones already
+// replayed from the ring.
 func (s *TopicService) forwardTopicEventsAfter(
 	ctx context.Context,
 	topic string,
@@ -772,13 +793,6 @@ func (s *TopicService) PublishTopic(
 		senderID = publisher.ID
 	}
 
-	if signed != nil {
-		if err := verifier.Accept(*signed); err != nil {
-			logger.FromContext(ctx).Warn().Err(err).Str("topic", req.Topic).Msg("signed_topic_replay")
-			return nil, codedError(ctx, codes.PermissionDenied, wotanerr.SignatureInvalid, "signature verification failed: "+err.Error())
-		}
-	}
-
 	// The room exists only once a publish is authorized: an unauthorized
 	// caller must not be able to create rooms by naming topics.
 	creator := ""
@@ -789,6 +803,15 @@ func (s *TopicService) PublishTopic(
 	if err != nil {
 		logger.FromContext(ctx).Warn().Err(err).Str("topic", req.Topic).Msg("room_refused")
 		return nil, status.Error(codes.ResourceExhausted, err.Error())
+	}
+
+	// Recorded as used only now: a publish refused for want of a room or a
+	// member may be sent again as it is.
+	if signed != nil {
+		if err := verifier.Accept(*signed); err != nil {
+			logger.FromContext(ctx).Warn().Err(err).Str("topic", req.Topic).Msg("signed_topic_replay")
+			return nil, codedError(ctx, codes.PermissionDenied, wotanerr.SignatureInvalid, "signature verification failed: "+err.Error())
+		}
 	}
 
 	// Send message to room's ring buffer, with its signature if it has one.

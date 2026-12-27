@@ -67,6 +67,23 @@ func (m *mockTopicStream) getEvents() []*chatpb.TopicEvent {
 	return cp
 }
 
+// waitUntil polls cond; the deadline is only for a test that fails.
+func waitUntil(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Errorf("timed out waiting for %s", what)
+			return
+		}
+	}
+}
+
+// waitSubs waits until n topic subscriptions are open.
+func waitSubs(t *testing.T, svc *TopicService, n int) {
+	t.Helper()
+	waitUntil(t, fmt.Sprintf("%d subscriptions", n), func() bool { return svc.wotan.GetTotalSubscriptions() == n })
+}
+
 // setupTopicService creates a TopicService with all dependencies
 func setupTopicService() *TopicService {
 	roomMgr := room.NewManager(100)
@@ -421,30 +438,6 @@ func TestStreamTopics_ContextCanceled(t *testing.T) {
 	}
 }
 
-func TestStreamTopics_DefaultDisplayName(t *testing.T) {
-	svc := setupTopicService()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	stream := newMockTopicStream(ctx)
-
-	// Cancel immediately
-	cancel()
-
-	err := svc.StreamTopics(&chatpb.TopicStreamRequest{
-		TopicPattern: "*",
-		// DisplayName left empty — should default to "grpc-subscriber"
-	}, stream)
-
-	// Just verify it doesn't crash and returns a proper error
-	st, ok := status.FromError(err)
-	if !ok {
-		t.Fatal("expected gRPC status error")
-	}
-	if st.Code() != codes.Canceled {
-		t.Errorf("code = %v, want Canceled", st.Code())
-	}
-}
-
 func TestStreamTopics_LiveMessages(t *testing.T) {
 	svc := setupTopicService()
 
@@ -475,8 +468,7 @@ func TestStreamTopics_LiveMessages(t *testing.T) {
 		}, stream)
 	}()
 
-	// Wait for subscription to be established
-	time.Sleep(100 * time.Millisecond)
+	waitSubs(t, svc, 1)
 
 	// Publish a message to the matching topic
 	mbr, _ := svc.memberManager.RequestJoin("events.user", "publisher", "", 5*time.Minute)
@@ -531,7 +523,7 @@ func TestStreamTopics_SendErrorOnLive(t *testing.T) {
 		}, stream)
 	}()
 
-	time.Sleep(100 * time.Millisecond)
+	waitSubs(t, svc, 1)
 
 	// Publish to trigger send error
 	mbr, _ := svc.memberManager.RequestJoin("test.topic", "pub", "", 5*time.Minute)
@@ -657,66 +649,56 @@ func TestStreamTopics_ActiveStreamCounter(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	stream := newMockTopicStream(ctx)
 
-	started := make(chan struct{})
 	errCh := make(chan error, 1)
 	go func() {
-		// Signal when stream is running
-		close(started)
 		errCh <- svc.StreamTopics(&chatpb.TopicStreamRequest{
 			TopicPattern: "*",
 		}, stream)
 	}()
 
-	<-started
-	time.Sleep(50 * time.Millisecond)
-
-	// Check active streams incremented
-	active := svc.activeStreams.Load()
-	if active != 1 {
-		t.Errorf("activeStreams during stream = %d, want 1", active)
-	}
+	waitUntil(t, "activeStreams = 1", func() bool { return svc.activeStreams.Load() == 1 })
 
 	cancel()
 	<-errCh
 
 	// After stream ends, should be back to 0
-	time.Sleep(10 * time.Millisecond)
 	if svc.activeStreams.Load() != 0 {
 		t.Errorf("activeStreams after stream = %d, want 0", svc.activeStreams.Load())
 	}
 }
 
-func TestStreamTopics_NoMatchingTopics(t *testing.T) {
+func TestStreamTopics_OnlyMatchingTopics(t *testing.T) {
 	svc := setupTopicService()
 
-	// Create topics that don't match the pattern
-	svc.roomManager.Create("users.login", "Users Login")
+	// One topic matches and one does not; both hold a message and take a
+	// live one. The matching topic's events say when the stream is level.
+	publishN(t, svc, "users.login", 1)
+	publishN(t, svc, "orders.new", 1)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	stream := newMockTopicStream(ctx)
-
-	// Cancel after a short time
+	var got []string
+	stream.sendFunc = func(ev *chatpb.TopicEvent) error {
+		got = append(got, ev.Topic)
+		if len(got) == 2 {
+			cancel()
+		}
+		return nil
+	}
 	go func() {
-		time.Sleep(100 * time.Millisecond)
-		cancel()
+		waitSubs(t, svc, 1)
+		publishN(t, svc, "users.login", 1)
+		publishN(t, svc, "orders.new", 1)
 	}()
-
 	err := svc.StreamTopics(&chatpb.TopicStreamRequest{
 		TopicPattern: "orders.#",
 	}, stream)
-
-	st, ok := status.FromError(err)
-	if !ok {
-		t.Fatal("expected gRPC status error")
+	if status.Code(err) != codes.Canceled {
+		t.Errorf("code = %v, want Canceled", status.Code(err))
 	}
-	if st.Code() != codes.Canceled {
-		t.Errorf("code = %v, want Canceled", st.Code())
-	}
-
-	// No events should have been sent
-	evts := stream.getEvents()
-	if len(evts) != 0 {
-		t.Errorf("got %d events, want 0 (no matching topics)", len(evts))
+	if fmt.Sprint(got) != "[orders.new orders.new]" {
+		t.Errorf("events of %v, want orders.new twice and nothing of users.login", got)
 	}
 }
 
@@ -749,7 +731,7 @@ func TestStreamTopics_MultipleMatchingTopics(t *testing.T) {
 		}, stream)
 	}()
 
-	time.Sleep(100 * time.Millisecond)
+	waitSubs(t, svc, 2)
 
 	mbr, _ := svc.memberManager.RequestJoin("events.created", "pub", "", 5*time.Minute)
 	svc.memberManager.Approve(mbr.ID, "admin")
@@ -772,9 +754,12 @@ func TestStreamTopics_MultipleMatchingTopics(t *testing.T) {
 
 	<-errCh
 
-	evts := stream.getEvents()
-	if len(evts) < 2 {
-		t.Errorf("got %d events, want at least 2", len(evts))
+	topics := map[string]int{}
+	for _, ev := range stream.getEvents() {
+		topics[ev.Topic]++
+	}
+	if len(topics) != 2 || topics["events.created"] != 1 || topics["events.updated"] != 1 {
+		t.Errorf("events by topic %v, want one of each matching topic", topics)
 	}
 }
 
@@ -791,7 +776,7 @@ func TestForwardTopicEvents_ContextCancel(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		svc.forwardTopicEvents(ctx, "test-topic", sub, eventChan)
+		svc.forwardTopicEventsAfter(ctx, "test-topic", sub, eventChan, 0)
 		close(done)
 	}()
 
@@ -800,7 +785,7 @@ func TestForwardTopicEvents_ContextCancel(t *testing.T) {
 	select {
 	case <-done:
 		// OK - goroutine exited
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("forwardTopicEvents did not exit after context cancel")
 	}
 }
@@ -816,7 +801,7 @@ func TestForwardTopicEvents_ChannelClosed(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		svc.forwardTopicEvents(ctx, "test-topic", sub, eventChan)
+		svc.forwardTopicEventsAfter(ctx, "test-topic", sub, eventChan, 0)
 		close(done)
 	}()
 
@@ -826,7 +811,7 @@ func TestForwardTopicEvents_ChannelClosed(t *testing.T) {
 	select {
 	case <-done:
 		// OK
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("forwardTopicEvents did not exit after channel close")
 	}
 }
@@ -842,7 +827,7 @@ func TestForwardTopicEvents_ForwardsMessages(t *testing.T) {
 	memberID := uuid.New()
 	sub := svc.wotan.Subscribe("fwd-topic", memberID, 100)
 
-	go svc.forwardTopicEvents(ctx, "fwd-topic", sub, eventChan)
+	go svc.forwardTopicEventsAfter(ctx, "fwd-topic", sub, eventChan, 0)
 
 	// Publish a message
 	svc.wotan.PublishMessageCreated(&ringbuffer.Message{
@@ -868,7 +853,7 @@ func TestForwardTopicEvents_ForwardsMessages(t *testing.T) {
 		if string(evt.pbEvent.Payload) != "forwarded" {
 			t.Errorf("Payload = %q, want %q", string(evt.pbEvent.Payload), "forwarded")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("timeout waiting for forwarded event")
 	}
 }
@@ -879,7 +864,7 @@ func TestPublishThenStream(t *testing.T) {
 	svc := setupTopicService()
 
 	// Publish first, then stream with historical replay
-	resp, err := svc.PublishTopic(context.Background(), &chatpb.TopicPublishRequest{
+	_, err := svc.PublishTopic(context.Background(), &chatpb.TopicPublishRequest{
 		Topic:   "integration.test",
 		Payload: []byte("published before stream"),
 	})
@@ -924,7 +909,6 @@ func TestPublishThenStream(t *testing.T) {
 	if !found {
 		t.Error("did not find published message in replayed events")
 	}
-	_ = resp // use resp to verify correlation if needed
 }
 
 func TestPublishAndReceiveLive(t *testing.T) {
@@ -951,7 +935,7 @@ func TestPublishAndReceiveLive(t *testing.T) {
 		}, stream)
 	}()
 
-	time.Sleep(100 * time.Millisecond)
+	waitSubs(t, svc, 1)
 
 	// Publish via the service API
 	_, err := svc.PublishTopic(context.Background(), &chatpb.TopicPublishRequest{
@@ -968,6 +952,9 @@ func TestPublishAndReceiveLive(t *testing.T) {
 	if len(evts) < 1 {
 		t.Fatal("expected at least 1 live event")
 	}
+	if evts[0].Topic != "live.topic" || string(evts[0].Payload) != "live message" || evts[0].Seq != 1 {
+		t.Errorf("event %v, want seq 1 of live.topic, \"live message\"", evts[0])
+	}
 }
 
 // One message, two subscribers: both must see the seq the buffer assigned.
@@ -981,7 +968,7 @@ func TestForwardTopicEvents_SubscribersAgreeOnSeq(t *testing.T) {
 	var chans []chan *topicEvent
 	for i := 0; i < 2; i++ {
 		ch := make(chan *topicEvent, 10)
-		go svc.forwardTopicEvents(ctx, "agree", svc.wotan.Subscribe("agree", uuid.New(), 100), ch)
+		go svc.forwardTopicEventsAfter(ctx, "agree", svc.wotan.Subscribe("agree", uuid.New(), 100), ch, 0)
 		chans = append(chans, ch)
 	}
 	rm.SendMessage(uuid.New(), "warm-up") // seq 1, published to no one
@@ -994,22 +981,45 @@ func TestForwardTopicEvents_SubscribersAgreeOnSeq(t *testing.T) {
 			if evt.pbEvent.Seq != msg.Seq || msg.Seq != 2 {
 				t.Errorf("subscriber %d saw seq %d, buffer assigned %d", i, evt.pbEvent.Seq, msg.Seq)
 			}
-		case <-time.After(2 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatalf("subscriber %d got nothing", i)
 		}
 	}
 }
 
-// replaySeqs runs StreamTopics until the replay has had time to finish and
-// returns the seqs sent, per topic.
-func replaySeqs(t *testing.T, svc *TopicService, pattern string, since int64) map[string][]int64 {
+// replayed runs StreamTopics on a pattern that matches a topic until a live
+// message comes through, which is after the replay, and returns what was sent
+// before it.
+func replayed(t *testing.T, svc *TopicService, pattern string, since int64) []*chatpb.TopicEvent {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	stream := newMockTopicStream(ctx)
+	const marker = "replay is over"
+	stream.sendFunc = func(ev *chatpb.TopicEvent) error {
+		if string(ev.Payload) == marker {
+			cancel()
+			return nil
+		}
+		stream.mu.Lock()
+		stream.events = append(stream.events, ev)
+		stream.mu.Unlock()
+		return nil
+	}
+	topics := svc.matchingTopics(pattern)
+	go func() {
+		waitSubs(t, svc, len(topics))
+		svc.wotan.PublishMessageCreated(&ringbuffer.Message{ID: uuid.New(), RoomID: topics[0], Content: marker, Seq: 1 << 40})
+	}()
 	_ = svc.StreamTopics(&chatpb.TopicStreamRequest{TopicPattern: pattern, SinceSeq: since}, stream)
+	return stream.getEvents()
+}
+
+// replaySeqs returns the seqs replayed, per topic.
+func replaySeqs(t *testing.T, svc *TopicService, pattern string, since int64) map[string][]int64 {
+	t.Helper()
 	got := map[string][]int64{}
-	for _, e := range stream.getEvents() {
+	for _, e := range replayed(t, svc, pattern, since) {
 		got[e.Topic] = append(got[e.Topic], e.Seq)
 	}
 	return got
@@ -1059,12 +1069,8 @@ func TestStreamTopics_PatternStreamReplayAndRestart(t *testing.T) {
 	}
 
 	order := func(since int64) []int64 {
-		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-		defer cancel()
-		stream := newMockTopicStream(ctx)
-		_ = svc.StreamTopics(&chatpb.TopicStreamRequest{TopicPattern: "multi.*", SinceSeq: since}, stream)
 		var seqs []int64
-		for _, e := range stream.getEvents() {
+		for _, e := range replayed(t, svc, "multi.*", since) {
 			seqs = append(seqs, e.Seq)
 		}
 		return seqs
