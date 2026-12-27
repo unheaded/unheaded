@@ -45,6 +45,8 @@ type Provider struct {
 	budgetDay  string
 	budgetUsed int
 
+	registerMu sync.Mutex // one finding is filed at a time
+
 	// goEnv is the resolved, read-only go environment for offline in-sandbox
 	// builds (GOMODCACHE/GOPATH); lazily populated once.
 	goEnvMu   sync.Mutex
