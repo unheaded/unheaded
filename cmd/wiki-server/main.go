@@ -53,6 +53,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -94,7 +95,11 @@ func logf(level, msg string, kvPairs ...interface{}) {
 	timestamp := time.Now().Format(time.RFC3339)
 	fmt.Fprintf(os.Stderr, "[%s] %s: %s", timestamp, level, msg)
 	for i := 0; i+1 < len(kvPairs); i += 2 {
-		fmt.Fprintf(os.Stderr, " %v=%v", kvPairs[i], kvPairs[i+1])
+		v := fmt.Sprint(kvPairs[i+1])
+		if strings.ContainsFunc(v, func(r rune) bool { return !strconv.IsPrint(r) }) {
+			v = strconv.Quote(v) // a page's name comes from the request: it must not start a line of its own
+		}
+		fmt.Fprintf(os.Stderr, " %v=%s", kvPairs[i], v)
 	}
 	fmt.Fprintln(os.Stderr)
 }
@@ -330,6 +335,12 @@ func (ws *WikiServer) handleReady(w http.ResponseWriter, _ *http.Request) {
 	if _, err := os.ReadDir(ws.wikiDir); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprintf(w, `{"status":"not_ready","error":"%s"}`, err)
+		return
+	}
+	// A mount that did not come up is an empty directory that reads well.
+	if len(ws.pageSlugs()) == 0 {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprint(w, `{"status":"not_ready","error":"no page in the wiki directory"}`)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
