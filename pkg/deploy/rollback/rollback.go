@@ -143,8 +143,12 @@ type Manager struct {
 	// trafficShifter shifts traffic
 	trafficShifter TrafficShifter
 
-	// inProgress tracks rollbacks in progress by service
+	// inProgress tracks rollbacks in progress by service. An entry leaves it
+	// when the rollback's work has ended, not when it was cancelled.
 	inProgress map[string]string
+
+	// cancels stops the work of each rollback in progress
+	cancels map[string]context.CancelFunc
 
 	// callbacks for rollback events
 	callbacks []RollbackCallback
@@ -193,6 +197,7 @@ func NewManager(lookup DeploymentLookup, updater InstanceUpdater, shifter Traffi
 		instanceUpdater:  updater,
 		trafficShifter:   shifter,
 		inProgress:       make(map[string]string),
+		cancels:          make(map[string]context.CancelFunc),
 	}
 }
 
@@ -203,7 +208,8 @@ func (m *Manager) AddCallback(callback RollbackCallback) {
 	m.callbacks = append(m.callbacks, callback)
 }
 
-// Rollback initiates a rollback.
+// Rollback initiates a rollback and returns a snapshot of it; Status or Wait
+// says how it goes on.
 func (m *Manager) Rollback(ctx context.Context, request *RollbackRequest) (*Rollback, error) {
 	// Get current deployment
 	deployment, err := m.deploymentLookup.Get(ctx, request.DeploymentID)
@@ -253,17 +259,35 @@ func (m *Manager) Rollback(ctx context.Context, request *RollbackRequest) (*Roll
 		Metrics:            &RollbackMetrics{},
 	}
 
-	// Store rollback
+	// Store rollback. The check above is only the early answer: two callers
+	// can both have passed it, and one service takes one rollback.
 	m.mu.Lock()
+	if existingID, ok := m.inProgress[deployment.ServiceName]; ok {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("%w: rollback %s in progress", ErrRollbackInProgress, existingID)
+	}
+	// Detach lifetime, keep trace values: the caller's end must not leave a
+	// service half rolled back. Only Cancel stops it.
+	rctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.rollbacks[rollback.ID] = rollback
 	m.inProgress[deployment.ServiceName] = rollback.ID
+	m.cancels[rollback.ID] = cancel
+	snapshot := rollback.copy()
 	m.mu.Unlock()
 
-	// Execute rollback
-	// Detach lifetime, keep trace values — see pkg/deploy/deploy.go.
-	go m.executeRollback(context.WithoutCancel(ctx), rollback, targetDeployment)
+	go m.executeRollback(rctx, rollback, targetDeployment)
 
-	return rollback, nil
+	return snapshot, nil
+}
+
+// copy is a snapshot; the caller holds the manager's lock.
+func (r *Rollback) copy() *Rollback {
+	cp := *r
+	if r.Metrics != nil {
+		metrics := *r.Metrics
+		cp.Metrics = &metrics
+	}
+	return &cp
 }
 
 // executeRollback performs the rollback operation.
@@ -271,11 +295,15 @@ func (m *Manager) executeRollback(ctx context.Context, rollback *Rollback, targe
 	defer func() {
 		m.mu.Lock()
 		delete(m.inProgress, rollback.ServiceName)
+		m.cancels[rollback.ID]()
+		delete(m.cancels, rollback.ID)
 		m.mu.Unlock()
 	}()
 
 	// Update state
-	m.updateState(rollback, RollbackStateRunning, "Starting rollback")
+	if !m.start(rollback) {
+		return // cancelled before anything was touched
+	}
 
 	// Notify callbacks
 	m.notifyCallbacks(ctx, rollback)
@@ -300,6 +328,10 @@ func (m *Manager) executeRollback(ctx context.Context, rollback *Rollback, targe
 		m.failRollback(rollback, errors.New("no instance updater: nothing can bring the previous version back"))
 		return
 	}
+	if err := ctx.Err(); err != nil {
+		m.failRollback(rollback, err)
+		return
+	}
 	m.mu.Lock()
 	rollback.Message = "Updating instances to previous version"
 	m.mu.Unlock()
@@ -313,6 +345,7 @@ func (m *Manager) executeRollback(ctx context.Context, rollback *Rollback, targe
 
 	// Complete rollback
 	m.mu.Lock()
+	// Also over a cancel that came too late: the work is done.
 	rollback.State = RollbackStateCompleted
 	rollback.CompletedAt = time.Now()
 	rollback.Duration = rollback.CompletedAt.Sub(rollback.StartedAt)
@@ -324,17 +357,30 @@ func (m *Manager) executeRollback(ctx context.Context, rollback *Rollback, targe
 	m.notifyCallbacks(ctx, rollback)
 }
 
-// updateState updates the rollback state.
-func (m *Manager) updateState(rollback *Rollback, state RollbackState, message string) {
+// start moves a pending rollback to running; false when it was cancelled.
+func (m *Manager) start(rollback *Rollback) bool {
 	m.mu.Lock()
-	rollback.State = state
-	rollback.Message = message
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	if rollback.State == RollbackStateCancelled {
+		m.history.Add(rollback)
+		return false
+	}
+	rollback.State = RollbackStateRunning
+	rollback.Message = "Starting rollback"
+	return true
 }
 
-// failRollback marks a rollback as failed.
+// failRollback marks a rollback as failed. One that was cancelled stays
+// cancelled and says where its work stopped.
 func (m *Manager) failRollback(rollback *Rollback, err error) {
 	m.mu.Lock()
+	if rollback.State == RollbackStateCancelled {
+		rollback.Error = err.Error()
+		rollback.Message = fmt.Sprintf("Rollback cancelled part-way: %v", err)
+		m.history.Add(rollback)
+		m.mu.Unlock()
+		return
+	}
 	rollback.State = RollbackStateFailed
 	rollback.CompletedAt = time.Now()
 	rollback.Duration = rollback.CompletedAt.Sub(rollback.StartedAt)
@@ -349,15 +395,18 @@ func (m *Manager) notifyCallbacks(ctx context.Context, rollback *Rollback) {
 	m.mu.RLock()
 	callbacks := make([]RollbackCallback, len(m.callbacks))
 	copy(callbacks, m.callbacks)
+	snapshot := rollback.copy()
 	m.mu.RUnlock()
 
 	for _, callback := range callbacks {
 		cb := callback
-		go func() { _ = cb(ctx, rollback) }()
+		go func() { _ = cb(ctx, snapshot.copy()) }()
 	}
 }
 
-// Cancel cancels an in-progress rollback.
+// Cancel stops an in-progress rollback. Its context ends; the service stays
+// in progress until the work has really stopped, so a second rollback cannot
+// run into the first. What was already moved is not moved back.
 func (m *Manager) Cancel(ctx context.Context, rollbackID string) error {
 	m.mu.Lock()
 	rollback, exists := m.rollbacks[rollbackID]
@@ -375,7 +424,7 @@ func (m *Manager) Cancel(ctx context.Context, rollbackID string) error {
 	rollback.CompletedAt = time.Now()
 	rollback.Duration = rollback.CompletedAt.Sub(rollback.StartedAt)
 	rollback.Message = "Rollback cancelled"
-	delete(m.inProgress, rollback.ServiceName)
+	m.cancels[rollbackID]() // executeRollback adds it to the history when it stops
 	m.mu.Unlock()
 
 	return nil
@@ -393,14 +442,10 @@ func (m *Manager) Status(ctx context.Context, rollbackID string) (*Rollback, err
 		return m.history.Get(rollbackID)
 	}
 	// Return a copy so callers don't race with executeRollback.
-	cp := *rollback
-	if rollback.Metrics != nil {
-		metricsCopy := *rollback.Metrics
-		cp.Metrics = &metricsCopy
-	}
+	cp := rollback.copy()
 	m.mu.RUnlock()
 
-	return &cp, nil
+	return cp, nil
 }
 
 // Wait blocks until the rollback reaches a final state (completed, failed
