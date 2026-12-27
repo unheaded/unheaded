@@ -2768,6 +2768,7 @@ pkg/lichtools/lifecycle.go	SWEPT	FLAGGED		only tests call it. Proposal: remove o
 pkg/lichtools/lifecycle_test.go	PENDING			
 pkg/lichtools/localllm.go	SWEPT	CLEAN		low: the day's counter starts again if the clock goes back
 pkg/lichtools/localllm_test.go	PENDING			
+pkg/lichtools/pids_test.go	PENDING			
 pkg/lichtools/provider.go	SWEPT	CLEAN		low: the lich_file_finding schema leaves out campaign_id and repro_hex
 pkg/lichtools/provider_test.go	PENDING			
 pkg/lichtools/register_bridge_test.go	PENDING			
@@ -3228,6 +3229,8 @@ pkg/testing/mock.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/mock_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testing/table_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
+pkg/testport/testport.go	PENDING			
+pkg/testport/testport_test.go	PENDING			
 pkg/threatfeed/feedhttp/feedhttp.go	SWEPT	CLEAN		
 pkg/threatfeed/feedhttp/feedhttp_test.go	PENDING			
 pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced module was matched as the one it replaces
@@ -3929,6 +3932,7 @@ scripts/well-reconcile-kanban.sh	SWEPT	FLAGGED		proposed for removal: one-shot o
 scripts/well/batch-apply.sh	SWEPT	CLEAN		
 scripts/well/batch-rollback.sh	SWEPT	TRIMMED	546881d8	mended: says which batch file is not there to read roles from
 scripts/well/index-drops-after-2026-11-15.sh	SWEPT	TRIMMED	546881d8	mended: a failed query was printed as no candidates
+scripts/well/lib/throwaway.sh	PENDING			
 scripts/well/make-tls.sh	SWEPT	TRIMMED	546881d8	mended: refuses a directory in the repo before making it, and through a link
 scripts/well/offsite-check.sh	SWEPT	TRIMMED	546881d8	mended: a listing cut short by an error fails and prunes nothing; east's copy to renew
 scripts/well/offsite-copy.sh	SWEPT	TRIMMED	546881d8	mended: LATEST on east names the set that was copied; installed copy to renew
