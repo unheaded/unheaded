@@ -161,7 +161,7 @@ func TestWellStoreRequiresKanbanMigrations(t *testing.T) {
 		}
 	})
 
-	t.Run("Well not configured or unreachable: no store, no error (SQLite fallback)", func(t *testing.T) {
+	t.Run("Well not configured or unreachable: no store, no error", func(t *testing.T) {
 		st, err := wellStore(nil, database.ErrMissingCredentials)
 		if err != nil || st != nil {
 			t.Fatalf("want (nil, nil), got %T %v", st, err)

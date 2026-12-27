@@ -513,6 +513,9 @@ func (tm *TaskManager) writeInbound(in inbound) (*Task, error) {
 			// gone now, somebody removed it.
 			return nil, ErrStoreExists
 		}
+		if err := listName(in.task.ID); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidTask, err)
+		}
 		return w.CreateTask(&in.task)
 	}
 	now := tm.get(in.task.ID)

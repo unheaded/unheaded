@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -382,6 +383,15 @@ func TestValidateTaskInput_ValidID_Allowed(t *testing.T) {
 				t.Errorf("expected no error for valid ID %s, got %v", id, err)
 			}
 		})
+	}
+}
+
+// The limits are the last length taken, and count characters, not bytes.
+func TestValidateTaskInput_AtTheLimits(t *testing.T) {
+	task := createTestTask("test")
+	task.Title, task.Description = strings.Repeat("ü", 200), strings.Repeat("ü", 1000)
+	if err := validateTaskInput(task); err != nil {
+		t.Error(err)
 	}
 }
 
