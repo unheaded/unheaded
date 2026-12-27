@@ -118,7 +118,7 @@ func ParseUPCFlat(bin []byte) (*UPCFlatHeader, []uint32, []uint32, error) {
 	payloadBytes := len(bin) - UPCFlatHeaderSize
 	// 64 bits: the sizes come from the file, and their sum wraps in 32.
 	neededBytes := (uint64(hdr.TextSize) + uint64(hdr.DataSize)) * 4
-	if uint64(payloadBytes) < neededBytes {
+	if uint64(len(bin)) < UPCFlatHeaderSize+neededBytes {
 		return nil, nil, nil, fmt.Errorf("upcflat: payload too short (%d bytes, need %d for text+data)", payloadBytes, neededBytes)
 	}
 
