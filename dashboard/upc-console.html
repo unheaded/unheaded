@@ -124,33 +124,41 @@
     if (ws) {
       ws.close();
       ws = null;
+      setStatus('disconnected');
+      $('connect').textContent = 'connect';
       return;
     }
     const inst = $('instance').value || '222';
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const url = `${proto}://${location.host}/console?instance=${encodeURIComponent(inst)}`;
     setStatus('connecting…');
-    ws = new WebSocket(url);
-    ws.binaryType = 'arraybuffer';
+    const sock = new WebSocket(url);
+    ws = sock;
+    sock.binaryType = 'arraybuffer';
 
-    ws.onopen = () => {
+    // A socket that was let go reports its close later; by then ws may be the
+    // next one, which must keep its status and its keystrokes.
+    sock.onopen = () => {
+      if (ws !== sock) return;
       setStatus(`connected → instance ${inst}`, true);
       $('connect').textContent = 'disconnect';
     };
-    ws.onmessage = (ev) => {
+    sock.onmessage = (ev) => {
+      if (ws !== sock) return;
       if (ev.data instanceof ArrayBuffer) {
         term.write(new Uint8Array(ev.data));
       } else {
         term.write(ev.data);
       }
     };
-    ws.onclose = () => {
+    sock.onclose = () => {
+      if (ws !== sock) return;
       setStatus('disconnected');
       $('connect').textContent = 'connect';
       ws = null;
     };
-    ws.onerror = (e) => {
-      setStatus('error');
+    sock.onerror = () => {
+      if (ws === sock) setStatus('error');
     };
   });
 
