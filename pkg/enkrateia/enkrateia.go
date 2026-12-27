@@ -46,9 +46,10 @@ func NewAggregator(bufferSize int) *Aggregator {
 	}
 }
 
-// HandleDrift converts a drift event into an alert.
+// HandleDrift converts a drift event into an alert. It reports false when the
+// buffer was full and the alert was dropped, for the caller to count.
 // VERIFIED: zero file system mutations. ADR-043 hard condition #1.
-func (a *Aggregator) HandleDrift(event DriftEvent) {
+func (a *Aggregator) HandleDrift(event DriftEvent) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -60,8 +61,9 @@ func (a *Aggregator) HandleDrift(event DriftEvent) {
 
 	select {
 	case a.alerts <- alert:
-	default:
-		// Buffer full — drop alert (v1 PoC, no persistence)
+		return true
+	default: // v1 PoC, no persistence
+		return false
 	}
 }
 

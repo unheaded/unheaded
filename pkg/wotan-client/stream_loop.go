@@ -41,7 +41,7 @@ func (c *Client) streamLoop(ctx context.Context, topic, displayName string, sc *
 	}
 	var gsub *Subscriber
 	for {
-		if streamOver(ctx, sc) {
+		if c.streamOver(ctx, sc) {
 			return
 		}
 		if c.IsGRPCHealthy() {
@@ -58,10 +58,11 @@ func (c *Client) streamLoop(ctx context.Context, topic, displayName string, sc *
 	}
 }
 
-// streamOver reports whether the caller ended the stream: ctx done or the
-// channel closed (Close).
-func streamOver(ctx context.Context, sc *safeChannel) bool {
-	if ctx.Err() != nil {
+// streamOver reports whether the caller ended the stream: ctx done, the
+// channel closed, or the client closed (Close closes only the newest channel
+// of a topic).
+func (c *Client) streamOver(ctx context.Context, sc *safeChannel) bool {
+	if ctx.Err() != nil || c.isClosed() {
 		return true
 	}
 	select {
@@ -106,7 +107,7 @@ func (c *Client) grpcPhase(ctx context.Context, topic, displayName string, gsub 
 	for {
 		start := time.Now()
 		delivered, err := gc.streamMessagesSingle(ctx, topic, gsub, sc, cursor)
-		if streamOver(ctx, sc) {
+		if c.streamOver(ctx, sc) {
 			return gsub, false
 		}
 		if delivered > 0 || time.Since(start) >= healthyAge {

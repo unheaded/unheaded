@@ -58,6 +58,19 @@ func TestSyncModuleServices_AddsAndRemoves(t *testing.T) {
 	}
 }
 
+// A module that moved is checked where it is now.
+func TestSyncModuleServices_FollowsANewAddress(t *testing.T) {
+	m := newTestMonitor(t)
+	at := func(addr string) map[string]map[string]string {
+		return map[string]map[string]string{"zhen": {"zhenai": addr}}
+	}
+	m.SyncModuleServices(at("127.0.0.1:1"))
+	m.SyncModuleServices(at("127.0.0.1:2"))
+	if z := targetNamed(m, "zhenai"); z == nil || !strings.Contains(z.HealthURL, "127.0.0.1:2") {
+		t.Fatalf("zhenai is checked at %+v, want 127.0.0.1:2", z)
+	}
+}
+
 func TestSyncModuleServices_NeverTakesAKingdomName(t *testing.T) {
 	m := newTestMonitor(t)
 	registerKingdom(t, m, "wotan")

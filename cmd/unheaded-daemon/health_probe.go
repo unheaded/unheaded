@@ -159,7 +159,13 @@ func (d *Daemon) probeHealth(ctx context.Context) {
 			return
 		}
 		actual, ok := d.stateManager.actual[id]
-		if spec.Health == nil || !ok || !actual.Managed || actual.Status != "running" {
+		if spec.Health == nil {
+			continue
+		}
+		if !ok || !actual.Managed || actual.Status != "running" {
+			// Nothing to probe: the last verdict was about another process.
+			d.resetHealth(id)
+			d.healthGauge.WithLabelValues(id).Set(-1)
 			continue
 		}
 		rec := d.health[id]

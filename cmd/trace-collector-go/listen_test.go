@@ -218,7 +218,7 @@ func TestMainEnding(t *testing.T) {
 		failure bool
 		says    string
 	}{
-		{"late-failure", true, "stopped by a listener failure"},
+		{"late-failure", true, "stopped by a listener or reader failure"},
 		{"signal", false, ""},
 		{"refused", true, "refusing to start"},
 	} {

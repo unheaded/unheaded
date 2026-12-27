@@ -17,13 +17,11 @@ import (
 
 // Room represents an isolated message space with member access control
 type Room struct {
-	ID            string                 `json:"id"`
-	Name          string                 `json:"name"`
-	CreatedAt     time.Time              `json:"created_at"`
-	Buffer        *ringbuffer.RingBuffer `json:"-"`
-	KeyValueStore map[string]string      `json:"kv_store"` // Secure key-value pairs
-	creator       string                 // the verified caller it counts against; "" for none
-	mu            sync.RWMutex
+	ID        string                 `json:"id"`
+	Name      string                 `json:"name"`
+	CreatedAt time.Time              `json:"created_at"`
+	Buffer    *ringbuffer.RingBuffer `json:"-"`
+	creator   string                 // the verified caller it counts against; "" for none
 }
 
 // Manager handles room lifecycle and operations
@@ -194,12 +192,11 @@ func (m *Manager) CreateAs(creator, id, name string) (*Room, error) {
 	}
 
 	room := &Room{
-		ID:            id,
-		Name:          name,
-		CreatedAt:     time.Now(),
-		Buffer:        ringbuffer.NewShared(m.bufferSize, &m.seq),
-		KeyValueStore: make(map[string]string),
-		creator:       creator,
+		ID:        id,
+		Name:      name,
+		CreatedAt: time.Now(),
+		Buffer:    ringbuffer.NewShared(m.bufferSize, &m.seq),
+		creator:   creator,
 	}
 	room.Buffer.SetMaxBytes(m.bufferBytes)
 
@@ -288,13 +285,6 @@ func (r *Room) SendMessage(creatorID uuid.UUID, content string) (*ringbuffer.Mes
 	return r.SendVerifiedMessage(creatorID, "", content, nil)
 }
 
-// SendSignedMessage is SendMessage for a message whose signature was
-// verified: the signature is stored with it and sent with every event for
-// it (ADR-105).
-func (r *Room) SendSignedMessage(creatorID uuid.UUID, content string, sig *ringbuffer.Signature) (*ringbuffer.Message, bool) {
-	return r.SendVerifiedMessage(creatorID, "", content, sig)
-}
-
 // SendVerifiedMessage is SendMessage for a publisher whose service token Wotan
 // verified: subject goes out with every event for the message, and only
 // Wotan can set it. sig is the verified signature of a signed message, or
@@ -326,54 +316,6 @@ func (r *Room) GetMessagesSince(since time.Time) []*ringbuffer.Message {
 // DeleteMessage removes a message from the room (with triple verification)
 func (r *Room) DeleteMessage(id, creatorID uuid.UUID, content string) bool {
 	return r.Buffer.Delete(id, creatorID, content)
-}
-
-// SetKV stores a key-value pair in the room
-func (r *Room) SetKV(key, value string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.KeyValueStore[key] = value
-}
-
-// GetKV retrieves a value by key from the room
-func (r *Room) GetKV(key string) (string, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	value, exists := r.KeyValueStore[key]
-	return value, exists
-}
-
-// DeleteKV removes a key-value pair from the room
-func (r *Room) DeleteKV(key string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.KeyValueStore, key)
-}
-
-// GetAllKV returns all key-value pairs in the room
-func (r *Room) GetAllKV() map[string]string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	// Return a copy to prevent external mutation
-	kv := make(map[string]string, len(r.KeyValueStore))
-	for k, v := range r.KeyValueStore {
-		kv[k] = v
-	}
-	return kv
-}
-
-// Stats returns statistics about the room
-func (r *Room) Stats() map[string]interface{} {
-	return map[string]interface{}{
-		"id":              r.ID,
-		"name":            r.Name,
-		"created_at":      r.CreatedAt,
-		"message_count":   r.Buffer.Count(),
-		"buffer_size":     r.Buffer.Size(),
-		"buffer_wrapping": r.Buffer.IsWrapping(),
-		"kv_count":        len(r.KeyValueStore),
-	}
 }
 
 // Errors

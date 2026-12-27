@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/auth"
+	"unheaded/pkg/critalert"
 	"unheaded/pkg/health"
 	"unheaded/pkg/healthreport"
 	"unheaded/pkg/metrics"
@@ -49,30 +50,39 @@ func reportGateFromEnv(self string, reg *metrics.Registry) *reportGate {
 // consume feeds admitted reports from ch into the ballot until ch closes.
 func (g *reportGate) consume(ch <-chan *wotanClient.Message, a *health.Akira) {
 	for m := range ch {
-		r, err := healthreport.Admit(m.VerifiedSender, g.requireVerified, []byte(m.Payload))
-		if err != nil {
-			g.refused.Refuse(healthreport.Reason(err), m.VerifiedSender)
-			continue
-		}
-		if r.Reporter == g.self {
-			continue // this node's vote is recorded by CheckAll
-		}
-		if !health.PeerNamesFit(r) {
-			g.refused.Refuse("bad_name", m.VerifiedSender)
-			continue
-		}
-		if !a.RecordPeer(r) {
-			g.refused.Refuse("ballot_full", m.VerifiedSender)
-		}
+		g.take(m, a)
 	}
 }
 
-// consumeReports feeds other reporters' reports from Wotan into the ballot.
-func consumeReports(c *wotanClient.Client, g *reportGate, a *health.Akira) {
-	ch, err := c.StreamMessages(context.Background(), topicReports)
+// take puts one message on the ballot, or counts why not.
+func (g *reportGate) take(m *wotanClient.Message, a *health.Akira) {
+	r, err := healthreport.Admit(m.VerifiedSender, g.requireVerified, []byte(m.Payload))
 	if err != nil {
-		log.Warn().Err(err).Msg("cannot read system.health.reports; tallying this node's checks only")
+		g.refused.Refuse(healthreport.Reason(err), m.VerifiedSender)
 		return
 	}
-	g.consume(ch, a)
+	if r.Reporter == g.self {
+		return // this node's vote is recorded by CheckAll
+	}
+	if !health.PeerNamesFit(r) {
+		g.refused.Refuse("bad_name", m.VerifiedSender)
+		return
+	}
+	if !a.RecordPeer(r) {
+		g.refused.Refuse("ballot_full", m.VerifiedSender)
+	}
+}
+
+// joinWotan joins Akira's topics, a client must be a member to publish, and
+// feeds other reporters' reports into the ballot. Each join is retried in the
+// background until ctx ends: a Wotan that was not up yet, or refused the
+// name, used to leave Akira for good without its peers' votes and without
+// publishing its own.
+func joinWotan(ctx context.Context, c critalert.Subscriber, g *reportGate, a *health.Akira) {
+	for _, topic := range []string{topicConsensus, topicRemediate} {
+		go func() { _ = c.SubscribeWithRetry(ctx, topic, "akira", nil) }()
+	}
+	go func() {
+		_ = c.SubscribeWithRetry(ctx, topicReports, "akira", func(m *wotanClient.Message) { g.take(m, a) })
+	}()
 }

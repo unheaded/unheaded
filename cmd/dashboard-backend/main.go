@@ -106,7 +106,7 @@ var (
 	maxConnections = flag.Int("max-connections", 100, "Maximum WebSocket connections")
 
 	// WebSocket allowed origins for LAN access
-	wsAllowedOrigins = flag.String("ws-allowed-origins", "", "Comma-separated WebSocket allowed origins (empty=localhost only)")
+	wsAllowedOrigins = flag.String("ws-allowed-origins", "", "Comma-separated WebSocket allowed origins (empty=same origin only)")
 
 	// Service endpoint overrides — defaults to 127.0.0.1 (localhost).
 	// Use --services-file to override with LXD IPs or other endpoints.
@@ -458,8 +458,7 @@ func absentConflict(absent bool, flagAddr, flagGRPCAddr string, getenv func(stri
 }
 
 // parseAllowedOrigins splits a comma-separated origins string.
-// Returns nil (not empty slice) when input is empty — this preserves
-// the deny-by-default behavior in websocket.Server.isOriginAllowed().
+// Returns nil when input is empty: only the page's own origin is allowed then.
 func parseAllowedOrigins(origins string) []string {
 	if origins == "" {
 		return nil

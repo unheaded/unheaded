@@ -43,6 +43,11 @@ var (
 		Help: "Number of flows expired by GC",
 	})
 
+	correlatorDropped = auto.NewCounterVec(prom.CounterOpts{
+		Name: "trace_correlator_dropped_total",
+		Help: "Packets not tracked because the flow table was full (table), and matched flows not handed on because the output was (output)",
+	}, []string{"reason"})
+
 	correlatorRTTHistogram = auto.NewHistogram(prom.HistogramOpts{
 		Name:    "trace_correlator_rtt_seconds",
 		Help:    "Observed round-trip times for correlated flows",
@@ -93,6 +98,12 @@ type PacketCorrelatorConfig struct {
 	// FlowTTL is how long to keep unmatched flows before GC.
 	FlowTTL time.Duration
 
+	// MaxFlows bounds the flow table; a packet of a new flow beyond it is
+	// counted and not tracked. The addresses come from the network, so
+	// without a bound a scan or a flood of made-up sources fills the memory
+	// within FlowTTL. 0: defaultMaxFlows.
+	MaxFlows int
+
 	// GCInterval is how often to run garbage collection.
 	GCInterval time.Duration
 
@@ -100,10 +111,14 @@ type PacketCorrelatorConfig struct {
 	OutputBufferSize int
 }
 
+// defaultMaxFlows is what flow_tracker's own map holds.
+const defaultMaxFlows = 65536
+
 // DefaultPacketCorrelatorConfig returns sensible defaults.
 func DefaultPacketCorrelatorConfig() PacketCorrelatorConfig {
 	return PacketCorrelatorConfig{
 		FlowTTL:          30 * time.Second,
+		MaxFlows:         defaultMaxFlows,
 		GCInterval:       5 * time.Second,
 		OutputBufferSize: 4096,
 	}
@@ -139,6 +154,9 @@ func ttlNanos(ttl time.Duration) uint64 {
 
 // NewPacketCorrelator creates a new correlator.
 func NewPacketCorrelator(config PacketCorrelatorConfig) *PacketCorrelator {
+	if config.MaxFlows <= 0 {
+		config.MaxFlows = defaultMaxFlows
+	}
 	return &PacketCorrelator{
 		config: config,
 		flows:  make(map[FiveTuple]*TrackedFlow),
@@ -164,6 +182,11 @@ func (pc *PacketCorrelator) Add(entry *TraceEntry) {
 		flow.PacketCount++
 		flow.ByteCount += uint64(entry.PacketLen)
 		flow.LastEntry = entry
+		return
+	}
+
+	if len(pc.flows) >= pc.config.MaxFlows {
+		correlatorDropped.WithLabelValues("table").Inc()
 		return
 	}
 
@@ -219,7 +242,7 @@ func (pc *PacketCorrelator) Add(entry *TraceEntry) {
 			correlatorRTTHistogram.Observe(float64(rttNS) / 1e9)
 		}
 	default:
-		// Output channel full; drop
+		correlatorDropped.WithLabelValues("output").Inc()
 	}
 }
 

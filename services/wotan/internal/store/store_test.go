@@ -146,23 +146,6 @@ func TestStoreStats_ZeroValues(t *testing.T) {
 	}
 }
 
-func TestSnapshotMetadata_ZeroValues(t *testing.T) {
-	meta := SnapshotMetadata{}
-
-	if meta.ID != "" {
-		t.Error("ID should be empty by default")
-	}
-	if !meta.CreatedAt.IsZero() {
-		t.Error("CreatedAt should be zero by default")
-	}
-	if meta.MessageCount != 0 {
-		t.Error("MessageCount should be 0 by default")
-	}
-	if meta.ByteSize != 0 {
-		t.Error("ByteSize should be 0 by default")
-	}
-}
-
 // Helper function to create valid test messages
 func newTestMessage(roomID, content string) *Message {
 	return &Message{

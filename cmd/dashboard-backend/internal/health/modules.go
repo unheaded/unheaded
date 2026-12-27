@@ -104,10 +104,19 @@ func moduleOf(tags []string) string {
 	return ""
 }
 
+// moduleTargetURL is where a module's service is checked.
+func moduleTargetURL(name, hostPort string) string {
+	path := "/health"
+	if p, ok := serviceHealthPaths[name]; ok {
+		path = p
+	}
+	return utls.EndpointURL(hostPort, FirstParty[name]) + path
+}
+
 // SyncModuleServices makes the registered module targets exactly byModule:
 // it registers what is wanted and missing (built as RegisterKingdomServices
 // builds a target, tagged module:<name>) and unregisters module targets no
-// longer wanted. A name a platform target already holds is never taken, and
+// longer wanted, or wanted at another address. A name a platform target already holds is never taken, and
 // a platform target is never removed.
 func (m *Monitor) SyncModuleServices(byModule map[string]map[string]string) (added, removed int) {
 	want := make(map[string]string) // target name -> module
@@ -127,8 +136,10 @@ func (m *Monitor) SyncModuleServices(byModule map[string]map[string]string) (add
 
 	m.targetsMu.RLock()
 	existing := make(map[string]string, len(m.targets)) // name -> module ("" platform)
+	checkedAt := make(map[string]string, len(m.targets))
 	for name, t := range m.targets {
 		existing[name] = moduleOf(t.Tags)
+		checkedAt[name] = t.HealthURL
 	}
 	m.targetsMu.RUnlock()
 
@@ -136,11 +147,12 @@ func (m *Monitor) SyncModuleServices(byModule map[string]map[string]string) (add
 		if mod == "" {
 			continue
 		}
-		if wm, ok := want[name]; ok && wm == mod {
+		if wm, ok := want[name]; ok && wm == mod && moduleTargetURL(name, wantAddr[name]) == checkedAt[name] {
 			continue
 		}
 		if err := m.UnregisterTarget(name); err == nil {
 			removed++
+			delete(existing, name)
 		}
 	}
 	for name, mod := range want {
@@ -149,15 +161,11 @@ func (m *Monitor) SyncModuleServices(byModule map[string]map[string]string) (add
 				continue // a platform name, or already registered
 			}
 		}
-		path := "/health"
-		if p, ok := serviceHealthPaths[name]; ok {
-			path = p
-		}
-		base := utls.EndpointURL(wantAddr[name], FirstParty[name])
+		checkURL := moduleTargetURL(name, wantAddr[name])
 		target := &ServiceTarget{
 			Name:      name,
-			HealthURL: base + path,
-			ReadyURL:  base + path,
+			HealthURL: checkURL,
+			ReadyURL:  checkURL,
 			Tags:      []string{ModuleTagPrefix + mod},
 		}
 		if err := m.RegisterTarget(target); err != nil {

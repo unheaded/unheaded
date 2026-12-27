@@ -62,6 +62,7 @@ var (
 	ErrTopicNotFound       = errors.New("topic not found")
 	ErrNotAuthorized       = errors.New("not authorized")
 	ErrRateLimited         = errors.New("rate limited")
+	errClientClosed        = errors.New("wotan client is closed")
 	// ErrSubscriberNotApproved: Wotan does not know this subscriber ID as an
 	// approved member, e.g. because it restarted and forgot its members.
 	ErrSubscriberNotApproved = errors.New("subscriber not approved")
@@ -763,8 +764,12 @@ func nextCursor(cursor int64, serverLast *int64) int64 {
 // event that does is from a restarted Wotan numbering from 1 again, and the
 // cursor follows it down; left above the new seqs, every later reconnect
 // would ask for the wrong range. Wotan's seqs are global across topics, so
-// this holds for pattern streams too.
+// this holds for pattern streams too. An event with no seq (a deletion, a
+// new-subscription notice) says nothing about the position.
 func streamCursor(requested, cursor, got int64) int64 {
+	if got <= 0 {
+		return cursor
+	}
 	if got > cursor || (requested > 0 && got <= requested) {
 		return got
 	}
@@ -783,6 +788,9 @@ func streamCursor(requested, cursor, got int64) int64 {
 func (c *Client) StreamMessages(ctx context.Context, topic string) (<-chan *Message, error) {
 	if topic == "" {
 		return nil, errors.New("topic cannot be empty")
+	}
+	if c.isClosed() {
+		return nil, errClientClosed
 	}
 
 	c.mu.RLock()
@@ -850,6 +858,9 @@ func (c *Client) getOrCreateGRPCClient() (*GRPCClient, error) {
 	if c.grpcClient != nil {
 		return c.grpcClient, nil
 	}
+	if c.isClosed() {
+		return nil, errClientClosed // or a stream still ending would leave a connection behind
+	}
 
 	// Still nil — create the gRPC client under write lock
 	client, err := NewGRPCClient(c.grpcAddr, c.opts...)
@@ -906,6 +917,9 @@ func (c *Client) pollUntil(ctx context.Context, topic string, sc *safeChannel, c
 			// polling Wotan every 500 ms for as long as its ctx lived.
 			return false
 		case <-timer.C:
+			if c.isClosed() {
+				return false
+			}
 			if back != nil && back() {
 				return true
 			}
@@ -987,6 +1001,9 @@ func (c *Client) parseErrorBody(resp *http.Response) error {
 	}
 
 	if err := json.Unmarshal(body, &errResp); err != nil {
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return fmt.Errorf("%w (HTTP 429)", ErrRateLimited) // the limiter's own body
+		}
 		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
 	}
 

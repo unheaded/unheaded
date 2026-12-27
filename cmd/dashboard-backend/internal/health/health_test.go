@@ -1200,106 +1200,6 @@ func TestGetHistory(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 11. ForceCheck
-// ---------------------------------------------------------------------------
-
-func TestForceCheck(t *testing.T) {
-	t.Run("service not found", func(t *testing.T) {
-		m := newTestMonitor(t)
-		_, err := m.ForceCheck(context.Background(), "nonexistent")
-		if err != ErrServiceNotFound {
-			t.Errorf("error = %v, want ErrServiceNotFound", err)
-		}
-	})
-
-	t.Run("healthy server", func(t *testing.T) {
-		srv := healthyServer()
-		defer srv.Close()
-
-		m := newTestMonitor(t)
-		m.RegisterTarget(&ServiceTarget{Name: "svc", HealthURL: srv.URL + "/health"})
-
-		result, err := m.ForceCheck(context.Background(), "svc")
-		if err != nil {
-			t.Fatalf("ForceCheck: %v", err)
-		}
-		if result.Status != StatusHealthy {
-			t.Errorf("status = %v, want healthy", result.Status)
-		}
-		if result.StatusCode != 200 {
-			t.Errorf("status code = %d, want 200", result.StatusCode)
-		}
-		if !result.Healthy {
-			t.Error("Healthy flag should be true")
-		}
-		if result.Duration <= 0 {
-			t.Error("Duration should be > 0")
-		}
-	})
-
-	t.Run("unhealthy server", func(t *testing.T) {
-		srv := unhealthyServer()
-		defer srv.Close()
-
-		m := newTestMonitor(t)
-		m.RegisterTarget(&ServiceTarget{Name: "svc", HealthURL: srv.URL + "/health"})
-
-		result, err := m.ForceCheck(context.Background(), "svc")
-		if err != nil {
-			t.Fatalf("ForceCheck: %v", err)
-		}
-		if result.Status != StatusUnhealthy {
-			t.Errorf("status = %v, want unhealthy", result.Status)
-		}
-	})
-
-	t.Run("degraded server", func(t *testing.T) {
-		srv := degradedServer()
-		defer srv.Close()
-
-		m := newTestMonitor(t)
-		m.RegisterTarget(&ServiceTarget{Name: "svc", HealthURL: srv.URL + "/health"})
-
-		result, err := m.ForceCheck(context.Background(), "svc")
-		if err != nil {
-			t.Fatalf("ForceCheck: %v", err)
-		}
-		if result.Status != StatusDegraded {
-			t.Errorf("status = %v, want degraded", result.Status)
-		}
-	})
-
-	t.Run("unreachable server returns result not error", func(t *testing.T) {
-		m := newTestMonitor(t)
-		m.RegisterTarget(&ServiceTarget{Name: "svc", HealthURL: "http://127.0.0.1:1/health"})
-
-		result, err := m.ForceCheck(context.Background(), "svc")
-		if err != nil {
-			t.Fatalf("ForceCheck: %v", err)
-		}
-		if result.Status != StatusUnhealthy {
-			t.Errorf("status = %v, want unhealthy", result.Status)
-		}
-		if result.Error == "" {
-			t.Error("expected non-empty Error for unreachable server")
-		}
-	})
-
-	t.Run("invalid URL returns result not error", func(t *testing.T) {
-		m := newTestMonitor(t)
-		m.RegisterTarget(&ServiceTarget{Name: "svc", HealthURL: "://bad"})
-
-		result, err := m.ForceCheck(context.Background(), "svc")
-		if err != nil {
-			t.Fatalf("ForceCheck: %v", err)
-		}
-		if result.Status != StatusUnhealthy {
-			t.Errorf("status = %v, want unhealthy", result.Status)
-		}
-	})
-}
-
-// ---------------------------------------------------------------------------
 // 12. Start / Stop lifecycle
 // ---------------------------------------------------------------------------
 
@@ -1615,31 +1515,23 @@ func TestStatusConstants(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 19. processResult creates health entry if missing
+// 19. processResult and a target removed meanwhile
 // ---------------------------------------------------------------------------
 
-func TestProcessResult_CreatesHealthIfMissing(t *testing.T) {
+// A check still under way when its target is removed (a module switched off)
+// used to put the service back, in the list for good and never checked again.
+func TestProcessResult_ARemovedTargetStaysRemoved(t *testing.T) {
 	m := newTestMonitor(t)
-	target := &ServiceTarget{Name: "new-svc", HealthURL: "http://localhost/health", Tags: []string{"dynamic"}}
-
-	// Do NOT call RegisterTarget -- directly call processResult.
-	// The history will be nil so it skips history storage, but health state should be created.
-	m.processResult(target, CheckResult{
-		Service:   "new-svc",
-		Status:    StatusHealthy,
-		Timestamp: time.Now(),
-		Duration:  1 * time.Millisecond,
-	})
-
-	m.healthMu.RLock()
-	h, ok := m.health["new-svc"]
-	m.healthMu.RUnlock()
-
-	if !ok {
-		t.Fatal("processResult should create health entry if missing")
+	target := &ServiceTarget{Name: "gone", HealthURL: "http://localhost/health"}
+	if err := m.RegisterTarget(target); err != nil {
+		t.Fatal(err)
 	}
-	if h.TotalChecks != 1 {
-		t.Errorf("TotalChecks = %d, want 1", h.TotalChecks)
+	if err := m.UnregisterTarget("gone"); err != nil {
+		t.Fatal(err)
+	}
+	m.processResult(target, CheckResult{Service: "gone", Status: StatusUnhealthy, Timestamp: time.Now()})
+	if h, err := m.GetServiceHealth("gone"); err == nil {
+		t.Errorf("a removed service is back: %+v", h)
 	}
 }
 
@@ -1749,36 +1641,14 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// 21. Sentinel error identity
-// ---------------------------------------------------------------------------
-
-func TestSentinelErrors(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"ErrNilConfig", ErrNilConfig, "config cannot be nil"},
-		{"ErrInvalidInterval", ErrInvalidInterval, "poll interval must be > 0"},
-		{"ErrServiceNotFound", ErrServiceNotFound, "service not found"},
-		{"ErrMonitorStopped", ErrMonitorStopped, "monitor has been stopped"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.err.Error() != tc.want {
-				t.Errorf("%s.Error() = %q, want %q", tc.name, tc.err.Error(), tc.want)
-			}
-		})
-	}
-}
-
 // A service never seen unhealthy reported uptime 9223372036854775807
 // (time.Since(zero time) saturates); live on east 2026-10-23.
 func TestUptime_NeverUnhealthyIsSinceFirstCheck(t *testing.T) {
 	m := newTestMonitor(t)
-	target := &ServiceTarget{Name: "svc"}
+	target := &ServiceTarget{Name: "svc", HealthURL: "http://localhost/health"}
+	if err := m.RegisterTarget(target); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now().Add(-time.Minute)
 	for i := 0; i < 3; i++ {
 		m.processResult(target, CheckResult{Status: StatusHealthy, Timestamp: start.Add(time.Duration(i) * time.Second)})

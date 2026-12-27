@@ -330,3 +330,18 @@ func TestHTTPProber(t *testing.T) {
 		t.Errorf("/slow took %v, want the timeout", took)
 	}
 }
+
+// A stopped instance has no verdict: the gauge used to go on saying what the
+// last probe before the stop had found.
+func TestReconcile_AStoppedInstanceHasNoVerdict(t *testing.T) {
+	d, m, _ := healthDaemon(t, false)
+	d.reconcile()
+	if body := scrape(t, d); !strings.Contains(body, `cuirass_container_health{id="web"} 1`) {
+		t.Fatalf("a running instance that answers is not 1:\n%s", body)
+	}
+	m.containers["web"].Status = "stopped"
+	d.reconcile()
+	if body := scrape(t, d); !strings.Contains(body, `cuirass_container_health{id="web"} -1`) {
+		t.Errorf("a stopped instance is not -1:\n%s", body)
+	}
+}

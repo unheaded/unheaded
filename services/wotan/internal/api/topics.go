@@ -28,9 +28,6 @@ import (
 	"unheaded/services/wotan/internal/topicpattern"
 )
 
-// Ensure store import is used
-var _ = store.ErrNotFound
-
 // TopicSubscriber represents a subscriber to a topic (maps to wotan-client.Subscriber)
 type TopicSubscriber struct {
 	SubscriberID string    `json:"subscriber_id"`
@@ -122,7 +119,7 @@ func (s *Server) SubscribeTopic(w http.ResponseWriter, r *http.Request) {
 		newMember, err = s.MemberManager.RequestJoin(topic, memberName, "", s.PendingApprovalTimeout)
 	}
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		writeError(w, joinErrStatus(err), err.Error())
 		return
 	}
 	if status == "pending" {

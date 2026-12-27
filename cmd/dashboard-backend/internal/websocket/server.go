@@ -31,10 +31,6 @@ var (
 	ErrNilConfig = errors.New("config cannot be nil")
 	// ErrInvalidMaxConnections indicates invalid max connections
 	ErrInvalidMaxConnections = errors.New("max connections must be > 0")
-	// ErrMaxConnectionsReached indicates connection limit reached
-	ErrMaxConnectionsReached = errors.New("max connections reached")
-	// ErrServerShutdown indicates server is shutting down
-	ErrServerShutdown = errors.New("server is shutting down")
 	// ErrConnectionClosed indicates connection is closed
 	ErrConnectionClosed = errors.New("connection closed")
 )
@@ -390,8 +386,13 @@ func (s *Server) HandleWebSocketWith(w http.ResponseWriter, r *http.Request, ope
 		onClose: closed,
 	}
 
-	// Register client
-	s.register <- client
+	// Register client. A hub that has stopped takes no one.
+	select {
+	case s.register <- client:
+	case <-s.shutdown:
+		client.Close()
+		return
+	}
 
 	// Start client goroutines
 	s.wg.Add(2)
@@ -563,6 +564,9 @@ func (s *Server) clientWritePump(c *Client) {
 	ticker := time.NewTicker(s.config.PingInterval)
 	defer func() {
 		ticker.Stop()
+		// A failed write leaves half a frame behind: nothing more can be
+		// sent, and the reader ends with the connection.
+		_ = c.conn.Close()
 		s.wg.Done()
 	}()
 
@@ -740,37 +744,11 @@ func (s *Server) Broadcast(message []byte) {
 	}
 }
 
-// SendTo sends a message to a specific client
-func (s *Server) SendTo(clientID string, message []byte) error {
-	s.clientsMu.RLock()
-	defer s.clientsMu.RUnlock()
-
-	for client := range s.clients {
-		if client.id == clientID {
-			return client.Send(message)
-		}
-	}
-
-	return errors.New("client not found")
-}
-
 // ConnectionCount returns the number of active connections
 func (s *Server) ConnectionCount() int {
 	s.clientsMu.RLock()
 	defer s.clientsMu.RUnlock()
 	return len(s.clients)
-}
-
-// GetClients returns all connected client IDs
-func (s *Server) GetClients() []string {
-	s.clientsMu.RLock()
-	defer s.clientsMu.RUnlock()
-
-	ids := make([]string, 0, len(s.clients))
-	for client := range s.clients {
-		ids = append(ids, client.id)
-	}
-	return ids
 }
 
 // OnConnect sets the connection callback
@@ -826,21 +804,6 @@ func (s *Server) IsRunning() bool {
 	return s.running
 }
 
-// DefaultAllowedOrigins returns localhost origins for development.
-func DefaultAllowedOrigins() []string {
-	return []string{
-		"http://localhost:20000",
-		"http://localhost:20001",
-		"http://localhost:3000",
-		"http://127.0.0.1:20000",
-		"http://127.0.0.1:20001",
-		"http://127.0.0.1:3000",
-		"https://localhost:20000",
-		"https://localhost:20001",
-		"https://localhost:3000",
-	}
-}
-
 // originPermitted is the live WebSocket origin gate. A missing Origin is denied
 // (browsers always send one on the WS handshake; a header-less client is non-
 // browser or origin-suppressed). When an explicit allowlist is configured it
@@ -874,13 +837,8 @@ func (s *Server) OriginPermitted(r *http.Request) bool {
 }
 
 // isOriginAllowed checks if the given origin is in the allowed list.
-// Denies by default when no origins are configured.
 func (s *Server) isOriginAllowed(origin string) bool {
-	origins := s.config.AllowedOrigins
-	if len(origins) == 0 {
-		origins = DefaultAllowedOrigins()
-	}
-	for _, allowed := range origins {
+	for _, allowed := range s.config.AllowedOrigins {
 		if origin == allowed {
 			return true
 		}
@@ -897,9 +855,4 @@ func headerContainsToken(headerValue, token string) bool {
 		}
 	}
 	return false
-}
-
-// SetAllowedOrigins sets the allowed origins for CORS validation
-func (s *Server) SetAllowedOrigins(origins []string) {
-	s.config.AllowedOrigins = origins
 }

@@ -69,9 +69,6 @@ func TestManager_Create(t *testing.T) {
 	if room.Buffer == nil {
 		t.Error("Room.Buffer is nil")
 	}
-	if room.KeyValueStore == nil {
-		t.Error("Room.KeyValueStore is nil")
-	}
 	if room.CreatedAt.IsZero() {
 		t.Error("Room.CreatedAt is zero")
 	}
@@ -393,188 +390,6 @@ func TestRoom_DeleteMessage(t *testing.T) {
 	}
 }
 
-// TestRoom_SetKV tests key-value storage
-func TestRoom_SetKV(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-
-	room.SetKV("key1", "value1")
-	room.SetKV("key2", "value2")
-
-	// Verify values
-	val, exists := room.GetKV("key1")
-	if !exists {
-		t.Error("GetKV() exists = false, want true")
-	}
-	if val != "value1" {
-		t.Errorf("GetKV() = %s, want 'value1'", val)
-	}
-
-	val, exists = room.GetKV("key2")
-	if !exists {
-		t.Error("GetKV() exists = false for key2")
-	}
-	if val != "value2" {
-		t.Errorf("GetKV() = %s, want 'value2'", val)
-	}
-}
-
-// TestRoom_SetKV_Overwrite tests overwriting existing keys
-func TestRoom_SetKV_Overwrite(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-
-	room.SetKV("key1", "original")
-	room.SetKV("key1", "updated")
-
-	val, exists := room.GetKV("key1")
-	if !exists {
-		t.Error("GetKV() exists = false")
-	}
-	if val != "updated" {
-		t.Errorf("GetKV() = %s, want 'updated'", val)
-	}
-}
-
-// TestRoom_GetKV_NonExistent tests getting non-existent key
-func TestRoom_GetKV_NonExistent(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-
-	val, exists := room.GetKV("nonexistent")
-	if exists {
-		t.Error("GetKV() exists = true, want false")
-	}
-	if val != "" {
-		t.Errorf("GetKV() = %s, want empty string", val)
-	}
-}
-
-// TestRoom_DeleteKV tests key-value deletion
-func TestRoom_DeleteKV(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-
-	room.SetKV("key1", "value1")
-	room.SetKV("key2", "value2")
-
-	room.DeleteKV("key1")
-
-	// Verify key1 is deleted
-	_, exists := room.GetKV("key1")
-	if exists {
-		t.Error("GetKV() found deleted key")
-	}
-
-	// Verify key2 still exists
-	val, exists := room.GetKV("key2")
-	if !exists {
-		t.Error("GetKV() key2 not found")
-	}
-	if val != "value2" {
-		t.Errorf("GetKV() key2 = %s, want 'value2'", val)
-	}
-
-	// Delete non-existent key (should not panic)
-	room.DeleteKV("nonexistent")
-}
-
-// TestRoom_GetAllKV tests retrieving all key-value pairs
-func TestRoom_GetAllKV(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-
-	// Empty KV store
-	kv := room.GetAllKV()
-	if len(kv) != 0 {
-		t.Errorf("GetAllKV() returned %d pairs, want 0", len(kv))
-	}
-
-	// Add multiple pairs
-	room.SetKV("key1", "value1")
-	room.SetKV("key2", "value2")
-	room.SetKV("key3", "value3")
-
-	kv = room.GetAllKV()
-	if len(kv) != 3 {
-		t.Fatalf("GetAllKV() returned %d pairs, want 3", len(kv))
-	}
-
-	// Verify all pairs
-	expected := map[string]string{
-		"key1": "value1",
-		"key2": "value2",
-		"key3": "value3",
-	}
-	for k, v := range expected {
-		if kv[k] != v {
-			t.Errorf("GetAllKV()[%s] = %s, want %s", k, kv[k], v)
-		}
-	}
-}
-
-// TestRoom_GetAllKV_ImmutableCopy tests that GetAllKV returns a copy
-func TestRoom_GetAllKV_ImmutableCopy(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-
-	room.SetKV("key1", "value1")
-
-	kv := room.GetAllKV()
-	kv["key2"] = "external_modification"
-	kv["key1"] = "modified"
-
-	// Verify original is unchanged
-	val, _ := room.GetKV("key1")
-	if val != "value1" {
-		t.Errorf("Original value changed to %s", val)
-	}
-
-	_, exists := room.GetKV("key2")
-	if exists {
-		t.Error("External modification affected room KV store")
-	}
-}
-
-// TestRoom_Stats tests statistics retrieval
-func TestRoom_Stats(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-	creatorID := uuid.New()
-
-	// Initial stats
-	stats := room.Stats()
-	if stats == nil {
-		t.Fatal("Stats() returned nil")
-	}
-
-	if stats["id"] != "room1" {
-		t.Errorf("Stats()['id'] = %v, want 'room1'", stats["id"])
-	}
-	if stats["name"] != "Room One" {
-		t.Errorf("Stats()['name'] = %v, want 'Room One'", stats["name"])
-	}
-	if stats["message_count"] != 0 {
-		t.Errorf("Stats()['message_count'] = %v, want 0", stats["message_count"])
-	}
-	if stats["kv_count"] != 0 {
-		t.Errorf("Stats()['kv_count'] = %v, want 0", stats["kv_count"])
-	}
-
-	// Add data and verify stats update
-	room.SendMessage(creatorID, "Message 1")
-	room.SendMessage(creatorID, "Message 2")
-	room.SetKV("key1", "value1")
-
-	stats = room.Stats()
-	if stats["message_count"] != 2 {
-		t.Errorf("Stats()['message_count'] = %v, want 2", stats["message_count"])
-	}
-	if stats["kv_count"] != 1 {
-		t.Errorf("Stats()['kv_count'] = %v, want 1", stats["kv_count"])
-	}
-}
-
 // TestRoomError tests error type
 func TestRoomError(t *testing.T) {
 	err := ErrRoomNotFound
@@ -709,49 +524,6 @@ func TestConcurrent_RoomMessages(t *testing.T) {
 	}
 }
 
-// TestConcurrent_RoomKV tests concurrent KV operations on a room
-func TestConcurrent_RoomKV(t *testing.T) {
-	mgr := NewManager(100)
-	room, _ := mgr.Create("room1", "Room One")
-	var wg sync.WaitGroup
-
-	// Concurrent sets
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func(n int) {
-			defer wg.Done()
-			key := uuid.New().String()
-			room.SetKV(key, "value")
-		}(i)
-	}
-
-	// Concurrent gets
-	room.SetKV("shared", "shared_value")
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			room.GetKV("shared")
-		}()
-	}
-
-	// Concurrent GetAllKV
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			room.GetAllKV()
-		}()
-	}
-
-	wg.Wait()
-
-	kv := room.GetAllKV()
-	if len(kv) != 51 { // 50 from loop + 1 shared
-		t.Errorf("GetAllKV() returned %d pairs, want 51", len(kv))
-	}
-}
-
 // TestConcurrent_MixedOperations tests various operations concurrently
 func TestConcurrent_MixedOperations(t *testing.T) {
 	mgr := NewManager(100)
@@ -859,28 +631,6 @@ func TestRoom_MessageOverwrite(t *testing.T) {
 	}
 }
 
-// TestRoom_StatsBufferWrapping tests stats reflect buffer wrapping
-func TestRoom_StatsBufferWrapping(t *testing.T) {
-	mgr := NewManager(2)
-	room, _ := mgr.Create("room1", "Room One")
-	creatorID := uuid.New()
-
-	stats := room.Stats()
-	if stats["buffer_wrapping"].(bool) {
-		t.Error("Stats()['buffer_wrapping'] = true initially, want false")
-	}
-
-	// Fill and wrap buffer
-	room.SendMessage(creatorID, "M1")
-	room.SendMessage(creatorID, "M2")
-	room.SendMessage(creatorID, "M3")
-
-	stats = room.Stats()
-	if !stats["buffer_wrapping"].(bool) {
-		t.Error("Stats()['buffer_wrapping'] = false after wrap, want true")
-	}
-}
-
 // ============================================================================
 // BENCHMARKS
 // ============================================================================
@@ -973,51 +723,6 @@ func BenchmarkRoom_GetMessagesSince(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = room.GetMessagesSince(since)
-	}
-}
-
-// BenchmarkRoom_SetKV measures key-value set performance
-func BenchmarkRoom_SetKV(b *testing.B) {
-	mgr := NewManager(1000)
-	room, _ := mgr.Create("room1", "Room One")
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		room.SetKV("key"+string(rune(i%100)), "value")
-	}
-}
-
-// BenchmarkRoom_GetKV measures key-value get performance
-func BenchmarkRoom_GetKV(b *testing.B) {
-	mgr := NewManager(1000)
-	room, _ := mgr.Create("room1", "Room One")
-
-	for i := 0; i < 100; i++ {
-		room.SetKV("key"+string(rune(i)), "value")
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_, _ = room.GetKV("key" + string(rune(i%100)))
-	}
-}
-
-// BenchmarkRoom_Stats measures stats collection performance
-func BenchmarkRoom_Stats(b *testing.B) {
-	mgr := NewManager(1000)
-	room, _ := mgr.Create("room1", "Room One")
-	creatorID := uuid.New()
-
-	for i := 0; i < 500; i++ {
-		room.SendMessage(creatorID, "message")
-	}
-	for i := 0; i < 50; i++ {
-		room.SetKV("key"+string(rune(i)), "value")
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = room.Stats()
 	}
 }
 

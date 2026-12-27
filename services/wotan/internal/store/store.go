@@ -20,9 +20,6 @@ var (
 	// ErrNotFound indicates the requested message does not exist.
 	ErrNotFound = errors.New("store: message not found")
 
-	// ErrStoreEmpty indicates no messages exist in the store.
-	ErrStoreEmpty = errors.New("store: no messages")
-
 	// ErrStoreClosed indicates the store has been closed.
 	ErrStoreClosed = errors.New("store: store is closed")
 
@@ -31,9 +28,6 @@ var (
 
 	// ErrInvalidMessage indicates the message failed validation.
 	ErrInvalidMessage = errors.New("store: invalid message")
-
-	// ErrCapacityExceeded indicates the store capacity limit was reached.
-	ErrCapacityExceeded = errors.New("store: capacity exceeded")
 )
 
 // Message represents a single message in the store.
@@ -188,53 +182,4 @@ type Statable interface {
 
 	// Stats returns current statistics about the store.
 	Stats(ctx context.Context) (StoreStats, error)
-}
-
-// Compactable extends MessageStore with compaction capabilities.
-// Used for stores that accumulate dead space over time.
-type Compactable interface {
-	MessageStore
-
-	// Compact reclaims unused space and optimizes storage.
-	Compact(ctx context.Context) error
-}
-
-// Snapshotable extends MessageStore with snapshot capabilities.
-// Used for creating consistent backups.
-type Snapshotable interface {
-	MessageStore
-
-	// Snapshot creates a consistent point-in-time snapshot.
-	// Returns a reader for the snapshot data.
-	Snapshot(ctx context.Context) (SnapshotReader, error)
-
-	// Restore loads data from a snapshot.
-	Restore(ctx context.Context, reader SnapshotReader) error
-}
-
-// SnapshotReader provides access to snapshot data.
-type SnapshotReader interface {
-	// Iterator returns an iterator over snapshot messages.
-	Iterator() (MessageIterator, error)
-
-	// Metadata returns snapshot metadata (creation time, count, etc).
-	Metadata() SnapshotMetadata
-
-	// Close releases snapshot resources.
-	Close() error
-}
-
-// SnapshotMetadata describes a snapshot.
-type SnapshotMetadata struct {
-	// ID is the unique identifier for this snapshot.
-	ID string
-
-	// CreatedAt is when the snapshot was taken.
-	CreatedAt time.Time
-
-	// MessageCount is the number of messages in the snapshot.
-	MessageCount int
-
-	// ByteSize is the size of the snapshot data.
-	ByteSize int64
 }

@@ -44,6 +44,10 @@ func TestStreamCursor(t *testing.T) {
 		// Seqs are global, so a pattern stream's low seq is a restart too
 		// (it used to be ignored while seqs were per topic).
 		{"pattern stream restart", 9, 12, 2, 2},
+		// A deletion and a new-subscription notice carry no seq. Taken for a
+		// restart, they sent the next reconnect back to the first message.
+		{"event without a seq", 9, 12, 0, 12},
+		{"event without a seq on a live start", -1, -1, 0, -1},
 	} {
 		if got := streamCursor(tc.requested, tc.cursor, tc.got); got != tc.want {
 			t.Errorf("%s: streamCursor(%d,%d,%d) = %d, want %d",

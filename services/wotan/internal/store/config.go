@@ -144,13 +144,3 @@ func New(cfg Config) (MessageStore, error) {
 		return nil, fmt.Errorf("store: unknown type %q", cfg.Type)
 	}
 }
-
-// MustNew creates a new MessageStore or panics on error.
-// Useful for initialization in main() or tests.
-func MustNew(cfg Config) MessageStore {
-	store, err := New(cfg)
-	if err != nil {
-		panic(err)
-	}
-	return store
-}

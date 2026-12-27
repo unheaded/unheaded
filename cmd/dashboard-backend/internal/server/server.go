@@ -62,8 +62,6 @@ import (
 var (
 	// ErrNilConfig indicates nil configuration
 	ErrNilConfig = errors.New("config cannot be nil")
-	// ErrServerNotStarted indicates server not started
-	ErrServerNotStarted = errors.New("server not started")
 )
 
 // Config holds dashboard backend server configuration
@@ -376,10 +374,6 @@ type TraceBuffer struct {
 	mu     sync.RWMutex
 }
 
-// withSecurityHeaders sets clickjacking / MIME-sniff / referrer protections on
-// every response. Deliberately no Content-Security-Policy: the vanilla-JS SPA
-// uses inline styles and handlers that a strict default-src 'self' would break;
-// CSP is a separate follow-up once those are refactored.
 // dashboardCSP is the dashboard's Content-Security-Policy (S-IRON-GATE Step
 // 298): scripts only from this origin (no inline handlers), inline styles
 // still allowed until the SPA's style attributes move to classes, and the
@@ -387,6 +381,8 @@ type TraceBuffer struct {
 // this origin, whatever markup reaches a page.
 const dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
+// withSecurityHeaders sets clickjacking / MIME-sniff / referrer protections on
+// every response.
 func withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -2816,14 +2812,16 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 		Kernel        string         `json:"kernel"`
 	}
 
-	hosts := make([]HostInfo, 0, len(s.hosts))
+	hosts := make([]HostInfo, len(s.hosts))
+	var asked sync.WaitGroup // the huginns, all at once: each may take its 2 s
 
-	for _, h := range s.hosts {
-		info := HostInfo{
+	for i, h := range s.hosts {
+		hosts[i] = HostInfo{
 			ID:   h.ID,
 			Addr: h.Addr,
 			Type: h.Type,
 		}
+		info := &hosts[i]
 
 		if h.MetricsURL == "" {
 			// Local host — read from /proc directly
@@ -2866,17 +2864,20 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 		} else {
 			// huginn — fetch its /host-summary JSON: real bare-metal metrics
 			// (every disk/partition, real process & connection counts, hostname).
-			info.Online = false
-			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-			body, err := fetchURL(ctx, h.MetricsURL)
-			cancel()
-			if err == nil && json.Unmarshal([]byte(body), &info) == nil {
-				info.Online = true
-			}
+			asked.Go(func() {
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+				defer cancel()
+				body, err := fetchURL(ctx, h.MetricsURL)
+				if err != nil {
+					return
+				}
+				online := json.Unmarshal([]byte(body), info) == nil
+				// Which host it is, is said here, not by its answer.
+				info.ID, info.Addr, info.Type, info.Online = h.ID, h.Addr, h.Type, online
+			})
 		}
-
-		hosts = append(hosts, info)
 	}
+	asked.Wait()
 
 	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"hosts": hosts,

@@ -280,67 +280,6 @@ func TestDeny_MultipleMembers(t *testing.T) {
 	}
 }
 
-// TestApproveAll tests bulk approval of pending members
-func TestApproveAll(t *testing.T) {
-	mgr := NewManager()
-
-	// Create multiple pending members
-	member1, _ := mgr.RequestJoin("room1", "Alice", "", 5*time.Minute)
-	member2, _ := mgr.RequestJoin("room2", "Bob", "", 5*time.Minute)
-	member3, _ := mgr.RequestJoin("room1", "Charlie", "", 5*time.Minute)
-
-	// Approve one manually first
-	mgr.Approve(member1.ID, "admin1")
-
-	// ApproveAll should only approve pending members
-	count := mgr.ApproveAll("admin2")
-
-	if count != 2 {
-		t.Errorf("ApproveAll() returned %d, want 2 (only pending members)", count)
-	}
-
-	// Verify all members are approved
-	for _, id := range []uuid.UUID{member1.ID, member2.ID, member3.ID} {
-		m, _ := mgr.Get(id)
-		if m.Status != StatusApproved {
-			t.Errorf("Member %s status = %s, want approved", m.Name, m.Status)
-		}
-	}
-
-	// Verify first member kept original approver
-	m1, _ := mgr.Get(member1.ID)
-	if m1.ApprovedBy != "admin1" {
-		t.Errorf("Member1.ApprovedBy = %s, want 'admin1'", m1.ApprovedBy)
-	}
-
-	// Verify bulk approved members have correct approver
-	m2, _ := mgr.Get(member2.ID)
-	if m2.ApprovedBy != "admin2" {
-		t.Errorf("Member2.ApprovedBy = %s, want 'admin2'", m2.ApprovedBy)
-	}
-}
-
-// TestApproveAll_NoPendingMembers tests ApproveAll with no pending members
-func TestApproveAll_NoPendingMembers(t *testing.T) {
-	mgr := NewManager()
-
-	count := mgr.ApproveAll("admin")
-
-	if count != 0 {
-		t.Errorf("ApproveAll() returned %d, want 0", count)
-	}
-
-	// Create and approve a member
-	member, _ := mgr.RequestJoin("room1", "Alice", "", 5*time.Minute)
-	mgr.Approve(member.ID, "admin1")
-
-	// ApproveAll should return 0
-	count = mgr.ApproveAll("admin2")
-	if count != 0 {
-		t.Errorf("ApproveAll() returned %d, want 0 (no pending members)", count)
-	}
-}
-
 // TestGet tests retrieving members by ID
 func TestGet(t *testing.T) {
 	mgr := NewManager()
@@ -498,42 +437,6 @@ func TestCount(t *testing.T) {
 	mgr.Deny(members[0].ID)
 	if mgr.Count() != 2 {
 		t.Errorf("Count() = %d, want 2 after denial", mgr.Count())
-	}
-}
-
-// TestCountByRoom tests counting members per room
-func TestCountByRoom(t *testing.T) {
-	mgr := NewManager()
-
-	member1, _ := mgr.RequestJoin("room1", "Alice", "", 5*time.Minute)
-	mgr.RequestJoin("room1", "Bob", "", 5*time.Minute)
-	mgr.RequestJoin("room2", "Charlie", "", 5*time.Minute)
-
-	// Count all members in room1
-	count := mgr.CountByRoom("room1", "")
-	if count != 2 {
-		t.Errorf("CountByRoom('room1', '') = %d, want 2", count)
-	}
-
-	// Approve one member in room1
-	mgr.Approve(member1.ID, "admin")
-
-	// Count pending members in room1
-	pendingCount := mgr.CountByRoom("room1", StatusPending)
-	if pendingCount != 1 {
-		t.Errorf("CountByRoom('room1', pending) = %d, want 1", pendingCount)
-	}
-
-	// Count approved members in room1
-	approvedCount := mgr.CountByRoom("room1", StatusApproved)
-	if approvedCount != 1 {
-		t.Errorf("CountByRoom('room1', approved) = %d, want 1", approvedCount)
-	}
-
-	// Count in non-existent room
-	emptyCount := mgr.CountByRoom("nonexistent", "")
-	if emptyCount != 0 {
-		t.Errorf("CountByRoom('nonexistent', '') = %d, want 0", emptyCount)
 	}
 }
 
@@ -772,39 +675,6 @@ func TestConcurrent_DenyAndList(t *testing.T) {
 	}
 }
 
-// TestConcurrent_ApproveAll tests concurrent ApproveAll calls
-func TestConcurrent_ApproveAll(t *testing.T) {
-	mgr := NewManager()
-	var wg sync.WaitGroup
-
-	// Create members
-	for i := 0; i < 20; i++ {
-		mgr.RequestJoin("room1", "User", "", 5*time.Minute)
-	}
-
-	// Multiple concurrent ApproveAll calls
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			mgr.ApproveAll("admin")
-		}()
-	}
-
-	wg.Wait()
-
-	// All should be approved
-	approved := mgr.GetByRoom("room1", StatusApproved)
-	if len(approved) != 20 {
-		t.Errorf("Approved members = %d, want 20", len(approved))
-	}
-
-	pending := mgr.GetAllPending()
-	if len(pending) != 0 {
-		t.Errorf("Pending members = %d, want 0", len(pending))
-	}
-}
-
 // TestConcurrent_IsApproved tests concurrent IsApproved checks
 func TestConcurrent_IsApproved(t *testing.T) {
 	mgr := NewManager()
@@ -859,13 +729,13 @@ func TestConcurrent_CountOperations(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			mgr.CountByRoom("room1", "")
+			mgr.GetByRoom("room1", "")
 		}()
 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			mgr.CountByRoom("room2", StatusPending)
+			mgr.GetByRoom("room2", StatusPending)
 		}()
 	}
 
@@ -978,7 +848,7 @@ func TestRemove(t *testing.T) {
 	if !m.Remove(a.ID) || m.Remove(a.ID) {
 		t.Fatal("Remove should succeed once, then report the member gone")
 	}
-	if got := m.CountByRoom("room", StatusApproved); got != 1 {
+	if got := len(m.GetByRoom("room", StatusApproved)); got != 1 {
 		t.Fatalf("approved in room = %d, want b only", got)
 	}
 	m.Remove(b.ID)

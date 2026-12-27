@@ -369,9 +369,11 @@ func parseRow(line []byte, from, until time.Time) (Row, string) {
 	return row, ""
 }
 
-// clean makes a string Postgres text will take: valid UTF-8 (encoding/json
-// already replaced bad sequences) and no NUL, which text cannot hold.
+// clean makes a string Postgres text will take: valid UTF-8 and no NUL, which
+// text cannot hold. encoding/json replaces bad sequences in a string, but
+// fields given as a bare object is its raw bytes.
 func clean(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
 	if strings.IndexByte(s, 0) < 0 {
 		return s
 	}

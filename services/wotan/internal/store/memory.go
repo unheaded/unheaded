@@ -4,6 +4,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"sync"
 
@@ -69,15 +70,7 @@ func (s *MemoryStore) Push(ctx context.Context, msg *Message) (uuid.UUID, bool, 
 	}
 
 	// Deep copy the message to prevent external mutation
-	msgCopy := &Message{
-		ID:        msg.ID,
-		CreatorID: msg.CreatorID,
-		RoomID:    msg.RoomID,
-		Content:   msg.Content,
-		Timestamp: msg.Timestamp,
-	}
-
-	s.buffer[s.head] = msgCopy
+	s.buffer[s.head] = s.copyMessage(msg)
 	s.head = (s.head + 1) % s.size
 
 	if s.count < s.size {
@@ -117,21 +110,16 @@ func (s *MemoryStore) Get(ctx context.Context, id uuid.UUID) (*Message, error) {
 	return s.copyMessage(msg), nil
 }
 
+// oldest is the slot of the oldest message. Caller holds mu.
+func (s *MemoryStore) oldest() int {
+	return (s.head - s.count + s.size) % s.size
+}
+
 // getByIDLocked finds a message by ID. Caller must hold the read lock.
 func (s *MemoryStore) getByIDLocked(id uuid.UUID) *Message {
-	if !s.wrapping {
-		for i := 0; i < s.count; i++ {
-			if s.buffer[i] != nil && s.buffer[i].ID == id {
-				return s.buffer[i]
-			}
-		}
-	} else {
-		oldestIdx := s.head
-		for i := 0; i < s.count; i++ {
-			msg := s.buffer[(oldestIdx+i)%s.size]
-			if msg != nil && msg.ID == id {
-				return msg
-			}
+	for i := 0; i < s.count; i++ {
+		if msg := s.buffer[(s.oldest()+i)%s.size]; msg.ID == id {
+			return msg
 		}
 	}
 	return nil
@@ -159,39 +147,19 @@ func (s *MemoryStore) Delete(ctx context.Context, id uuid.UUID, creatorID uuid.U
 	}
 
 	// Triple verification: ID + CreatorID + Content
-	if !s.wrapping {
-		for i := 0; i < s.count; i++ {
-			msg := s.buffer[i]
-			if msg != nil && msg.ID == id && msg.CreatorID == creatorID && msg.Content == content {
-				// Shift messages to fill the gap
-				copy(s.buffer[i:], s.buffer[i+1:s.count])
-				s.buffer[s.count-1] = nil
-				s.count--
-				s.head = s.count
-				return nil
+	oldestIdx := s.oldest()
+	for i := 0; i < s.count; i++ {
+		msg := s.buffer[(oldestIdx+i)%s.size]
+		if msg.ID == id && msg.CreatorID == creatorID && msg.Content == content {
+			// Shift the newer messages back one place
+			for j := i; j < s.count-1; j++ {
+				s.buffer[(oldestIdx+j)%s.size] = s.buffer[(oldestIdx+j+1)%s.size]
 			}
-		}
-	} else {
-		oldestIdx := s.head
-		for i := 0; i < s.count; i++ {
-			actualIdx := (oldestIdx + i) % s.size
-			msg := s.buffer[actualIdx]
-			if msg != nil && msg.ID == id && msg.CreatorID == creatorID && msg.Content == content {
-				// Remove by shifting in circular buffer
-				for j := i; j < s.count-1; j++ {
-					fromIdx := (oldestIdx + j + 1) % s.size
-					toIdx := (oldestIdx + j) % s.size
-					s.buffer[toIdx] = s.buffer[fromIdx]
-				}
-				lastIdx := (oldestIdx + s.count - 1) % s.size
-				s.buffer[lastIdx] = nil
-				s.count--
-				s.head = (s.head - 1 + s.size) % s.size
-				if s.count < s.size {
-					s.wrapping = false
-				}
-				return nil
-			}
+			s.head = (s.head - 1 + s.size) % s.size
+			s.buffer[s.head] = nil
+			s.count--
+			s.wrapping = false
+			return nil
 		}
 	}
 
@@ -255,19 +223,9 @@ func (s *MemoryStore) Query(ctx context.Context, opts QueryOptions) (MessageIter
 	// Collect all matching messages into a slice
 	var messages []*Message
 
-	if !s.wrapping {
-		for i := 0; i < s.count; i++ {
-			if s.matchesOpts(s.buffer[i], opts) {
-				messages = append(messages, s.copyMessage(s.buffer[i]))
-			}
-		}
-	} else {
-		oldestIdx := s.head
-		for i := 0; i < s.count; i++ {
-			msg := s.buffer[(oldestIdx+i)%s.size]
-			if s.matchesOpts(msg, opts) {
-				messages = append(messages, s.copyMessage(msg))
-			}
+	for i := 0; i < s.count; i++ {
+		if msg := s.buffer[(s.oldest()+i)%s.size]; s.matchesOpts(msg, opts) {
+			messages = append(messages, s.copyMessage(msg))
 		}
 	}
 
@@ -339,16 +297,8 @@ func (s *MemoryStore) Stats(ctx context.Context) (StoreStats, error) {
 	}
 
 	if s.count > 0 {
-		// Find oldest and newest timestamps
-		if !s.wrapping {
-			stats.OldestTimestamp = s.buffer[0].Timestamp
-			stats.NewestTimestamp = s.buffer[s.count-1].Timestamp
-		} else {
-			oldestIdx := s.head
-			newestIdx := (s.head - 1 + s.size) % s.size
-			stats.OldestTimestamp = s.buffer[oldestIdx].Timestamp
-			stats.NewestTimestamp = s.buffer[newestIdx].Timestamp
-		}
+		stats.OldestTimestamp = s.buffer[s.oldest()].Timestamp
+		stats.NewestTimestamp = s.buffer[(s.head-1+s.size)%s.size].Timestamp
 	}
 
 	// Estimate bytes used (rough approximation)
@@ -363,13 +313,14 @@ func (s *MemoryStore) copyMessage(msg *Message) *Message {
 	if msg == nil {
 		return nil
 	}
-	return &Message{
-		ID:        msg.ID,
-		CreatorID: msg.CreatorID,
-		RoomID:    msg.RoomID,
-		Content:   msg.Content,
-		Timestamp: msg.Timestamp,
+	c := *msg
+	if msg.Signed != nil {
+		sig := *msg.Signed
+		sig.Signature = bytes.Clone(sig.Signature)
+		sig.PublicKey = bytes.Clone(sig.PublicKey)
+		c.Signed = &sig
 	}
+	return &c
 }
 
 // sliceIterator provides iteration over a slice of messages.

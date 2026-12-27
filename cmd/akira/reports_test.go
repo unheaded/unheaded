@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"unheaded/pkg/health"
 	"unheaded/pkg/metrics"
 	wotanClient "unheaded/pkg/wotan-client"
+	"unheaded/pkg/wotan-client/wotantest"
 )
 
 func reportMessage(t *testing.T, sender string, r health.HealthReport) *wotanClient.Message {
@@ -193,5 +195,33 @@ func TestReportGate_RefusalReasonsAreFixed(t *testing.T) {
 	}
 	if strings.Contains(b.String(), "bad host") {
 		t.Fatalf("a reported name reached a label:\n%s", b.String())
+	}
+}
+
+// Akira may start before Wotan listens (a host boot): it joins once Wotan is
+// there, hears its peers' votes and can publish its own.
+func TestJoinWotan_AWotanThatStartsLater(t *testing.T) {
+	f := wotantest.Reserve(t)
+	c, err := wotanClient.NewClient(f.Addr, wotanClient.WithHTTPPollStreams())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := health.NewAkira("west", nil)
+	joinWotan(ctx, c, newReportGate("west", false, metrics.NewRegistry()), a)
+	f.Start(t)
+	f.Enqueue(topicReports, string(reportMessage(t, "", health.HealthReport{Service: "wotan", Reporter: "east"}).Payload))
+	if !wotantest.WaitFor(time.Minute, func() bool { a.EvaluateConsensus(); return a.GetStates()["wotan"].Failing == 1 }) {
+		t.Fatal("the peer's vote never arrived")
+	}
+	for _, topic := range []string{topicConsensus, topicRemediate} {
+		if !wotantest.WaitFor(time.Minute, func() bool { return len(f.Joins(topic)) == 1 }) {
+			t.Errorf("%s: joins %v, want one", topic, f.Joins(topic))
+		}
+	}
+	if err := c.Publish(ctx, topicReports, []byte("{}")); err != nil {
+		t.Errorf("publish: %v", err)
 	}
 }

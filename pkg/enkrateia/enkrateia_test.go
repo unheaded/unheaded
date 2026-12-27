@@ -91,8 +91,13 @@ func TestImportsCannotTouchTheFilesystem(t *testing.T) {
 
 func TestBufferOverflowDropsGracefully(t *testing.T) {
 	a := NewAggregator(2)
+	dropped := 0
 	for i := 0; i < 10; i++ {
-		a.HandleDrift(DriftEvent{NodeID: "east", Path: "/x", Severity: "alert"})
+		if !a.HandleDrift(DriftEvent{NodeID: "east", Path: "/x", Severity: "alert"}) {
+			dropped++
+		}
 	}
-	// Should not panic or block
+	if dropped != 8 {
+		t.Errorf("%d alerts reported dropped, want 8", dropped)
+	}
 }

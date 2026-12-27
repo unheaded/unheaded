@@ -119,7 +119,10 @@ func LoadBundledManifest(data []byte) ([]*ServiceConfig, error) {
 	}
 
 	// Apply defaults and validate each config
-	for _, cfg := range manifest.Services {
+	for i, cfg := range manifest.Services {
+		if cfg == nil {
+			return nil, fmt.Errorf("service %d in manifest is empty", i+1)
+		}
 		applyDefaults(cfg)
 		if err := ValidateConfig(cfg); err != nil {
 			return nil, fmt.Errorf("invalid service %q in manifest: %w", cfg.Service.Name, err)

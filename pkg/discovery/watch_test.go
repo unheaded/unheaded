@@ -187,3 +187,36 @@ func TestNoSubnetsMeansOff(t *testing.T) {
 		t.Fatalf("subscribed with no subnets: joins %d streams %d", f.joins, f.streams)
 	}
 }
+
+// A stream that ends is joined again, and entries are reaped meanwhile: the
+// reader used to stop for good, with every service it knew still listed.
+func TestWatchOutlivesItsStream(t *testing.T) {
+	f := newWatchFake()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reg, err := watch(ctx, f, "akira", admitLab(), 200*time.Millisecond, 10*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan string, 8)
+	reg.Watch(func(e ServiceEntry) { seen <- e.Name })
+	f.announce("sword", "sword", "10.10.20.7", 19011)
+	if got := <-seen; got != "sword" {
+		t.Fatalf("admitted %q", got)
+	}
+	f.mu.Lock()
+	ended := f.ch
+	f.ch = make(chan *wotanClient.Message, 8)
+	f.mu.Unlock()
+	close(ended)
+	waitFor(t, "sword reaped", func() bool { _, err := reg.Resolve("sword"); return err != nil })
+	f.announce("timeguru", "timeguru", "10.10.20.8", 19000)
+	select {
+	case got := <-seen:
+		if got != "timeguru" {
+			t.Fatalf("admitted %q", got)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("nothing read after the stream ended")
+	}
+}

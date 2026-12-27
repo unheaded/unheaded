@@ -349,12 +349,10 @@ func main() {
 	// client can DoS the server via giant messages, abusive keepalive
 	// pings, or by holding idle connections forever.
 	grpcOpts := []grpc.ServerOption{
-		grpc.MaxRecvMsgSize(4 << 20), // 4 MiB inbound cap; matches typical Wotan
-		// payload + a 4× margin. Larger payloads
-		// belong on a streaming endpoint, not a
-		// single Recv.
-		grpc.MaxSendMsgSize(4 << 20), // 4 MiB outbound cap (default is 4 MiB but
-		// making it explicit pins the contract).
+		// One cap both ways: PublishTopic refuses a message whose event
+		// would not fit it on the way out.
+		grpc.MaxRecvMsgSize(grpcservice.MaxMessageBytes),
+		grpc.MaxSendMsgSize(grpcservice.MaxMessageBytes),
 		grpc.KeepaliveParams(keepalive.ServerParameters{
 			MaxConnectionIdle: 5 * time.Minute,  // close idle conns
 			Time:              30 * time.Second, // server pings clients this often

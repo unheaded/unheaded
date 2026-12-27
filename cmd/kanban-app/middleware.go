@@ -276,13 +276,17 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 // REQUEST ID MIDDLEWARE
 // ============================================================================
 
+// maxRequestID bounds a caller's own ID: it is in the answer and every log line.
+const maxRequestID = 128
+
 // requestIDMiddleware injects an X-Request-ID header into every request and
-// response. If the client already sent an X-Request-ID, it is preserved;
-// otherwise a new UUID is generated. The ID is logged in the request context.
+// response. If the client already sent an X-Request-ID of at most
+// maxRequestID bytes, it is preserved; otherwise a new UUID is generated. The
+// ID is logged in the request context.
 func requestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := r.Header.Get("X-Request-ID")
-		if requestID == "" {
+		if requestID == "" || len(requestID) > maxRequestID {
 			requestID = uuid.New().String()
 		}
 		// Echo back on response for client correlation

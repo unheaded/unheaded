@@ -4,7 +4,6 @@
 package grpc
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -93,79 +92,6 @@ func TestMatchTopic(t *testing.T) {
 	}
 }
 
-func TestFilterTopics(t *testing.T) {
-	tests := []struct {
-		name    string
-		pattern string
-		topics  []string
-		want    []string
-	}{
-		{
-			name:    "exact match filtering",
-			pattern: "tasks.created",
-			topics:  []string{"tasks.created", "tasks.updated", "timeline.created"},
-			want:    []string{"tasks.created"},
-		},
-		{
-			name:    "single wildcard filtering",
-			pattern: "tasks.*",
-			topics:  []string{"tasks.created", "tasks.updated", "timeline.created", "tasks.deleted"},
-			want:    []string{"tasks.created", "tasks.updated", "tasks.deleted"},
-		},
-		{
-			name:    "hash wildcard filtering",
-			pattern: "order.#",
-			topics:  []string{"order.created", "order.payment.completed", "order.shipping.started", "user.created"},
-			want:    []string{"order.created", "order.payment.completed", "order.shipping.started"},
-		},
-		{
-			name:    "global wildcard filtering",
-			pattern: "*",
-			topics:  []string{"a", "b.c", "d.e.f"},
-			want:    []string{"a", "b.c", "d.e.f"},
-		},
-		{
-			name:    "no matches",
-			pattern: "tasks.#",
-			topics:  []string{"user.created", "user.deleted"},
-			want:    []string{},
-		},
-		{
-			name:    "empty topic list",
-			pattern: "tasks.*",
-			topics:  []string{},
-			want:    []string{},
-		},
-		{
-			name:    "empty pattern returns empty",
-			pattern: "",
-			topics:  []string{"a", "b"},
-			want:    []string{},
-		},
-		{
-			name:    "filter with empty topics in list",
-			pattern: "tasks.*",
-			topics:  []string{"tasks.created", "", "tasks.updated"},
-			want:    []string{"tasks.created", "tasks.updated"},
-		},
-		{
-			name:    "complex pattern filtering",
-			pattern: "a.*.c.#",
-			topics:  []string{"a.x.c.d", "a.x.c.d.e.f", "a.x.d.d", "a.b.c"},
-			want:    []string{"a.x.c.d", "a.x.c.d.e.f"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := FilterTopics(tt.pattern, tt.topics)
-			if !slicesEqual(got, tt.want) {
-				t.Errorf("FilterTopics(%q, %v) = %v, want %v", tt.pattern, tt.topics, got, tt.want)
-			}
-		})
-	}
-}
-
 // slicesEqual compares two string slices for equality (order matters)
 func slicesEqual(a, b []string) bool {
 	if len(a) != len(b) {
@@ -228,43 +154,5 @@ func BenchmarkMatchTopic_ComplexPattern(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = MatchTopic(pattern, topic)
-	}
-}
-
-func BenchmarkFilterTopics(b *testing.B) {
-	pattern := "tasks.*"
-	topics := []string{
-		"tasks.created", "tasks.updated", "tasks.deleted", "tasks.assigned",
-		"user.created", "user.updated",
-		"order.created", "order.shipped",
-		"timeline.post", "timeline.comment",
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = FilterTopics(pattern, topics)
-	}
-}
-
-func BenchmarkFilterTopics_Large(b *testing.B) {
-	pattern := "order.#"
-	// Create a large list of diverse topics
-	topics := make([]string, 0, 1000)
-	for i := 0; i < 100; i++ {
-		topics = append(topics, strings.Join([]string{"order", "payment", "status", "confirmed"}, "."))
-		topics = append(topics, strings.Join([]string{"order", "shipping", "tracking", "id", "12345"}, "."))
-		topics = append(topics, strings.Join([]string{"user", "login", "attempt"}, "."))
-		topics = append(topics, strings.Join([]string{"inventory", "stock", "updated"}, "."))
-		topics = append(topics, strings.Join([]string{"notification", "sent"}, "."))
-		topics = append(topics, strings.Join([]string{"analytics", "event", "recorded"}, "."))
-		topics = append(topics, strings.Join([]string{"error", "exception", "logged"}, "."))
-		topics = append(topics, strings.Join([]string{"cache", "invalidated"}, "."))
-		topics = append(topics, strings.Join([]string{"database", "transaction", "committed"}, "."))
-		topics = append(topics, strings.Join([]string{"auth", "token", "generated"}, "."))
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = FilterTopics(pattern, topics)
 	}
 }

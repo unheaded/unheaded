@@ -107,73 +107,6 @@ func TestConfig_Validate_NegativeMaxConnections(t *testing.T) {
 	}
 }
 
-// ---------- Client.ID / Client.Send ----------
-
-func TestClient_ID_And_Send(t *testing.T) {
-	srv, hs, cleanup := startTestServer(t, nil)
-	defer cleanup()
-
-	conn := dialWS(t, wsURL(hs))
-	defer conn.Close()
-
-	if !waitForCount(srv, 1) {
-		t.Fatal("client did not register")
-	}
-
-	ids := srv.GetClients()
-	if len(ids) != 1 {
-		t.Fatalf("GetClients: got %d, want 1", len(ids))
-	}
-	if ids[0] == "" {
-		t.Error("client ID is empty")
-	}
-
-	// SendTo existing client
-	msg := []byte(`{"test":"sendto"}`)
-	if err := srv.SendTo(ids[0], msg); err != nil {
-		t.Fatalf("SendTo: %v", err)
-	}
-
-	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, data, err := conn.ReadMessage()
-	if err != nil {
-		t.Fatalf("ReadMessage: %v", err)
-	}
-	if string(data) != string(msg) {
-		t.Errorf("got %q, want %q", data, msg)
-	}
-}
-
-func TestSendTo_ClientNotFound(t *testing.T) {
-	srv, _, cleanup := startTestServer(t, nil)
-	defer cleanup()
-
-	if err := srv.SendTo("nonexistent", []byte("hi")); err == nil {
-		t.Error("expected error for nonexistent client")
-	}
-}
-
-// ---------- GetClients ----------
-
-func TestGetClients_Multiple(t *testing.T) {
-	srv, hs, cleanup := startTestServer(t, nil)
-	defer cleanup()
-
-	c1 := dialWS(t, wsURL(hs))
-	defer c1.Close()
-	c2 := dialWS(t, wsURL(hs))
-	defer c2.Close()
-
-	if !waitForCount(srv, 2) {
-		t.Fatal("clients did not register")
-	}
-
-	ids := srv.GetClients()
-	if len(ids) != 2 {
-		t.Errorf("GetClients: got %d, want 2", len(ids))
-	}
-}
-
 // ---------- Callbacks ----------
 
 func TestOnConnect_OnDisconnect_Callbacks(t *testing.T) {
@@ -302,22 +235,6 @@ func TestStart_AlreadyRunning(t *testing.T) {
 
 // ---------- Origin / CORS ----------
 
-func TestDefaultAllowedOrigins(t *testing.T) {
-	origins := DefaultAllowedOrigins()
-	if len(origins) == 0 {
-		t.Fatal("DefaultAllowedOrigins returned empty")
-	}
-	found := false
-	for _, o := range origins {
-		if o == "http://localhost:3000" {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("expected http://localhost:3000 in defaults")
-	}
-}
-
 func TestIsOriginAllowed(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.AllowedOrigins = []string{"https://example.com", "https://test.com"}
@@ -328,32 +245,6 @@ func TestIsOriginAllowed(t *testing.T) {
 	}
 	if srv.isOriginAllowed("https://evil.com") {
 		t.Error("expected disallowed origin to fail")
-	}
-}
-
-func TestIsOriginAllowed_EmptyUsesDefaults(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.AllowedOrigins = nil
-	srv, _ := NewServer(cfg, discardLogger())
-
-	if !srv.isOriginAllowed("http://localhost:3000") {
-		t.Error("empty config should fall back to DefaultAllowedOrigins")
-	}
-	if srv.isOriginAllowed("https://evil.com") {
-		t.Error("non-default origin should be rejected")
-	}
-}
-
-func TestSetAllowedOrigins(t *testing.T) {
-	cfg := DefaultConfig()
-	srv, _ := NewServer(cfg, discardLogger())
-
-	srv.SetAllowedOrigins([]string{"https://custom.com"})
-	if !srv.isOriginAllowed("https://custom.com") {
-		t.Error("SetAllowedOrigins did not take effect")
-	}
-	if srv.isOriginAllowed("http://localhost:3000") {
-		t.Error("old default origin should no longer be allowed")
 	}
 }
 
