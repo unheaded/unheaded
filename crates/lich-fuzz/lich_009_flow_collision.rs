@@ -50,8 +50,7 @@ fuzz_target!(|data: &[u8]| {
     }
 
     // Collision detection oracle
-    // Birthday attack predicts ~707 collisions for 2^20 (1M) values with 50% probability
-    // Real fuzzing would generate all 2^20 possible flow label values
+    // A 20-bit label: about 1206 random labels give a 50% chance of one collision.
     let mut collision_map: HashMap<u32, u32> = HashMap::new();
     let mut collision_count = 0u32;
     let mut max_collisions = 0u32;
@@ -66,8 +65,7 @@ fuzz_target!(|data: &[u8]| {
     }
 
     // Verify: collision rate should stay below theoretical bound
-    // Expected: ~707 collisions for 1M values
-    // If significantly higher, indicates non-random generation (vulnerability)
+    // Not checked: the branch below is empty.
     if collision_count > flow_labels.len() as u32 / 2 {
         // Excessive collisions detected - suggests weak entropy
     }
@@ -284,8 +282,7 @@ impl FlowCache {
 
 /// Birthday attack oracle
 /// For n-bit space (20 bits = 2^20 = 1M values):
-/// Expected collisions before 50% probability: ~sqrt(2^20 * pi/2) = ~4091
-/// With 2^20 values: expect ~707 collisions
+/// Expected number of values before the first collision: sqrt(2^20 * pi/2) = ~1283
 /// Reference: https://en.wikipedia.org/wiki/Birthday_problem
 fn birthday_bound(space_bits: u32) -> f64 {
     let space_size = 2f64.powi(space_bits as i32);
