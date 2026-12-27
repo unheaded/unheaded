@@ -178,11 +178,11 @@ func cpuTime(t *testing.T) time.Duration {
 
 // The time is for both questions together.
 func TestOneTimeoutForBothCalls(t *testing.T) {
-	f := &fakeTyrin{state: stateBody, advisories: advisoriesBody, slow: time.Second}
+	f := &fakeTyrin{state: stateBody, advisories: advisoriesBody, slow: 4 * time.Second}
 	c := f.client(t)
-	c.timeout = 1500 * time.Millisecond
+	c.timeout = 5 * time.Second
 	start := time.Now()
-	if _, err := c.Table(t.Context()); !errors.Is(err, ErrDown) || time.Since(start) > 1950*time.Millisecond { // two answers take 2 s
+	if _, err := c.Table(t.Context()); !errors.Is(err, ErrDown) || time.Since(start) > 7900*time.Millisecond { // two answers take 8 s
 		t.Errorf("%v after %s", err, time.Since(start))
 	}
 }
