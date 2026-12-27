@@ -721,7 +721,7 @@ cmd/unheaded-auth/authorize_test.go	PENDING
 cmd/unheaded-auth/backchannel.go	PENDING			
 cmd/unheaded-auth/backchannel_test.go	PENDING			
 cmd/unheaded-auth/bff_lockout_test.go	PENDING			
-cmd/unheaded-auth/clients.go	PENDING			
+cmd/unheaded-auth/clients.go	SWEPT	CLEAN		
 cmd/unheaded-auth/clients_test.go	PENDING			
 cmd/unheaded-auth/enrol.go	PENDING			
 cmd/unheaded-auth/enrol_test.go	PENDING			
@@ -745,7 +745,7 @@ cmd/unheaded-auth/keycmd.go	PENDING
 cmd/unheaded-auth/keycmd_test.go	PENDING			
 cmd/unheaded-auth/keygate_e2e_test.go	PENDING			
 cmd/unheaded-auth/keys_test.go	PENDING			
-cmd/unheaded-auth/lockout.go	PENDING			
+cmd/unheaded-auth/lockout.go	SWEPT	FLAGGED		counts a whole IPv6 address, so one /64 gets round the login limits; a second budget per /64 is the author's to decide
 cmd/unheaded-auth/lockout_file_test.go	PENDING			
 cmd/unheaded-auth/login_fronts_test.go	PENDING			
 cmd/unheaded-auth/logkeys_test.go	PENDING			
@@ -771,7 +771,7 @@ cmd/unheaded-auth/scim_test.go	PENDING
 cmd/unheaded-auth/static/login.css	PENDING			
 cmd/unheaded-auth/static/login.js	PENDING			
 cmd/unheaded-auth/testlog_test.go	PENDING			
-cmd/unheaded-auth/token.go	PENDING			
+cmd/unheaded-auth/token.go	SWEPT	CLEAN		
 cmd/unheaded-auth/tty_linux.go	PENDING			
 cmd/unheaded-auth/tty_other.go	PENDING			
 cmd/unheaded-auth/usercmd.go	PENDING			
@@ -788,7 +788,7 @@ cmd/unheaded-baseline/main_test.go	PENDING
 cmd/unheaded-baseline/wotan.go	PENDING			
 cmd/unheaded-baseline/wotan_test.go	PENDING			
 cmd/unheaded-cli/cmd/api.go	PENDING			
-cmd/unheaded-cli/cmd/apikey.go	PENDING			
+cmd/unheaded-cli/cmd/apikey.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/apikey_test.go	PENDING			
 cmd/unheaded-cli/cmd/audit.go	PENDING			
 cmd/unheaded-cli/cmd/audit_test.go	PENDING			
@@ -804,10 +804,10 @@ cmd/unheaded-cli/cmd/network.go	PENDING
 cmd/unheaded-cli/cmd/observe.go	PENDING			
 cmd/unheaded-cli/cmd/root.go	PENDING			
 cmd/unheaded-cli/cmd/root_test.go	PENDING			
-cmd/unheaded-cli/cmd/secret.go	PENDING			
+cmd/unheaded-cli/cmd/secret.go	SWEPT	TRIMMED	58b5f106	set no longer repeats an argument in its error; generate refuses a length under 1
 cmd/unheaded-cli/cmd/service.go	PENDING			
 cmd/unheaded-cli/cmd/service_test.go	PENDING			
-cmd/unheaded-cli/cmd/session.go	PENDING			
+cmd/unheaded-cli/cmd/session.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/session_test.go	PENDING			
 cmd/unheaded-cli/cmd/status.go	PENDING			
 cmd/unheaded-cli/cmd/token.go	PENDING			
@@ -852,7 +852,7 @@ cmd/unheaded-daemon/proxy_device_test.go	PENDING
 cmd/unheaded-daemon/reconcile_now.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/reconcile_now_test.go	PENDING			
 cmd/unheaded-daemon/reconcile_test.go	PENDING			
-cmd/unheaded-keygen/main.go	PENDING			
+cmd/unheaded-keygen/main.go	SWEPT	CLEAN		
 cmd/unheaded-keygen/main_test.go	PENDING			
 cmd/unheaded-keygen/mldsa.go	PENDING			
 cmd/unheaded-keygen/mldsa_test.go	PENDING			
@@ -1932,14 +1932,14 @@ pkg/auditstream/tap/tap_test.go	PENDING
 pkg/auditstream/tap/well_integration_test.go	PENDING			
 pkg/auditstream/wire.go	PENDING			
 pkg/auth/amr_test.go	PENDING			
-pkg/auth/apikey.go	PENDING			
-pkg/auth/apikey_file.go	PENDING			
-pkg/auth/apikey_file_other.go	PENDING			
-pkg/auth/apikey_file_unix.go	PENDING			
-pkg/auth/apikey_store.go	PENDING			
+pkg/auth/apikey.go	SWEPT	CLEAN		
+pkg/auth/apikey_file.go	SWEPT	TRIMMED	ded217a1	a revoke keeps the store's mode, owner and group
+pkg/auth/apikey_file_other.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
+pkg/auth/apikey_file_unix.go	SWEPT	TRIMMED	ded217a1	chownLike for apikey_file.go
+pkg/auth/apikey_store.go	SWEPT	CLEAN		
 pkg/auth/apikey_store_test.go	PENDING			
 pkg/auth/apikey_test.go	PENDING			
-pkg/auth/apikey_well.go	PENDING			
+pkg/auth/apikey_well.go	SWEPT	CLEAN		
 pkg/auth/apikey_well_test.go	PENDING			
 pkg/auth/audit.go	PENDING			
 pkg/auth/audit_bench_test.go	PENDING			
@@ -1954,7 +1954,7 @@ pkg/auth/audit_stream_other.go	PENDING
 pkg/auth/audit_stream_unix.go	PENDING			
 pkg/auth/audit_test.go	PENDING			
 pkg/auth/audit_unix_test.go	PENDING			
-pkg/auth/auth.go	PENDING			
+pkg/auth/auth.go	SWEPT	TRIMMED	ded217a1	JWTValidator, a stub nothing used, removed; package comment names the credentials of ADR-103
 pkg/auth/auth_test.go	PENDING			
 pkg/auth/authtest/authtest.go	PENDING			
 pkg/auth/authtest/isolate_test.go	PENDING			
@@ -1972,10 +1972,10 @@ pkg/auth/jwt.go	PENDING
 pkg/auth/jwt_eddsa.go	PENDING			
 pkg/auth/jwt_eddsa_test.go	PENDING			
 pkg/auth/jwt_test.go	PENDING			
-pkg/auth/keys.go	PENDING			
+pkg/auth/keys.go	SWEPT	CLEAN		
 pkg/auth/keys_test.go	PENDING			
 pkg/auth/main_test.go	PENDING			
-pkg/auth/middleware_grpc.go	PENDING			
+pkg/auth/middleware_grpc.go	SWEPT	CLEAN		
 pkg/auth/middleware_grpc_test.go	PENDING			
 pkg/auth/once.go	PENDING			
 pkg/auth/once_bench_test.go	PENDING			
@@ -1983,17 +1983,17 @@ pkg/auth/once_review_test.go	PENDING
 pkg/auth/once_test.go	PENDING			
 pkg/auth/race_off_test.go	PENDING			
 pkg/auth/race_on_test.go	PENDING			
-pkg/auth/rbac.go	PENDING			
+pkg/auth/rbac.go	SWEPT	TRIMMED	ded217a1	a non-canonical path must satisfy the roles of the path as sent and as cleaned; RequireRole and RoleRegistry, used by tests only, removed
 pkg/auth/rbac_test.go	PENDING			
 pkg/auth/retired_identities_test.go	PENDING			
 pkg/auth/revocation_test.go	PENDING			
-pkg/auth/service_handler.go	PENDING			
+pkg/auth/service_handler.go	SWEPT	CLEAN		
 pkg/auth/service_handler_test.go	PENDING			
-pkg/auth/service_token.go	PENDING			
+pkg/auth/service_token.go	SWEPT	CLEAN		
 pkg/auth/service_token_eddsa.go	PENDING			
 pkg/auth/service_token_eddsa_test.go	PENDING			
 pkg/auth/service_token_test.go	PENDING			
-pkg/auth/setup.go	PENDING			
+pkg/auth/setup.go	SWEPT	TRIMMED	ded217a1	AUTH_ENABLED that is neither true nor false is logged as an error; auth stays off
 pkg/auth/setup_eddsa_test.go	PENDING			
 pkg/auth/setup_test.go	PENDING			
 pkg/auth/skip_nil_test.go	PENDING			
@@ -2038,16 +2038,16 @@ pkg/bff/mfa.go	PENDING
 pkg/bff/mfa_test.go	PENDING			
 pkg/bff/nav.go	PENDING			
 pkg/bff/nav_test.go	PENDING			
-pkg/bff/server_sessions.go	PENDING			
+pkg/bff/server_sessions.go	SWEPT	CLEAN		
 pkg/bff/server_sessions_test.go	PENDING			
-pkg/bff/session.go	PENDING			
-pkg/bff/sessions/gate.go	PENDING			
+pkg/bff/session.go	SWEPT	CLEAN		
+pkg/bff/sessions/gate.go	SWEPT	CLEAN		
 pkg/bff/sessions/gate_test.go	PENDING			
-pkg/bff/sessions/mem.go	PENDING			
+pkg/bff/sessions/mem.go	SWEPT	CLEAN		
 pkg/bff/sessions/mem_test.go	PENDING			
-pkg/bff/sessions/sessions.go	PENDING			
+pkg/bff/sessions/sessions.go	SWEPT	CLEAN		
 pkg/bff/sessions/suite_test.go	PENDING			
-pkg/bff/sessions/well.go	PENDING			
+pkg/bff/sessions/well.go	SWEPT	CLEAN		
 pkg/bff/sessions/well_silent_test.go	PENDING			
 pkg/bff/sessions/well_test.go	PENDING			
 pkg/bff/static/auth.js	PENDING			
@@ -2577,7 +2577,7 @@ pkg/gungnir/golden_mlsig_test.go	PENDING
 pkg/gungnir/golden_test.go	PENDING			
 pkg/gungnir/gungnir.go	PENDING			
 pkg/gungnir/gungnir_test.go	PENDING			
-pkg/gungnir/keys.go	PENDING			
+pkg/gungnir/keys.go	SWEPT	CLEAN		
 pkg/gungnir/keys_test.go	PENDING			
 pkg/gungnir/mkfifo_other_test.go	PENDING			
 pkg/gungnir/mkfifo_test.go	PENDING			
@@ -3057,12 +3057,12 @@ pkg/scim/fuzz_test.go	PENDING
 pkg/scim/scim.go	PENDING			
 pkg/scim/scim_test.go	PENDING			
 pkg/sealedcask/casktest/casktest.go	PENDING			
-pkg/sealedcask/sealedcask.go	PENDING			
+pkg/sealedcask/sealedcask.go	SWEPT	FLAGGED		exec bits and empty directories are outside the signature (format change)
 pkg/sealedcask/sealedcask_test.go	PENDING			
 pkg/secrets/encryption/age.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 pkg/secrets/encryption/encryption_test.go	PENDING			
 pkg/secrets/encryption/encryptor.go	PENDING			
-pkg/secrets/encryption/envelope.go	PENDING			
+pkg/secrets/encryption/envelope.go	SWEPT	TRIMMED	58b5f106	two rotations of a derived KEK within a second gave the same key
 pkg/secrets/encryption/v2.go	PENDING			
 pkg/secrets/encryption/v2_test.go	PENDING			
 pkg/secrets/manager_extended_test.go	PENDING			
@@ -3081,10 +3081,10 @@ pkg/secrets/rotation/policy_test.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1,
 pkg/secrets/rotation/rotation.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1, E1 F1
 pkg/secrets/rotation/rotation_test.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1, E1 F1
 pkg/secrets/rotation/scheduler.go	SWEPT	DELETED	a693e714	S-REAL-STEEL Phase 1, E1 F1
-pkg/secrets/secrets.go	PENDING			
+pkg/secrets/secrets.go	SWEPT	FLAGGED		no binary stores a secret through it; removal proposed with unheaded secret and services/keymgmt
 pkg/secrets/secrets_test.go	PENDING			
 pkg/secrets/store/export_test.go	PENDING			
-pkg/secrets/store/file.go	PENDING			
+pkg/secrets/store/file.go	SWEPT	TRIMMED	58b5f106	each watcher gets its own copy; SOPS types, used by tests only, removed
 pkg/secrets/store/file_integrity_test.go	PENDING			
 pkg/secrets/store/file_test.go	PENDING			
 pkg/secrets/store/memory.go	PENDING			
@@ -3314,7 +3314,7 @@ pkg/worker/queue.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/result.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/retry.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/scheduler.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/wotan-client/auth.go	PENDING			
+pkg/wotan-client/auth.go	SWEPT	CLEAN		
 pkg/wotan-client/auth_test.go	PENDING			
 pkg/wotan-client/client.go	PENDING			
 pkg/wotan-client/client_extended_test.go	PENDING			
@@ -3363,7 +3363,7 @@ pkg/wotan-client/tls_test.go	PENDING
 pkg/wotan-client/topic_client.go	PENDING			
 pkg/wotan-client/topic_client_test.go	PENDING			
 pkg/wotan-client/transport_bench_test.go	PENDING			
-pkg/wotan-client/transport_tls.go	PENDING			
+pkg/wotan-client/transport_tls.go	SWEPT	CLEAN		
 pkg/wotan-client/wotanerr_test.go	PENDING			
 pkg/wotan-client/wotantest/wotantest.go	PENDING			
 pkg/wotan-client/wotantest/wotantest_test.go	PENDING			
@@ -3373,10 +3373,10 @@ pkg/wotanerr/doc.go	PENDING
 pkg/wotanerr/wotanerr.go	PENDING			
 pkg/wotanerr/wotanerr_fuzz_test.go	PENDING			
 pkg/wotanerr/wotanerr_test.go	PENDING			
-pkg/wotansig/keys.go	PENDING			
+pkg/wotansig/keys.go	SWEPT	CLEAN		
 pkg/wotansig/keys_test.go	PENDING			
 pkg/wotansig/paramset_test.go	PENDING			
-pkg/wotansig/wotansig.go	PENDING			
+pkg/wotansig/wotansig.go	SWEPT	TRIMMED	5e607439	a NUL in topic or sender is refused on signing and verifying
 pkg/wotansig/wotansig_test.go	PENDING			
 pkg/zhenagent/movecard_test.go	PENDING			
 pkg/zhenagent/movecard_wellint_test.go	PENDING			
@@ -4108,18 +4108,18 @@ services/wotan/cmd/wotan/tls_pq_test.go	PENDING
 services/wotan/internal/api/api_extended_test.go	PENDING			
 services/wotan/internal/api/auth_test.go	PENDING			
 services/wotan/internal/api/config_topics_test.go	PENDING			
-services/wotan/internal/api/handlers.go	PENDING			
+services/wotan/internal/api/handlers.go	SWEPT	TRIMMED	95ac330e	the room routes hold to topics.permissions
 services/wotan/internal/api/handlers_test.go	PENDING			
 services/wotan/internal/api/repo_config_test.go	PENDING			
 services/wotan/internal/api/room_lifecycle_test.go	PENDING			
 services/wotan/internal/api/signed_prefixes_phase9_test.go	PENDING			
 services/wotan/internal/api/signed_prefixes_test.go	PENDING			
-services/wotan/internal/api/topic_config.go	PENDING			
+services/wotan/internal/api/topic_config.go	SWEPT	TRIMMED	95ac330e	an empty permissions section is refused, not read as absent
 services/wotan/internal/api/topic_config_reload_test.go	PENDING			
 services/wotan/internal/api/topic_config_test.go	PENDING			
 services/wotan/internal/api/topic_members_test.go	PENDING			
 services/wotan/internal/api/topic_metrics_test.go	PENDING			
-services/wotan/internal/api/topic_permissions.go	PENDING			
+services/wotan/internal/api/topic_permissions.go	SWEPT	CLEAN		
 services/wotan/internal/api/topic_permissions_test.go	PENDING			
 services/wotan/internal/api/topic_persist_test.go	PENDING			
 services/wotan/internal/api/topics.go	PENDING			
@@ -4140,16 +4140,16 @@ services/wotan/internal/cluster/verify_fuzz_test.go	PENDING
 services/wotan/internal/compute/bpfmap.go	PENDING			
 services/wotan/internal/compute/memory.go	PENDING			
 services/wotan/internal/compute/memory_test.go	PENDING			
-services/wotan/internal/grpc/auth.go	PENDING			
+services/wotan/internal/grpc/auth.go	SWEPT	CLEAN		
 services/wotan/internal/grpc/auth_test.go	PENDING			
 services/wotan/internal/grpc/chat_auth_test.go	PENDING			
 services/wotan/internal/grpc/drift_e2e_test.go	PENDING			
 services/wotan/internal/grpc/pattern.go	PENDING			
 services/wotan/internal/grpc/pattern_test.go	PENDING			
-services/wotan/internal/grpc/service.go	PENDING			
+services/wotan/internal/grpc/service.go	SWEPT	TRIMMED	95ac330e	ChatStream holds to topics.permissions
 services/wotan/internal/grpc/service_test.go	PENDING			
 services/wotan/internal/grpc/topic_names_test.go	PENDING			
-services/wotan/internal/grpc/topic_service.go	PENDING			
+services/wotan/internal/grpc/topic_service.go	SWEPT	FLAGGED		a stream keeps the permissions and token it opened with; a signature is spent before a room can be refused
 services/wotan/internal/grpc/topic_service_authz_test.go	PENDING			
 services/wotan/internal/grpc/topic_service_discover_test.go	PENDING			
 services/wotan/internal/grpc/topic_service_drift_test.go	PENDING			
@@ -4168,9 +4168,9 @@ services/wotan/internal/member/member_reap_test.go	PENDING
 services/wotan/internal/member/member_test.go	PENDING			
 services/wotan/internal/metrics/metrics.go	PENDING			
 services/wotan/internal/metrics/metrics_test.go	PENDING			
-services/wotan/internal/middleware/admin_auth_test.go	PENDING			
+services/wotan/internal/middleware/admin_auth_test.go	SWEPT	DELETED	4a3226c6	tests of the removed admin-auth middleware
 services/wotan/internal/middleware/cors_credentials_test.go	PENDING			
-services/wotan/internal/middleware/middleware.go	PENDING			
+services/wotan/internal/middleware/middleware.go	SWEPT	TRIMMED	4a3226c6	admin-auth middleware, used by tests only, removed
 services/wotan/internal/middleware/middleware_test.go	PENDING			
 services/wotan/internal/middleware/ratelimit.go	PENDING			
 services/wotan/internal/middleware/ratelimit_caller_test.go	PENDING			
@@ -4183,10 +4183,10 @@ services/wotan/internal/ringbuffer/ringbuffer_test.go	PENDING
 services/wotan/internal/room/room.go	PENDING			
 services/wotan/internal/room/room_test.go	PENDING			
 services/wotan/internal/signing/golden_test.go	PENDING			
-services/wotan/internal/signing/policy.go	PENDING			
+services/wotan/internal/signing/policy.go	SWEPT	CLEAN		
 services/wotan/internal/signing/policy_prefix_test.go	PENDING			
 services/wotan/internal/signing/policy_test.go	PENDING			
-services/wotan/internal/signing/signing.go	PENDING			
+services/wotan/internal/signing/signing.go	SWEPT	CLEAN		
 services/wotan/internal/signing/signing_test.go	PENDING			
 services/wotan/internal/signing/stored_test.go	PENDING			
 services/wotan/internal/store/config.go	PENDING			

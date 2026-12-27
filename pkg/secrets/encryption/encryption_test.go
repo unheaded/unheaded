@@ -577,20 +577,21 @@ func TestDerivedKEKProvider_Rotate(t *testing.T) {
 	rand.Read(masterKey)
 
 	provider, _ := NewDerivedKEKProvider(masterKey)
-	oldID := provider.CurrentKEKID()
-
-	time.Sleep(time.Second) // ID includes Unix seconds
-	newID, err := provider.RotateKEK(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if newID == oldID {
-		t.Fatal("rotated ID should differ")
-	}
-
-	if provider.CurrentKEKID() != newID {
-		t.Fatal("current ID not updated")
+	// Each rotation is a new id, however soon after the last: the same id is
+	// the same key.
+	seen := map[string]bool{provider.CurrentKEKID(): true}
+	for range 1000 {
+		id, err := provider.RotateKEK(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[id] {
+			t.Fatalf("rotated to an id already used: %s", id)
+		}
+		seen[id] = true
+		if provider.CurrentKEKID() != id {
+			t.Fatal("current ID not updated")
+		}
 	}
 }
 

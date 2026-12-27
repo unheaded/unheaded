@@ -34,3 +34,12 @@ func inodeOf(st os.FileInfo) uint64 {
 	}
 	return 0
 }
+
+// chownLike gives fh the owner and group st has.
+func chownLike(fh *os.File, st os.FileInfo) error {
+	s, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return os.ErrInvalid
+	}
+	return fh.Chown(int(s.Uid), int(s.Gid))
+}

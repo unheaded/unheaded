@@ -155,6 +155,10 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 		AuditLog:      os.Getenv("AUTH_AUDIT_LOG"),
 		CanaryFile:    getEnvDefault("AUTH_CANARY_FILE", DefaultCanaryFile),
 	}
+	if v := os.Getenv("AUTH_ENABLED"); v != "" && v != "true" && v != "false" {
+		log.Error().Str("service", serviceName).
+			Msg("auth: AUTH_ENABLED is neither true nor false, so auth is OFF (write true, in lower case, to turn it on)")
+	}
 	if v := os.Getenv("AUTH_OIDC_MAX_LIFETIME"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d <= 0 {

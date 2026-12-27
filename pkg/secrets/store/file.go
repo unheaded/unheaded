@@ -198,7 +198,7 @@ func (s *FileStore) Set(ctx context.Context, path string, secret *secrets.Secret
 	}
 
 	// Notify watchers
-	s.notifyWatchers(path, secret)
+	s.notifyWatchers(path, bound)
 
 	s.log.Debug().Str("path", path).Str("file", filePath).Msg("secret stored to file")
 	return nil
@@ -313,17 +313,21 @@ func (s *FileStore) Watch(ctx context.Context, path string) (<-chan *secrets.Sec
 	return ch, nil
 }
 
-// notifyWatchers sends a secret update to all watchers. It holds the read
-// lock across the sends because Close and removeWatcher close these channels
-// under the write lock, and a send on a closed channel panics. The sends
-// never block, so the lock is held briefly.
+// notifyWatchers sends each watcher its own copy of a secret update. It holds
+// the read lock across the sends because Close and removeWatcher close these
+// channels under the write lock, and a send on a closed channel panics. The
+// sends never block, so the lock is held briefly.
 func (s *FileStore) notifyWatchers(path string, secret *secrets.Secret) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	for _, ch := range s.watchers[path] {
+		own := secret
+		if secret != nil {
+			own = secret.Clone()
+		}
 		select {
-		case ch <- secret:
+		case ch <- own:
 		default:
 			// Channel full, skip
 		}
@@ -421,59 +425,4 @@ func (s *FileStore) Close() error {
 
 	s.log.Info().Msg("file store closed")
 	return nil
-}
-
-// SecretFile represents the structure of an encrypted secret file.
-// This is used for SOPS-compatible file format.
-type SecretFile struct {
-	// Data is the encrypted secret data.
-	Data map[string]interface{} `json:"data"`
-
-	// SOPS contains SOPS-compatible encryption metadata.
-	SOPS *SOPSMetadata `json:"sops,omitempty"`
-
-	// Metadata contains additional file metadata.
-	Metadata *SecretFileMetadata `json:"metadata,omitempty"`
-}
-
-// SOPSMetadata contains SOPS-compatible encryption metadata.
-type SOPSMetadata struct {
-	// Age contains age recipient information.
-	Age []AgeRecipient `json:"age,omitempty"`
-
-	// LastModified is when the file was last modified.
-	LastModified string `json:"lastmodified,omitempty"`
-
-	// MAC is the message authentication code.
-	MAC string `json:"mac,omitempty"`
-
-	// Version is the SOPS version.
-	Version string `json:"version,omitempty"`
-}
-
-// AgeRecipient contains age encryption recipient information.
-type AgeRecipient struct {
-	// Recipient is the age public key.
-	Recipient string `json:"recipient"`
-
-	// EncryptedKey is the encrypted data encryption key.
-	EncryptedKey string `json:"enc"`
-}
-
-// SecretFileMetadata contains additional metadata for secret files.
-type SecretFileMetadata struct {
-	// Path is the secret path.
-	Path string `json:"path"`
-
-	// Type is the secret type.
-	Type secrets.SecretType `json:"type"`
-
-	// Version is the secret version.
-	Version int64 `json:"version"`
-
-	// CreatedAt is when the secret was created.
-	CreatedAt time.Time `json:"created_at"`
-
-	// UpdatedAt is when the secret was last updated.
-	UpdatedAt time.Time `json:"updated_at"`
 }

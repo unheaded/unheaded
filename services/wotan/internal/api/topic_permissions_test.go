@@ -64,6 +64,8 @@ func TestPermissions_ParseRefusesMistakes(t *testing.T) {
 		"not a mapping":     "topics:\n  permissions: [a, b]\n",
 		"entry not mapping": "topics:\n  permissions:\n    services:\n      a: [x]\n",
 		"hash not last":     "topics:\n  permissions:\n    services:\n      a: {subscribe: [\"a.#.b\"]}\n",
+		"written but empty": "topics:\n  permissions:\n",
+		"written as null":   "topics:\n  permissions: ~\n",
 		"duplicate by case": "topics:\n  permissions:\n    services:\n      a: {subscribe: [x]}\n      A: {subscribe: [y]}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -201,6 +203,28 @@ func TestPermissions_ReloadSwapsThem(t *testing.T) {
 	}
 }
 
+// A permissions key left with nothing under it (its services commented out,
+// say) is a mistake, not a removed section: a reload keeps the running lists.
+func TestPermissions_ReloadKeepsThemWhenTheSectionIsEmptied(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wotan.yaml")
+	if err := os.WriteFile(path, []byte(permissionsYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadTopicConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("topics:\n  auto_approve: [timeguru]\n  permissions:\n  #  services:\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.Reload(path); err == nil {
+		t.Error("a permissions section with nothing in it was applied")
+	}
+	if ok, _ := cfg.Permit(serviceIdentity("timeguru"), PermitSubscribe, "#"); ok {
+		t.Error("timeguru may read every topic after the reload")
+	}
+}
+
 // permittedHTTPWotan is the REST API behind real auth with permissionsYAML.
 type permittedHTTPWotan struct {
 	f *authtest.Fixture
@@ -215,6 +239,9 @@ func newPermittedHTTPWotan(t *testing.T) *permittedHTTPWotan {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/topics/", s.TopicRouter)
 	mux.HandleFunc("/api/v1/topics", s.TopicRouter)
+	mux.HandleFunc("/api/v1/messages/send", s.SendMessage)
+	mux.HandleFunc("/api/v1/messages/delete", s.DeleteMessage)
+	mux.HandleFunc("/api/v1/messages", s.GetMessages)
 	f := authtest.New(t, "wotan", "timeguru", "kev-poller", "captain")
 	h, err := auth.NewServiceHandler(mux, f.Config("wotan", "timeguru", "kev-poller", "captain"), auth.ServiceRoutes{})
 	if err != nil {
@@ -289,6 +316,51 @@ func TestPermissions_HTTPSubscribeReadPublish(t *testing.T) {
 	}
 	if rec := w.do(http.MethodGet, "/api/v1/topics/alerts.critical/messages", "", "kev-poller"); rec.Code != http.StatusForbidden {
 		t.Fatalf("kev-poller read: %d %s, want 403", rec.Code, rec.Body.String())
+	}
+}
+
+// TestPermissions_RoomRoutes: a topic's room is its name, so the room routes
+// read and write topics. They answer to the same lists as the topic routes: a
+// member approved on one topic is no way into the others.
+func TestPermissions_RoomRoutes(t *testing.T) {
+	w := newPermittedHTTPWotan(t)
+	member := func(who, topic string) string {
+		t.Helper()
+		rec := w.do(http.MethodPost, "/api/v1/topics/"+topic+"/subscribe", `{}`, who)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s subscribe %s: %d %s", who, topic, rec.Code, rec.Body.String())
+		}
+		return subscriberIDFrom(t, rec)
+	}
+	captain := member("captain", "alerts.disk")
+	if rec := w.do(http.MethodPost, "/api/v1/topics/alerts.disk/publish", `{"subscriber_id":"`+captain+`","payload":"not for timeguru"}`, "captain"); rec.Code != http.StatusCreated {
+		t.Fatalf("captain publish: %d %s", rec.Code, rec.Body.String())
+	}
+	reports := member("timeguru", "system.health.reports")
+	alerts := member("timeguru", "alerts.critical")
+
+	send := func(id, room string) *httptest.ResponseRecorder {
+		return w.do(http.MethodPost, "/api/v1/messages/send", `{"member_id":"`+id+`","room_id":"`+room+`","content":"p"}`, "timeguru")
+	}
+	refused := func(what string, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		if rec.Code != http.StatusForbidden || rec.Header().Get("X-Wotan-Error") == "" {
+			t.Errorf("%s: %d (X-Wotan-Error %q) %s, want a coded 403", what, rec.Code, rec.Header().Get("X-Wotan-Error"), rec.Body.String())
+		}
+	}
+	refused("timeguru reading alerts.disk", w.do(http.MethodGet, "/api/v1/messages?room_id=alerts.disk&member_id="+alerts, "", "timeguru"))
+	refused("timeguru sending to alerts.disk", send(alerts, "alerts.disk"))
+	// Reading alerts.critical is allowed, publishing there is not.
+	refused("timeguru sending to alerts.critical", send(alerts, "alerts.critical"))
+	refused("timeguru deleting in alerts.critical", w.do(http.MethodPost, "/api/v1/messages/delete",
+		`{"message_id":"`+alerts+`","member_id":"`+alerts+`","room_id":"alerts.critical","content":"p"}`, "timeguru"))
+
+	// Inside its lists the routes work as before.
+	if rec := w.do(http.MethodGet, "/api/v1/messages?room_id=alerts.critical&member_id="+alerts, "", "timeguru"); rec.Code != http.StatusOK {
+		t.Errorf("timeguru reading alerts.critical: %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if rec := send(reports, "system.health.reports"); rec.Code != http.StatusCreated {
+		t.Errorf("timeguru sending to system.health.reports: %d %s, want 201", rec.Code, rec.Body.String())
 	}
 }
 

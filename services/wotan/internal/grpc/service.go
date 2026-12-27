@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"unheaded/pkg/auth"
+	"unheaded/pkg/wotanerr"
 	"unheaded/services/wotan/internal/logger"
 	"unheaded/services/wotan/internal/member"
 	"unheaded/services/wotan/internal/metrics"
@@ -30,6 +31,10 @@ type ChatService struct {
 	roomManager   *room.Manager
 	memberManager *member.Manager
 	wotan         *wotan.Wotan
+
+	// Permissions gates every stream by the caller's identity, as in
+	// TopicService: a topic's room is its name. nil: no per-identity limit.
+	Permissions Permitter
 }
 
 // NewChatService creates a new ChatService
@@ -101,6 +106,17 @@ func (s *ChatService) StreamMessages(
 			Str("caller", id.Subject).
 			Msg("member_of_another_identity")
 		return status.Error(codes.PermissionDenied, "member belongs to another identity")
+	}
+
+	if s.Permissions != nil {
+		if ok, reason := s.Permissions.Permit(auth.IdentityFromContext(ctx), "subscribe", req.RoomId); !ok {
+			logger.FromContext(ctx).Warn().
+				Str("member_id", memberID.String()).
+				Str("room_id", req.RoomId).
+				Str("reason", reason).
+				Msg("room_stream_not_permitted")
+			return codedError(ctx, codes.PermissionDenied, wotanerr.TopicAccessDenied, "this identity may not read that room")
+		}
 	}
 
 	// Verify room exists

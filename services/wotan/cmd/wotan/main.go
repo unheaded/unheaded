@@ -321,6 +321,7 @@ func main() {
 
 	// Create and start gRPC streaming services
 	chatService := grpcservice.NewChatService(roomManager, memberManager, messageWotan)
+	chatService.Permissions = topicCfg // FND-043: a topic's room is its name
 
 	// Create TopicStream gRPC service - THE COSMIC WHEEL
 	signingKeys, err := topicCfg.TrustedSigningKeys()
