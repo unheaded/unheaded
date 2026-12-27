@@ -92,8 +92,10 @@ class ProcessedTracker:
 
     def _save(self):
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
-        with open(self.db_path, "w") as f:
+        tmp = self.db_path + ".tmp"
+        with open(tmp, "w") as f:
             json.dump(self.processed, f, indent=2)
+        os.replace(tmp, self.db_path)
 
     def is_processed(self, category, item_hash):
         return item_hash in self.processed.get(category, {})
@@ -297,8 +299,11 @@ class AlertWatcher:
 
             for alert in firing:
                 alert_name = alert.get("labels", {}).get("alertname", "unknown")
+                # One firing is its labels and when it began; "value" moves
+                # with every evaluation of the rule.
+                firing_id = [alert.get("labels", {}), alert.get("activeAt")]
                 alert_hash = hashlib.sha256(
-                    json.dumps(alert, sort_keys=True).encode()
+                    json.dumps(firing_id, sort_keys=True).encode()
                 ).hexdigest()[:16]
 
                 if self.tracker.is_processed("alerts", alert_hash):
@@ -607,7 +612,9 @@ def main():
             print("  DARK_MIRROR_ALERTS_DIR Alert rules dir (default: /opt/tomb/dark-mirror/alerts)")
             sys.exit(0)
 
-    if config_file and os.path.isfile(config_file):
+    if config_file and not os.path.isfile(config_file):
+        sys.exit(f"--config {config_file}: no such file")
+    if config_file:
         with open(config_file, "r") as f:
             cfg = json.load(f)
         # Override globals from config
