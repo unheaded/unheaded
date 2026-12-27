@@ -22,7 +22,9 @@
   function readJSON(r) {
     return r.json().catch(function () { return {}; }).then(function (body) {
       if (!r.ok) {
-        throw new Error((body && body.error) || ('HTTP ' + r.status));
+        var e = new Error((body && body.error) || ('HTTP ' + r.status));
+        e.status = r.status;
+        throw e;
       }
       return body;
     });
@@ -51,11 +53,13 @@
     button.disabled = true;
     var base = '/api/v1/executor/actions/' + id;
     var nonce = '';
+    var sent = false; // once the revert is asked for, no answer is not "no"
     fetch(base + '/revert-challenge', { credentials: 'same-origin' }).then(readJSON).then(function (c) {
       nonce = c.nonce;
       say('Reverting ' + c.path + '. Touch your security key.');
       return navigator.credentials.get(getOptions(c.public_key));
     }).then(function (cred) {
+      sent = true;
       return fetch(base + '/revert', {
         method: 'POST',
         credentials: 'same-origin',
@@ -73,7 +77,12 @@
     }).then(readJSON).then(function (done) {
       say('Reverted ' + done.path + ' (key ' + done.credential + ').');
     }).catch(function (e) {
-      say('Not reverted: ' + (e && e.message ? e.message : 'no key answered'));
+      var why = e && e.message ? e.message : 'no key answered';
+      if (sent && (!e.status || e.status === 502 || e.status === 504)) {
+        say('No answer to the revert (' + why + '): it may have been done. Look at the file before trying again.');
+        return;
+      }
+      say('Not reverted: ' + why);
     }).finally(function () {
       button.disabled = false;
     });
