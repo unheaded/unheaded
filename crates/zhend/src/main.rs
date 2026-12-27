@@ -10,7 +10,6 @@
 //!
 //! Usage:
 //!   zhend                     # Start with default config
-//!   zhend --config /etc/zhend/config.toml
 //!   zhend --data-dir /var/lib/zhend
 //!   zhend --grpc-addr [::1]:7300
 //!   zhend --seed-peer [::1]:7302
@@ -59,7 +58,7 @@ struct Cli {
     #[arg(long, default_value = "604800")]
     l2_to_l3_secs: u64,
 
-    /// Embedding model path (ONNX). Omit for no-embedding mode.
+    /// Embedding model path (ONNX). Not read: embeddings are BLAKE3 output.
     #[arg(long)]
     embedding_model: Option<String>,
 
@@ -132,11 +131,9 @@ async fn main() -> anyhow::Result<()> {
     // Spawn gossip engine (Qi).
     let gossip_store = Arc::clone(&store);
     let gossip_config = config.clone();
-    let gossip_handle = tokio::spawn(async move {
+    let mut gossip_handle = tokio::spawn(async move {
         let mut engine = GossipEngine::new(gossip_store, gossip_config, gossip_rx, None);
-        if let Err(e) = engine.run().await {
-            tracing::error!(error = %e, "qi gossip engine failed");
-        }
+        engine.run().await
     });
 
     // Spawn sedimentation loop (L1 → L2 migration).
@@ -203,45 +200,75 @@ async fn main() -> anyhow::Result<()> {
     let grpc_embedder = Arc::clone(&embedder);
     let grpc_config = config.clone();
     let grpc_addr = config.grpc_addr.clone();
-    let grpc_handle = tokio::spawn(async move {
+    let (grpc_tx, grpc_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut grpc_handle = tokio::spawn(async move {
         let service = zhend::api::grpc::ZhenService::new(grpc_store, grpc_embedder, grpc_config);
-        if let Err(e) = zhend::api::grpc::serve(service, &grpc_addr).await {
-            tracing::error!(error = %e, "gRPC server failed");
-        }
+        zhend::api::grpc::serve_until(service, &grpc_addr, async {
+            let _ = grpc_rx.await;
+        })
+        .await
     });
 
-    // Wait for shutdown signal.
-    tracing::info!("真 zhend ready — knowledge flows through non-action");
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tracing::info!("真 zhend started");
 
-    tokio::signal::ctrl_c().await?;
-    tracing::info!("shutdown signal received — graceful shutdown");
-
-    // Snapshot L1 to disk before shutting down subsystems.
-    match store.snapshot() {
-        Ok(n) => tracing::info!(fragments = n, "L1 snapshot persisted to disk"),
-        Err(e) => {
-            tracing::error!(error = %e, "L1 snapshot FAILED — hot fragments may be lost on restart")
+    // A listener that ends on its own ends the daemon: half of it is not a
+    // service.
+    let (mut gossip_done, mut grpc_done) = (false, false);
+    let failure = tokio::select! {
+        r = tokio::signal::ctrl_c() => r.err().map(anyhow::Error::from),
+        _ = term.recv() => None,
+        r = &mut gossip_handle => {
+            gossip_done = true;
+            Some(ended("gossip engine", r.map(|r| r.map_err(Into::into))))
         }
-    }
+        r = &mut grpc_handle => {
+            grpc_done = true;
+            Some(ended("gRPC server", r))
+        }
+    };
+    tracing::info!("shutting down");
 
-    // Signal all subsystems.
-    let _ = gossip_tx.send(()).await;
-    let _ = sediment_tx.send(()).await;
-    let _ = deep_tx.send(()).await;
-
-    // Abort gRPC server (it blocks on serve()).
-    grpc_handle.abort();
-
-    // Wait for subsystems.
-    let _ = tokio::time::timeout(tokio::time::Duration::from_secs(5), async {
-        let _ = gossip_handle.await;
+    // Everything that writes stops first; then what is in L1 is all there is.
+    let _ = grpc_tx.send(());
+    let _ = gossip_tx.try_send(());
+    let _ = sediment_tx.try_send(());
+    let _ = deep_tx.try_send(());
+    let stopped = tokio::time::timeout(tokio::time::Duration::from_secs(5), async {
+        if !grpc_done {
+            let _ = grpc_handle.await;
+        }
+        if !gossip_done {
+            let _ = gossip_handle.await;
+        }
         let _ = sediment_handle.await;
         let _ = deep_handle.await;
     })
     .await;
+    if stopped.is_err() {
+        tracing::warn!("a client or task did not stop in 5 s; snapshot taken with it open");
+    }
 
-    tracing::info!("真 zhend shutdown complete — the library endures");
+    let snapshot = store.snapshot();
+    if let Some(e) = failure {
+        if let Err(e) = snapshot {
+            tracing::error!(error = %e, "L1 snapshot FAILED — hot fragments are lost");
+        }
+        return Err(e);
+    }
+    snapshot.map_err(|e| anyhow::anyhow!("L1 snapshot failed, hot fragments are lost: {e}"))?;
+
+    tracing::info!("真 zhend shutdown complete");
     Ok(())
+}
+
+/// Why a task that should run until the shutdown did not.
+fn ended(what: &str, r: Result<anyhow::Result<()>, tokio::task::JoinError>) -> anyhow::Error {
+    match r {
+        Ok(Ok(())) => anyhow::anyhow!("{what} stopped"),
+        Ok(Err(e)) => e.context(format!("{what} failed")),
+        Err(e) => anyhow::Error::from(e).context(format!("{what} died")),
+    }
 }
 
 fn init_tracing(format: &str) {

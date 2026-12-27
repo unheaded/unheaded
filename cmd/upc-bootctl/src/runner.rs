@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Live BPF boot path for upc-bootctl. Lifts the aya pattern from
-//! crates/doom-runner/src/main.rs and adapts it for xv6-mbc kernel
-//! images per UPC Boot Protocol v2.
-//!
-//! ASCEND-LINUX Phase 1.1 SHIP per
-//! references/battle-plan-phase11-ship-2026-05-10.md.
+//! `BootRunner`: opens the monad-cpu-ebpf object, fills its maps for an xv6-mbc
+//! boot (UPC Boot Protocol v2), attaches XDP, and moves TTY and keyboard bytes.
 
-#![allow(dead_code)] // Phase 2 lays the foundation; Phase 4-6 wire callers.
-
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use aya::maps::{Array, HashMap as AyaHashMap, IterableMap, MapError};
 use aya::programs::Xdp;
 use aya::Ebpf;
@@ -21,12 +15,6 @@ use std::path::Path;
 /// (priv_level + reservation_address) plus ADR-077's per-process
 /// rv2mbc_base (+pad). upc-bootctl always loads the `--features
 /// ascend-linux` object, so this mirror is unconditionally 144 (no cfg).
-///
-/// Lifted verbatim from `crates/doom-runner/src/main.rs` so the
-/// `unsafe impl aya::Pod` and the const-assert on the size live in
-/// one well-tested form. Future refactor: extract to a shared
-/// `monad-common-host` crate so doom-runner and upc-bootctl share
-/// the type instead of duplicating it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct MbcCpuState {
@@ -116,6 +104,9 @@ pub fn xv6_initial_cpu_state() -> MbcCpuState {
 /// KBD ring capacity (KBD_MAP has 64 slots; the guest masks with `& 63`).
 pub const KBD_RING_SLOTS: u32 = 64;
 
+/// TTY_MAP is a ring of this many bytes.
+const TTY_RING_BYTES: u32 = 4096;
+
 /// What `append_kbd` will write: `(slot, encoded)` pairs, the new KBD_HEAD,
 /// and how many of the offered bytes fit.
 #[derive(Debug, PartialEq, Eq)]
@@ -184,14 +175,7 @@ impl BootRunner {
         Ok(Self { ebpf, instance_id })
     }
 
-    /// Write `mbc_words` into ROM_MAP starting at slot 0. xv6-mbc.mbc is
-    /// already laid out as [stage1 @ 0x10000, kernel @ 0x20000, ...] so a
-    /// linear slot-0 write places stage1 at MBC PC index 0x4000 (which is
-    /// byte address 0x10000) and the kernel at 0x8000.
-    ///
-    /// Note: this assumes the .mbc was assembled with the matching base
-    /// addresses. If the kernel image has a non-zero base offset, the
-    /// caller must shift `mbc_words` accordingly.
+    /// Write `mbc_words` into ROM_MAP starting at slot 0, where the CPU starts.
     pub fn populate_rom(&mut self, mbc_words: &[u32]) -> Result<()> {
         self.populate_rom_at(0, mbc_words)
     }
@@ -733,15 +717,9 @@ impl BootRunner {
         let head_map: Array<_, u32> =
             Array::try_from(self.ebpf.map("TTY_HEAD").context("TTY_HEAD")?)?;
         let new_head = head_map.get(&0u32, 0)?;
-        if new_head == *head_cursor {
-            return Ok(vec![]);
-        }
         let mut bytes = Vec::new();
-        let cap = 4096u32;
-        let mut idx = *head_cursor;
-        while idx != new_head {
-            bytes.push(tty.get(&idx, 0)?);
-            idx = (idx + 1) % cap;
+        for slot in tty_new_slots(*head_cursor, new_head) {
+            bytes.push(tty.get(&slot, 0)?);
         }
         *head_cursor = new_head;
         Ok(bytes)
@@ -822,15 +800,30 @@ impl upc_api::ImageSink for BootRunner {
     }
 }
 
-// Module-level error helper — keeps anyhow::anyhow imports tidy if extended later.
-#[allow(dead_code)]
-fn _unused_anyhow_keepalive() -> anyhow::Error {
-    anyhow!("placeholder")
+/// The TTY_MAP slots written since `cursor`, given TTY_HEAD's value.
+fn tty_new_slots(cursor: u32, head: u32) -> impl Iterator<Item = u32> {
+    let n = head.wrapping_sub(cursor) % TTY_RING_BYTES;
+    (0..n).map(move |i| cursor.wrapping_add(i) % TTY_RING_BYTES)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tty_slots_wrap_and_always_end() {
+        // take: a walk that lost its bound fails here instead of filling memory.
+        let slots = |c, h| {
+            tty_new_slots(c, h)
+                .take(TTY_RING_BYTES as usize + 1)
+                .collect::<Vec<_>>()
+        };
+        assert!(slots(5, 5).is_empty());
+        assert_eq!(slots(4094, 1), [4094, 4095, 0]);
+        // A head the guest never wrapped still ends, inside the ring.
+        assert_eq!(slots(4094, 4097), [4094, 4095, 0]);
+        assert_eq!(slots(0, u32::MAX).len(), 4095);
+    }
 
     // ── S5 Phase 4: live KBD ring append (Step 113) ─────────────────────────
 

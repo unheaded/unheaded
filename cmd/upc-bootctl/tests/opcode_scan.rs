@@ -2,7 +2,8 @@
 //! S-STAGE-2C Phase 4, ADR-135 D17: upc-bootctl reads the `--userland` image
 //! and every resident program word by word before the eBPF object opens, and
 //! refuses the boot when one holds an atomic (XCHG, CAS, LR_W, SC_W) or a
-//! privileged return (MRET, SRET). The kernel image is not scanned.
+//! privileged return (MRET, SRET). The kernel and the bootstub may hold those two
+//! and nothing else of the list.
 //!
 //! `UPC_ALLOW_USER_PRIVRET=1` lets MRET and SRET through for the one probe
 //! that runs them at U-mode on purpose (`hostile_reply`); the interpreter
@@ -213,7 +214,7 @@ fn the_probe_hatch_admits_privileged_returns_and_never_an_atomic() {
 // interrupt opcodes have no privilege test in the interpreter. The kernel and
 // the bootstub need MRET and SRET; they need none of the other eight.
 
-fn dry_run_with_bootstub(kernel: &Path, bootstub: &Path, userland: &Path) -> Output {
+fn dry_run_with_bootstub(kernel: &Path, bootstub: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_upc-bootctl"))
         .args([
             "boot",
@@ -221,8 +222,6 @@ fn dry_run_with_bootstub(kernel: &Path, bootstub: &Path, userland: &Path) -> Out
             kernel.to_str().unwrap(),
             "--bootstub",
             bootstub.to_str().unwrap(),
-            "--userland",
-            userland.to_str().unwrap(),
             "--dry-run",
             "--allow-unverified-rv2mbc",
         ])
@@ -267,12 +266,11 @@ fn each_non_return_opcode_in_the_kernel_image_is_refused_and_named() {
 #[test]
 fn a_bootstub_with_an_atomic_is_refused_and_one_with_mret_passes() {
     let f = Fixture::new("bootstub");
-    f.image_with("init", 0, insn(op::LD, 3, 4, 8));
     f.image(
         "upc-bootstub",
         &[insn(op::LD, 1, 2, 4), insn(op::MRET, 0, 0, 0)],
     );
-    let o = dry_run_with_bootstub(&f.path("xv6-mbc"), &f.path("upc-bootstub"), &f.path("init"));
+    let o = dry_run_with_bootstub(&f.path("xv6-mbc"), &f.path("upc-bootstub"));
     let e = out(&o);
     assert!(o.status.success(), "{e}");
     assert!(!e.contains("KernelImageOpcode"), "{e}");
@@ -281,11 +279,80 @@ fn a_bootstub_with_an_atomic_is_refused_and_one_with_mret_passes() {
         "upc-bootstub",
         &[insn(op::LD, 1, 2, 4), insn(op::XCHG, 1, 2, 0)],
     );
-    let o = dry_run_with_bootstub(&f.path("xv6-mbc"), &f.path("upc-bootstub"), &f.path("init"));
+    let o = dry_run_with_bootstub(&f.path("xv6-mbc"), &f.path("upc-bootstub"));
     let e = out(&o);
     assert!(!o.status.success(), "must refuse: {e}");
     assert!(
         e.contains("KernelImageOpcode: upc-bootstub") && e.contains("XCHG"),
         "{e}"
     );
+}
+
+// ── Images that would overwrite each other ──
+// The loader gives each image a fixed place in ROM_MAP and RV2MBC_MAP. One that
+// outgrows it used to lose its tail to the next image written.
+
+#[test]
+fn images_that_share_rom_slots_are_refused() {
+    let f = Fixture::new("overlap");
+    f.image("init", &[0; 8]);
+    // init has slots 0x4000..0x6000; sh starts at 0x6000.
+    f.image("sh", &[0; 8]);
+    f.image("init", &vec![0; 0x2000]);
+    let o = dry_run(&f.path("xv6-mbc"), &f.path("init"), &[]);
+    assert!(o.status.success(), "a full region is fine: {}", out(&o));
+    f.image("init", &vec![0; 0x2001]);
+    let o = dry_run(&f.path("xv6-mbc"), &f.path("init"), &[]);
+    let e = out(&o);
+    assert!(!o.status.success(), "must refuse: {e}");
+    assert!(
+        e.contains("ImageOverlap: ROM_MAP: userland") && e.contains("sh"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_program_whose_rv2mbc_outgrows_its_window_is_refused() {
+    let f = Fixture::new("overlap-rv");
+    f.image("init", &[0; 8]);
+    f.image("sh", &[0; 8]);
+    // init's entries start at 0, sh's at 0x1000.
+    std::fs::write(f.dir.join("init.rv2mbc"), vec![0u8; 4 * 0x1001]).unwrap();
+    let o = dry_run(&f.path("xv6-mbc"), &f.path("init"), &[]);
+    let e = out(&o);
+    assert!(!o.status.success(), "must refuse: {e}");
+    assert!(e.contains("ImageOverlap: RV2MBC_MAP"), "{e}");
+}
+
+#[test]
+fn an_empty_kernel_image_is_refused() {
+    let f = Fixture::new("empty-kernel");
+    f.image("init", &[0; 8]);
+    std::fs::write(f.path("xv6-mbc"), []).unwrap();
+    let o = dry_run(&f.path("xv6-mbc"), &f.path("init"), &[]);
+    let e = out(&o);
+    assert!(!o.status.success(), "must refuse: {e}");
+    assert!(e.contains("kernel image is empty"), "{e}");
+}
+
+#[test]
+fn a_ramdisk_larger_than_its_region_is_refused() {
+    let f = Fixture::new("ramdisk");
+    let img = f.dir.join("fs.img");
+    let max = monad_common::mbc_block::RAMDISK_SIZE as u64;
+    for (len, ok) in [(max, true), (max + 1, false)] {
+        std::fs::File::create(&img).unwrap().set_len(len).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_upc-bootctl"))
+            .args(["boot", "--dry-run", "--allow-unverified-rv2mbc", "--kernel"])
+            .arg(f.path("xv6-mbc"))
+            .arg("--ramdisk")
+            .arg(&img)
+            .env_remove("UPC_DEMO_MODE")
+            .env("MONAD_CPU_EBPF_OBJ", "/nonexistent/monad-cpu-ebpf")
+            .output()
+            .expect("run upc-bootctl");
+        let e = out(&o);
+        assert_eq!(o.status.success(), ok, "{len}: {e}");
+        assert_eq!(e.contains("RamdiskTooLarge"), !ok, "{len}: {e}");
+    }
 }

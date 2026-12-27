@@ -5,60 +5,15 @@
 //! `decode_checked` round trip.
 
 use libfuzzer_sys::fuzz_target;
-use monad_common::{mbc_opcodes as op, MbcInsn};
-use monad_mbc::instruction::decode_checked;
-
-/// All valid MBC opcodes (from monad_common::mbc_opcodes).
-const VALID_OPCODES: &[u8] = &[
-    op::ADD,
-    op::SUB,
-    op::MUL,
-    op::DIV,
-    op::MOD,
-    op::NEG,
-    op::AND,
-    op::OR,
-    op::XOR,
-    op::NOT,
-    op::SHL,
-    op::SHR,
-    op::SAR,
-    op::MOV,
-    op::MOVI,
-    op::CMP,
-    op::JMP,
-    op::JZ,
-    op::JNZ,
-    op::JN,
-    op::JP,
-    op::JC,
-    op::JNC,
-    op::CALL,
-    op::RET,
-    op::JMPR,
-    op::CALLR,
-    op::LD,
-    op::ST,
-    op::LDB,
-    op::STB,
-    op::LDH,
-    op::STH,
-    op::SHLR,
-    op::SHRR,
-    op::SARR,
-    op::MULH,
-    op::SYSCALL,
-    op::HALT,
-];
+use monad_common::MbcInsn;
+use monad_mbc::instruction::{decode_checked, is_valid_opcode};
 
 fuzz_target!(|data: &[u8]| {
-    // We need at least 4 bytes: 1 for opcode index, 1 for dst, 1 for src, 2 for imm16
-    if data.len() < 5 {
+    // 5 bytes: opcode, dst, src, imm16.
+    if data.len() < 5 || !is_valid_opcode(data[0]) {
         return;
     }
-
-    // Select a valid opcode from the fuzzer byte
-    let opcode = VALID_OPCODES[data[0] as usize % VALID_OPCODES.len()];
+    let opcode = data[0];
     let dst = data[1] & 0x0F;
     let src = data[2] & 0x0F;
     let imm = u16::from_le_bytes([data[3], data[4]]);

@@ -39,6 +39,7 @@ pub fn disasm_insn(word: u32, addr: u32) -> String {
         op::SHRR => format!("SHRR r{}, r{}", dst, src),
         op::SARR => format!("SARR r{}, r{}", dst, src),
         op::MULH => format!("MULH r{}, r{}", dst, src),
+        op::MULHU => format!("MULHU r{}, r{}", dst, src),
         op::PUSH => format!("PUSH r{}", dst),
         op::POP => format!("POP  r{}", dst),
         op::LOAD_IMM32 => format!("LOAD_IMM32 r{}, 0x{:x}", dst, imm_u),
@@ -55,7 +56,7 @@ pub fn disasm_insn(word: u32, addr: u32) -> String {
             } else {
                 raw24 as i32
             };
-            let target = ((addr as i32 + 1) + offset) as u32;
+            let target = addr.wrapping_add(1).wrapping_add(offset as u32);
             let mnemonic = match opcode {
                 op::JMP => "JMP ",
                 op::JZ => "JZ  ",
@@ -90,6 +91,15 @@ pub fn disasm_insn(word: u32, addr: u32) -> String {
         op::STI => "STI".to_string(),
         op::XCHG => format!("XCHG r{}, [r{}+{}]", dst, src, imm),
         op::CAS => "CAS  r0, [r1], r2".to_string(),
+
+        // Interrupts, privilege and reservations
+        op::INT => format!("INT  0x{:x}", imm_u),
+        op::IRET => "IRET".to_string(),
+        op::FENCE => "FENCE".to_string(),
+        op::MRET => "MRET".to_string(),
+        op::SRET => "SRET".to_string(),
+        op::LR_W => format!("LR.W r{}, [r{}]", dst, src),
+        op::SC_W => format!("SC.W r{}, r{}, [r{}]", dst, imm_u & 0xF, src),
 
         op::SYSCALL => {
             // Show named aliases for common syscall numbers
@@ -260,6 +270,18 @@ mod tests {
         let insn = MbcInsn::encode(op::LOAD_IMM32, 4, 0, 0x1234);
         let text = disasm_insn(insn.0, 0);
         assert_eq!(text, "LOAD_IMM32 r4, 0x1234");
+    }
+
+    #[test]
+    fn every_valid_opcode_has_a_mnemonic() {
+        for opcode in 0..=255u8 {
+            let text = disasm_insn(u32::from(opcode) << 24, u32::MAX);
+            assert_eq!(
+                text.starts_with("UNKNOWN"),
+                !crate::is_valid_opcode(opcode),
+                "opcode 0x{opcode:02X} reads {text:?}"
+            );
+        }
     }
 
     #[test]

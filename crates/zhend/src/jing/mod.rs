@@ -8,8 +8,8 @@
 //! Jing is the geological bedrock. The oldest strata. Knowledge that
 //! hasn't been accessed in weeks or months but NEVER dies.
 //!
-//! Design: append-only log files, mmap'd for read, compacted periodically.
-//! Think WAL but write-only — no overwrite, no delete, no truncate.
+//! Design: one append-only file, read by scanning it; never compacted. Only a
+//! damaged tail is ever taken off, and that is kept in a file beside it.
 //! The Library does not burn pages.
 
 pub mod archive;

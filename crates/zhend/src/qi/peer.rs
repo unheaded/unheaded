@@ -133,6 +133,10 @@ const SUSPECT_THRESHOLD: u32 = 3;
 /// Number of consecutive missed pings before confirming dead.
 const DEAD_THRESHOLD: u32 = 6;
 
+/// Most peers a node keeps. Any datagram from a new address adds one, and a
+/// UDP source address is whatever the sender wrote.
+const MAX_PEERS: usize = 1024;
+
 /// Manages the set of known peers in the gossip mesh.
 pub struct PeerList {
     peers: HashMap<SocketAddr, Peer>,
@@ -156,9 +160,13 @@ impl PeerList {
 
     /// Add a peer (or update if already known with higher incarnation).
     pub fn add_or_update(&mut self, addr: SocketAddr, incarnation: u64, fragment_count: u64) {
+        let full = self.peers.len() >= MAX_PEERS;
         match self.peers.get_mut(&addr) {
             Some(peer) => {
                 peer.mark_alive(incarnation, fragment_count);
+            }
+            None if full => {
+                tracing::debug!(%addr, "peer list full, peer not added");
             }
             None => {
                 let mut peer = Peer::new(addr);
@@ -421,6 +429,19 @@ mod tests {
         // Peer should be dead.
         assert_eq!(pl.alive_peers().len(), 0);
         assert_eq!(pl.active_peers().len(), 0);
+    }
+
+    #[test]
+    fn a_flood_of_addresses_does_not_grow_the_list() {
+        let mut pl = PeerList::new();
+        let seed = test_addr(1);
+        pl.add_seeds(&[seed]);
+        for port in 2..=(MAX_PEERS as u16 + 50) {
+            pl.record_contact(test_addr(port), 1, 0);
+        }
+        assert_eq!(pl.len(), MAX_PEERS);
+        pl.record_contact(seed, 7, 0);
+        assert_eq!(pl.peers_ref()[&seed].incarnation, 7);
     }
 
     #[test]

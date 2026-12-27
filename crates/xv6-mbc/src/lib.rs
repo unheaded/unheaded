@@ -3,17 +3,9 @@
 //!
 //! ASCEND-LINUX Phase 1 (`references/battle-plan-ascend-linux-2026-05-08.md`).
 //!
-//! This crate's primary deliverable is the xv6 kernel image at
-//! `target/xv6-mbc.mbc`, built from the C source under `upstream/` (vendored
-//! from MIT-PDOS xv6-riscv) plus the MBC adapters under `adapters/`. The Rust
-//! shim here exists to:
-//!
-//! - Hold the workspace declaration for cargo (so the C build hooks into
-//!   `cargo build`).
-//! - Re-export the boot-protocol constants from `monad-common` and the
-//!   instruction-set helpers from `monad-mbc` for the build script to consume.
-//! - Provide a thin `image_path()` accessor that doom-runner (and future
-//!   `cmd/upc-bootctl`) can use to locate the built kernel image.
+//! The product is the xv6 kernel image, built by `make -f
+//! ../adapters/Makefile.mbc kernel` in `upstream/`, not by cargo. This shim
+//! names the image's path and pins the boot magic; nothing links it today.
 //!
 //! See `crates/xv6-mbc/README.md` for the full Phase 1 build flow.
 
@@ -21,21 +13,17 @@
 
 use std::path::PathBuf;
 
-/// Returns the absolute path to the built xv6-mbc kernel image.
-///
-/// Returns `None` if the image hasn't been built yet (run `make` in
-/// `crates/xv6-mbc/upstream/` first).
+/// The kernel image, relative to this crate.
+const IMAGE: &str = "upstream/target/xv6-mbc.mbc";
+
+/// The absolute path of the built xv6-mbc kernel image; `None` before `make`
+/// has built it.
 pub fn image_path() -> Option<PathBuf> {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let img = manifest_dir.join("target").join("xv6-mbc.mbc");
-    if img.exists() {
-        Some(img)
-    } else {
-        None
-    }
+    let img = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(IMAGE);
+    img.exists().then_some(img)
 }
 
-/// Re-export the UPC Boot Protocol v2 magic for callers that need to verify
+/// The UPC Boot Protocol v2 magic for callers that need to verify
 /// the built image is well-formed before booting.
 ///
 /// **Canonical form:** `0x554E4844` — the u32 hex constant, brand-spelled
@@ -80,18 +68,14 @@ mod tests {
         assert_eq!(&bytes, b"DHNU");
     }
 
+    // The Makefile runs in upstream/ and writes `target/xv6-mbc.mbc`.
     #[test]
-    fn image_path_contract_holds() {
-        // Logical contract: Some(p) => p actually exists and is named
-        // xv6-mbc.mbc; None => acceptable (image not built in this clone).
-        match image_path() {
-            Some(p) => {
-                assert!(p.exists(), "Some(p) returned but {:?} does not exist", p);
-                assert_eq!(p.file_name().unwrap(), "xv6-mbc.mbc");
-            }
-            None => {
-                // No image built — acceptable in CI / fresh clone.
-            }
-        }
+    fn image_path_is_where_the_makefile_writes() {
+        let mk = include_str!("../adapters/Makefile.mbc");
+        let out = IMAGE.strip_prefix("upstream/").unwrap();
+        assert!(
+            mk.lines().any(|l| l.starts_with(&format!("{out}:"))),
+            "Makefile.mbc has no rule for {out}"
+        );
     }
 }

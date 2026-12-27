@@ -27,13 +27,13 @@
 // branches, MUL/MULH, CMP, MOV/MOVI/LOAD_IMM32/ADDI). Opcodes OUTSIDE that
 // allowlist (MULHU, the ISA-v2 privileged ops MRET/SRET/LR.W/SC.W/FENCE) cannot
 // be driven through arm B in-process — cart::step faults on them by design — so
-// those are handled by `--mulhu-probe` (static, reference-side) and are deferred
+// those are handled by `mulhu-probe` (reference side) and are deferred
 // to the kernel-attached east arm per ADR-062 LICH-005's lesson.
 //
 // Subcommands:
 //   diff_harness run      [--iters N] [--seed HEX] [--out DIR]
 //   diff_harness self-test                       (injected-divergence proof)
-//   diff_harness mulhu-probe                      (out-of-allowlist gap report)
+//   diff_harness mulhu-probe                      (MULHU, reference side)
 //   diff_harness corpus   <file...>               (replay seed programs)
 
 use std::io::Write;
@@ -342,12 +342,9 @@ fn cmd_self_test() -> i32 {
     }
 }
 
-/// MULHU (0x3A) is in ADR-067 and the translator emits it (for __divdi3 →
-/// FixedDiv), and monad-cpu-ebpf implements it (main.rs: unsigned high word).
-/// The reference interpreter monad_mbc::ExecCpu has NO MULHU arm — its default
-/// opcode arm treats it as a NOP ("fail-open for forward compat"). This probe
-/// documents that reference-interpreter GAP without driving MULHU through arm B
-/// (cart::step faults on MULHU by ADR-108 allowlist design).
+/// MULHU (0x3A) is outside arm B's allowlist (ADR-108), so it is checked here:
+/// the reference interpreter against the unsigned high word monad-cpu-ebpf
+/// computes. Exits 2 when they differ.
 fn cmd_mulhu_probe() -> i32 {
     // a * b where the product's high word is non-zero.
     let a: u32 = 0x1234_5678;
@@ -372,33 +369,27 @@ fn cmd_mulhu_probe() -> i32 {
     println!(
         "  monad_mbc::ExecCpu (reference)   MULHU -> r0 = {r0_after:#010x} (was {r0_before:#010x})"
     );
-    if r0_after == r0_before && expected_hi != r0_before {
-        println!(
-            "  VERDICT: DIVERGENT — reference interpreter treats MULHU as NOP (missing arm). \
-             This is an EMULATOR GAP (reference incomplete), not a shipping-engine bug: \
-             monad-cpu-ebpf is correct per ADR-067. Record, do not file against shipping code."
-        );
-        // exit 0: the gap is expected/known and documented, not a test failure.
-        0
-    } else if r0_after == expected_hi {
-        println!("  VERDICT: CONVERGED — reference interpreter now implements MULHU correctly.");
+    if r0_after == expected_hi {
+        println!("  VERDICT: CONVERGED");
         0
     } else {
-        println!(
-            "  VERDICT: UNEXPECTED — reference produced a non-NOP, non-correct value; triage."
-        );
+        println!("  VERDICT: DIVERGENT");
         2
     }
 }
 
+/// Replays program files. A file that cannot be read or holds no instruction
+/// word is an error (exit 1): it checked nothing.
 fn cmd_corpus(files: &[String]) -> i32 {
     let mut uniq: std::collections::BTreeMap<u8, Divergence> = Default::default();
     let mut total = 0u64;
+    let mut bad = 0u32;
     for f in files {
         let text = match std::fs::read_to_string(f) {
             Ok(t) => t,
             Err(e) => {
-                eprintln!("skip {f}: {e}");
+                eprintln!("{f}: {e}");
+                bad += 1;
                 continue;
             }
         };
@@ -410,6 +401,8 @@ fn cmd_corpus(files: &[String]) -> i32 {
             }
         }
         if rom.is_empty() {
+            eprintln!("{f}: no instruction words");
+            bad += 1;
             continue;
         }
         // Ensure a HALT terminates the program.
@@ -421,10 +414,12 @@ fn cmd_corpus(files: &[String]) -> i32 {
         }
     }
     report(total, &uniq, None, 0);
-    if uniq.is_empty() {
-        0
-    } else {
+    if !uniq.is_empty() {
         2
+    } else if bad > 0 || total == 0 {
+        1
+    } else {
+        0
     }
 }
 
@@ -470,4 +465,21 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_oracle_sees_a_fault_and_mulhu_agrees() {
+        assert_eq!(cmd_self_test(), 0);
+        assert_eq!(cmd_mulhu_probe(), 0);
+    }
+
+    #[test]
+    fn a_corpus_that_checked_nothing_fails() {
+        assert_eq!(cmd_corpus(&[]), 1);
+        assert_eq!(cmd_corpus(&["/nonexistent/seed.hex".to_string()]), 1);
+    }
 }

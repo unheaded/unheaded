@@ -229,7 +229,6 @@ impl Cpu {
     /// Read a 32-bit word from MBC address space.
     /// Handles KBD register and screen region projection, matching BPF behavior.
     fn mem_read_word(&self, word_addr: usize) -> u32 {
-        // KBD register: word address 0xFFFF >> 2 = 0x3FFF
         let kbd_word = (mmap::KBD_ADDR >> 2) as usize;
         if word_addr == kbd_word {
             return self.kbd;
@@ -578,16 +577,19 @@ impl Cpu {
                     self.state.regs[REG_SP] = sp as u32;
                 }
             }
+            // The target register is dst, as in the ISA and the eBPF engine. This
+            // engine has no RV2MBC map: the register holds an MBC PC.
             op::JMPR => {
-                self.state.pc = self.state.regs[src];
+                self.state.pc = self.state.regs[dst];
             }
             op::CALLR => {
+                let target = self.state.regs[dst];
                 let sp = self.state.regs[REG_SP] as usize;
                 if sp < self.ram.len() {
                     self.ram[sp] = self.state.pc;
                     self.state.regs[REG_SP] = self.state.regs[REG_SP].wrapping_sub(1);
                 }
-                self.state.pc = self.state.regs[src];
+                self.state.pc = target;
             }
 
             // === Memory operations (using mem helpers for screen/KBD projection) ===
@@ -918,10 +920,12 @@ impl Cpu {
                         }
                     } else if syscall_nr == lsys::SYS_SCHED_YIELD {
                         // ── SYS_SCHED_YIELD(158): Voluntary context switch (Level 4c) ──
+                        // The return value is the caller's: set it before the
+                        // switch loads the next process's registers.
+                        self.state.regs[0] = 0;
                         if self.state.num_processes > 1 {
                             self.scheduler_context_switch();
                         }
-                        self.state.regs[0] = 0;
                     // ── Level 5b FUZIX-critical syscalls ─────────────────
                     } else if syscall_nr == lsys::SYS_READ {
                         // SYS_READ(3): r1=fd, r2=buf_addr, r3=len.
@@ -972,12 +976,12 @@ impl Cpu {
                                 // Child exited.
                                 self.state.regs[0] = target_pid;
                             } else {
-                                // Not exited — yield and retry.
+                                // Not exited: rewind the caller's PC, so it
+                                // runs this INT again, then yield.
+                                self.state.pc = self.state.pc.wrapping_sub(1);
                                 if self.state.num_processes > 1 {
                                     self.scheduler_context_switch();
                                 }
-                                // Back up PC to re-execute on next tick.
-                                self.state.pc = self.state.pc.wrapping_sub(1);
                                 return Ok(());
                             }
                         } else {
@@ -1651,7 +1655,7 @@ mod tests {
         cpu.state.pc = 0;
         cpu.state.regs[1] = 42;
 
-        cpu.execute_insn(alu(op::JMPR, 0, 1)).unwrap();
+        cpu.execute_insn(alu(op::JMPR, 1, 0)).unwrap();
         assert_eq!(cpu.state.pc, 42);
     }
 
@@ -1663,7 +1667,7 @@ mod tests {
         cpu.state.regs[REG_SP] = 0x1000;
         cpu.state.regs[1] = 50;
 
-        cpu.execute_insn(alu(op::CALLR, 0, 1)).unwrap();
+        cpu.execute_insn(alu(op::CALLR, 1, 0)).unwrap();
         assert_eq!(cpu.state.pc, 50);
         assert_eq!(cpu.ram[0x1000], 10);
     }
@@ -1945,7 +1949,6 @@ mod tests {
     fn test_kbd_read_via_ld() {
         let mut cpu = Cpu::new();
         cpu.kbd = 0xDEAD;
-        // KBD_ADDR = 0xFFFF, word addr = 0xFFFF >> 2 = 0x3FFF
         cpu.state.regs[1] = mmap::KBD_ADDR & !3; // word-aligned address
         cpu.execute_insn(mem(op::LD, 0, 1, 0)).unwrap();
         assert_eq!(cpu.state.regs[0], 0xDEAD);

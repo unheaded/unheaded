@@ -46,7 +46,9 @@ pub fn is_valid_opcode(opcode: u8) -> bool {
         // Register bitwise shifts
         op::SHLR | op::SHRR | op::SARR |
         // Multiplication variants
-        op::MULH |
+        op::MULH | op::MULHU |
+        // Interrupts
+        op::INT | op::IRET |
         // Data movement
         op::MOV | op::MOVI | op::CMP |
         // Jumps and branches
@@ -424,7 +426,7 @@ mod tests {
 
     #[test]
     fn test_invalid_opcode_0x11() {
-        // 0x11 is in the reserved range 0x11-0x19
+        // 0x11 is in the reserved range 0x11-0x16
         let insn = MbcInsn::encode(0x11, 0, 0, 0);
         let result = decode_checked(insn.0);
         assert!(result.is_err());
@@ -496,18 +498,8 @@ mod tests {
     }
 
     #[test]
-    #[allow(non_snake_case)] // hex opcode: 0x1F reads, 0x1_f does not
-    fn test_invalid_opcode_0x3A() {
-        // 0x3A-0x3F are reserved
-        let insn = MbcInsn::encode(0x3A, 0, 0, 0);
-        let result = decode_checked(insn.0);
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err(), DecodeError::InvalidOpcode(0x3A));
-    }
-
-    #[test]
     fn test_invalid_opcode_0x41() {
-        // 0x41-0xFE are reserved
+        // 0x41 is in the reserved range 0x41-0x46
         let insn = MbcInsn::encode(0x41, 0, 0, 0);
         let result = decode_checked(insn.0);
         assert!(result.is_err());
@@ -614,80 +606,28 @@ mod tests {
 
     // ========== is_valid_opcode Function ==========
 
+    /// The opcode map of docs/protocol/mbc-isa-reference.md: these ranges and
+    /// nothing else.
     #[test]
-    fn test_is_valid_opcode_all_valid() {
-        let valid_opcodes = vec![
-            op::NOP,
-            op::ADD,
-            op::SUB,
-            op::MUL,
-            op::DIV,
-            op::MOD,
-            op::NEG,
-            op::AND,
-            op::OR,
-            op::XOR,
-            op::NOT,
-            op::SHL,
-            op::SHR,
-            op::SAR,
-            op::PUSH,
-            op::POP,
-            op::LOAD_IMM32,
-            op::ADDI,
-            op::SHLR,
-            op::SHRR,
-            op::SARR,
-            op::MULH,
-            op::MOV,
-            op::MOVI,
-            op::CMP,
-            op::JMP,
-            op::JZ,
-            op::JNZ,
-            op::JN,
-            op::JP,
-            op::JC,
-            op::JNC,
-            op::CALL,
-            op::RET,
-            op::JMPR,
-            op::CALLR,
-            op::LD,
-            op::ST,
-            op::LDB,
-            op::STB,
-            op::LDH,
-            op::STH,
-            op::SYSCALL,
-            op::HALT,
+    fn valid_opcodes_are_exactly_the_isa_map() {
+        const MAP: [std::ops::RangeInclusive<u8>; 9] = [
+            0x00..=0x10,
+            0x17..=0x18,
+            0x1A..=0x1D,
+            0x20..=0x2A,
+            0x30..=0x3A,
+            0x3B..=0x3F,
+            0x40..=0x40,
+            0x47..=0x4A,
+            0xFF..=0xFF,
         ];
-
-        for opcode in valid_opcodes {
-            assert!(
-                is_valid_opcode(opcode),
-                "Opcode 0x{:02X} should be valid",
-                opcode
-            );
+        let mut defined = 0;
+        for opcode in 0..=255u8 {
+            let want = MAP.iter().any(|r| r.contains(&opcode));
+            assert_eq!(is_valid_opcode(opcode), want, "opcode 0x{opcode:02X}");
+            defined += usize::from(want);
         }
-    }
-
-    #[test]
-    fn test_is_valid_opcode_all_invalid() {
-        // ADR-067 (ASCEND-LINUX): 0x18 IRET, 0x3A MULHU, 0x3F FENCE, 0x47 MRET,
-        // 0x48 SRET, 0x49 LR.W, 0x4A SC.W are NOW valid; removed from this list.
-        let invalid_opcodes: Vec<u8> = vec![
-            0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x19, 0x1E, 0x1F, 0x2B, 0x2C, 0x2D, 0x2E,
-            0x2F, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x4B, 0x50, 0xFE,
-        ];
-
-        for opcode in invalid_opcodes {
-            assert!(
-                !is_valid_opcode(opcode),
-                "Opcode 0x{:02X} should be invalid",
-                opcode
-            );
-        }
+        assert_eq!(defined, 56, "the reference counts 56 opcodes");
     }
 
     // ========== Round-trip Encode/Decode with Various Immediate Values ==========

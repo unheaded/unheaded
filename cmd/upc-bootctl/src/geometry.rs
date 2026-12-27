@@ -43,6 +43,45 @@ pub const XV6_RAMDISK_LEN: u32 = monad_common::mbc_block::RAMDISK_SIZE;
 /// `bssprobe` is a probe (S-STAGE-2C Phase 5): it is not in fs.img and is loaded
 /// only when its `.mbc` sits beside `--userland`, as every entry here is.
 pub const RESIDENT_PROGRAMS: &[&str] = &["sh", "echo", "ls", "cat", "wc", "bssprobe"];
+/// Where the loader puts images in ROM_MAP (word slots) and RV2MBC_MAP (RV word
+/// indices). A kernel without a bootstub starts at slot 0.
+pub const BOOTSTUB_ROM_BASE: u32 = 0x4000;
+pub const BOOTSTUB_KERNEL_ROM_BASE: u32 = 0x8000;
+pub const USER_ROM_BASE: u32 = 0x4000;
+pub const RESIDENT_ROM_BASE: u32 = 0x6000;
+pub const RESIDENT_ROM_STRIDE: u32 = 0x3000;
+pub const RESIDENT_RV2MBC_BASE: u32 = 0x1000;
+pub const RESIDENT_RV2MBC_STRIDE: u32 = 0x1000;
+
+/// One image's `[start, start + len)` in a map.
+pub struct Placed {
+    pub name: String,
+    pub start: u32,
+    pub len: u64,
+}
+
+/// Refuse two images that share a slot of `map`: the later write would replace
+/// the tail of the earlier image without a word.
+pub fn check_no_overlap(map: &str, placed: &[Placed]) -> Result<()> {
+    let end = |p: &Placed| p.start as u64 + p.len;
+    for (i, a) in placed.iter().enumerate() {
+        for b in &placed[i + 1..] {
+            if (a.start as u64) < end(b) && (b.start as u64) < end(a) {
+                bail!(
+                    "ImageOverlap: {map}: {} [0x{:X}, 0x{:X}) and {} [0x{:X}, 0x{:X})",
+                    a.name,
+                    a.start,
+                    end(a),
+                    b.name,
+                    b.start,
+                    end(b)
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Pristine RAM where each resident program's `.data` is staged for exec(7).
 pub const RESIDENT_DATA_STAGE_BASE: u32 = 0x00C0_0000;
 /// Distance between consecutive staged `.data` regions.

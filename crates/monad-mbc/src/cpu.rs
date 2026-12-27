@@ -2,7 +2,7 @@
 //! Userspace MBC CPU state — wraps monad_common::MbcCpuState with emulation helpers.
 //!
 //! This module provides a CpuState wrapper for the Doom-over-IPv6 PoC MBC emulator.
-//! The underlying MbcCpuState is BPF-compatible (80 bytes), and this userspace wrapper
+//! The underlying MbcCpuState is BPF-compatible, and this userspace wrapper
 //! adds emulation helpers such as RAM/ROM access, flag manipulation, and lifecycle methods.
 
 use monad_common::MbcCpuState;

@@ -2,7 +2,7 @@
 // Copyright (c) 2024-2026 Stevie Bellis.
 //! gRPC service implementation for zhend.
 //!
-//! Implements Ingest, Surface, and Status RPCs backed by real TieredStore
+//! Implements the Zhen service, backed by TieredStore
 //! and Embedder. Generated service trait from proto/zhen.proto via tonic-build.
 //!
 //! GPL-3.0-or-later
@@ -149,6 +149,7 @@ impl Zhen for ZhenService {
                 l3_count: l3,
                 total_bytes: 0, // TODO: compute actual byte sizes
             }),
+            // Not wired: the service has no handle on the gossip engine.
             gossip: Some(pb::GossipStats {
                 peer_count: 0,
                 alive_peers: 0,
@@ -249,22 +250,19 @@ impl Zhen for ZhenService {
 
         tokio::spawn(async move {
             while let Ok(Some(batch)) = stream.message().await {
-                let mut wanted = Vec::new();
-                for digest in &batch.fragment_ids {
-                    if digest.len() == 32 {
-                        let mut id_bytes = [0u8; 32];
-                        id_bytes.copy_from_slice(digest);
-                        let id = crate::pu::FragmentId(id_bytes);
-                        if let Ok(false) = store.contains(&id) {
-                            wanted.push(digest.clone());
-                        }
-                    }
-                }
-                if tx
-                    .send(Ok(pb::WantBatch { wanted_ids: wanted }))
-                    .await
-                    .is_err()
-                {
+                let ids: Vec<_> = batch
+                    .fragment_ids
+                    .iter()
+                    .filter_map(|d| d.as_slice().try_into().ok().map(crate::pu::FragmentId))
+                    .collect();
+                let answer = store
+                    .missing(&ids)
+                    .map(|absent| pb::WantBatch {
+                        wanted_ids: absent.iter().map(|id| id.0.to_vec()).collect(),
+                    })
+                    .map_err(|e| Status::internal(format!("lookup failed: {e}")));
+                let failed = answer.is_err();
+                if tx.send(answer).await.is_err() || failed {
                     break;
                 }
             }
@@ -289,7 +287,16 @@ pub fn check_bind(addr: &str, allow_non_loopback: bool) -> anyhow::Result<()> {
 }
 
 /// Start the gRPC server on the given address.
-pub async fn serve(service: ZhenService, addr: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn serve(service: ZhenService, addr: &str) -> anyhow::Result<()> {
+    serve_until(service, addr, std::future::pending()).await
+}
+
+/// `serve` until `stop` resolves; calls under way are finished first.
+pub async fn serve_until(
+    service: ZhenService,
+    addr: &str,
+    stop: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
     check_bind(addr, service.config.grpc_allow_non_loopback)?;
     let addr: std::net::SocketAddr = addr.parse()?;
 
@@ -297,7 +304,7 @@ pub async fn serve(service: ZhenService, addr: &str) -> Result<(), Box<dyn std::
 
     tonic::transport::Server::builder()
         .add_service(service.into_server())
-        .serve(addr)
+        .serve_with_shutdown(addr, stop)
         .await?;
 
     Ok(())

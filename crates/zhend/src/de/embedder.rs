@@ -2,28 +2,22 @@
 // Copyright (c) 2024-2026 Stevie Bellis.
 //! Local embedding inference — BLAKE3 hash-based fallback.
 //!
-//! When ONNX Runtime is unavailable (no native library), Zhen uses a
-//! deterministic hash-based embedder: BLAKE3 keyed hash expanded to
+//! There is no ONNX runtime in this crate: Zhen uses a deterministic
+//! hash-based embedder, BLAKE3 output expanded to
 //! 384 dimensions (uint8). This isn't semantic — "cat" and "kitten"
 //! won't be close — but it enables the full De pipeline end-to-end.
 //!
 //! The hash embedder has one critical property: identical text always
 //! produces identical vectors. Different text produces different vectors
 //! (with cryptographic collision resistance).
-//!
-//! When ONNX becomes available, swap `HashEmbedder` for `OnnxEmbedder`
-//! behind the same `Embedder` trait. The rest of De doesn't care.
 
 /// Embedding dimensions for hash-based fallback.
 /// Matches all-MiniLM-L6-v2 (384 dims) so the pipeline is drop-in
 /// compatible when real semantic embeddings arrive.
 pub const DEFAULT_DIMS: usize = 384;
 
-/// Embedding model wrapper with graceful degradation.
-///
-/// - If an ONNX model path is provided and runtime is available: semantic embeddings.
-/// - Otherwise: deterministic BLAKE3 hash-based embeddings (not semantic, but
-///   enables full pipeline testing and identical-content matching).
+/// Deterministic BLAKE3 hash-based embeddings (not semantic, but enough for
+/// pipeline testing and identical-content matching), or none.
 pub struct Embedder {
     dims: usize,
     mode: EmbedderMode,
@@ -69,7 +63,7 @@ impl Embedder {
 
     /// Embed raw text into a quantized uint8 vector.
     ///
-    /// Hash mode: BLAKE3 keyed hash expanded to `dims` bytes.
+    /// Hash mode: BLAKE3 output expanded to `dims` bytes.
     /// Disabled mode: returns empty vec.
     pub fn embed_text(&self, text: &str) -> Vec<u8> {
         match self.mode {

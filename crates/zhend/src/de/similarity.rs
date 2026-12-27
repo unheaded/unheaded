@@ -3,13 +3,13 @@
 //! Similarity search for De (relevance surfacing).
 //!
 //! Cosine similarity between context vector and fragment embeddings.
-//! ANN (Approximate Nearest Neighbor) via HNSW for scalability.
+//! Every fragment is scored: a linear scan.
 
 use crate::pu::Fragment;
 
 /// Compute cosine similarity between two uint8-quantized vectors.
 ///
-/// Returns f32 in [-1.0, 1.0]. Higher = more relevant.
+/// Returns f32 in [0.0, 1.0] (the components are unsigned). Higher = more relevant.
 /// Returns 0.0 if either vector is empty (graceful degradation).
 pub fn cosine_similarity(a: &[u8], b: &[u8]) -> f32 {
     if a.is_empty() || b.is_empty() || a.len() != b.len() {

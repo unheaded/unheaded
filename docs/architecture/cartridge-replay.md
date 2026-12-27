@@ -56,6 +56,7 @@ flow metadata, never payload. Files are written 0600.
   disagree (S5 Emergency A.7: field parsing or window bounds, since the
   arithmetic is one source).
 - **INCOMPLETE**: records were dropped; nothing is claimed for that run.
+  With no complete run at all `cart replay` fails (exit 1).
 
 Time travel: `--to N` prints the state before instruction N, `--watch rN` or
 `--watch mem[ADDR]` prints every change of one location, `--steps` lists the

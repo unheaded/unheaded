@@ -2,23 +2,16 @@
 // Copyright (c) 2024-2026 Stevie Bellis.
 //! Post-Quantum Digital Signatures: ML-DSA-65 (Dilithium)
 //!
-//! Used for:
-//! - Gossip peer identity authentication (Sybil resistance)
-//! - Fragment origin attestation (optional, non-repudiation)
-//! - Admission control (peer must prove Kingdom membership)
+//! Used for the gossip peer identity. Any key is accepted: there is no list of
+//! known peers, and the attestation covers no address, time or challenge, so
+//! whoever has seen an identity can send it again. The daemon runs without one.
 //!
-//! ML-DSA-65 provides NIST Security Level 3 (~128-bit post-quantum).
-//! Signature size: 3293 bytes. Public key: 1952 bytes.
-//! These are larger than Ed25519 (64B sig, 32B pk) but quantum-safe.
-//!
-//! We accept the size cost. The alternative is forgeable peer identity
-//! under quantum attack. Unacceptable for a system that relies on
-//! authenticated gossip to prevent Sybil attacks.
+//! ML-DSA-65: NIST security category 3. Signature 3309 bytes, public key 1952.
 
 use zeroize::Zeroize;
 
 #[cfg(feature = "pq")]
-// 2026-05-08 (Wave B): pqcrypto-dilithium → pqcrypto-mldsa (FIPS 205 standardized name).
+// 2026-05-08 (Wave B): pqcrypto-dilithium → pqcrypto-mldsa (the FIPS 204 name).
 use pqcrypto_mldsa::mldsa65 as dilithium3;
 #[cfg(feature = "pq")]
 use pqcrypto_traits::sign::{DetachedSignature, PublicKey as SignPk, SecretKey as SignSk};
@@ -41,7 +34,7 @@ impl PqSigningKeypair {
         }
     }
 
-    /// Sign a message. Returns detached signature bytes (3293 bytes).
+    /// Sign a message. Returns detached signature bytes (3309 bytes).
     pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>, crate::ZhenError> {
         let sk = dilithium3::SecretKey::from_bytes(&self.secret)
             .map_err(|_| crate::ZhenError::Transport("invalid ML-DSA secret key".into()))?;
@@ -88,7 +81,7 @@ pub struct PeerIdentity {
     /// Human-readable peer name (optional).
     pub name: Option<String>,
     /// Self-signed attestation: sign(signing_key || name).
-    /// Proves the peer controls the private key.
+    /// Made by the holder of the private key; not proof that the sender is.
     pub self_attestation: Vec<u8>,
 }
 
@@ -114,7 +107,7 @@ impl PeerIdentity {
     }
 
     /// Verify this identity's self-attestation.
-    /// Returns true if the peer provably controls the signing key.
+    /// Returns true if the signing key's holder made it.
     pub fn verify_self(&self) -> Result<bool, crate::ZhenError> {
         let mut msg = Vec::new();
         msg.extend_from_slice(b"zhen-peer-identity-v1:");
@@ -137,6 +130,7 @@ mod tests {
         let kp = PqSigningKeypair::generate();
         let message = b"the library that cannot burn";
         let sig = kp.sign(message).expect("signing should succeed");
+        assert_eq!((sig.len(), kp.public_bytes().len()), (3309, 1952));
 
         assert!(
             verify(message, &sig, kp.public_bytes()).expect("verify should not error"),

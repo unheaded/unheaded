@@ -19,7 +19,8 @@
 //!    b. Decode: opcode / dst / src / imm16
 //!    c. Execute: mutate `cpu.regs`, `cpu.pc`, `cpu.flags`
 //! 5. Writes mutated `MbcCpuState` back to `CPU_MAP`
-//! 6. Returns XDP_DROP (tick packets are control, not data)
+//! 6. Returns XDP_TX, which bounces the tick for its next round, until the
+//!    hop count is spent; then XDP_DROP
 //!
 //! # Memory Map
 //!
@@ -121,7 +122,7 @@ static KBD_TAIL: Array<u32> = Array::with_max_entries(1, 0);
 
 /// CPU instance state table: 256 instances.
 /// Key = instance_id (u32, low 8 bits of Flow Label).
-/// Value = MbcCpuState (80 bytes: 16×u32 regs + pc + flags + halted + pad + sleep_ns).
+/// Value = MbcCpuState (136 bytes; 144 with ascend-linux).
 #[map]
 static CPU_MAP: HashMap<u32, MbcCpuState> =
     HashMap::with_max_entries(monad_common::mbc_maps::CPU_MAP_ENTRIES, 0);
@@ -474,8 +475,9 @@ static TTY_MAP: Array<u8> = Array::with_max_entries(4096, 0);
 static TTY_HEAD: Array<u32> = Array::with_max_entries(1, 0);
 
 /// Process table: 8 slots (Phase 1.3 ADR-075 D-1; was 4 in Phase 1.2).
-/// Key = process_id (0-7), Value = saved register set (21 u32s = 84 bytes).
-/// Layout per slot: [r0..r15, PC, flags, SP_copy, program_break, page_dir_base]
+/// Key = process_id (0-7), Value = saved register set (22 u32s = 88 bytes).
+/// Layout per slot: [r0..r15, PC, flags, SP_copy, program_break, page_dir_base,
+/// rv2mbc_base]
 /// slot[20] = page_dir_base widened in Phase 1.2 (ADR-074 Option A); see
 /// `phase12::PROC_TABLE_PGD_SLOT`. 8 slots support init + sh + 5 cmds with
 /// one slot headroom for tests/forkbomb.
@@ -708,11 +710,9 @@ const STAT_HIJACK_DROP: u32 = 30; // tick for a bound instance with the wrong no
 /// BPF verifier limits: 8192 jump complexity, 1M processed insns.
 /// Verifier state-explores each opcode branch per iteration.
 /// Each iteration costs ~3900 verifier states (many opcode branches + map ops).
-/// 256 → exceeds 1M verifier insn limit (opcode branches × iterations × inner loops).
-/// 64 → ~250K verifier insns (safe margin for complex opcode handlers).
-/// Compensate with higher tick rate from injector (2000+ Hz).
-/// Computermancer: throughput = MAX_INSN_PER_TICK × tick_rate. At 2000 Hz:
-/// 64 × 2000 = 128K insns/sec (sufficient for Doom at ~100K insns/frame × 35 fps).
+/// The verified count per build is in docs/policy/ebpf-insns-baseline.tsv; at 16
+/// the default build is already near the 1M limit, so more does not load.
+/// Throughput = MAX_INSN_PER_TICK × tick rate × rounds per tick.
 const MAX_INSN_PER_TICK: usize = 16;
 
 // ── Wire-format helpers ───────────────────────────────────────────────────────
@@ -1052,7 +1052,7 @@ fn try_monad_cpu(ctx: &XdpContext) -> Result<u32, ()> {
         // Fetch — with explicit PC bounds check
         // BPF Array::get may not return None for large indices on all kernels.
         // Belt-and-suspenders: check explicitly, then check Array result.
-        if cpu.pc >= 262_144_u32 {
+        if cpu.pc >= ROM_MAP_ENTRIES {
             // PC out of ROM range — record bad PC AND last valid PC
             halt_diag(
                 cpu.pc,
@@ -1995,10 +1995,12 @@ fn try_monad_cpu(ctx: &XdpContext) -> Result<u32, ()> {
                     }
                 } else if syscall_nr == lsys::SYS_SCHED_YIELD {
                     // ── SYS_SCHED_YIELD(158): Voluntary context switch (Level 4c) ──
+                    // The return value is the caller's: set it before the
+                    // switch loads the next process's registers.
+                    cpu.regs[0] = 0;
                     if cpu.num_processes > 1 {
                         scheduler_context_switch(cpu, flow_label, hop_id);
                     }
-                    cpu.regs[0] = 0; // success
                 } else if syscall_nr == lsys::SYS_READ_BLOCK {
                     // SYS_READ_BLOCK(200): r1=block_num, r2=buf_addr (dest in RAM).
                     // Copy 16 words per tick (verifier-friendly). Full 128-word block
@@ -2151,14 +2153,13 @@ fn try_monad_cpu(ctx: &XdpContext) -> Result<u32, ()> {
                             // Child has exited — return the pid.
                             cpu.regs[0] = target_pid;
                         } else {
-                            // Not exited yet — yield and retry.
-                            // Set a short sleep so we re-check next tick.
+                            // Not exited: rewind the caller's PC, so it runs
+                            // this INT again, then yield.
                             increment_stat(STAT_WAITPIDS);
+                            cpu.pc = cpu.pc.wrapping_sub(1);
                             if cpu.num_processes > 1 {
                                 scheduler_context_switch(cpu, flow_label, hop_id);
                             }
-                            // Back up PC to re-execute this INT 0x80 on next tick.
-                            cpu.pc = cpu.pc.wrapping_sub(1);
                             break;
                         }
                     } else {
@@ -3897,16 +3898,6 @@ fn try_monad_cpu(ctx: &XdpContext) -> Result<u32, ()> {
     Ok(xdp_action::XDP_TX) // turbo mode: packet bounces on same interface (cache-warm)
 }
 
-// ── L1 Cache helpers ──────────────────────────────────────────────────────────
-
-// L1 cache functions removed — RAM_MAP (BPF Array) provides O(1) direct
-// indexing which is faster than LruHashMap. Memory operations now go
-// directly to RAM_MAP in the execute loop above.
-//
-// The removed loader left behind its doc comment and an `#[inline(always)]`,
-// which re-attached themselves to `emit_cache_miss` below and described it as
-// an L1 load. Both deleted 2026-08-03.
-
 // ── Event emission helpers ─────────────────────────────────────────────────────
 
 /// Emit a CACHE_MISS event to the ring buffer.
@@ -4131,10 +4122,8 @@ fn scheduler_context_switch(cpu: &mut MbcCpuState, flow_label: u32, hop_id: u8) 
     }
 
     // Phase 1.2 (ADR-074 Decision 2026-05-12): invoke the chosen-option
-    // context-switch hook. With `--features phase12-option-a` this calls
-    // `phase12_option_a_on_context_switch`; default build calls the no-op.
-    // Hook receives the *new* pid. The save+load above already established
-    // the basic Option-A state; the hook is the extension point.
+    // context-switch hook. Both variants are empty: the save and load above
+    // are the whole of Option A. The hook receives the *new* pid.
     #[cfg(feature = "phase12-option-a")]
     phase12::phase12_option_a_on_context_switch(cpu, next_pid as u8);
     #[cfg(not(feature = "phase12-option-a"))]
@@ -4389,8 +4378,6 @@ fn inject_strap(cpu: &MbcCpuState) {
     }
 }
 
-/// Update Z, N, C flags from an ALU result.
-#[inline(always)]
 /// Translate a virtual address to a physical address using two-level page tables
 /// and a direct-mapped software TLB (Level 4d MMU).
 ///
@@ -4398,8 +4385,9 @@ fn inject_strap(cpu: &MbcCpuState) {
 /// When enabled, checks the 64-entry TLB first (O(1) array lookup), then walks
 /// the two-level page table on miss (2 bounded RAM_MAP reads — verifier-safe).
 ///
-/// BPF verifier: this function is #[inline(always)] to avoid call overhead.
+/// BPF verifier: inlined to avoid call overhead.
 /// The page table walk is bounded (2 reads), TLB access is 1 Array lookup.
+#[inline(always)]
 fn translate_address(cpu: &MbcCpuState, vaddr: u32) -> u32 {
     // Translate only for user mode (priv_level==3). The kernel runs at flat
     // physical addresses (ROM code + RAM data; kvminit is skipped on UPC), so
@@ -4484,6 +4472,7 @@ fn translate_address(cpu: &MbcCpuState, vaddr: u32) -> u32 {
     (pfn << 12) | offset
 }
 
+/// Set Z, N, C from an ALU result.
 #[inline(always)]
 fn set_flags(cpu: &mut MbcCpuState, result: u32, carry: bool) {
     cpu.flags = 0;
@@ -4507,7 +4496,6 @@ fn set_flags(cpu: &mut MbcCpuState, result: u32, carry: bool) {
 /// `word_addr` = byte_addr >> 2 for word-aligned operations.
 #[inline(always)]
 fn mem_read_word(word_addr: u32) -> u32 {
-    // KBD register: word address of 0xFFFF/4 = 0x3FFF (nearest word).
     let kbd_word = mmap::KBD_ADDR >> 2;
     if word_addr == kbd_word {
         return match KBD_MAP.get(0) {
@@ -4766,8 +4754,8 @@ fn mem_write_half(byte_addr: u32, value: u16) {
 /// STUB: The loop (64 000 bytes at 320x200) would exceed the BPF verifier's
 /// 8192-jump complexity limit.  Framebuffer copy is deferred to userspace:
 /// the emit_screen_write() event signals the dashboard to read SCREEN_MAP
-/// directly.  mem_write_word() already projects screen-region writes into
-/// SCREEN_MAP, so individual pixel writes during rendering are still visible.
+/// directly.  Byte stores (mem_write_byte) into the screen region reach
+/// SCREEN_MAP; word stores do not (Bug 24).
 ///
 /// When full Doom rendering is needed, this can be implemented via:
 ///   (a) BPF tail call to a dedicated copy program, or
@@ -4775,7 +4763,6 @@ fn mem_write_half(byte_addr: u32, value: u16) {
 #[inline(always)]
 fn copy_fb_to_screen(_fb_ptr: u32) {
     // No-op: verifier cannot handle 16K iterations.
-    // Screen writes via mem_write_word/mem_write_byte still work individually.
 }
 
 // ── Monad XDP read ────────────────────────────────────────────────────────────

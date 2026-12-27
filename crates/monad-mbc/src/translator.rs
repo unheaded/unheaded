@@ -21,7 +21,9 @@
 //! - x3-x15 → r1-r13
 //! - x16 → r2 (spill-shadowed onto tp; load/store RAM[byte 0x64000])
 //! - x17 → r1 (spill-shadowed onto gp; load/store RAM[byte 0x64004])
-//! - x18-x31 → unsupported (use -ffixed-x18 ... -ffixed-x31)
+//! - x18-x31 → aliased onto r3-r13 with no spill (`map_register`): code that
+//!   keeps one live beside the register it shares is miscompiled, so build with
+//!   -ffixed-x18 ... -ffixed-x31
 
 use monad_common::{mbc_opcodes as op, MbcInsn};
 use thiserror::Error;
@@ -29,7 +31,7 @@ use thiserror::Error;
 /// Errors that can occur during RV32I to MBC translation.
 #[derive(Error, Debug, Clone)]
 pub enum TranslateError {
-    #[error("Unsupported register: x{register} (only x0-x15 supported)")]
+    #[error("Unsupported register: x{register} (RV32I has x0-x31)")]
     UnsupportedRegister { register: u8 },
 
     #[error("Unsupported RV32I instruction at PC 0x{pc:x}: opcode=0x{opcode:02x} funct3={funct3} funct7=0x{funct7:02x}")]
@@ -459,23 +461,6 @@ impl Translator {
         let opcode = insn & 0x7F;
         let rd = ((insn >> 7) & 0x1F) as u8;
         let rs1 = ((insn >> 15) & 0x1F) as u8;
-
-        // Debug: log JALR translations
-        if opcode == 0x67 {
-            let imm_check = Self::sign_extend_12(insn >> 20);
-            eprintln!(
-                "[JALR] pc=0x{:x} insn=0x{:08x} rd=x{} rs1=x{} imm12={} (raw=0x{:x})",
-                pc,
-                insn,
-                rd,
-                rs1,
-                imm_check,
-                insn >> 20
-            );
-            if rd == 1 && imm_check == 0 {
-                eprintln!("  → SHOULD emit CALLR for indirect call!");
-            }
-        }
         let rs2 = ((insn >> 20) & 0x1F) as u8;
         let funct3 = ((insn >> 12) & 0x07) as u8;
         let funct7 = ((insn >> 25) & 0x7F) as u8;
@@ -531,8 +516,8 @@ impl Translator {
                         self.guard_zero_dst(rd);
                     }
                     (4, 0x01) => {
-                        // DIV rd, rs1, rs2 (RV32M — signed, but MBC DIV is unsigned)
-                        // For now, treat as unsigned division (approximate).
+                        // DIV rd, rs1, rs2 (RV32M, signed). MBC DIV is unsigned, so
+                        // the result is wrong when either operand is negative.
                         self.guard_zero_src(rs1, mbc_rs1);
                         self.guard_zero_src(rs2, mbc_rs2);
                         self.emit_r_type_op(op::DIV, mbc_rd, mbc_rs1, mbc_rs2, false);
@@ -546,7 +531,7 @@ impl Translator {
                         self.guard_zero_dst(rd);
                     }
                     (6, 0x01) => {
-                        // REM rd, rs1, rs2 (RV32M — signed remainder, approx as unsigned)
+                        // REM rd, rs1, rs2 (RV32M, signed): unsigned MOD, wrong as DIV is.
                         self.guard_zero_src(rs1, mbc_rs1);
                         self.guard_zero_src(rs2, mbc_rs2);
                         self.emit_r_type_op(op::MOD, mbc_rd, mbc_rs1, mbc_rs2, false);
@@ -879,10 +864,8 @@ impl Translator {
                     }
                     5 => {
                         // BGE: if rs1 >= rs2 (signed) → N flag not set
-                        // (approximate: includes equal case since JP checks !N,
-                        //  and when equal, diff=0 so neither N nor Z... wait,
-                        //  Z IS set when equal. JP checks !N which is true when
-                        //  equal. So BGE correctly handles equal case.)
+                        // (JP tests !N alone, so equal branches too; approximate
+                        // on signed overflow, as BLT is)
                         self.emit_branch(op::JP, target_byte);
                     }
                     6 => {
@@ -938,70 +921,22 @@ impl Translator {
                 let imm12 = Self::sign_extend_12(insn >> 20);
 
                 if rd == 0 && rs1 == 1 && imm12 == 0 {
-                    // JALR x0, 0(x1) — standard function return (RET).
+                    // JALR x0, 0(x1): function return.
                     self.emit(op::RET, 0, 0, 0);
-                } else if rd == 0 && imm12 == 0 {
-                    // JALR x0, 0(rs1) — tail call / indirect jump, no link.
-                    if rs1 == 1 {
-                        self.emit(op::RET, 0, 0, 0);
-                    } else {
-                        // Indirect jump to register (e.g., switch table)
-                        self.guard_zero_src(rs1, mbc_rs1);
-                        self.emit(op::JMPR, mbc_rs1, 0, 0);
-                    }
-                } else if rd == 1 && imm12 == 0 {
-                    // JALR x1, 0(rs1) — indirect call (function pointer)
-                    let items_before = self.items.len();
-                    self.guard_zero_src(rs1, mbc_rs1);
-                    self.emit(op::CALLR, mbc_rs1, 0, 0);
-                    let items_after = self.items.len();
-                    // Check what was actually emitted
-                    for (idx, item) in self
-                        .items
-                        .iter()
-                        .enumerate()
-                        .take(items_after)
-                        .skip(items_before)
-                    {
-                        match item {
-                            crate::translator::MbcEmit::Concrete(word) => {
-                                let opc = word & 0xFF;
-                                let d = (word >> 8) & 0xF;
-                                eprintln!(
-                                    "[CALLR] item[{}] = Concrete(0x{:08x}) opc=0x{:02x} dst=r{}",
-                                    idx, word, opc, d
-                                );
-                            }
-                            _ => {
-                                eprintln!("[CALLR] item[{}] = non-Concrete", idx);
-                            }
-                        }
-                    }
-                } else if imm12 == 0 {
-                    // JALR rd, 0(rs1) — indirect call to non-standard link register
-                    // Treat as indirect call (link address handled by CALLR stack)
-                    let _mbc_rd = self.map_register(rd)?;
-                    self.guard_zero_src(rs1, mbc_rs1);
-                    self.emit(op::CALLR, mbc_rs1, 0, 0);
                 } else {
-                    // JALR with non-zero offset — compute target first
-                    let _mbc_rd = self.map_register(rd)?;
+                    // An indirect jump (rd = x0) or call. Any link register but
+                    // ra is treated as ra: CALLR carries the link itself.
+                    let mbc_op = if rd == 0 { op::JMPR } else { op::CALLR };
                     self.guard_zero_src(rs1, mbc_rs1);
-                    // Compute rs1 + imm12 into a temp register
-                    // Use r0 as scratch
-                    self.emit(op::MOV, 0, mbc_rs1, 0);
-                    if imm12 > 0 && imm12 <= 0xFFFF {
-                        self.emit(op::MOVI, mbc_rs1, 0, imm12 as u16); // borrow rs1 temporarily
-                        self.emit(op::ADD, 0, mbc_rs1, 0); // r0 = rs1 + imm
-                        self.emit(op::MOV, mbc_rs1, 0, 0); // restore rs1 concept... actually this is wrong
-                    }
-                    // For simplicity, emit CALLR for rd!=0, JMPR for rd==0
-                    if rd == 0 {
-                        self.emit(op::JMPR, 0, 0, 0);
+                    if imm12 == 0 {
+                        self.emit(mbc_op, mbc_rs1, 0, 0);
                     } else {
-                        self.emit(op::CALLR, 0, 0, 0);
+                        // The target goes through r0, so rs1 keeps its value.
+                        self.emit(op::MOV, 0, mbc_rs1, 0);
+                        self.emit(op::ADDI, 0, 0, imm12 as u16);
+                        self.emit(mbc_op, 0, 0, 0);
+                        self.emit(op::MOVI, 0, 0, 0); // after a call returns
                     }
-                    self.emit(op::MOVI, 0, 0, 0); // restore r0
                 }
             }
 
@@ -1545,6 +1480,25 @@ mod tests {
         assert!(mbc.iter().any(|w| MbcInsn(*w).opcode() == op::CALLR));
     }
 
+    /// `jalr rd, imm(t0)` lands on t0 + imm for either sign, and t0 survives.
+    #[test]
+    fn jalr_offset_reaches_the_target_and_keeps_rs1() {
+        for (rd, imm) in [(1u32, 8i32), (1, -8), (0, 8), (0, -8)] {
+            let jalr = rv32i_i_type(imm, 5, 0, rd, 0x67);
+            let mut mbc = Translator::translate_program(&[jalr]).expect("jalr translates");
+            mbc.push(MbcInsn::encode(op::HALT, 0, 0, 0).0); // the call's return point
+            let mut cpu = crate::ExecCpu::new();
+            cpu.load_rom(&mbc);
+            cpu.state.regs[3] = 100; // t0; ExecCpu takes the target as an MBC PC
+            for _ in 0..3 {
+                cpu.step().expect("step");
+            }
+            let want = (100 + imm) as u32;
+            assert_eq!(cpu.state.pc, want, "rd=x{rd} imm={imm}");
+            assert_eq!(cpu.state.regs[3], 100, "rd=x{rd} imm={imm} changed rs1");
+        }
+    }
+
     // ── LUI / AUIPC tests ──────────────────────────────────────────────────
 
     #[test]
@@ -2049,7 +2003,7 @@ mod tests {
     fn test_map_register_x18_x31_ascend_linux_aliasing() {
         // ASCEND-LINUX Phase 1.1 super-sprint added best-effort spill-shadowing
         // for s2-s11 + t3-t6 onto the existing 16-reg file. Pin the exact
-        // mapping so any drift is intentional. See translator.rs:289-300.
+        // mapping so any drift is intentional. See `map_register`.
         let t = Translator::new();
         // s2-s5 → r6-r9 (shadowing s0/s1/a0/a1 — runtime overlap caveat)
         assert_eq!(t.map_register(18).unwrap(), 6, "x18 (s2) → r6");

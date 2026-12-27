@@ -1072,15 +1072,10 @@ fn boot_hello_kernel_produces_output() {
 }
 
 #[test]
-fn boot_hello_kernel_binary_if_available() {
-    // Load the actual hello_kernel.mbc binary if it exists.
+fn boot_hello_kernel_binary() {
+    // The committed demo binary.
     let kernel_path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/mbc/hello_kernel.mbc");
-
-    if !kernel_path.exists() {
-        eprintln!("SKIP: hello_kernel.mbc not found at {:?}", kernel_path);
-        return;
-    }
 
     let data = std::fs::read(&kernel_path).expect("read hello_kernel.mbc");
     assert!(data.len() >= 4, "binary should be at least 4 bytes");
@@ -2152,6 +2147,8 @@ fn phase13_sys_waitpid_yields_when_child_running() {
     cpu.run(3).ok();
     // Parent yielded; current_pid is now PID 1 (the child).
     assert_eq!(cpu.state.current_pid, 1, "parent yields to runnable child");
+    assert_eq!(cpu.state.pc, 10, "the child starts at its own PC");
+    assert_eq!(cpu.proc_table[0][16], 2, "the parent waits on its INT 0x80");
 }
 
 /// Phase 1.3 Step 7 (ADR-075 §Security #3): the LR.W reservation MUST be
@@ -2297,6 +2294,7 @@ fn phase13_sys_sched_yield_switches() {
     cpu.state.num_processes = 2;
     cpu.state.current_pid = 0;
     cpu.proc_table[1] = [0u32; 21];
+    cpu.proc_table[1][0] = 0x5151; // PID 1's own r0
     cpu.proc_table[1][16] = 10;
     cpu.proc_table[1][18] = 0xFFFE_0000;
 
@@ -2316,4 +2314,6 @@ fn phase13_sys_sched_yield_switches() {
     cpu.load_rom(&rom);
     cpu.run(3).ok();
     assert_eq!(cpu.state.current_pid, 1, "yield switches to PID 1");
+    assert_eq!(cpu.state.regs[0], 0x5151, "PID 1 keeps its r0");
+    assert_eq!(cpu.proc_table[0][0], 0, "yield returns 0 to the caller");
 }
