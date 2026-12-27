@@ -30,6 +30,7 @@ use aya_ebpf::{
     maps::{HashMap, RingBuf},
     programs::XdpContext,
 };
+use monad_common::packet::{option_size, OPT_PAD1};
 use monad_common::{
     flags, AnamnesisEvent, EventType, Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH,
     MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE,
@@ -357,6 +358,7 @@ fn try_firewall_xdp(ctx: &XdpContext) -> Result<u32, ()> {
     if let Some(conn) = CONNTRACK.get_ptr_mut(&ct_key) {
         // Existing connection — update state.
         let conn_ref = unsafe { &mut *conn };
+        let idle_ns = now.saturating_sub(conn_ref.last_seen);
         conn_ref.last_seen = now;
         conn_ref.pkt_count = conn_ref.pkt_count.saturating_add(1);
         conn_ref.byte_count = conn_ref.byte_count.saturating_add(payload_len);
@@ -369,7 +371,7 @@ fn try_firewall_xdp(ctx: &XdpContext) -> Result<u32, ()> {
 
         // Check conntrack timeout.
         let timeout = cfg(CFG_CONNTRACK_TIMEOUT);
-        if timeout > 0 && (now - conn_ref.last_seen) > timeout {
+        if timeout > 0 && idle_ns > timeout {
             // Connection timed out — treat as new.
             increment_stat(STAT_CONNTRACK_MISSES);
         } else {
@@ -499,11 +501,8 @@ fn find_monad_option(opts_start: usize, opts_end: usize, data_end: usize) -> Res
 
         let opt_type = unsafe { core::ptr::read_volatile(offset as *const u8) };
 
-        if opt_type == 0 {
-            break;
-        }
-
-        if opt_type == 1 {
+        // Pad1 is one byte; PadN (type 1) has a length byte like any other.
+        if opt_type == OPT_PAD1 {
             offset += 1;
             continue;
         }
@@ -512,9 +511,9 @@ fn find_monad_option(opts_start: usize, opts_end: usize, data_end: usize) -> Res
             break;
         }
         let opt_data_len = unsafe { core::ptr::read_volatile((offset + 1) as *const u8) };
-        let opt_total = 2 + opt_data_len as usize;
+        let opt_total = option_size(opt_type, opt_data_len);
 
-        if opt_total < 2 || offset + opt_total > data_end {
+        if offset + opt_total > opts_end || offset + opt_total > data_end {
             break;
         }
 
