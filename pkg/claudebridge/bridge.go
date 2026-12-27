@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -489,7 +490,14 @@ func (c *Conversation) request(ctx context.Context, iter int, reply *Reply) (*an
 	}
 
 	t0 := time.Now()
-	msg, streamErr := b.stream(ctx, params)
+	var written atomic.Bool
+	msg, streamErr := b.stream(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(i httptrace.WroteRequestInfo) {
+			if i.Err == nil {
+				written.Store(true)
+			}
+		},
+	}), params)
 	rec.Duration = time.Since(t0)
 	rec.Sent = true
 
@@ -502,6 +510,10 @@ func (c *Conversation) request(ctx context.Context, iter int, reply *Reply) (*an
 	case msg.ID != "":
 		// The stream broke after message_start: input, and maybe some
 		// output, is billed but usage is incomplete. Count the worst case.
+		cost = need
+	case written.Load() && !refusedByAPI(streamErr):
+		// The request went out and nothing said what became of it (the caller
+		// left, or the connection broke): the API may have run and billed it.
 		cost = need
 	}
 	day, commitErr := res.Commit(cost)
@@ -536,6 +548,13 @@ func (c *Conversation) request(ctx context.Context, iter int, reply *Reply) (*an
 		return nil, fmt.Errorf("claudebridge: record spend: %w", commitErr)
 	}
 	return msg, nil
+}
+
+// refusedByAPI reports whether err is the API's own answer to the request,
+// with an error status: nothing was run.
+func refusedByAPI(err error) bool {
+	var answer *anthropic.Error
+	return errors.As(err, &answer)
 }
 
 func (b *Bridge) stream(ctx context.Context, params anthropic.BetaMessageNewParams) (*anthropic.BetaMessage, error) {
@@ -728,7 +747,7 @@ func (c *Conversation) confirm(ctx context.Context, run *toolRun) anthropic.Beta
 		text = run.refused.Error()
 	}
 	isErr := out.IsError
-	if out.Decision == "approved" {
+	if out.Decision == "approved" || out.Decision == "failed" { // the tool's words, either way
 		text, isErr = c.filter(ctx, run, text, isErr)
 	}
 	return run.finish(ctx, text, isErr)
@@ -771,17 +790,18 @@ func (c *Conversation) auditConfirm(ctx context.Context, run *toolRun, out Confi
 	if !ok {
 		return
 	}
-	base := ConfirmRecord{Conversation: c.id, Model: run.model, Tool: run.rec.Name, QueueID: out.QueueID, CallSHA256: out.SHA256}
+	base := ConfirmRecord{Conversation: c.id, Model: run.model, Tool: run.rec.Name, QueueID: out.QueueID, CallSHA256: out.SHA256, DecidedBy: out.DecidedBy}
 	switch out.Decision {
 	case "queued":
 		base.Action = "confirm_issue"
 		ca.Confirmation(ctx, base)
 	case "approved", "denied", "failed":
 		issue := base
-		issue.Action = "confirm_issue"
+		issue.Action, issue.DecidedBy = "confirm_issue", ""
 		ca.Confirmation(ctx, issue)
 		base.Action = "confirm_deny"
-		if out.Decision == "approved" {
+		if out.Decision == "approved" || out.Decision == "failed" && out.DecidedBy != "" {
+			// A person approved it, whatever became of the call.
 			base.Action = "confirm_approve"
 		}
 		ca.Confirmation(ctx, base)

@@ -64,6 +64,8 @@ type ConfirmOutcome struct {
 	IsError  bool
 	QueueID  string
 	SHA256   string
+	// DecidedBy is the person who approved or denied it; "" when nobody did.
+	DecidedBy string
 }
 
 // Confirmer decides refused-pending calls out of band.
@@ -170,19 +172,22 @@ func (t *TTYConfirmer) Confirm(ctx context.Context, req ConfirmRequest) ConfirmO
 	line, err := readLine(ctx, t.TTY, timeout)
 	if err != nil || strings.TrimSpace(line) != code {
 		_, _ = io.WriteString(t.TTY, "denied.\n")
-		return ConfirmOutcome{Decision: "denied", Text: "denied by the human operator; do not retry this call", IsError: true, SHA256: p.SHA256}
+		if err != nil { // no answer: nobody decided
+			by = ""
+		}
+		return ConfirmOutcome{Decision: "denied", Text: "denied by the human operator; do not retry this call", IsError: true, SHA256: p.SHA256, DecidedBy: by}
 	}
 	out, err := t.Champion.ConfirmCall(ctx, p, p.SHA256, principal)
 	if err != nil {
 		_, _ = io.WriteString(t.TTY, "approved, but the call failed: "+err.Error()+"\n")
-		return ConfirmOutcome{Decision: "failed", Text: "approved by the human operator, but the call failed: " + err.Error(), IsError: true, SHA256: p.SHA256}
+		return ConfirmOutcome{Decision: "failed", Text: "approved by the human operator, but the call failed: " + err.Error(), IsError: true, SHA256: p.SHA256, DecidedBy: by}
 	}
 	_, _ = io.WriteString(t.TTY, "approved; done.\n")
 	text := "approved by the human operator; done"
 	if s, ok := out.(string); ok && s != "" {
 		text += ": " + s
 	}
-	return ConfirmOutcome{Decision: "approved", Text: text, SHA256: p.SHA256}
+	return ConfirmOutcome{Decision: "approved", Text: text, SHA256: p.SHA256, DecidedBy: by}
 }
 
 // ErrCodeMismatch means the code typed was not the one shown.
@@ -295,7 +300,7 @@ func DescribeCall(c *champion.Champion, p champion.PendingCall) string {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		fmt.Fprintf(&sb, "  %s: %s\n", safeLine(k), argPreview(p.Args[k]))
+		fmt.Fprintf(&sb, "  %s: %s\n", safeLine(k), argPreview(p.Tool, p.Args[k]))
 	}
 	if d := proposedDiff(c, p); d != "" {
 		sb.WriteString(d)
@@ -324,7 +329,10 @@ func fullText(p champion.PendingCall) string {
 	return sb.String()
 }
 
-func argPreview(v any) string {
+// argPreview is one argument on a line. A long one is shown by its size when
+// the diff or the full text after it shows it, and whole when nothing does: the
+// approver must see what the call does.
+func argPreview(tool string, v any) string {
 	var s string
 	switch x := v.(type) {
 	case string:
@@ -334,10 +342,21 @@ func argPreview(v any) string {
 		s = string(b)
 	}
 	s, _ = zhencapture.Redact(s)
-	if len(s) > 200 || strings.ContainsAny(s, "\n\r") {
+	if len(s) <= 200 && !strings.ContainsAny(s, "\n\r") {
+		return safeLine(s)
+	}
+	switch {
+	case champion.QueueOnlyTools[tool]:
+		return fmt.Sprintf("(%d bytes; see the full text)", len(s))
+	case tool == "write_file" || tool == "patch_file":
 		return fmt.Sprintf("(%d bytes; see the diff)", len(s))
 	}
-	return safeLine(s)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "(%d bytes)", len(s))
+	for _, line := range strings.Split(s, "\n") {
+		sb.WriteString("\n    " + safeLine(line))
+	}
+	return sb.String()
 }
 
 // safeLine drops control characters so nothing can rewrite the terminal, and

@@ -237,17 +237,18 @@ type RouteOutcome struct {
 const maxCheckOutputInPrompt = 4 << 10
 
 func (r *ThresholdRouter) redact(ctx context.Context, s string) string {
+	// Before the cut: half a secret would not be known for one.
+	if r.Redact != nil {
+		out, err := r.Redact(ctx, s)
+		if err != nil {
+			return "(check output withheld: the privacy filter could not run)"
+		}
+		s = out
+	}
 	if len(s) > maxCheckOutputInPrompt {
-		s = s[:maxCheckOutputInPrompt] + "\n[truncated]"
+		s = truncateUTF8Plain(s, maxCheckOutputInPrompt) + "\n[truncated]"
 	}
-	if r.Redact == nil {
-		return s
-	}
-	out, err := r.Redact(ctx, s)
-	if err != nil {
-		return "(check output withheld: the privacy filter could not run)"
-	}
-	return out
+	return s
 }
 
 // Run routes one task.
