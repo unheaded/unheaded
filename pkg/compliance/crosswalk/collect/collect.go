@@ -524,8 +524,9 @@ func (c sysctlCheck) wildcard(vals map[string]string, at time.Time) (crosswalk.R
 var attestationRe = regexp.MustCompile(`^compliance/attestations/[a-z0-9][a-z0-9-]{0,63}\.yaml$`)
 
 // Attestation is a human statement kept in the repository. Its validity
-// rests on the signature of the latest commit that touched the file: an
-// unsigned attestation is a claim nobody vouched for.
+// rests on the signature of the latest commit that touched the file, and on
+// the file being what that commit holds: an unsigned attestation, or one
+// edited since, is a claim nobody vouched for.
 type Attestation struct {
 	Statement  string `yaml:"statement"`
 	AttestedBy string `yaml:"attested_by"`
@@ -541,22 +542,37 @@ type Attestations struct {
 	RepoDir string
 	Now     func() time.Time
 	// Signature returns the SHA of the latest commit touching path and
-	// whether it carries a good signature. Default: git log -1 %H %G?.
+	// whether it carries a good signature. Default: git log -1 %H %G?, and
+	// not good when the file differs from HEAD's.
 	Signature func(ctx context.Context, path string) (commit string, good bool, err error)
 }
 
 func (a *Attestations) signature(ctx context.Context, path string) (string, bool, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", a.RepoDir, "log", "-1", "--format=%H %G?", "--", path) // #nosec G204 -- fixed git argv; the path (validated attestation file) follows --
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	last, err := a.git(ctx, "log", "-1", "--format=%H %G?", "--", path)
+	if err != nil {
 		return "", false, err
 	}
-	sha, status, ok := strings.Cut(strings.TrimSpace(out.String()), " ")
+	sha, status, ok := strings.Cut(strings.TrimSpace(last), " ")
 	if !ok {
 		return "", false, nil // never committed
 	}
-	return sha, status == "G", nil
+	if status != "G" {
+		return sha, false, nil
+	}
+	// The signature covers the committed content; Collect reads the file.
+	changed, err := a.git(ctx, "--no-optional-locks", "status", "--porcelain", "--", path)
+	if err != nil {
+		return "", false, err
+	}
+	return sha, changed == "", nil
+}
+
+func (a *Attestations) git(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", a.RepoDir}, args...)...) // #nosec G204 -- fixed git argv; the path (validated attestation file) follows --
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	err := cmd.Run()
+	return out.String(), err
 }
 
 // Collect returns one record per attestation source that exists.
@@ -611,7 +627,7 @@ func (a *Attestations) Collect(ctx context.Context, sources []crosswalk.Source) 
 		switch {
 		case !good:
 			rec.Verdict = crosswalk.VerdictFail
-			rec.Detail += "; latest commit not signed"
+			rec.Detail += "; latest commit not signed, or the file changed since"
 		case !t.Before(expires):
 			rec.Verdict = crosswalk.VerdictFail
 			rec.Detail += "; expired"

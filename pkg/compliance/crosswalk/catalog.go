@@ -165,7 +165,15 @@ func invalid(format string, args ...any) error {
 func decodeStrict(b []byte, v any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	return dec.Decode(v)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	// Decode reads one document. What stands after a "---" would be left
+	// out without a word, and a control left out is a control not checked.
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return errors.New("more than one YAML document")
+	}
+	return nil
 }
 
 // Load parses and validates a frameworks file and a controls file.
@@ -282,6 +290,11 @@ func LoadDocs(frameworksYAML [][]byte, controlsYAML []byte) (*Catalog, error) {
 		}
 	}
 
+	// No control means nothing is looked at: no failure, no finding, and
+	// "zero claimable: yes".
+	if len(ctlDoc.Controls) == 0 {
+		return nil, invalid("no controls")
+	}
 	seen := make(map[string]bool)
 	for _, ctl := range ctlDoc.Controls {
 		if ctl == nil || !controlIDRe.MatchString(ctl.ID) {

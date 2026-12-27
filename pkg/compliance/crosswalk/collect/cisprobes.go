@@ -633,12 +633,17 @@ func init() {
 		`for f in /etc/sudoers.d/*; do [ -e "$f" ] || continue; cat "$f" || exit; done; fi; echo @ok' | grep -Ev '^[[:space:]]*#'`
 	sudoers := sudoersRead + ` | grep -E 'Defaults|authenticate|^@ok$'`
 	Probes["sudo-use-pty"] = markerLinesProbe(sudoers, func(lines []string) (bool, string) {
+		// The last setting counts, as in sudo.
+		on, why := false, "use_pty not set in sudoers"
 		for _, l := range lines {
-			if defaultsSet(l, "use_pty") {
-				return true, "Defaults use_pty"
+			switch {
+			case strings.Contains(l, "Defaults") && noUsePtyRe.MatchString(l):
+				on, why = false, "use_pty is turned off in sudoers"
+			case defaultsSet(l, "use_pty"):
+				on, why = true, "Defaults use_pty"
 			}
 		}
-		return false, "use_pty not set in sudoers"
+		return on, why
 	})
 	Probes["sudo-logfile"] = markerLinesProbe(sudoers, func(lines []string) (bool, string) {
 		for _, l := range lines {
@@ -669,6 +674,9 @@ func init() {
 	passwordRequired.Baseline = false
 	Probes["sudo-password-required"] = passwordRequired
 	Probes["sudo-timeout"] = markerLinesProbe(sudoers, func(lines []string) (bool, string) {
+		// Every setting must hold: a later line, or one for a single user,
+		// overrides the first.
+		set := ""
 		for _, l := range lines {
 			i := strings.Index(l, "timestamp_timeout=")
 			if i < 0 || !strings.Contains(l, "Defaults") {
@@ -679,11 +687,16 @@ func init() {
 			if err != nil || n < 0 || n > 15 {
 				return false, "timestamp_timeout=" + v + " (want 0-15)"
 			}
-			return true, "timestamp_timeout=" + v
+			set = "timestamp_timeout=" + v
+		}
+		if set != "" {
+			return true, set
 		}
 		return false, "timestamp_timeout not set explicitly (ComplianceAsCode requires it, max 15)"
 	})
 }
+
+var noUsePtyRe = regexp.MustCompile(`![[:space:]]*use_pty([[:space:],]|$)`)
 
 // markerLinesProbe runs cmd, requires its "@ok" completion line, and judges
 // the lines before it.
@@ -1116,7 +1129,7 @@ func bannerProbe(file string, required bool) Probe {
 			var osName string
 			var body []string
 			for _, l := range lines {
-				if v, ok := strings.CutPrefix(l, "os="); ok {
+				if v, ok := strings.CutPrefix(l, "os="); ok && osName == "" {
 					osName = strings.TrimSpace(v)
 					continue
 				}
@@ -1137,7 +1150,11 @@ func bannerProbe(file string, required bool) Probe {
 					return false, file + " contains " + esc + " (expands to OS details)"
 				}
 			}
-			if first := strings.Fields(osName); len(first) > 0 && strings.Contains(strings.ToLower(text), strings.ToLower(first[0])) {
+			first := strings.Fields(osName)
+			if len(first) == 0 {
+				return false, "/etc/os-release names no OS: " + file + " not checked for it"
+			}
+			if strings.Contains(strings.ToLower(text), strings.ToLower(first[0])) {
 				return false, file + " names the OS (" + first[0] + ")"
 			}
 			return true, file + " states no OS details"
@@ -1348,7 +1365,7 @@ func init() {
 			}
 			return true, "$FileCreateMode " + v
 		})
-	Probes["rsyslog-no-listen"] = markerLinesProbe(`{ `+readFiles("/etc/rsyslog.conf", "/etc/rsyslog.d/*.conf")+`; } | grep -Ev '^[[:space:]]*#' | grep -E 'imtcp|imudp|InputTCPServerRun|UDPServerRun|^@unreadable '; echo @ok`,
+	Probes["rsyslog-no-listen"] = markerLinesProbe(`{ `+readFiles("/etc/rsyslog.conf", "/etc/rsyslog.d/*.conf")+`; } | grep -Ev '^[[:space:]]*#' | grep -E 'imtcp|imptcp|imudp|imrelp|imdtls|imgssapi|InputTCPServerRun|UDPServerRun|^@unreadable '; echo @ok`,
 		func(lines []string) (bool, string) {
 			if len(lines) > 0 {
 				return false, "rsyslog accepts remote logs: " + strings.TrimSpace(lines[0])

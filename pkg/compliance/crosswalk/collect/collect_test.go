@@ -455,6 +455,37 @@ func TestAttestations_DefaultSignatureReadsGit(t *testing.T) {
 	}
 }
 
+// The signature is the commit's and the statement is read from the file: a
+// file edited after the signed commit (a later expires_at) is not signed.
+func TestAttestations_AnEditedFileIsNotTheSignedOne(t *testing.T) {
+	bin := t.TempDir()
+	stub := "#!/bin/sh\ncase \"$*\" in\n*' log '*) echo 'abc G' ;;\n*' status '*) cat \"$GIT_STUB_STATUS\" ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	status := filepath.Join(bin, "status")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("GIT_STUB_STATUS", status)
+	a := &Attestations{RepoDir: bin}
+	for out, want := range map[string]bool{"": true, " M f\n": false, "M  f\n": false} {
+		if err := os.WriteFile(status, []byte(out), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, good, err := a.signature(context.Background(), "f"); err != nil || good != want {
+			t.Errorf("git status %q: good=%v err=%v, want %v", out, good, err, want)
+		}
+	}
+}
+
+// The probe claims "no network input modules": every one rsyslog ships.
+func TestRsyslogNoListen_NamesEveryNetworkInput(t *testing.T) {
+	for _, m := range []string{"imtcp", "imptcp", "imudp", "imrelp", "imdtls", "imgssapi"} {
+		if !strings.Contains(Probes["rsyslog-no-listen"].Command, m) {
+			t.Errorf("the command does not look for %s", m)
+		}
+	}
+}
+
 func TestHostSSHD(t *testing.T) {
 	dumps := map[string]string{
 		"west": "passwordauthentication no\nkbdinteractiveauthentication yes\nmaxauthtries 3\npermitrootlogin without-password\n",
@@ -1040,6 +1071,9 @@ func TestAccountSudoBootProbes(t *testing.T) {
 		{"sudo-use-pty", "Defaults use_pty\n@ok\n", true},
 		{"sudo-use-pty", "Defaults env_reset,use_pty,mail_badpass\n@ok\n", true},
 		{"sudo-use-pty", "Defaults !use_pty\n@ok\n", false},
+		{"sudo-use-pty", "Defaults use_pty\nDefaults !use_pty\n@ok\n", false}, // the last one counts in sudo
+		{"sudo-use-pty", "Defaults use_pty\nDefaults:bob env_reset, ! use_pty\n@ok\n", false},
+		{"sudo-use-pty", "Defaults !use_pty\nDefaults use_pty\n@ok\n", true},
 		{"sudo-use-pty", "Defaults env_reset\n@ok\n", false},
 		{"sudo-use-pty", "", false},
 		{"sudo-logfile", "Defaults logfile=\"/var/log/sudo.log\"\n@ok\n", true},
@@ -1051,6 +1085,8 @@ func TestAccountSudoBootProbes(t *testing.T) {
 		{"sudo-timeout", "Defaults env_reset, timestamp_timeout=5\n@ok\n", true},
 		{"sudo-timeout", "Defaults timestamp_timeout=-1\n@ok\n", false},
 		{"sudo-timeout", "Defaults timestamp_timeout=30\n@ok\n", false},
+		{"sudo-timeout", "Defaults timestamp_timeout=5\nDefaults timestamp_timeout=60\n@ok\n", false},
+		{"sudo-timeout", "Defaults timestamp_timeout=5\nDefaults:bob timestamp_timeout=-1\n@ok\n", false},
 		{"sudo-timeout", "Defaults env_reset\n@ok\n", false}, // ComplianceAsCode wants it set explicitly
 	} {
 		p, ok := Probes[tc.probe]
@@ -1214,7 +1250,9 @@ func TestBannerRadioProbes(t *testing.T) {
 		{"banner-issue", "os=Ubuntu\nWelcome to \\s \\r\n@ok\n", false},
 		{"banner-issue", "os=Ubuntu\n@ok\n", false}, // must be set
 		{"banner-issue", "os=Ubuntu\nABSENT\n@ok\n", false},
-		{"banner-motd", "os=Ubuntu\nABSENT\n@ok\n", true}, // motd is optional
+		{"banner-issue", "os=\nUbuntu 25.10\n@ok\n", false},             // os-release not read: the name was not looked for
+		{"banner-issue", "os=Ubuntu\nos=x\nUbuntu 25.10\n@ok\n", false}, // a banner line is not the name
+		{"banner-motd", "os=Ubuntu\nABSENT\n@ok\n", true},               // motd is optional
 		{"banner-motd", "os=Ubuntu\nubuntu news here\n@ok\n", false},
 		{"banner-motd", "os=Ubuntu\n@unreadable /etc/motd\n@ok\n", false},  // once "states no OS details"
 		{"banner-issue-net", "os=Ubuntu\nAuthorized users only.\n", false}, // no completion marker

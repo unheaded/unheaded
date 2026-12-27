@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"unheaded/pkg/compliance/crosswalk"
+	"unheaded/pkg/compliance/crosswalk/collect"
 )
 
 // The findings register (ADR-098): `compliance-evidence findings` joins the
@@ -90,7 +91,7 @@ func runFindings(args []string, stdout io.Writer) error {
 	rep := crosswalk.Findings(cat, recs, reg, time.Now().UTC())
 	out := renderFindings(rep)
 	if readyAsked {
-		out = renderEnforceReady(rep, *readyHost)
+		out = renderEnforceReady(rep, *readyHost, unknownChecks(cat, rep, *readyHost))
 	}
 	if _, err := io.WriteString(stdout, out); err != nil {
 		return err
@@ -136,9 +137,12 @@ func knownHosts(repoDir string) ([]string, error) {
 //     shown to be outside the table;
 //   - a row in an enforceable class that names no host: it may be this one.
 //
+// unknown (unknownChecks) counts too: what was not looked at, or not lately,
+// is not known to be met. An absent evidence file once read "ready: yes".
+//
 // The last line is "ready: yes" or "ready: no (N)". Not ready is an answer,
 // not an error.
-func renderEnforceReady(rep *crosswalk.FindingsReport, host string) string {
+func renderEnforceReady(rep *crosswalk.FindingsReport, host string, unknown []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "As of %s: open findings on %s in the classes enforcing acts on (ADR-098 condition 3).\n\n",
 		rep.At.UTC().Format(time.RFC3339), host)
@@ -174,16 +178,41 @@ func renderEnforceReady(rep *crosswalk.FindingsReport, host string) string {
 		fmt.Fprintf(&b, "| %s | %s | `%s` | %s | %s |\n", cell(class), sev, cell(f.Key), cell(f.Detail), cell(plan))
 	}
 	if n == 0 {
-		b.WriteString("None.\n\nready: yes\n")
+		b.WriteString("None.\n")
+	}
+	if len(unknown) > 0 {
+		b.WriteString("\nHost checks with no current evidence, so not known to be met:\n\n")
+		for _, k := range unknown {
+			fmt.Fprintf(&b, "- `%s`\n", cell(k))
+		}
+	}
+	if n+len(unknown) == 0 {
+		b.WriteString("\nready: yes\n")
 		return b.String()
+	}
+	if len(unknown) > 0 {
+		order = append(order, "no current evidence")
+		counts["no current evidence"] = len(unknown)
 	}
 	sort.Strings(order)
 	parts := make([]string, 0, len(order))
 	for _, c := range order {
 		parts = append(parts, fmt.Sprintf("%s %d", c, counts[c]))
 	}
-	fmt.Fprintf(&b, "\nBy class: %s.\n\nready: no (%d)\n", strings.Join(parts, ", "), n)
+	fmt.Fprintf(&b, "\nBy class: %s.\n\nready: no (%d)\n", strings.Join(parts, ", "), n+len(unknown))
 	return b.String()
+}
+
+// unknownChecks lists the host's configuration checks (the ones the host
+// baseline holds) that have no record, or none inside the freshness window.
+func unknownChecks(cat *crosswalk.Catalog, rep *crosswalk.FindingsReport, host string) []string {
+	var out []string
+	for _, s := range collect.BaselineFromCatalog(cat).ForHost(host) {
+		if k := s.Key(); slices.Contains(rep.Unobserved, k) || slices.Contains(rep.Stale, k) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func cell(s string) string {

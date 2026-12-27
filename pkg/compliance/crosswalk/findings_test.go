@@ -260,6 +260,7 @@ func TestHostOf(t *testing.T) {
 		srcSys: "west",
 		{Kind: KindHostSysctl, Ref: "fs.suid_dumpable=0"}: "local",
 		{Kind: KindHostProbe, Ref: "east:auditd-running"}: "east",
+		{Kind: KindHostService, Ref: "west:wotan"}:        "west",
 		srcCI:  "",
 		srcAtt: "",
 	} {

@@ -178,7 +178,7 @@ func TestRenderEnforceReady(t *testing.T) {
 	for _, c := range alertOnly {
 		rep.Open = append(rep.Open, open("host-probe:east:"+c+"-check", "east", c))
 	}
-	out := renderEnforceReady(rep, "east")
+	out := renderEnforceReady(rep, "east", nil)
 	if !strings.HasSuffix(out, "ready: no (8)\n") {
 		t.Errorf("want the last line \"ready: no (8)\":\n%s", out)
 	}
@@ -218,7 +218,7 @@ func TestRenderEnforceReady(t *testing.T) {
 		open("FND-099", "", "app"),
 		open("github-job:CI/build", "", "ci"),
 	}}
-	out = renderEnforceReady(rep, "west")
+	out = renderEnforceReady(rep, "west", nil)
 	for _, want := range []string{
 		"`host-probe:west:firewall-inbound-deny`",
 		"`host-sshd:west:x11forwarding=no`", // accepted rows are still counted
@@ -252,7 +252,7 @@ func TestRenderEnforceReady(t *testing.T) {
 		open("host-probe:east:firewall-inbound-deny", "east", "firewall"),
 		open("FND-099", "", "app"),
 	}}
-	out = renderEnforceReady(rep, "west")
+	out = renderEnforceReady(rep, "west", nil)
 	if !strings.HasSuffix(out, "ready: yes\n") {
 		t.Errorf("want the last line \"ready: yes\":\n%s", out)
 	}
@@ -335,6 +335,32 @@ func TestRunFindings_EnforceReady(t *testing.T) {
 	}
 	if !strings.HasSuffix(out.String(), "ready: yes\n") {
 		t.Errorf("west:\n%s", out.String())
+	}
+
+	// No evidence file, or only an old pass: nothing says the host's checks
+	// are met, so not ready.
+	out.Reset()
+	if err := runFindings([]string{"-repo-dir", root, "-evidence", "absent.json", "-enforce-ready", "west"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "ready: no (1)\n") || !strings.Contains(out.String(), "`host-probe:west:auditd-running`") {
+		t.Errorf("no evidence at all:\n%s", out.String())
+	}
+	old, err := os.Create(filepath.Join(root, "old.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := crosswalk.WriteEvidence(old, []crosswalk.Record{{Source: crosswalk.Source{Kind: crosswalk.KindHostProbe, Ref: "west:auditd-running"},
+		Verdict: crosswalk.VerdictPass, ObservedAt: time.Now().AddDate(0, 0, -30)}}); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	out.Reset()
+	if err := runFindings([]string{"-repo-dir", root, "-evidence", "old.json", "-enforce-ready", "west"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "ready: no (1)\n") {
+		t.Errorf("a pass 30 days old, window 7:\n%s", out.String())
 	}
 
 	// The answer is host data: -out sends it under var/ like the report.
