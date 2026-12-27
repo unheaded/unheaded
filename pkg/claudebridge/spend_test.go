@@ -5,6 +5,7 @@ package claudebridge
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,6 +77,46 @@ func TestLedger_CorruptFileFailsClosed(t *testing.T) {
 	}
 }
 
+// A total that cannot be read or cannot be believed refuses the next request:
+// none is sent on a guess. The file went bad after the start.
+func TestLedger_RefusesWhenTheTotalCannotBeRead(t *testing.T) {
+	for name, spoil := range map[string]func(path string) error{
+		"corrupt": func(p string) error { return os.WriteFile(p, []byte("{"), 0o600) },
+		"negative": func(p string) error {
+			return os.WriteFile(p, []byte(`{"day":"2026-10-23","spent_nano_usd":-5}`), 0o600)
+		},
+		"unreadable": func(p string) error {
+			if err := os.RemoveAll(p); err != nil {
+				return err
+			}
+			return os.Mkdir(p, 0o700)
+		},
+		"no directory": func(p string) error { return os.RemoveAll(filepath.Dir(p)) },
+	} {
+		path := filepath.Join(t.TempDir(), "state", "spend.json")
+		l, err := NewLedger(path, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held, err := l.Reserve(10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := spoil(path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := l.Reserve(1); err == nil {
+			t.Errorf("%s: a request was let through", name)
+		}
+		if left, err := l.Remaining(); err == nil || left != 0 {
+			t.Errorf("%s: %d left, %v", name, left, err)
+		}
+		if _, err := held.Commit(10); err == nil {
+			t.Errorf("%s: a cost that was not recorded is reported as recorded", name)
+		}
+	}
+}
+
 func TestLedger_ZeroCapRefusesAll(t *testing.T) {
 	l, _ := NewLedger("", 0)
 	if _, err := l.Reserve(1); !errors.Is(err, ErrSpendCap) {
@@ -87,7 +128,7 @@ func TestUSDToNano(t *testing.T) {
 	if n, err := USDToNano(1.5); err != nil || n != 1_500_000_000 {
 		t.Errorf("1.5 -> %d %v", n, err)
 	}
-	for _, bad := range []float64{-1, 2e6} {
+	for _, bad := range []float64{-1, 2e6, math.NaN(), math.Inf(1)} {
 		if _, err := USDToNano(bad); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
@@ -140,6 +181,9 @@ func TestParsePrices_Rejects(t *testing.T) {
 		`{}`,
 		`{"models":{"m":{"input":0,"output":1}}}`,
 		`{"models":{"m":{"input":-1,"output":1}}}`,
+		`{"models":{"m":{"input":1,"output":0}}}`, // answers would be free
+		`{"models":{"m":{"input":1}}}`,
+		`{"models":{"m":{"input":1,"output":10001}}}`,
 		`not json`,
 	} {
 		if _, err := ParsePrices([]byte(bad)); err == nil {

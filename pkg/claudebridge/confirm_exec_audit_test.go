@@ -21,11 +21,17 @@ func TestConfirmEventExecutor(t *testing.T) {
 	for action, want := range map[string]struct {
 		outcome  audit.Outcome
 		severity audit.Severity
+		person   bool // the person decided it, not the daemon
 	}{
-		"exec_refused":  {audit.OutcomeFailure, audit.SeverityCritical},
-		"exec_claimed":  {audit.OutcomePending, audit.SeverityInfo},
-		"exec_executed": {audit.OutcomeSuccess, audit.SeverityInfo},
-		"exec_failed":   {audit.OutcomeFailure, audit.SeverityWarning},
+		"exec_refused":  {audit.OutcomeFailure, audit.SeverityCritical, false},
+		"exec_claimed":  {audit.OutcomePending, audit.SeverityInfo, false},
+		"exec_executed": {audit.OutcomeSuccess, audit.SeverityInfo, false},
+		"exec_failed":   {audit.OutcomeFailure, audit.SeverityWarning, false},
+		"exec_lapsed":   {audit.OutcomeFailure, audit.SeverityWarning, false},
+
+		"api_revert_refused":  {audit.OutcomeFailure, audit.SeverityWarning, true},
+		"api_revert_executed": {audit.OutcomeSuccess, audit.SeverityInfo, true},
+		"api_revert_failed":   {audit.OutcomeFailure, audit.SeverityWarning, true},
 	} {
 		r := base
 		r.Action = action
@@ -34,7 +40,11 @@ func TestConfirmEventExecutor(t *testing.T) {
 		if ev.Action != action || ev.Outcome != want.outcome || ev.Severity != want.severity {
 			t.Errorf("%s: %s %s %s", action, ev.Action, ev.Outcome, ev.Severity)
 		}
-		if ev.Actor.ID != "zhen-agentd" || ev.Actor.Type != "system" {
+		actor, kind := "zhen-agentd", "system"
+		if want.person {
+			actor, kind = "stevie", "human"
+		}
+		if ev.Actor.ID != actor || ev.Actor.Type != kind {
 			t.Errorf("%s: actor %+v", action, ev.Actor)
 		}
 		d := ev.Details
