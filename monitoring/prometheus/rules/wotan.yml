@@ -1,4 +1,5 @@
-# Prometheus alert rules - Wotan's topic permissions (S-WATCH-TRUE Phase 5)
+# Prometheus alert rules - Wotan's topic permissions (S-WATCH-TRUE Phase 5),
+# and messages lost to a reader (below)
 # Unheaded Kingdom infrastructure
 # License: GPL-3.0-or-later, Copyright (c) 2024-2026 Stevie Bellis
 #
@@ -42,3 +43,35 @@ groups:
           summary: "Wotan refused {{ $labels.caller }} a topic {{ $labels.action }} ({{ $labels.outcome }})"
           description: "A service asked for a topic outside configs/wotan.yaml topics.permissions; under enforce it gets nothing and retries"
           runbook_url: "runbooks/observe/wotan-topic-refused.yaml"
+
+  # Messages lost to a reader (2026-12-27). A gRPC topic stream that comes
+  # back for messages which have left the topic's buffer misses them for good:
+  # every program is up, no SLO moves, and the reader does not know.
+  #
+  # Producer: Wotan's /metrics.
+  #   unheaded_chat_stream_errors_total{room_id, error_type="gone_before_read"}
+  #   room_id  the topic. One count per topic and replay, not per message.
+  # Its other error types are no loss and are not read here.
+  #
+  # Wotan puts a topic's series at zero when a stream begins on it, but a
+  # reader that comes back at once after a restart of Wotan can lose in the
+  # same moment, and the series is born at 1. The second half of the
+  # expression sees that; it takes no old count for a new one after a gap in
+  # the scrapes or in Prometheus itself (as in crypto.yml).
+  - name: wotan-readers
+    interval: 1m
+    rules:
+      - alert: WotanMessagesLostToReader
+        expr: |
+          (increase(unheaded_chat_stream_errors_total{error_type="gone_before_read"}[15m]) > 0)
+            or ((unheaded_chat_stream_errors_total{error_type="gone_before_read"} > 0 unless unheaded_chat_stream_errors_total{error_type="gone_before_read"} offset 15m
+                unless (unheaded_chat_stream_errors_total{error_type="gone_before_read"} == last_over_time(unheaded_chat_stream_errors_total{error_type="gone_before_read"}[7d] offset 15m)
+                  and on(job, instance) ((process_start_time_seconds == last_over_time(process_start_time_seconds[7d] offset 15m)) > 0 unless process_start_time_seconds offset 15m)))
+              and on() (count(last_over_time(up[7d] offset 15m)) > 0))
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "Messages on Wotan's topic {{ $labels.room_id }} were gone before a reader read them"
+          description: "A reader came back for messages that had left the topic's buffer; no reconnect brings them back. Wotan's log line messages_gone_before_read names the reader and the seq it had read"
+          runbook_url: "wiki/Service-Wotan.md#messages-lost-to-a-reader"

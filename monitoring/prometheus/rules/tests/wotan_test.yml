@@ -114,3 +114,139 @@ tests:
       - eval_time: 44m
         alertname: WotanTopicPermissionRefused
         exp_alerts: []
+
+  # A reader loses at minute 30, on one topic of two. It fires at once, names
+  # the topic, and clears when the window has passed the rise. A stream ended
+  # for a full buffer or a failed send is no loss.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="board.events",error_type="gone_before_read"}'
+        values: '0x29 1x60'
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="trace.batch",error_type="gone_before_read"}'
+        values: '0x90'
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="trace.batch",error_type="subscriber_buffer_full"}'
+        values: '0+1x90'
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="trace.batch",error_type="send_error"}'
+        values: '0+1x90'
+      - series: 'process_start_time_seconds{job="wotan",instance="[fd00:dead:beef::1]:18000"}'
+        values: '1000x90'
+      - series: 'up{job="prometheus"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: WotanMessagesLostToReader
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: wotan, instance: "[fd00:dead:beef::1]:18000", room_id: board.events, error_type: gone_before_read}
+            exp_annotations:
+              summary: "Messages on Wotan's topic board.events were gone before a reader read them"
+              description: "A reader came back for messages that had left the topic's buffer; no reconnect brings them back. Wotan's log line messages_gone_before_read names the reader and the seq it had read"
+              runbook_url: "wiki/Service-Wotan.md#messages-lost-to-a-reader"
+      - eval_time: 43m
+        alertname: WotanMessagesLostToReader
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: wotan, instance: "[fd00:dead:beef::1]:18000", room_id: board.events, error_type: gone_before_read}
+            exp_annotations:
+              summary: "Messages on Wotan's topic board.events were gone before a reader read them"
+              description: "A reader came back for messages that had left the topic's buffer; no reconnect brings them back. Wotan's log line messages_gone_before_read names the reader and the seq it had read"
+              runbook_url: "wiki/Service-Wotan.md#messages-lost-to-a-reader"
+      - eval_time: 50m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+
+  # An old loss is not a new one, and a restart of Wotan, which sets the count
+  # back to zero, is no loss.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="board.events",error_type="gone_before_read"}'
+        values: '7x30 _x2 0x60'
+      - series: 'process_start_time_seconds{job="wotan",instance="[fd00:dead:beef::1]:18000"}'
+        values: '1000x30 _x2 3000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x95'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+      - eval_time: 34m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+      - eval_time: 47m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+
+  # The reader is back in the moment Wotan is: the topic's series is born at 1,
+  # at minute 30, and that is a loss.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="board.events",error_type="gone_before_read"}'
+        values: '_x30 1x60'
+      - series: 'process_start_time_seconds{job="wotan",instance="[fd00:dead:beef::1]:18000"}'
+        values: '1000x25 _x5 3000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x95'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: WotanMessagesLostToReader
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: wotan, instance: "[fd00:dead:beef::1]:18000", room_id: board.events, error_type: gone_before_read}
+            exp_annotations:
+              summary: "Messages on Wotan's topic board.events were gone before a reader read them"
+              description: "A reader came back for messages that had left the topic's buffer; no reconnect brings them back. Wotan's log line messages_gone_before_read names the reader and the seq it had read"
+              runbook_url: "wiki/Service-Wotan.md#messages-lost-to-a-reader"
+      - eval_time: 50m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+
+  # The scrape fails for 30 minutes and the same count comes back: not new.
+  # One that rose meanwhile is.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="board.events",error_type="gone_before_read"}'
+        values: '5x30 stale _x29 5x60'
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="trace.batch",error_type="gone_before_read"}'
+        values: '5x30 stale _x29 6x60'
+      - series: 'process_start_time_seconds{job="wotan",instance="[fd00:dead:beef::1]:18000"}'
+        values: '1000x30 stale _x29 1000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x130'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: WotanMessagesLostToReader
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: wotan, instance: "[fd00:dead:beef::1]:18000", room_id: trace.batch, error_type: gone_before_read}
+            exp_annotations:
+              summary: "Messages on Wotan's topic trace.batch were gone before a reader read them"
+              description: "A reader came back for messages that had left the topic's buffer; no reconnect brings them back. Wotan's log line messages_gone_before_read names the reader and the seq it had read"
+              runbook_url: "wiki/Service-Wotan.md#messages-lost-to-a-reader"
+      - eval_time: 80m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+
+  # A Prometheus without its history takes no old count for new.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_chat_stream_errors_total{job="wotan",instance="[fd00:dead:beef::1]:18000",room_id="board.events",error_type="gone_before_read"}'
+        values: '5x60'
+      - series: 'process_start_time_seconds{job="wotan",instance="[fd00:dead:beef::1]:18000"}'
+        values: '1000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: WotanMessagesLostToReader
+        exp_alerts: []
