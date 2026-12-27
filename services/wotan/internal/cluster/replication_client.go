@@ -128,7 +128,9 @@ func (c *ReplicationClient) StartReplication(ctx context.Context) error {
 		if c.client == nil {
 			if err := c.Connect(ctx); err != nil {
 				log.Warn().Err(err).Dur("backoff", backoff).Msg("replication: connect failed, retrying")
-				time.Sleep(backoff)
+				if !pause(ctx, backoff) {
+					return ctx.Err()
+				}
 				backoff = min(backoff*2, maxBackoff)
 				continue
 			}
@@ -147,7 +149,9 @@ func (c *ReplicationClient) StartReplication(ctx context.Context) error {
 		if err != nil {
 			log.Warn().Err(err).Uint64("since_seq", sinceSeq).Msg("replication: CatchUp request failed")
 			c.disconnect()
-			time.Sleep(backoff)
+			if !pause(ctx, backoff) {
+				return ctx.Err()
+			}
 			backoff = min(backoff*2, maxBackoff)
 			continue
 		}
@@ -168,20 +172,25 @@ func (c *ReplicationClient) StartReplication(ctx context.Context) error {
 				break
 			}
 
-			if err := c.handleEntry(ctx, entry); err != nil {
+			err = c.handleEntry(ctx, entry)
+			if errors.Is(err, errApply) {
+				break // ask again from this entry; a later one must not pass it
+			}
+			if err != nil {
 				c.disconnect()
 				return err
 			}
 		}
 
 		// Brief pause before reconnecting for more entries
-		select {
-		case <-ctx.Done():
+		if !pause(ctx, 500*time.Millisecond) {
 			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
 		}
 	}
 }
+
+// errApply is handleEntry's answer when the local store refused the entry.
+var errApply = errors.New("replication: apply failed")
 
 // handleEntry verifies one replicated entry and applies it. A rejected
 // entry halts replication: it is counted, logged with its topic and
@@ -190,8 +199,8 @@ func (c *ReplicationClient) StartReplication(ctx context.Context) error {
 // past a signed message it never stored and diverge from the primary with
 // only a counter to show for it; one that stops is behind, which is
 // visible, and resumes from the same entry once the policy or the WAL is
-// put right. An apply error (the local store) is logged and retried on the
-// next round, as before.
+// put right. An apply error (the local store) is logged and returned as
+// errApply: the round ends there and the next one asks for this entry again.
 func (c *ReplicationClient) handleEntry(ctx context.Context, entry *chatpb.WALEntry) error {
 	if entry.Sequence <= c.lastAppliedSeq.Load() {
 		return nil // already handled (a primary that re-sends from an inclusive seq)
@@ -215,7 +224,7 @@ func (c *ReplicationClient) handleEntry(ctx context.Context, entry *chatpb.WALEn
 	if c.ApplyFunc != nil {
 		if err := c.ApplyFunc(ctx, entry); err != nil {
 			log.Error().Err(err).Uint64("seq", entry.Sequence).Msg("replication: apply failed")
-			return nil // retried on the next round
+			return errApply
 		}
 	}
 	c.lastAppliedSeq.Store(entry.Sequence)
@@ -265,9 +274,14 @@ func (c *ReplicationClient) Stats() map[string]interface{} {
 	}
 }
 
-func min(a, b time.Duration) time.Duration {
-	if a < b {
-		return a
+// pause waits d; false means ctx ended first.
+func pause(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
-	return b
 }
