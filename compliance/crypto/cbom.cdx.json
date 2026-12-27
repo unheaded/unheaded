@@ -6489,7 +6489,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "services/gateway/gateway.go:321:tls-config",
+      "bom-ref": "services/gateway/gateway.go:351:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -6529,7 +6529,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "services/gateway/gateway.go:321"
+          "value": "services/gateway/gateway.go:351"
         }
       ]
     },

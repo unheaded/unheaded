@@ -146,7 +146,6 @@ demos/mbc/fuzix_compat/build.go 5
 demos/mbc/minikernel/build.go 11
 demos/mbc/shell/build.go 25
 pkg/audit/storage/database.go 2
-pkg/audit/storage/file.go 4
 pkg/auth/apikey.go 1
 pkg/auth/apikey_file.go 3
 pkg/auth/apikey_file_unix.go 3
