@@ -682,3 +682,73 @@ func TestFederationRefusesToStart(t *testing.T) {
 		}
 	}
 }
+
+// A page's key step finishes the sign-in its password step was for: the
+// ticket is no good for another one, of the same browser and client too.
+func TestAPageTicketIsForItsOwnSignIn(t *testing.T) {
+	r := newCodeRig(t, nil)
+	c := codeBrowser(t)
+	q := authzQuery("dashboard-backend", dashCB, "st", newPKCE(t))
+	page := func(req, csrf string) (string, []byte) {
+		return keyStepData(t, r.password(t, c, req, csrf, "boss", mfaPassword).body)
+	}
+	step := func(ticket string, chal []byte, req, csrf string) int {
+		body, err := json.Marshal(pageMFARequest{Req: req, CSRF: csrf, Ticket: ticket, Assertions: []assertionJSON{assertionOf(r.k1, chal)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := c.Post(r.ts.URL+"/authorize/mfa", "application/json", strings.NewReader(string(body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	id1, csrf1 := r.start(t, c, q)
+	ticket1, chal1 := page(id1, csrf1)
+	id2, csrf2 := r.start(t, c, q)
+	if got := step(ticket1, chal1, id2, csrf2); got != http.StatusUnauthorized {
+		t.Errorf("the first sign-in's ticket at the second: %d, want 401", got)
+	}
+	ticket2, chal2 := page(id2, csrf2)
+	if got := step(ticket2, chal2, id2, csrf2); got != http.StatusOK {
+		t.Errorf("a ticket at its own: %d, want 200", got)
+	}
+}
+
+// How long a step may take is written out here: a test that reads the
+// constant cannot say that it is too long.
+func TestHowLongTheStepsLast(t *testing.T) {
+	r, f := newAssertRig(t, "zhen-agentd")
+	agentd := f.Bearer("zhen-agentd", serviceName)
+	for name, tc := range map[string]struct {
+		after time.Duration
+		want  int
+	}{"in time": {119 * time.Second, 200}, "too late": {121 * time.Second, 401}} {
+		_, out := r.first(t, "boss")
+		r.clock.Add(tc.after)
+		if code, _ := r.second(t, out["ticket"].(string), assertionOf(r.k1, challengeOf(t, out))); code != tc.want {
+			t.Errorf("a login's key step %s: %d, want %d", name, code, tc.want)
+		}
+		chal, c := newChallenge(t)
+		if code, out := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": c, "auth_time": r.clock.Now().Unix()}); code != 200 {
+			t.Fatalf("begin: %d %v", code, out)
+		}
+		r.clock.Add(tc.after)
+		if code, _ := r.postAuth(t, "/mfa/assert/verify", agentd, map[string]any{"user": "boss", "challenge": c, "assertion": assertionOf(r.k1, chal)}); code != tc.want {
+			t.Errorf("a service's key check %s: %d, want %d", name, code, tc.want)
+		}
+	}
+	if enrolTTL != 5*time.Minute {
+		t.Errorf("an enrolment stays open for %s, want 5m", enrolTTL)
+	}
+}
+
+func TestParseDays(t *testing.T) {
+	for s, want := range map[string]time.Duration{"1h": time.Hour, "30d": 30 * 24 * time.Hour, "365d": 365 * 24 * time.Hour,
+		"59m": 0, "366d": 0, "0d": 0, "-1d": 0, "xd": 0, "": 0} {
+		if d, err := parseDays(s); d != want || (err == nil) != (want != 0) {
+			t.Errorf("%q: %s, %v; want %s", s, d, err, want)
+		}
+	}
+}
