@@ -120,3 +120,14 @@ func TestAConfigWithoutAProfileIsServedAsItIs(t *testing.T) {
 		t.Errorf("%v, %v", cs.CurveID, err)
 	}
 }
+
+// The hook that counts a server's refused hellos goes on to the caller's own.
+func TestTheHelloHookKeepsTheCallersOwn(t *testing.T) {
+	want, asked := &tls.Config{MinVersion: tls.VersionTLS13}, 0
+	c := pqtls.ApplyStrict(&tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { asked++; return want, nil }})
+	got, err := pqtls.ObserveHellos(c).GetConfigForClient(&tls.ClientHelloInfo{
+		SupportedVersions: []uint16{tls.VersionTLS13}, SupportedCurves: c.CurvePreferences, CipherSuites: []uint16{tls.TLS_AES_256_GCM_SHA384}})
+	if got != want || err != nil || asked != 1 {
+		t.Errorf("%v, %v, asked %d times", got, err, asked)
+	}
+}

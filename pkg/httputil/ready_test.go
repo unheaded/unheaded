@@ -610,8 +610,12 @@ func TestWatchReady(t *testing.T) {
 	if err := WatchReady(ctx, "t_watch_bad", reg, MuxReady(mux)); err == nil {
 		t.Error("WatchReady took a negative interval")
 	}
+	t.Setenv(EnvReadyCheckInterval, "1s")
 	if err := WatchReady(ctx, "", reg, MuxReady(mux)); err == nil {
 		t.Error("WatchReady took a service with no name")
+	}
+	if err := WatchReady(ctx, "t_watch_none", reg, nil); err == nil {
+		t.Error("WatchReady took no probe")
 	}
 }
 
