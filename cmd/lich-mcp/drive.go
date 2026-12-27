@@ -62,7 +62,7 @@ func runDrive(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.model, "model", "", "override the model (else chosen by weight)")
 	fs.StringVar(&o.haiku, "haiku", "claude-haiku-5-5", "volume model for MINOR-weight work")
 	fs.StringVar(&o.opus, "opus", "claude-opus-5-5", "triage model for HEAVY-weight work")
-	fs.Float64Var(&o.capUSD, "daily-cap-usd", 3.0, "hard daily spend cap (USD)")
+	fs.Float64Var(&o.capUSD, "daily-cap-usd", 3.0, "hard daily spend cap (USD); the policy's daily_cap_usd holds if it is smaller")
 	fs.BoolVar(&o.dryRun, "dry-run", true, "print the request without sending (default on; -dry-run=false to send)")
 	fs.StringVar(&o.effort, "effort", "", "override effort (low|medium|high|xhigh|max); default low for Haiku, medium for Opus")
 	fs.Int64Var(&o.maxTokens, "max-tokens", claudebridge.DefaultMaxTokens, "max output tokens per request")
@@ -142,14 +142,16 @@ func drive(ctx context.Context, o driveOpts, stdout io.Writer, logger *slog.Logg
 		return 1, err
 	}
 
+	o.capUSD = min(o.capUSD, cfg.DailyCapUSD)
 	capNano, err := claudebridge.USDToNano(o.capUSD)
 	if err != nil {
 		return 1, err
 	}
 	ledgerPath := o.ledgerPath
 	if ledgerPath == "" && !o.dryRun {
-		if p, derr := claudebridge.DefaultLedgerPath(); derr == nil {
-			ledgerPath = p
+		// Without a file the cap would start at zero on every run.
+		if ledgerPath, err = claudebridge.DefaultLedgerPath(); err != nil {
+			return 1, fmt.Errorf("spend ledger: %w", err)
 		}
 	}
 	ledger, err := claudebridge.NewLedger(ledgerPath, capNano)
@@ -224,7 +226,7 @@ func drive(ctx context.Context, o driveOpts, stdout io.Writer, logger *slog.Logg
 	if err != nil {
 		return 1, err
 	}
-	_, _ = io.WriteString(stdout, reply.Text)
+	_, _ = io.WriteString(stdout, forOutput(stdout, reply.Text))
 	_, _ = io.WriteString(stdout, "\n")
 	return 0, nil
 }

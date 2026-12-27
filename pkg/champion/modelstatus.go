@@ -86,6 +86,9 @@ func (c *Champion) ModelStatus(ctx context.Context) (*ModelStatus, error) {
 	script := filepath.Join(c.config.ProjectRoot, "scripts", "switch-model.sh")
 	cmd := exec.CommandContext(ctx, script, "--json", "--status") // #nosec G204 -- fixed script under the project root, fixed arguments
 	cmd.Dir = c.config.ProjectRoot
+	// What the script started may hold its output open after it is gone.
+	killProcessGroupOnCancel(cmd)
+	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("switch-model.sh --json --status: %w", err)

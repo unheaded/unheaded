@@ -103,7 +103,8 @@ func (r *SaltRenderer) renderState(config ServiceConfig) string {
 `, config.Name, config.Name, binary,
 		config.Name, config.Name, config.Name, binary)
 
-	for k, v := range config.Environment {
+	for _, k := range sortedKeys(config.Environment) {
+		v := config.Environment[k]
 		s += fmt.Sprintf("        Environment=%s=%s\n", k, v)
 	}
 
@@ -137,7 +138,8 @@ func (r *SaltRenderer) renderPillar(config ServiceConfig) string {
 
 	if len(config.Environment) > 0 {
 		s += "  environment:\n"
-		for k, v := range config.Environment {
+		for _, k := range sortedKeys(config.Environment) {
+			v := config.Environment[k]
 			s += fmt.Sprintf("    %s: '%s'\n", k, v)
 		}
 	}

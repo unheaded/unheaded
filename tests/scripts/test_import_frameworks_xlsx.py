@@ -52,3 +52,21 @@ def test_refuses_a_member_over_the_cap(imp, monkeypatch):
 def test_expat_has_the_amplification_limit():
     import pyexpat
     assert pyexpat.version_info >= (2, 4, 1)
+
+
+def test_no_requirement_is_a_changed_layout_not_a_framework(imp, tmp_path):
+    fw = {"id": "f", "name": "F", "version": "1", "granularity": "g", "source": "s"}
+    old = tmp_path / "f.yaml"
+    old.write_text("before\n")
+    with pytest.raises(SystemExit, match="no requirement"):
+        imp.write(str(old), fw, [], {})
+    assert old.read_text() == "before\n"
+
+
+def test_a_reference_workbook_without_references_is_refused(imp, tmp_path, monkeypatch):
+    (tmp_path / "references").mkdir()
+    (tmp_path / "frameworks").mkdir()
+    monkeypatch.setattr(imp, "fetch", lambda _url: b"")
+    monkeypatch.setattr(imp, "xlsx_sheets", lambda _data: {"CSF 2.0": [{"C": "GV.OC-01: x", "D": "moved here"}]})
+    with pytest.raises(SystemExit, match="no reference"):
+        imp.csf_references(str(tmp_path / "frameworks"), "now")

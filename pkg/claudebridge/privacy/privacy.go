@@ -179,9 +179,11 @@ func (t *tagger) tag(kind, value string) string {
 }
 
 var (
-	pemRE      = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|\z)`)
-	urlCredRE  = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)([^:/@\s]+):([^@\s]+)@`)
-	kvSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key)(\s*[=:]\s*"?)([^\s"',;]+)`)
+	pemRE     = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|\z)`)
+	urlCredRE = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)([^:/@\s]+):([^@\s]+)@`)
+	// The name of a secret, alone or at the end of a longer one, with or
+	// without quotes, then its value: a quoted one runs to its quote.
+	kvSecretRE = regexp.MustCompile(`(?i)((?:\b|_)(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key)\\?["']?\s*[=:]\s*)(?:"([^"\n]+)"|'([^'\n]+)'|(\\?["']?)([^\s"',;]*[^\s"',;\\]))`)
 	awsKeyRE   = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
 	emailRE    = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	macRE      = regexp.MustCompile(`\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b`)
@@ -221,10 +223,17 @@ func (r *Redactor) Redact(ctx context.Context, s string, t Tier) (string, Counts
 	})
 	s = kvSecretRE.ReplaceAllStringFunc(s, func(m string) string {
 		sm := kvSecretRE.FindStringSubmatch(m)
-		if strings.HasPrefix(sm[3], "[REDACTED:") {
+		value, open, end := sm[5], sm[4], ""
+		switch {
+		case sm[2] != "":
+			value, open, end = sm[2], `"`, `"`
+		case sm[3] != "":
+			value, open, end = sm[3], `'`, `'`
+		}
+		if strings.HasPrefix(value, "[REDACTED:") {
 			return m
 		}
-		return sm[1] + sm[2] + tg.tag("secret", sm[3])
+		return sm[1] + open + tg.tag("secret", value) + end
 	})
 	s = awsKeyRE.ReplaceAllStringFunc(s, func(m string) string { return tg.tag("aws", m) })
 	if t == TierRepo {

@@ -39,6 +39,9 @@ func LoadRamdisk(path string) ([]uint32, error) {
 	return LoadKernel(path) // Same binary format
 }
 
+// maxBootArgs is the room for the kernel command line.
+const maxBootArgs = DefaultHandlerAddr - BootArgsBase
+
 // PrepareBootMemory sets up the initial RAM state for booting.
 // Returns a map of word_address -> value to write to RAM_MAP.
 func PrepareBootMemory(cfg BootConfig) (map[uint32]uint32, error) {
@@ -90,8 +93,17 @@ func PrepareBootMemory(cfg BootConfig) (map[uint32]uint32, error) {
 		}
 	}
 
+	kernelEnd := uint64(params.KernelAddr) + uint64(params.KernelSize)
+	ramdiskEnd := uint64(params.RamdiskAddr) + uint64(params.RamdiskSize)
+	if uint64(params.KernelAddr) < ramdiskEnd && uint64(params.RamdiskAddr) < kernelEnd {
+		return nil, fmt.Errorf("kernel (0x%X-0x%X) and ramdisk (0x%X-0x%X) overlap", params.KernelAddr, kernelEnd, params.RamdiskAddr, ramdiskEnd)
+	}
+
 	// 6. Store boot args if specified
 	if cfg.BootArgs != "" {
+		if len(cfg.BootArgs) > maxBootArgs {
+			return nil, fmt.Errorf("boot args are %d bytes, %d fit before the default interrupt handler", len(cfg.BootArgs), maxBootArgs)
+		}
 		params.BootArgsAddr = BootArgsBase
 		params.BootArgsLen = uint32(len(cfg.BootArgs)) // #nosec G115 -- a boot command line, far below 4 GiB
 		argsBytes := []byte(cfg.BootArgs)

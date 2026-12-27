@@ -61,6 +61,7 @@ validator on the exact bytes it then writes.
 ## Metrics
 
 `upc-cartridgectl serve` on `127.0.0.1:26610`: `/metrics`, `/health`, `/ready`.
+`/metrics` answers 500 when the slot registry cannot be read.
 
 | Metric | Labels |
 |---|---|

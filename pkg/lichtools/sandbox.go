@@ -207,9 +207,10 @@ func (s *netnsSandbox) Exec(ctx context.Context, h *Handle, argv []string) (Exec
 	if err := cmd.Start(); err != nil {
 		return ExecResult{}, fmt.Errorf("lichtools: start confined command: %w", err)
 	}
-	h.mu.Lock()
-	h.proc = cmd.Process
-	h.mu.Unlock()
+	if err := h.started(cmd.Process); err != nil {
+		_ = cmd.Wait()
+		return ExecResult{}, err
+	}
 
 	waitErr := cmd.Wait()
 	dur := time.Since(start)
@@ -421,6 +422,19 @@ func (h *Handle) terminate() {
 	if h.proc != nil {
 		_ = syscall.Kill(-h.proc.Pid, syscall.SIGTERM)
 	}
+}
+
+// started records the running process group. The handle may have been
+// destroyed since Exec looked at it: then the group is killed here.
+func (h *Handle) started(p *os.Process) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.done {
+		_ = syscall.Kill(-p.Pid, syscall.SIGKILL)
+		return fmt.Errorf("%w: handle destroyed while the command started", ErrHalted)
+	}
+	h.proc = p
+	return nil
 }
 
 func newHandleID(t Target) string {

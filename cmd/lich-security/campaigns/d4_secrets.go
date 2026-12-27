@@ -144,25 +144,32 @@ func (d *D4Secrets) testSecretsInLogs(_ context.Context, _ Config) *Finding {
 		"/var/log/unheaded/auth-audit.log",
 		"/var/log/unheaded/service.log",
 	}
-	secretPatterns := []string{"password=", "api_key=", "secret=", "token=eyJ"}
 	for _, logPath := range logPaths {
 		data, err := os.ReadFile(logPath) // #nosec G304 -- the fixed log paths listed above
 		if err != nil {
 			continue
 		}
-		content := string(data)
-		for _, pattern := range secretPatterns {
-			if strings.Contains(strings.ToLower(content), pattern) {
-				return &Finding{
-					Severity:    "critical",
-					Title:       "Secret found in log file",
-					Description: fmt.Sprintf("Pattern '%s' found in %s", pattern, logPath),
-					Remediation: "Sanitize all log output to remove sensitive values",
-				}
+		if pattern := secretPattern(string(data)); pattern != "" {
+			return &Finding{
+				Severity:    "critical",
+				Title:       "Secret found in log file",
+				Description: fmt.Sprintf("Pattern '%s' found in %s", pattern, logPath),
+				Remediation: "Sanitize all log output to remove sensitive values",
 			}
 		}
 	}
 	return nil
+}
+
+// secretPattern returns the first mark of a secret in content, in any case.
+func secretPattern(content string) string {
+	content = strings.ToLower(content)
+	for _, p := range []string{"password=", "api_key=", "secret=", "token=eyj"} {
+		if strings.Contains(content, p) {
+			return p
+		}
+	}
+	return ""
 }
 
 func (d *D4Secrets) testSecretsInDebug(ctx context.Context, cfg Config) *Finding {

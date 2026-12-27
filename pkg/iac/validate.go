@@ -171,7 +171,8 @@ func DiffConfigs(current, desired ServiceConfig) string {
 	}
 
 	// Environment diffs
-	for k, cv := range current.Environment {
+	for _, k := range sortedKeys(current.Environment) {
+		cv := current.Environment[k]
 		dv, ok := desired.Environment[k]
 		if !ok {
 			diffs = append(diffs, fmt.Sprintf("  env.%s: %q -> (removed)", k, cv))
@@ -179,7 +180,8 @@ func DiffConfigs(current, desired ServiceConfig) string {
 			diffs = append(diffs, fmt.Sprintf("  env.%s: %q -> %q", k, cv, dv))
 		}
 	}
-	for k, dv := range desired.Environment {
+	for _, k := range sortedKeys(desired.Environment) {
+		dv := desired.Environment[k]
 		if _, ok := current.Environment[k]; !ok {
 			diffs = append(diffs, fmt.Sprintf("  env.%s: (added) -> %q", k, dv))
 		}

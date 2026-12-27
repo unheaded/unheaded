@@ -74,8 +74,10 @@ func (g *confirmGate) Execute(ctx context.Context, call claudebridge.ToolCall, p
 		g.log("confirm_redeem", tk.ID, call.Name)
 		// The human approved: run the provider directly, past Rule 2 only. Scope
 		// was validated before the gate; the provider path-validates its own
-		// write; nothing destructive is reachable here.
-		return p.Call(ctx, call.Name, call.Input)
+		// write; nothing destructive is reachable here. It runs the arguments
+		// of the ticket, which the operator read: two calls with one hash can
+		// still decode differently (keys that differ only in case).
+		return p.Call(ctx, call.Name, tk.Args)
 	}
 
 	// No approval yet: park (or reuse) a pending ticket and tell the driver.

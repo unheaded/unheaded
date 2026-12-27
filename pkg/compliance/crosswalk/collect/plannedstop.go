@@ -103,7 +103,7 @@ func judgeAlertRoute(out string, env ProbeEnv) (bool, string) {
 			return ""
 		}
 		for _, s := range []string{container, "all"} {
-			if u, ok := marks[s]; ok && u > now && time.Duration(u-now)*time.Second <= env.PlannedStopMax {
+			if u, ok := marks[s]; ok && u > now && u-now <= int64(env.PlannedStopMax/time.Second) {
 				return s + " until " + time.Unix(u, 0).UTC().Format("15:04Z")
 			}
 		}

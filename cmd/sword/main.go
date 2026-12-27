@@ -288,23 +288,33 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("sword cannot start: TLS")
 	}
+	log.Info().Str("addr", c.addr).Bool("tls", tlsOn).Msg("sword listening")
+	err = serve(ctx, srv, &log)
+	s.Close()
+	if err != nil {
+		// Not a clean end: the unit restarts on a failure only.
+		log.Fatal().Err(err).Msg("HTTP server")
+	}
+	log.Info().Msg("sword stopped")
+}
+
+// serve runs srv until ctx ends, then shuts it down. It returns the error of
+// a listener that failed.
+func serve(ctx context.Context, srv *http.Server, log *zerolog.Logger) error {
 	errc := make(chan error, 1)
-	go func() {
-		log.Info().Str("addr", c.addr).Bool("tls", tlsOn).Msg("sword listening")
-		errc <- utls.ListenAndServe(srv)
-	}()
+	go func() { errc <- utls.ListenAndServe(srv) }()
+	var err error
 	select {
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			log.Error().Err(err).Msg("HTTP server")
+	case err = <-errc:
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
 		}
 	case <-ctx.Done():
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
-		log.Error().Err(err).Msg("HTTP shutdown")
+	if serr := srv.Shutdown(sctx); serr != nil {
+		log.Error().Err(serr).Msg("HTTP shutdown")
 	}
-	s.Close()
-	log.Info().Msg("sword stopped")
+	return err
 }

@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 
 	"unheaded/pkg/cmdline"
@@ -38,9 +39,9 @@ func main() {
 		if ierr != nil {
 			fatal("interface %s: %v", *iface, ierr)
 		}
-		group := &net.UDPAddr{
-			IP:   net.ParseIP(*mcastAddr),
-			Port: gjallarhornPort,
+		group, gerr := udpAddr(*mcastAddr)
+		if gerr != nil || !group.IP.IsMulticast() {
+			fatal("--mcast-addr %q is not a multicast address", *mcastAddr)
 		}
 		conn, err = net.ListenMulticastUDP("udp6", ifi, group)
 		if err != nil {
@@ -48,7 +49,10 @@ func main() {
 		}
 		fmt.Printf("Listening on multicast [%s]:%d via %s\n", *mcastAddr, gjallarhornPort, *iface)
 	} else {
-		addr := &net.UDPAddr{IP: net.ParseIP(*listenIP), Port: gjallarhornPort}
+		addr, aerr := udpAddr(*listenIP)
+		if aerr != nil {
+			fatal("--listen: %v", aerr)
+		}
 		conn, err = net.ListenUDP("udp6", addr)
 		if err != nil {
 			fatal("listen: %v", err)
@@ -78,6 +82,16 @@ func main() {
 		fmt.Printf("  ✓ Gjallarhorn: kind=%s cluster=%d manifest=0x%x\n",
 			kindName, pkt.ClusterID, pkt.ManifestPtr)
 	}
+}
+
+// udpAddr is s with the Gjallarhorn port. What is no IP address is refused:
+// a UDPAddr without one listens on every address.
+func udpAddr(s string) (*net.UDPAddr, error) {
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return nil, err
+	}
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, gjallarhornPort)), nil
 }
 
 func fatal(f string, args ...interface{}) {

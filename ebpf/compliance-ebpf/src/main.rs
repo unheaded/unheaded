@@ -31,15 +31,17 @@
 #![no_main]
 
 use aya_ebpf::{
-    bindings::xdp_action,
+    bindings::{xdp_action, BPF_NOEXIST},
     helpers::bpf_ktime_get_ns,
     macros::{map, xdp},
     maps::{HashMap, RingBuf},
     programs::XdpContext,
 };
 use monad_common::{
-    flags, Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN,
-    MONAD_OPT_TYPE, MONAD_SIZE,
+    flags,
+    packet::{atomic_add, option_size, zone_in_mask},
+    Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE,
+    MONAD_SIZE,
 };
 
 // ── Classification levels (K1|K0 bits) ──────────────────────────────────────
@@ -110,7 +112,6 @@ const STAT_ENCRYPTION_VIOLATIONS: u32 = 5;
 const STAT_AUDIT_RECORDS: u32 = 6;
 #[allow(dead_code)] // wire-protocol enum value — defines the ABI, not all variants are emitted yet
 const STAT_EVENTS_SENT: u32 = 7;
-#[allow(dead_code)] // wire-protocol enum value — defines the ABI, not all variants are emitted yet
 const STAT_EVENTS_DROPPED: u32 = 8;
 
 // ── Config keys ──────────────────────────────────────────────────────────────
@@ -320,8 +321,7 @@ fn try_compliance_xdp(ctx: &XdpContext) -> Result<u32, ()> {
             // Check if PII is allowed to exit to this zone
             if pii_vault != 0 {
                 // This is a PII vault zone — check if dst zone is in allowed mask
-                let zone_bit = 1u64 << (dst_zone as u64 & 0x3F);
-                if allowed_mask & zone_bit == 0 {
+                if !zone_in_mask(allowed_mask, dst_zone) {
                     decision = ACTION_BLOCK;
                     violation = VIOLATION_PII_EGRESS;
                     increment_stat(STAT_PII_EGRESS_BLOCKED);
@@ -329,13 +329,10 @@ fn try_compliance_xdp(ctx: &XdpContext) -> Result<u32, ()> {
             }
 
             // Also check local zone constraint
-            if local_zone > 0 && src_zone != dst_zone {
-                let src_bit = 1u64 << (src_zone as u64 & 0x3F);
-                if allowed_mask & src_bit == 0 {
-                    decision = ACTION_BLOCK;
-                    violation = VIOLATION_ZONE_BREACH;
-                    increment_stat(STAT_PII_EGRESS_BLOCKED);
-                }
+            if local_zone > 0 && src_zone != dst_zone && !zone_in_mask(allowed_mask, src_zone) {
+                decision = ACTION_BLOCK;
+                violation = VIOLATION_ZONE_BREACH;
+                increment_stat(STAT_PII_EGRESS_BLOCKED);
             }
         }
     }
@@ -364,6 +361,9 @@ fn try_compliance_xdp(ctx: &XdpContext) -> Result<u32, ()> {
             buf.submit(0);
         }
         increment_stat(STAT_AUDIT_RECORDS);
+    } else {
+        // The ring is full: the decision stands, its record is lost.
+        increment_stat(STAT_EVENTS_DROPPED);
     }
 
     // ── Enforce decision ─────────────────────────────────────────────────────
@@ -394,21 +394,16 @@ fn find_monad_option(opts_start: usize, opts_end: usize, data_end: usize) -> Res
 
         let opt_type = unsafe { core::ptr::read_volatile(offset as *const u8) };
 
-        if opt_type == 0 {
-            break;
-        }
-        if opt_type == 1 {
-            offset += 1;
-            continue;
-        }
-
+        // The byte after a Pad1 is the next option's type: option_size does not
+        // look at it.
         if offset + 2 > data_end {
             break;
         }
         let opt_data_len = unsafe { core::ptr::read_volatile((offset + 1) as *const u8) };
-        let opt_total = 2 + opt_data_len as usize;
+        let opt_total = option_size(opt_type, opt_data_len);
 
-        if opt_total < 2 || offset + opt_total > data_end {
+        // Past the header's own end it is payload, not an option.
+        if offset + opt_total > opts_end || offset + opt_total > data_end {
             break;
         }
 
@@ -461,15 +456,16 @@ fn cfg(key: u32) -> u64 {
     }
 }
 
-/// Saturating increment of a STATS counter.
+/// Adds one to a STATS counter, which all CPUs share.
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(v) = STATS.get_ptr_mut(&key) {
-        unsafe {
-            *v = (*v).saturating_add(1);
-        }
-    } else {
-        let _ = STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { atomic_add(v, 1) };
     }
 }
 

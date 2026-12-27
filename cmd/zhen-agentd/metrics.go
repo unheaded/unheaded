@@ -127,14 +127,22 @@ var (
 
 // instrument wraps an http.Handler with metrics — request counter +
 // duration histogram, labeled by route. Status code is captured via
-// a small ResponseWriter shim.
+// a small ResponseWriter shim. A handler that panics has answered too, with 500
+// where it had written nothing; the panic goes on to net/http.
 func instrument(route string, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		shim := &statusShim{ResponseWriter: w, status: http.StatusOK}
+		returned := false
+		defer func() {
+			if !returned && !shim.wroteHeader {
+				shim.status = http.StatusInternalServerError
+			}
+			httpRequests.WithLabelValues(route, strconv.Itoa(shim.status)).Inc()
+			httpRequestDuration.WithLabelValues(route).Observe(time.Since(start).Seconds())
+		}()
 		h.ServeHTTP(shim, r)
-		httpRequests.WithLabelValues(route, strconv.Itoa(shim.status)).Inc()
-		httpRequestDuration.WithLabelValues(route).Observe(time.Since(start).Seconds())
+		returned = true
 	})
 }
 
@@ -145,6 +153,11 @@ type statusShim struct {
 }
 
 func (s *statusShim) WriteHeader(code int) {
+	// 100 to 199 but 101 come before the answer and are not it.
+	if code < http.StatusOK && code != http.StatusSwitchingProtocols {
+		s.ResponseWriter.WriteHeader(code)
+		return
+	}
 	if !s.wroteHeader {
 		s.status = code
 		s.wroteHeader = true

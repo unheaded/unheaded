@@ -141,3 +141,13 @@ def test_unwritable_out_is_an_error_not_a_pass(tmp_path):
         pytest.skip("root writes anywhere")
     proc, _ = run(tmp_path, f"drift. {key(8)}\n", "--out", str(tmp_path / "no-such-dir" / "wotan.yaml"))
     assert proc.returncode == 1
+
+
+def test_an_empty_keys_file_never_drops_the_enrolled_keys(tmp_path):
+    proc, out = run(tmp_path, f"drift. {key(6)}\n")
+    assert proc.returncode == 0, proc.stderr
+    enrolled = out.read_text(encoding="utf-8")
+    for extra in ((), ("--check",)):
+        proc, _ = run(tmp_path, "# lost\n", *extra)
+        assert proc.returncode == 1 and "drop every enrolled key" in proc.stderr, proc.stderr
+        assert out.read_text(encoding="utf-8") == enrolled

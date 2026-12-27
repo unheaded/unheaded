@@ -3,7 +3,10 @@
 
 package iac
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // AnsibleRenderer produces Ansible playbooks, roles, and inventory.
 type AnsibleRenderer struct{}
@@ -71,6 +74,10 @@ func (r *AnsibleRenderer) Diff(current, desired ServiceConfig) (string, error) {
 	return DiffConfigs(current, desired), nil
 }
 
+// ansibleVar is a service name as the start of a variable name, which takes
+// no hyphen: {{ kanban-app_port }} is a subtraction.
+func ansibleVar(name string) string { return strings.ReplaceAll(name, "-", "_") }
+
 func (r *AnsibleRenderer) renderTasks(config ServiceConfig) string {
 	binary := config.Binary
 	if binary == "" {
@@ -111,7 +118,7 @@ func (r *AnsibleRenderer) renderTasks(config ServiceConfig) string {
 `, config.Name, config.Name, binary,
 		config.Name, config.Name, config.Name,
 		config.Name, config.Name, config.Name,
-		config.Name, config.Name, config.HealthPath)
+		config.Name, ansibleVar(config.Name), config.HealthPath)
 
 	return s
 }
@@ -120,14 +127,15 @@ func (r *AnsibleRenderer) renderDefaults(config ServiceConfig) string {
 	s := fmt.Sprintf(`---
 # Default variables for %s
 %s_port: %d
-`, config.Name, config.Name, config.Port)
+`, config.Name, ansibleVar(config.Name), config.Port)
 
 	if config.GRPCPort > 0 {
-		s += fmt.Sprintf("%s_grpc_port: %d\n", config.Name, config.GRPCPort)
+		s += fmt.Sprintf("%s_grpc_port: %d\n", ansibleVar(config.Name), config.GRPCPort)
 	}
 
-	for k, v := range config.Environment {
-		s += fmt.Sprintf("%s_%s: \"%s\"\n", config.Name, k, v)
+	for _, k := range sortedKeys(config.Environment) {
+		v := config.Environment[k]
+		s += fmt.Sprintf("%s_%s: \"%s\"\n", ansibleVar(config.Name), k, v)
 	}
 
 	return s
@@ -173,7 +181,8 @@ RestartSec=5s
 	}
 
 	// Environment
-	for k, v := range config.Environment {
+	for _, k := range sortedKeys(config.Environment) {
+		v := config.Environment[k]
 		s += fmt.Sprintf("Environment=%s=%s\n", k, v)
 	}
 
@@ -193,7 +202,7 @@ func (r *AnsibleRenderer) renderInventory(configs []ServiceConfig) string {
 	s := "---\nall:\n  children:\n    unheaded_servers:\n      hosts:\n        unheaded-host:\n          ansible_host: 10.10.10.1\n"
 	s += "      vars:\n"
 	for _, cfg := range configs {
-		s += fmt.Sprintf("        %s_port: %d\n", cfg.Name, cfg.Port)
+		s += fmt.Sprintf("        %s_port: %d\n", ansibleVar(cfg.Name), cfg.Port)
 	}
 	return s
 }

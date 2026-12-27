@@ -6,6 +6,9 @@ package observability
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -96,13 +99,11 @@ func (a *PrometheusAdapter) Exposition() string {
 		s += m.name
 		if len(m.labels) > 0 {
 			s += "{"
-			first := true
-			for k, v := range m.labels {
-				if !first {
+			for i, k := range slices.Sorted(maps.Keys(m.labels)) {
+				if i > 0 {
 					s += ","
 				}
-				s += fmt.Sprintf(`%s="%s"`, k, v)
-				first = false
+				s += fmt.Sprintf(`%s="%s"`, k, labelEscaper.Replace(m.labels[k]))
 			}
 			s += "}"
 		}
@@ -118,10 +119,15 @@ func (a *PrometheusAdapter) MetricCount() int {
 	return len(a.metrics)
 }
 
+// labelEscaper escapes a label value for the exposition format.
+var labelEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+
+// metricKey names one series. The labels are in order: in a map's order one
+// series had several keys, and a counter was split over them.
 func metricKey(name string, labels map[string]string) string {
 	key := name
-	for k, v := range labels {
-		key += ":" + k + "=" + v
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		key += fmt.Sprintf(":%q=%q", k, labels[k])
 	}
 	return key
 }

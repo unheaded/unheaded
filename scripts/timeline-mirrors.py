@@ -96,6 +96,8 @@ def read_bullets(path):
                     "progress": 100 if done else 0,
                     "line": number,
                 })
+    if not bullets:
+        raise UsageError(f"{path.name}: no milestone in it; --write would empty the mirrors")
     ids = [b["id"] for b in bullets]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         raise UsageError(f"{path.name}: two bullets with the same text ({dup})")

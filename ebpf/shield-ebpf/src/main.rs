@@ -34,22 +34,20 @@
 #![no_main]
 
 use aya_ebpf::{
-    bindings::{xdp_action, TC_ACT_OK},
+    bindings::{xdp_action, BPF_NOEXIST, TC_ACT_OK},
     macros::{classifier, map, xdp},
     maps::{HashMap, RingBuf},
     programs::{TcContext, XdpContext},
     EbpfContext,
 };
 use monad_common::{
-    circuit_state, deploy_ring, flags, flow_action, AnamnesisEvent, ErrorCode, EventType,
-    HopByHopHeader, Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN,
-    MONAD_OPT_TYPE, MONAD_SIZE, MONAD_VERSION,
+    circuit_state, deploy_ring, flags, flow_action, packet::atomic_add, AnamnesisEvent, ErrorCode,
+    EventType, HopByHopHeader, Monad, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH,
+    MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE, MONAD_VERSION,
 };
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
-#[allow(dead_code)]
-const ETH_HLEN: usize = 14;
 const ETH_P_IPV6: u16 = 0x86DD;
 
 /// Ring buffer capacity per Shield instance.
@@ -106,14 +104,7 @@ const STAT_EXT_STRIPPED: u32 = 5;
 const STAT_ANOMALIES: u32 = 6;
 const STAT_RING_DROPS: u32 = 7;
 const STAT_DEST_OPTIONS_PROCESSED: u32 = 8;
-#[allow(dead_code)]
-const STAT_DST_OPT_SKIP: u32 = 9;
-#[allow(dead_code)]
-const STAT_DST_OPT_DISCARD: u32 = 10;
-#[allow(dead_code)]
-const STAT_DST_OPT_ICMP: u32 = 11;
-#[allow(dead_code)]
-const STAT_DST_OPT_ICMP_MCAST: u32 = 12;
+// Keys 9-12 were never counted: the option parser they belonged to had no caller.
 // Keys 13-15 exist only in a debug-stats build (S-TRUE-WIRE Step 177).
 #[cfg(feature = "debug-stats")]
 const STAT_TC_ENTRY: u32 = 13;
@@ -391,7 +382,10 @@ fn try_shield_tc(ctx: &mut TcContext) -> Result<i32, ()> {
         return Ok(TC_ACT_OK);
     }
     let opt_data_len: u8 = ctx.load(hbh_offset + 3).map_err(|_| ())?;
-    if opt_data_len != MONAD_OPT_DATA_LEN {
+    // Shield's own header is 24 bytes and that is what is cut below. Of a
+    // longer one the rest would stay behind and be read as the transport header.
+    let hdr_ext_len: u8 = ctx.load(hbh_offset + 1).map_err(|_| ())?;
+    if opt_data_len != MONAD_OPT_DATA_LEN || hdr_ext_len != (HBH_TOTAL_LEN / 8 - 1) as u8 {
         // Malformed — emit anomaly and pass.
         increment_stat(STAT_ANOMALIES);
         return Ok(TC_ACT_OK);
@@ -555,92 +549,6 @@ fn strip_extension_headers(ip: &Ipv6Hdr, ip_start: usize, data_end: usize) -> u8
     nh
 }
 
-/// Process TLV options within a Destination Options header.
-/// Validates each option according to RFC 8200 §4.2 option type processing rules.
-/// Updates statistics for options encountered.
-#[allow(dead_code)]
-#[inline(always)]
-fn process_destination_options(offset: usize, hdr_size: usize, data_end: usize) {
-    // Destination Options header format:
-    // [0] = next_header
-    // [1] = len (in 8-octet units, not including the first 8 octets)
-    // [2..hdr_size] = TLV options
-    //
-    // TLV option format:
-    // - Pad1: single byte 0x00 (no length field)
-    // - PadN or other: [type, length, data...]
-    //   - type: 1 byte (high 2 bits are action bits)
-    //   - length: 1 byte (of the data part, NOT including type and length)
-
-    let mut opt_offset = offset + 2; // Skip next_header and hdr_len fields
-    let options_end = offset + hdr_size;
-
-    // Iterate through TLV options with bounded loop.
-    // Reduced from 64 to 16 to stay within verifier instruction limit.
-    let mut opt_iter = 0;
-    while opt_iter < 16 && opt_offset < options_end {
-        if opt_offset >= data_end {
-            break;
-        }
-
-        let opt_type = unsafe { core::ptr::read_volatile(opt_offset as *const u8) };
-
-        // Pad1 option (RFC 8200 §4.2) — single byte, no length
-        if opt_type == 0x00 {
-            opt_offset += 1;
-            opt_iter += 1;
-            continue;
-        }
-
-        // All other options (PadN, other) have length field
-        if opt_offset + 1 >= data_end {
-            break;
-        }
-        let opt_len = unsafe { core::ptr::read_volatile((opt_offset + 1) as *const u8) };
-        let opt_total_len = 2 + (opt_len as usize); // type + len + data
-
-        // Bounds check
-        if opt_offset + opt_total_len > options_end || opt_offset + opt_total_len > data_end {
-            break;
-        }
-
-        // RFC 8200 §4.2: Interpret high 2 bits of option type
-        let action = (opt_type >> 6) & 0x03; // Extract bits 7-6
-
-        match action {
-            0x00 => {
-                // Action 00: skip this option, continue processing
-                // (includes Pad1 via type=0x00, which was handled above)
-                increment_stat(STAT_DST_OPT_SKIP);
-            }
-            0x01 => {
-                // Action 01: discard packet (silently)
-                // In this implementation, we just count it and continue
-                // (actual dropping happens at a higher level if needed)
-                increment_stat(STAT_DST_OPT_DISCARD);
-            }
-            0x02 => {
-                // Action 10: discard packet + send ICMP Parameter Problem
-                increment_stat(STAT_DST_OPT_ICMP);
-            }
-            0x03 => {
-                // Action 11: discard packet + send ICMP (unless multicast)
-                increment_stat(STAT_DST_OPT_ICMP_MCAST);
-            }
-            _ => {
-                // Should not reach here (action is 2 bits), but for safety
-            }
-        }
-
-        // Move to next option
-        opt_offset += opt_total_len;
-        opt_iter += 1;
-    }
-
-    // Emit stat for this Destination Options header
-    increment_stat(STAT_DEST_OPTIONS_PROCESSED);
-}
-
 /// Copy exactly N bytes from `src` to `dst` with a bounds check.
 /// Both `src` and `dst` must fit within `data_end`.
 ///
@@ -742,12 +650,13 @@ fn make_error_key(code: u16) -> u64 {
 /// Increment a per-Shield statistics counter (saturating).
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(val) = STATS.get_ptr_mut(&key) {
-        unsafe {
-            *val = (*val).saturating_add(1);
-        }
-    } else {
-        let _ = STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { atomic_add(val, 1) };
     }
 }
 

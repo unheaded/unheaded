@@ -95,7 +95,8 @@ resource "docker_container" "%s" {
 	s += `
   env = [
 `
-	for k, v := range config.Environment {
+	for _, k := range sortedKeys(config.Environment) {
+		v := config.Environment[k]
 		s += fmt.Sprintf("    \"%s=%s\",\n", k, v)
 	}
 	s += "  ]\n"

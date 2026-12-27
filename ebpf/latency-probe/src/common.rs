@@ -22,7 +22,8 @@ pub struct LatencyTraceKey {
 
 /// Value for LATENCY_MAP — aggregated RTT statistics for one thread under one trace id.
 ///
-/// Updated atomically on each RTT sample. The reader computes
+/// Replaced whole on each RTT sample: its key names one thread, so two CPUs
+/// never write one entry at once. The reader computes
 /// average as (running sum from rtt_ns * samples) / samples.
 /// Size: 8 + 8 + 8 + 8 + 8 = 40 bytes.
 #[repr(C)]

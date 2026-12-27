@@ -15,7 +15,7 @@ Placeholders are stable within one payload (`[REDACTED:ipv4#1]` is the same addr
 ## How a payload is cleaned
 
 1. `gitleaks stdin` (8.19+, 2 s limit, run outside the repo so no allowlist applies) finds secrets; each is replaced.
-2. Deterministic patterns: PEM blocks, `scheme://user:pass@`, `password=`/`token=`/`api_key=` values, AWS key ids; for T1 also emails, MACs, IPv6, IPv4, `/home/<user>`, host names.
+2. Deterministic patterns: PEM blocks, `scheme://user:pass@`, a value named `password`, `token`, `api_key` and the like, alone or at the end of a longer name, in `name=`, YAML or JSON form, AWS key ids; for T1 also emails, MACs, IPv6, IPv4, `/home/<user>`, host names.
 3. T1 over 8 KiB: the **redacted** text goes to the local model (llama-server, temperature 0, 600 tokens, fixed prompt: keep errors, counts, service names; drop addresses and identifiers), and the summary is redacted **again**. Local model down: the first 2 KiB of the redacted text, marked `summary_unavailable`.
 
 Any failure (scanner missing, timeout, bad output) turns the result into `is_error` "withheld"; a prompt that cannot be checked is not sent at all.

@@ -485,7 +485,7 @@ class Linter:
         try:
             return path.read_text(encoding="utf-8", errors="replace")
         except OSError as e:
-            self.add("P3", "io", str(path), 1, f"unreadable: {e}")
+            self.add("P1", "io", str(path), 1, f"unreadable: {e}")
             return ""
 
     def lint_sql_file(self, path):
@@ -1474,6 +1474,9 @@ def main(argv=None):
         return selftest()
     if not a.paths:
         ap.error("give at least one path (or --selftest)")
+    gone = [p for p in a.paths if not os.path.exists(p)]
+    if gone:
+        ap.error(f"no such file or directory: {', '.join(gone[:5])}")
     lint = Linter(include_tests=a.include_tests, scan_code=not a.no_code)
     findings = lint.run(a.paths)
     shown = [f for f in findings if SEV_RANK[f.severity] >= SEV_RANK[a.min_severity]]

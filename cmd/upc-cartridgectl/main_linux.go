@@ -588,16 +588,7 @@ func cmdServe(g *globals, args []string) error {
 		fmt.Printf("cart_xdp attached to %s (%s)\n", *iface, *mode)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
-		s, err := c.Stats()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		slots, _ := readSlots(g.registryDir)
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		_, _ = io.WriteString(w, RenderMetrics(s, slots))
-	})
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) { serveMetrics(w, g.registryDir, c.Stats) })
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, _ *http.Request) {
 		if _, err := c.SlotConfig(0); err != nil {

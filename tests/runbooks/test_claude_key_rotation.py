@@ -23,11 +23,13 @@ RB = "runbooks/security/claude-api-key-rotation-spend-breach.yaml"
 
 @pytest.fixture(scope="module")
 def zhen_claude(tmp_path_factory):
+    if shutil.which("go") is None:
+        pytest.skip("no go on PATH to build zhen-claude")
     out = tmp_path_factory.mktemp("zc") / "zhen-claude"
     r = subprocess.run(["go", "build", "-o", str(out), "./cmd/zhen-claude"], cwd=harness.REPO,
                        capture_output=True, text=True, timeout=600, check=False)
     if r.returncode != 0:
-        pytest.skip(f"zhen-claude does not build: {r.stderr[-300:]}")
+        pytest.fail(f"zhen-claude does not build: {r.stderr[-300:]}")
     return out
 
 

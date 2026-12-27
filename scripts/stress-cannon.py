@@ -22,6 +22,7 @@ import argparse
 import os
 import socket
 import struct
+import sys
 import threading
 import time
 from collections import deque
@@ -360,7 +361,7 @@ def run_flood(args):
         t.start()
 
     try:
-        while True:
+        while any(t.is_alive() for t in threads):
             time.sleep(0.1)
             metrics.report()
     except KeyboardInterrupt:
@@ -381,6 +382,10 @@ def run_flood(args):
             after = stats_after[k]
             delta = after - before
             print(f"    {name}: {after:,} (+{delta:,})")
+
+    if not metrics.total_sent:
+        print("error: not one packet was sent", file=sys.stderr)
+    return 0 if metrics.total_sent else 1
 
 
 def main():
@@ -414,8 +419,10 @@ def main():
     parser.add_argument("--update-seq", type=int, default=1000,
                         help="Update Monad sequence every N packets (0=never, setsockopt is slow)")
     args = parser.parse_args()
-    run_flood(args)
+    if args.threads < 1 or args.batch < 1:
+        parser.error("--threads and --batch must be at least 1")
+    return run_flood(args)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

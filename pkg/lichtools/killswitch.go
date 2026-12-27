@@ -27,6 +27,7 @@ type KillSwitch struct {
 
 	mu      sync.Mutex
 	tripped bool
+	halted  chan struct{} // closed when a trip is through
 	handles map[string]*Handle
 }
 
@@ -43,17 +44,27 @@ func NewKillSwitch(haltFile string, grace time.Duration, sb Sandbox, onHalt func
 		sandbox:  sb,
 		onHalt:   onHalt,
 		handles:  make(map[string]*Handle),
+		halted:   make(chan struct{}),
 	}
 }
 
-// Register tracks a live sandbox handle so a trip can reap it.
+// Register tracks a live sandbox handle so a trip can reap it. After a trip
+// there is nothing left to do so: the handle is destroyed here, and Exec
+// refuses it.
 func (k *KillSwitch) Register(h *Handle) {
 	if h == nil {
 		return
 	}
 	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.handles[h.ID] = h
+	if !k.tripped {
+		k.handles[h.ID] = h
+		k.mu.Unlock()
+		return
+	}
+	k.mu.Unlock()
+	if k.sandbox != nil {
+		_ = k.sandbox.Destroy(h)
+	}
 }
 
 // Unregister drops a handle once its run completes normally.
@@ -75,14 +86,18 @@ func (k *KillSwitch) Tripped() bool {
 }
 
 // Trip halts the surface: mark tripped, SIGTERM every live handle, wait the
-// grace window, then SIGKILL+Destroy. Idempotent — a second call is a no-op.
+// grace window, then SIGKILL+Destroy. Idempotent: a second call only waits for
+// the first, since the server exits after its own and a sandbox that ignores
+// SIGTERM would outlive it. onHalt must not call Trip.
 func (k *KillSwitch) Trip(reason string) {
 	k.mu.Lock()
 	if k.tripped {
 		k.mu.Unlock()
+		<-k.halted
 		return
 	}
 	k.tripped = true
+	defer close(k.halted)
 	live := make([]*Handle, 0, len(k.handles))
 	for _, h := range k.handles {
 		live = append(live, h)

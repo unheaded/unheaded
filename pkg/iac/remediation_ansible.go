@@ -165,6 +165,9 @@ func fixTasks(f remediation.Fix) ([]any, error) {
 					"ansible.builtin.replace": task{"path": a.Setting.Path, "regexp": "^" + regexpQuote(a.Setting.Key) + "=.*$",
 						"replace": a.Setting.Key + "=" + a.Setting.Value, "backup": true},
 					"when": reg + "_stat.stat.exists", "register": reg})
+			rescue = append(rescue,
+				task{"name": "Restore " + a.Setting.Path, "ansible.builtin.copy": task{"src": "{{ " + reg + ".backup_file }}", "dest": a.Setting.Path, "remote_src": true},
+					"when": reg + ".backup_file is defined"})
 		case a.Mode != nil && a.Mode.Ceiling != "":
 			for _, tk := range ceilingTasks(a.Mode.Ceiling, reg) {
 				body = append(body, tk)

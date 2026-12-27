@@ -116,8 +116,9 @@ func ParseUPCFlat(bin []byte) (*UPCFlatHeader, []uint32, []uint32, error) {
 
 	// Validate payload sizes
 	payloadBytes := len(bin) - UPCFlatHeaderSize
-	neededBytes := int(hdr.TextSize+hdr.DataSize) * 4
-	if payloadBytes < neededBytes {
+	// 64 bits: the sizes come from the file, and their sum wraps in 32.
+	neededBytes := (uint64(hdr.TextSize) + uint64(hdr.DataSize)) * 4
+	if uint64(len(bin)) < UPCFlatHeaderSize+neededBytes {
 		return nil, nil, nil, fmt.Errorf("upcflat: payload too short (%d bytes, need %d for text+data)", payloadBytes, neededBytes)
 	}
 
@@ -160,8 +161,8 @@ func LoadUPCFlat(bin []byte, rom []uint32, ram []uint32, dataAddr uint32) (*UPCF
 	copy(rom, text)
 
 	// Load data into RAM at dataAddr
-	dataEnd := dataAddr + hdr.DataSize
-	if int(dataEnd) > len(ram) {
+	dataEnd := uint64(dataAddr) + uint64(hdr.DataSize)
+	if dataEnd > uint64(len(ram)) {
 		return nil, fmt.Errorf("upcflat: data segment end (%d) exceeds RAM capacity (%d words)", dataEnd, len(ram))
 	}
 	for i, w := range data {
@@ -170,8 +171,8 @@ func LoadUPCFlat(bin []byte, rom []uint32, ram []uint32, dataAddr uint32) (*UPCF
 
 	// Zero BSS immediately after data
 	bssStart := dataEnd
-	bssEnd := bssStart + hdr.BSSSize
-	if int(bssEnd) > len(ram) {
+	bssEnd := bssStart + uint64(hdr.BSSSize)
+	if bssEnd > uint64(len(ram)) {
 		return nil, fmt.Errorf("upcflat: BSS end (%d) exceeds RAM capacity (%d words)", bssEnd, len(ram))
 	}
 	for i := bssStart; i < bssEnd; i++ {

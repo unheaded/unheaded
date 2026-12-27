@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"unheaded/pkg/cartridge"
+	"unheaded/pkg/statefile"
 )
 
 // SlotState is what upc-cartridgectl loaded into a slot (slots.json in the
@@ -50,7 +53,24 @@ func writeSlots(dir string, m map[int]SlotState) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(slotsPath(dir), append(b, '\n'), 0o600)
+	return statefile.WriteFile(slotsPath(dir), append(b, '\n'), 0o600)
+}
+
+// serveMetrics answers a scrape. With slots.json unreadable it is an error:
+// without it every slot would show lab="0", an unsigned cartridge among them.
+func serveMetrics(w http.ResponseWriter, dir string, stats func() ([cartridge.StatCount]uint64, error)) {
+	s, err := stats()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	slots, err := readSlots(dir)
+	if err != nil {
+		http.Error(w, "slots.json: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	_, _ = io.WriteString(w, RenderMetrics(s, slots))
 }
 
 // RenderMetrics renders the Prometheus text exposition of the counters.

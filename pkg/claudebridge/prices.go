@@ -80,7 +80,9 @@ func LoadPrices(path string) (*PriceTable, error) {
 
 // ParsePrices parses a price table. Every price must be finite and
 // non-negative and every model must have a non-zero input and output
-// price: a zero would let the spend cap pass traffic it cannot count.
+// price: a zero would let the spend cap pass traffic it cannot count. A cache
+// price that is absent or zero follows from the input price: the API's own
+// multiples for the two writes, the input price itself for a read.
 func ParsePrices(b []byte) (*PriceTable, error) {
 	var f priceFile
 	if err := json.Unmarshal(b, &f); err != nil {
@@ -110,6 +112,15 @@ func ParsePrices(b []byte) (*PriceTable, error) {
 		}
 		if p.Input == 0 || p.Output == 0 {
 			return nil, fmt.Errorf("parse prices: %s needs non-zero input and output prices", id)
+		}
+		if p.CacheWrite5m == 0 {
+			p.CacheWrite5m = (p.Input*5 + 3) / 4
+		}
+		if p.CacheWrite1h == 0 {
+			p.CacheWrite1h = p.Input * 2
+		}
+		if p.CacheRead == 0 {
+			p.CacheRead = p.Input
 		}
 		t.models[id] = p
 		t.max = Price{

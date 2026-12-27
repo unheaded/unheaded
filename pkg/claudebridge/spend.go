@@ -61,6 +61,17 @@ type ledgerState struct {
 	Requests int64   `json:"requests"`
 }
 
+// on is the state for day: an earlier day's is over and counts as zero. A
+// later one was written by a clock that ran ahead and has been set back; its
+// spend is real, so it counts for day.
+func (st ledgerState) on(day string) ledgerState {
+	if st.Day < day {
+		return ledgerState{Day: day}
+	}
+	st.Day = day
+	return st
+}
+
 // NewLedger opens a ledger at path with the given daily cap. A zero cap
 // refuses everything, which is the right reading of "no budget".
 func NewLedger(path string, dailyCap NanoUSD) (*Ledger, error) {
@@ -190,26 +201,29 @@ func (r *Reservation) Commit(actual NanoUSD) (NanoUSD, error) {
 
 func (l *Ledger) today() string { return l.now().UTC().Format("2006-01-02") }
 
-// readLocked returns today's state; a previous day's file reads as zero.
+// readLocked returns today's state (ledgerState.on).
 func (l *Ledger) readLocked() (ledgerState, error) {
 	day := l.today()
 	if l.path == "" {
-		if l.mem.Day != day {
-			l.mem = ledgerState{Day: day}
-		}
+		l.mem = l.mem.on(day)
 		return l.mem, nil
 	}
 	var st ledgerState
 	err := l.withFileLock(func() error {
-		var rerr error
-		st, rerr = l.readFile()
-		return rerr
+		read, err := l.readFile()
+		if err != nil {
+			return err
+		}
+		st = read.on(day)
+		if read.Day > day {
+			// Written now: while the cap is reached nothing else would, and
+			// the file would hold it until its own day is over.
+			return l.writeFile(st)
+		}
+		return nil
 	})
 	if err != nil {
 		return ledgerState{}, err
-	}
-	if st.Day != day {
-		st = ledgerState{Day: day}
 	}
 	return st, nil
 }
@@ -217,9 +231,7 @@ func (l *Ledger) readLocked() (ledgerState, error) {
 func (l *Ledger) addLocked(actual NanoUSD) (NanoUSD, error) {
 	day := l.today()
 	if l.path == "" {
-		if l.mem.Day != day {
-			l.mem = ledgerState{Day: day}
-		}
+		l.mem = l.mem.on(day)
 		l.mem.Spent += actual
 		l.mem.Requests++
 		return l.mem.Spent, nil
@@ -230,9 +242,7 @@ func (l *Ledger) addLocked(actual NanoUSD) (NanoUSD, error) {
 		if err != nil {
 			return err
 		}
-		if st.Day != day {
-			st = ledgerState{Day: day}
-		}
+		st = st.on(day)
 		st.Spent += actual
 		st.Requests++
 		total = st.Spent

@@ -34,6 +34,7 @@ import (
 	"unheaded/pkg/champion"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/localllm"
+	"unheaded/pkg/mcpclient"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 	"unheaded/pkg/vorclient"
 	"unheaded/pkg/vorquery"
@@ -135,10 +136,10 @@ func main() {
 	if *showTrace {
 		fmt.Fprintln(os.Stderr, "─── agent trace ───")
 		for i, t := range res.Trace {
-			fmt.Fprintf(os.Stderr, "[turn %d] thought: %s\n", i+1, oneLine(t.Thought))
+			fmt.Fprintf(os.Stderr, "[turn %d] thought: %s\n", i+1, forOutput(os.Stderr, oneLine(t.Thought)))
 			if t.ToolCall != nil {
 				fmt.Fprintf(os.Stderr, "         tool: %s args=%s\n",
-					t.ToolCall.Name, briefArgs(t.ToolCall.Args))
+					forOutput(os.Stderr, t.ToolCall.Name), forOutput(os.Stderr, briefArgs(t.ToolCall.Args)))
 				if t.Refused {
 					tag := "REFUSED"
 					if t.Pending {
@@ -149,17 +150,17 @@ func main() {
 						fmt.Fprintf(os.Stderr, "         confirm-token: %s\n", t.PendingToken)
 					}
 				}
-				fmt.Fprintf(os.Stderr, "         observation: %s\n", oneLine(t.Observation))
+				fmt.Fprintf(os.Stderr, "         observation: %s\n", forOutput(os.Stderr, oneLine(t.Observation)))
 			}
 			if t.Answer != "" {
-				fmt.Fprintf(os.Stderr, "         answer: %s\n", oneLine(t.Answer))
+				fmt.Fprintf(os.Stderr, "         answer: %s\n", forOutput(os.Stderr, oneLine(t.Answer)))
 			}
 		}
 		fmt.Fprintf(os.Stderr, "─── %d turn(s) used; budget-hit=%v ───\n",
 			res.TurnsUsed, res.BudgetHit)
 	}
 
-	fmt.Println(res.Answer)
+	fmt.Println(forOutput(os.Stdout, res.Answer))
 }
 
 // --- vorRetriever: agent.Retriever over vor, read through pkg/vorclient
@@ -305,13 +306,13 @@ func (s *stderrActionStore) LogAction(_ context.Context, a *champion.Action) (in
 	s.nextID++
 	a.ID = s.nextID
 	fmt.Fprintf(os.Stderr, "[champion] log #%d: %s — %s\n",
-		s.nextID, a.ActionType, a.Intent)
+		s.nextID, a.ActionType, forOutput(os.Stderr, a.Intent))
 	return s.nextID, nil
 }
 
 func (s *stderrActionStore) UpdateAction(_ context.Context, id int64, status, _, errMsg string, _ int) error {
 	if errMsg != "" {
-		fmt.Fprintf(os.Stderr, "[champion] log #%d: %s (%s)\n", id, status, errMsg)
+		fmt.Fprintf(os.Stderr, "[champion] log #%d: %s (%s)\n", id, status, forOutput(os.Stderr, errMsg))
 	} else {
 		fmt.Fprintf(os.Stderr, "[champion] log #%d: %s\n", id, status)
 	}
@@ -338,8 +339,28 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+// toTerminal reports whether w is a terminal; tests replace it.
+var toTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// forOutput is text the model wrote or a tool read for w. On a terminal it
+// loses its control and invisible characters; a file or a pipe gets it as it
+// is.
+func forOutput(w io.Writer, s string) string {
+	if !toTerminal(w) {
+		return s
+	}
+	return mcpclient.SanitizeText(s)
+}
+
 func fatal(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "zhen-agent: "+format+"\n", args...)
+	fmt.Fprintln(os.Stderr, forOutput(os.Stderr, fmt.Sprintf("zhen-agent: "+format, args...)))
 	os.Exit(1)
 }
 

@@ -42,3 +42,18 @@ def test_unknown_database_is_still_drift(tmp_path):
 
 def test_file_in_two_databases_has_no_single_database(tmp_path):
     assert len(drift(tmp_path, "alpha 001_a.sql\nbeta 001_a.sql\nbeta 002_b.sql\n")) == 1
+
+
+def test_a_path_that_is_not_there_is_no_pass(tmp_path):
+    r = subprocess.run([sys.executable, "-I", str(LINT), "--fail-on", "P1", str(tmp_path / "gone.sql")],
+                       check=False, capture_output=True, text=True)
+    assert r.returncode == 2 and "no such file" in r.stderr, r.stdout + r.stderr
+
+
+def test_a_file_it_cannot_read_is_no_pass(tmp_path):
+    f = tmp_path / "x.sql"
+    f.write_text("SELECT 1;\n")
+    f.chmod(0)
+    r = subprocess.run([sys.executable, "-I", str(LINT), "--fail-on", "P1", str(f)],
+                       check=False, capture_output=True, text=True)
+    assert r.returncode == 1 and "unreadable" in r.stdout, r.stdout + r.stderr

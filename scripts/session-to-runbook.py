@@ -26,9 +26,14 @@ def extract_commands(text):
     """Extract shell commands from session text."""
     commands = []
     lines = text.split('\n')
+    open_line = False  # the command before ended in a backslash: this line is the rest of it
 
     for i, line in enumerate(lines):
         line = line.strip()
+        if open_line:
+            commands[-1]['command'] = commands[-1]['command'].rstrip('\\').rstrip() + ' ' + line
+            open_line = line.endswith('\\')
+            continue
 
         # Match common command patterns
         # $ command, > command, # command, or lines starting with common tools
@@ -37,9 +42,9 @@ def extract_commands(text):
             commands.append({'command': cmd, 'line': i + 1})
         elif re.match(r'^(sudo|apt|pip|git|docker|systemctl|curl|ssh|cd|ls|cat|grep|make|go |cargo |python)', line):
             commands.append({'command': line, 'line': i + 1})
-        # Multi-line commands with backslash continuation
-        elif line.endswith('\\') and commands:
-            commands[-1]['command'] += ' ' + line.rstrip('\\').strip()
+        else:
+            continue
+        open_line = line.endswith('\\')
 
     return commands
 
@@ -75,6 +80,10 @@ def commands_to_runbook(commands, name, description=''):
             'estimated_duration': f'{max(1, len(steps) * 2)}m',
             'risk': 'medium',
             'requires_sudo': any('sudo' in s.get('command', '') for s in steps),
+            # A draft: run-runbook.py runs it only with --dry-run until a
+            # person has read these lines and approved them (ADR-024).
+            'status': 'draft',
+            'approved_by': '',
             'generated_at': datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ'),
         },
         'steps': steps,
@@ -113,8 +122,12 @@ def main():
     yaml_str = yaml.dump(runbook, default_flow_style=False, sort_keys=False)
 
     if args.output:
-        with open(args.output, 'w') as f:
-            f.write(yaml_str)
+        try:
+            with open(args.output, 'x') as f:
+                f.write(yaml_str)
+        except FileExistsError:
+            print(f'{args.output} is already there; it is not replaced', file=sys.stderr)
+            sys.exit(1)
         print(f'Runbook written to {args.output}', file=sys.stderr)
     else:
         print(yaml_str)

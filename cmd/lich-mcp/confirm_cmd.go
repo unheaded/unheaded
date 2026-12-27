@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"unheaded/pkg/lichtools"
+	"unheaded/pkg/mcpclient"
 )
 
 // confirmMain is `lich-mcp confirm {list|show <id>|approve <id>}` — the local,
@@ -96,7 +97,7 @@ func confirmList(store *lichtools.PendingStore, stdout, stderr io.Writer) int {
 	fmt.Fprintln(tw, "ID\tTOOL\tSTATUS\tREQUESTED\tSUMMARY")
 	for _, t := range tickets {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
-			t.ID, t.Tool, t.Status, t.RequestedAt.Format(time.RFC3339), t.Summary)
+			t.ID, t.Tool, t.Status, t.RequestedAt.Format(time.RFC3339), forOutput(stdout, t.Summary))
 	}
 	_ = tw.Flush()
 	return 0
@@ -114,8 +115,8 @@ func confirmShow(store *lichtools.PendingStore, id string, stdout, stderr io.Wri
 	fmt.Fprintf(stdout, "requested_at: %s\n", t.RequestedAt.Format(time.RFC3339))
 	fmt.Fprintf(stdout, "input_sha256: %s\n", t.InputSHA256)
 	fmt.Fprintf(stdout, "call_hash:    %s\n", t.CallHash)
-	fmt.Fprintf(stdout, "summary:      %s\n", t.Summary)
-	fmt.Fprintf(stdout, "args:         %s\n", string(t.Args))
+	fmt.Fprintf(stdout, "summary:      %s\n", forOutput(stdout, t.Summary))
+	fmt.Fprintf(stdout, "args:         %s\n", forOutput(stdout, string(t.Args)))
 	return 0
 }
 
@@ -127,7 +128,27 @@ func confirmApprove(store *lichtools.PendingStore, id string, stdout, stderr io.
 		fmt.Fprintf(stderr, "confirm approve: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "approved ticket %s (%s): %s\n", t.ID, t.Tool, t.Summary)
+	fmt.Fprintf(stdout, "approved ticket %s (%s): %s\n", t.ID, t.Tool, forOutput(stdout, t.Summary))
+	fmt.Fprintf(stdout, "args: %s\n", forOutput(stdout, string(t.Args)))
 	fmt.Fprintln(stdout, "the driver may now re-issue the identical call; it will proceed exactly once.")
 	return 0
+}
+
+// toTerminal reports whether w is a terminal; tests replace it.
+var toTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// forOutput is text a model wrote for w. On a terminal it loses its control
+// and invisible characters; a file or a pipe gets it as it is.
+func forOutput(w io.Writer, s string) string {
+	if !toTerminal(w) {
+		return s
+	}
+	return mcpclient.SanitizeText(s)
 }

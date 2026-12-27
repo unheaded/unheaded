@@ -21,6 +21,7 @@
 mod common;
 
 use aya_ebpf::{
+    bindings::BPF_NOEXIST,
     helpers::{bpf_get_current_pid_tgid, bpf_ktime_get_ns, bpf_probe_read_kernel},
     macros::{kprobe, kretprobe, map},
     maps::{HashMap, LruHashMap, RingBuf},
@@ -494,12 +495,13 @@ fn send_latency_event(
 /// Increment a statistics counter.
 #[inline(always)]
 fn increment_stat(key: u32) {
+    if LATENCY_STATS.get_ptr_mut(&key).is_none() {
+        // Refused when another CPU made it first: its count is not reset.
+        let _ = LATENCY_STATS.insert(&key, &0u64, BPF_NOEXIST as u64);
+    }
     if let Some(val) = LATENCY_STATS.get_ptr_mut(&key) {
-        unsafe {
-            *val = (*val).saturating_add(1);
-        }
-    } else {
-        let _ = LATENCY_STATS.insert(&key, &1u64, 0);
+        // SAFETY: a map value, checked for NULL; u64 values are 8-byte aligned.
+        unsafe { unheaded_common::atomic_add(val, 1) };
     }
 }
 
