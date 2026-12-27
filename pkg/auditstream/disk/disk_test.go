@@ -22,6 +22,17 @@ func TestDir(t *testing.T) {
 	if err := Replace(fs, "a/b/x", []byte("one")); err != nil {
 		t.Fatal(err)
 	}
+	// One that was left half done by a stop is not mixed with the next.
+	left, err := fs.Append("a/b/x.new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := left.Write([]byte("a longer one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := left.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := Replace(fs, "a/b/x", []byte("2")); err != nil {
 		t.Fatal(err)
 	}

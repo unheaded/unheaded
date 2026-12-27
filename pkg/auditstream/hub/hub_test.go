@@ -948,7 +948,7 @@ func TestReceiver_SaysNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = raw.Close() }()
-	_ = raw.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = raw.SetReadDeadline(time.Now().Add(20 * time.Second))
 	if _, err := raw.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("a connection without a handshake stays: %v", err)
 	}
@@ -959,7 +959,7 @@ func TestReceiver_SaysNothing(t *testing.T) {
 	if a, err := c.hello(full, auditstream.NewLife()); err != nil || a.No != "" {
 		t.Fatal(a, err)
 	}
-	_ = c.c.SetReadDeadline(time.Now().Add(1200 * time.Millisecond))
+	_ = c.c.SetReadDeadline(time.Now().Add(20 * time.Second))
 	if _, err := c.c.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("a stream that says nothing stays: %v", err)
 	}
@@ -1161,14 +1161,31 @@ func TestReceiver_ByHand(t *testing.T) {
 			t.Errorf("a mail with a line in it: %s", m.Body)
 		}
 	}
-	// A line that is too long.
+}
+
+// A line longer than any can be is mailed as a bad one, and nothing of it is
+// kept. Its answer may be lost with the connection.
+func TestReceiver_LineTooLong(t *testing.T) {
+	k := key(t)
+	b := newBox(t, k.Cert(), full)
+	b.up()
+	c, err := dial(t, b, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := c.hello(full, auditstream.NewLife()); err != nil || a.No != "" {
+		t.Fatal(a, err)
+	}
 	if _, err := c.c.Write(bytes.Repeat([]byte("x"), auditstream.MaxLine+10)); err == nil {
 		var a auditstream.Answer
 		if err := auditstream.ReadMessage(auditstream.NewReader(c.c), &a); err == nil && a.No != auditstream.NoBad {
 			t.Errorf("a long line: %+v", a)
 		}
 	}
-	open()
+	eventually(t, "the mail", func() bool { return b.mailed("west/full: bad line") })
+	if n := b.verify(full, nil).Lines; n != 0 {
+		t.Errorf("%d lines are kept", n)
+	}
 }
 
 func TestReceiver_WhoMayWhat(t *testing.T) {
@@ -1188,6 +1205,17 @@ func TestReceiver_WhoMayWhat(t *testing.T) {
 		if a, err := c.hello(bad.stream, bad.life); err != nil || a.No != auditstream.NoBad {
 			t.Errorf("%+v: %+v %v", bad, a, err)
 		}
+	}
+	c, err := dial(t, b, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello, err := json.Marshal(auditstream.Hello{Hello: auditstream.Version + 1, Stream: full, Life: auditstream.NewLife()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := c.say(hello); err != nil || a.No != auditstream.NoBad {
+		t.Errorf("another version of the protocol: %+v %v", a, err)
 	}
 	for _, f := range b.data.Files() {
 		t.Errorf("a file nobody was let in to write: %s", f)

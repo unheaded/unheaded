@@ -4,6 +4,7 @@
 package tap
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -431,6 +432,7 @@ func TestExec_WrittenBeforeARotation(t *testing.T) {
 func TestRowRecord_Withheld(t *testing.T) {
 	for what, details := range map[string]map[string]any{
 		"a key that names one": {"pin_secret": 12},
+		"a value inside it":    {"password": map[string]any{"is": []any{"x" + "1"}}},
 		"a text":               {"reason": "--token hunter" + "2"},
 		"not read":             {"a": "b"},
 		"too long":             {"a": strings.Repeat("\"", 4000), "b": strings.Repeat("\"", 4000), "z": strings.Repeat("\"", 4000)},
@@ -508,6 +510,7 @@ for a in "$@"; do case "$a" in
 --follow) follow=1 ;;
 --lines=1) last=1 ;;
 esac; done
+[ -n "$follow" ] && printf '%s\n' "$@" end > "$(dirname "$0")/asked"
 [ -n "$last" ] && { tail -n 1 "$f"; exit; }
 c="${after:-$from}"; c="${c#*i=}"; c=$((16#${c%%;*}))
 awk -v c="$c" -v after="$after" '{ match($0, /"N":"[0-9]+"/); n = substr($0, RSTART+5, RLENGTH-6) + 0; if (n > c || (n == c && after == "")) print }' "$f"
@@ -624,6 +627,19 @@ func TestJournal(t *testing.T) {
 		t.Errorf("%+v", o)
 	}
 	_ = stop()
+
+	// The first entry left is read without the matches: one that is not for the
+	// stream is not sent.
+	add(sudo("n5"))
+	add(map[string]any{"MESSAGE": "a program nobody asked for", "SYSLOG_IDENTIFIER": "nginx", "SYSLOG_FACILITY": "3", "_SYSTEMD_UNIT": "nginx.service"})
+	add(sudo("n6"))
+	vacuum(4)
+	stop = running(t, j, s)
+	eventually(t, "what is left again", func() bool { m := messages(t, s); return m[len(m)-1] == "n6" })
+	_ = stop()
+	if m := messages(t, s)[9:]; !slices.Equal(m, []string{"lost", "n6"}) {
+		t.Errorf("after the second loss: %q", m)
+	}
 }
 
 func TestJournal_Fails(t *testing.T) {
@@ -726,6 +742,28 @@ func TestAuditEvents(t *testing.T) {
 	_ = stop()
 }
 
+// A table that was put back from a copy and has gone on to the same place has
+// another row there: it is read again from its beginning.
+func TestAuditEvents_AnotherRowInThePlace(t *testing.T) {
+	one, other := &table{}, &table{}
+	for i := range 3 {
+		one.add(t, fmt.Sprint("e", i), "ok")
+		other.add(t, fmt.Sprint("e", i), "ok")
+	}
+	one.add(t, "e3", "ok")
+	other.add(t, "x3", "ok")
+	s := &sink{}
+	stop := running(t, &AuditEvents{Rows: one.from, Poll: time.Millisecond}, s)
+	eventually(t, "the first table", func() bool { return len(s.all()) == 4 })
+	_ = stop()
+	stop = running(t, &AuditEvents{Rows: other.from, Poll: time.Millisecond}, s)
+	eventually(t, "the other from its beginning", func() bool { return len(s.all()) == 4+1+4 })
+	_ = stop()
+	if o := lostOf(s); len(o) != 1 || o[0].Source != auditstream.SourceAuditEvents {
+		t.Errorf("%+v", o)
+	}
+}
+
 func TestAuditEvents_AKeyThatNamesASecret(t *testing.T) {
 	for s, want := range map[string]bool{
 		`{"password":"x1"}`: true, `{"a":[{"api_key":12}]}`: true, `{"token":"[REDACTED:assignment]"}`: false,
@@ -734,5 +772,54 @@ func TestAuditEvents_AKeyThatNamesASecret(t *testing.T) {
 		if secretKey(s) != want {
 			t.Errorf("%s: %v", s, !want)
 		}
+	}
+}
+
+// An entry too long to read is said to be lost, and the next one is read.
+func TestJournal_AnEntryTooLong(t *testing.T) {
+	s := &sink{}
+	next, err := json.Marshal(sudo("next"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := `{"MESSAGE":"` + strings.Repeat("x", 2*maxEntry) + "\"}\n" + string(next) + "\n"
+	if err := (&Journal{}).read(context.Background(), bufio.NewReaderSize(strings.NewReader(in), maxEntry), s.put); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	if m := messages(t, s); !slices.Equal(m, []string{"lost", "next"}) || lostOf(s)[0].Count != 1 {
+		t.Errorf("%q, %+v", m, lostOf(s))
+	}
+}
+
+// A service's decision longer than a line may hold is cut, not sent whole.
+func TestJournal_ALongDecision(t *testing.T) {
+	e := entry{"MESSAGE": `{"event_type":"auth","result":"allowed","subject":"` + strings.Repeat("x", 500) + `"}`, "SYSLOG_FACILITY": "4"}
+	r, ok, err := (&Journal{Max: 100}).record(e)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	var l logged
+	if err := json.Unmarshal(r.Data, &l); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Auth) != 0 || l.Msg == "" || len(l.Msg) > 200 {
+		t.Errorf("auth of %d bytes, msg of %d", len(l.Auth), len(l.Msg))
+	}
+}
+
+// journalctl is asked for the services of the settings too.
+func TestJournal_AsksForTheUnits(t *testing.T) {
+	j, add, _ := fakeJournal(t)
+	add(sudo("x"))
+	s := &sink{}
+	stop := running(t, j, s)
+	asked := func() string {
+		b, _ := os.ReadFile(filepath.Join(filepath.Dir(j.Program), "asked"))
+		return string(b)
+	}
+	eventually(t, "the question", func() bool { return strings.HasSuffix(asked(), "\nend\n") })
+	_ = stop()
+	if want := "\nSYSLOG_IDENTIFIER=claude-code\n+\n_SYSTEMD_UNIT=zhen-agentd.service\nend\n"; !strings.HasSuffix(asked(), want) {
+		t.Errorf("asked for %q, want it to end in %q", asked(), want)
 	}
 }
