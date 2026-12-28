@@ -3291,7 +3291,7 @@ pkg/threatfeed/inventory/inventory_test.go	SWEPT	TRIMMED	d443897ca	mended: no te
 pkg/threatfeed/kev/fetch.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/fuzz_test.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/kev.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog can be told from the held one
-pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap
+pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	d199bff56	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap; added: an older catalog, and one that cannot be ordered
 pkg/threatfeed/kev/poller.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog replaced the held one
 pkg/threatfeed/kev/report.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack.go	SWEPT	CLEAN		
