@@ -369,9 +369,23 @@ func emailsValue(raw json.RawMessage) (*string, error) {
 	return &e, nil
 }
 
+// workEmailPath is how Microsoft Entra names a person's e-mail in a PATCH: the
+// one filter a path may carry.
+const workEmailPath = `emails[type eq "work"].value`
+
+// isWorkEmail compares the whole path, by ASCII case only: a letter that folds
+// into one of these from outside ASCII is longer.
+func isWorkEmail(path string) bool {
+	return len(path) == len(workEmailPath) && strings.EqualFold(path, workEmailPath)
+}
+
 // applyUserAttr sets one attribute of p.
 func applyUserAttr(p *UserPatch, path string, value json.RawMessage) error {
 	var err error
+	if isWorkEmail(path) {
+		p.Email, err = stringValue(value, maxEmail)
+		return err
+	}
 	switch strings.ToLower(path) {
 	case "active":
 		var b bool
@@ -396,7 +410,8 @@ func applyUserAttr(p *UserPatch, path string, value json.RawMessage) error {
 }
 
 // ParseUserPatch reads a PATCH on a User: replace and add on active,
-// displayName, userName and emails, by path or as a value object;
+// displayName, userName and emails (or workEmailPath), by path or as a value
+// object;
 // anything else is refused.
 func ParseUserPatch(raw []byte) (UserPatch, error) {
 	ops, err := parsePatch(raw, maxOperations)
@@ -417,7 +432,13 @@ func ParseUserPatch(raw []byte) (UserPatch, error) {
 			if err := noDuplicateKeys(o.Value); err != nil {
 				return UserPatch{}, err
 			}
+			emails := 0
 			for k, v := range obj {
+				if isWorkEmail(k) || fold(k) == "emails" {
+					if emails++; emails > 1 { // the same: two values for one field
+						return UserPatch{}, fmt.Errorf("%w: the e-mail twice", ErrInvalidSyntax)
+					}
+				}
 				if err := applyUserAttr(&p, k, v); err != nil {
 					return UserPatch{}, err
 				}
