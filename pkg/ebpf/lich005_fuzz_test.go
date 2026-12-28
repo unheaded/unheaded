@@ -169,11 +169,16 @@ func FuzzDecodeAnamnesisEvent(f *testing.F) {
 // anamnesis.go that no fuzzer ever ran (its "fuzz_test.go" did not exist);
 // its table cases are the seeds here.
 func FuzzDecodeComputeHopEvent(f *testing.F) {
-	for _, n := range []int{0, 1, 93, 94, 95, 200} {
+	for _, n := range []int{0, 1, 95, 96, 97, 200} {
 		f.Add(make([]byte, n))
 	}
 	f.Add([]byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF})
-	f.Fuzz(func(t *testing.T, b []byte) { _, _ = DecodeComputeHopEvent(b) })
+	f.Fuzz(func(t *testing.T, b []byte) {
+		ev, err := DecodeComputeHopEvent(b)
+		if (err == nil) != (len(b) >= ComputeHopEventSize) || (ev == nil) != (err != nil) {
+			t.Fatalf("%d bytes = %v, %v", len(b), ev, err)
+		}
+	})
 }
 
 // The production entry point, from a file, on the object that panicked
