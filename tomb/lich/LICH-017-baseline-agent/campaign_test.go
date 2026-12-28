@@ -14,11 +14,13 @@ package lich017
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -42,6 +44,26 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// watchSources reads the directories the binary is built from. go test keeps a
+// pass until a file or directory that a test opened changes; what go build
+// opens does not count, nor what TestMain opens before m.Run.
+var watchSources = sync.OnceValue(func() error {
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if and .Module .Module.Main}}{{.Dir}}{{end}}", "unheaded/cmd/unheaded-baseline").Output()
+	if err != nil {
+		return err
+	}
+	dirs := strings.Fields(string(out))
+	if len(dirs) == 0 {
+		return errors.New("go list names none")
+	}
+	for _, d := range dirs {
+		if _, err := os.ReadDir(d); err != nil {
+			return err
+		}
+	}
+	return nil
+})
+
 // target is one private host for the agent: a root-trusted (here: our own
 // uid) baseline, a fake sysctl tree, a mode file and a state directory.
 type target struct {
@@ -51,6 +73,9 @@ type target struct {
 
 func newTarget(t *testing.T) *target {
 	t.Helper()
+	if err := watchSources(); err != nil {
+		t.Fatalf("sources of unheaded-baseline: %v", err)
+	}
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -271,6 +296,10 @@ func TestLICH017_NoSnapshotNoSoak(t *testing.T) {
 func TestLICH017_PreinstGate(t *testing.T) {
 	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Opened here so that go test runs this again when the script changes.
+	if _, err := os.ReadFile(filepath.Join(repo, "scripts", "lib", "deb-maintscripts.sh")); err != nil {
 		t.Fatal(err)
 	}
 	gen := exec.Command("bash", "-c", `. "$1/scripts/lib/deb-maintscripts.sh" && deb_preinst unheaded-wotan`, "gen", repo)

@@ -97,7 +97,9 @@ func FuzzMonadCodecExponentOverflow(f *testing.F) {
 	f.Add(uint16(0x2080)) // large: exp=32, mantissa=8
 	f.Add(uint16(0x3CF0)) // exp=60, mantissa=15 — near overflow boundary
 	f.Add(uint16(0x3DF0)) // exp=61, mantissa=15 — at overflow boundary
-	f.Add(uint16(0x40F0)) // exp=64, mantissa=15 — should overflow
+	f.Add(uint16(0x40F0)) // exp=64, mantissa=15 — fits
+	f.Add(uint16(0x4170)) // exp=65, mantissa=7 — the largest that fits
+	f.Add(uint16(0x4180)) // exp=65, mantissa=8 — one bit too many
 	f.Add(uint16(0xFFF0)) // exp=255, mantissa=15 — maximum, definite overflow
 	f.Add(uint16(0xFF00)) // exp=255, mantissa=0 — overflow with zero mantissa
 	f.Add(uint16(0x0010)) // exp=0, mantissa=1 — special case (value=0)

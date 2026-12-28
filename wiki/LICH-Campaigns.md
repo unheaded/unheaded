@@ -12,22 +12,24 @@ The LICH is the automated adversary: fuzz harnesses, offensive campaign modules,
 
 ## Harnesses
 
-| ID | Target |
-|----|--------|
-| 001 | Monad wire format parser |
-| 002 | Monad codec |
-| 003 | CRC-16 collisions |
-| 004 | MBC parser |
-| 005 | Kernel interface (eBPF loader); found a loader panic (2026-09-29) |
-| 006 | Lifecycle state machine |
-| 007 | MBC in eBPF: 1B+ executions, zero crashes |
-| 008 | Wotan L1 cache line races, real ring buffer |
-| 009 | Cross-flow composite key collisions |
-| 010 | WAL integrity / compaction races |
-| 011 | Sophia dictionary hot-swap / sync |
-| 012 | PQC signature fuzzing |
-| 013 | HTTP APIs |
-| 014 | Cross-service flows |
+A file marked "model" fuzzes code written in the test file itself, so it says nothing about the product. Each such file says so at its top.
+
+| ID | Target | Runs the product's code |
+|----|--------|-------------------------|
+| 001 | Monad wire format parser | model; only the checksum and the exponent decoder are real |
+| 002 | Monad codec | yes (`pkg/protocol/encoding`) |
+| 003 | CRC-16 collisions | yes (`pkg/protocol/encoding`) |
+| 004 | MBC parser | model |
+| 005 | Kernel interface (eBPF loader) | model; the loader itself is fuzzed in its own package |
+| 006 | Lifecycle state machine | model; the package was deleted 2026-11-04 |
+| 007 | MBC in eBPF | model |
+| 008 | Ring buffer | `lich_008_real_ringbuffer_test.go` yes (`pkg/logagg`); `lich_008_wotan_cache_test.go` model |
+| 009 | Cross-flow composite key collisions | model |
+| 010 | WAL integrity | `lich_010_real_storage_wal_test.go` yes (`pkg/storage/wal`); `lich_010_wal_integrity_test.go` model |
+| 011 | Sophia dictionary sync | `lich_011_real_sophiasync_test.go` yes (`pkg/protocol/sophiasync`); `lich_011_sophia_hotswap_test.go` model |
+| 012 | PQC signature fuzzing | yes (`pkg/crypto/pqc`) |
+| 013 | HTTP APIs | model |
+| 014 | Cross-service flows | model; only the exponent codec and the checksum are real |
 
 `tomb/lich/LICH-012-config-convergence/` is a separate red-team scenario for Mímir's Law (ADR-043) that reuses the 012 number; older docs also use LICH-001/005 for "network recon" and "credential brute-force" scenarios. The harness file names above are authoritative.
 
