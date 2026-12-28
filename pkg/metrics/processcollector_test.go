@@ -7,12 +7,14 @@ package metrics
 
 import (
 	"bytes"
+	"maps"
 	"math"
 	"os"
 	"sort"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func gatherOurProcess(t *testing.T, namespace string) map[string]*family {
@@ -309,4 +311,41 @@ func keys(m map[string]*family) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Each family serves its own field, and a reading that failed serves none:
+// no 0 in place of a number nobody has.
+func TestProcessCollector_EachFamilyServesItsField(t *testing.T) {
+	pc := NewProcessCollector("")
+	pc.ttl, pc.taken, pc.err = time.Hour, time.Now(), nil
+	pc.snap = procSnapshot{cpuSeconds: 1, openFDs: 2, maxFDs: 3, virtualMem: 4, virtualMax: 5, residentMem: 6}
+	pc.startTime, pc.startTimeErr = 7, nil
+	reg := NewRegistry()
+	if err := pc.Register(reg); err != nil {
+		t.Fatal(err)
+	}
+	page := func() map[string]float64 {
+		var buf bytes.Buffer
+		if err := reg.Gather(&buf); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]float64{}
+		for _, f := range parseExposition(t, buf.String()) {
+			for series, v := range f.samples {
+				got[series] = v
+			}
+		}
+		return got
+	}
+	want := map[string]float64{
+		"process_cpu_seconds_total": 1, "process_open_fds": 2, "process_max_fds": 3, "process_virtual_memory_bytes": 4,
+		"process_virtual_memory_max_bytes": 5, "process_resident_memory_bytes": 6, "process_start_time_seconds": 7,
+	}
+	if got := page(); !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	pc.err, pc.startTimeErr = os.ErrPermission, os.ErrPermission
+	if got := page(); len(got) != 0 {
+		t.Errorf("failed readings served %v", got)
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestCounter(t *testing.T) {
@@ -26,6 +27,10 @@ func TestCounter(t *testing.T) {
 	c.Add(5)
 	if c.Value() != 6 {
 		t.Errorf("expected value 6 after Add(5), got %f", c.Value())
+	}
+	mustPanic(t, "counter cannot decrease", func() { c.Add(-1) })
+	if c.Value() != 6 {
+		t.Errorf("a counter went back to %f", c.Value())
 	}
 }
 
@@ -63,6 +68,25 @@ func TestCounterVec(t *testing.T) {
 	if cv.WithLabels(Labels{"method": "POST", "path": "/api"}).Value() != 5 {
 		t.Errorf("expected POST /api counter to be 5")
 	}
+
+	// Constant labels are on every series, of each kind.
+	for want, m := range map[string]Metric{
+		`c_total{a="1",site="x"} 0`: func() Metric {
+			v := NewCounterVec("c_total", "", Labels{"site": "x"}, []string{"a"})
+			v.WithLabelValues("1")
+			return v
+		}(),
+		`h_count{a="1",site="x"} 0`: func() Metric {
+			v := NewHistogramVec(HistogramOpts{Name: "h", ConstLabels: Labels{"site": "x"}}, []string{"a"})
+			v.WithLabelValues("1")
+			return v
+		}(),
+	} {
+		var buf bytes.Buffer
+		if err := m.Write(&buf); err != nil || !strings.Contains(buf.String(), want) {
+			t.Errorf("want %s in %q (%v)", want, buf.String(), err)
+		}
+	}
 }
 
 func TestGauge(t *testing.T) {
@@ -70,6 +94,10 @@ func TestGauge(t *testing.T) {
 
 	if g.Value() != 0 {
 		t.Errorf("expected initial value 0, got %f", g.Value())
+	}
+
+	if g.SetToCurrentTime(); time.Since(time.Unix(int64(g.Value()), 0)).Abs() > time.Minute {
+		t.Errorf("the current time is %f", g.Value())
 	}
 
 	g.Set(42)
@@ -350,13 +378,9 @@ func TestLabelsString(t *testing.T) {
 func TestLabelEscaping(t *testing.T) {
 	l := Labels{"msg": "hello\nworld", "quote": "say \"hi\""}
 
-	formatted := formatLabels(l)
-
-	if !strings.Contains(formatted, "\\n") {
-		t.Errorf("expected newline to be escaped")
-	}
-	if !strings.Contains(formatted, "\\\"") {
-		t.Errorf("expected quote to be escaped")
+	l["path"] = `C:\new`
+	if got, want := formatLabels(l), `{msg="hello\nworld",path="C:\\new",quote="say \"hi\""}`; got != want {
+		t.Errorf("formatLabels = %s, want %s", got, want)
 	}
 }
 
@@ -393,6 +417,18 @@ func TestUnregister(t *testing.T) {
 
 	if r.Unregister(counter) {
 		t.Error("expected second unregister to return false")
+	}
+
+	// Another type, help or set of labels under one name is refused.
+	r.MustRegister(NewCounterVec("vec_total", "help", nil, []string{"a"}))
+	for name, c := range map[string]Collector{
+		"type":   NewGaugeVec("vec_total", "help", Labels{"x": "1"}, []string{"a"}),
+		"help":   NewCounterVec("vec_total", "other help", nil, []string{"a"}),
+		"labels": NewCounterVec("vec_total", "help", nil, []string{"b"}),
+	} {
+		if err := r.Register(c); err == nil {
+			t.Errorf("two families named vec_total that differ in %s", name)
+		}
 	}
 
 	// Should be able to register again
