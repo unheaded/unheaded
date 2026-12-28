@@ -213,10 +213,10 @@ warden east "$NET-mailer-east"
 line=""
 for _ in $(seq 1 30); do
 	line="$(api "http://$NET-mailer-east:19130/v1/line" 2>/dev/null || true)"
-	grep -q '"subject":"all present"' <<<"$line" && break
+	grep -q 'Checked 1 expected signals on east\. All present\.' <<<"$line" && break
 	sleep 1
 done
-grep -q '"subject":"all present"' <<<"$line" ||
+grep -q 'Checked 1 expected signals on east\. All present\.' <<<"$line" ||
 	fail "promise 10 (the beat's line): a fresh beat with nothing missing does not read as all present: $line; the warden: $(docker logs "$NET-warden-east" 2>&1 | tail -3)"
 docker rm -f "$NET-warden-east" >/dev/null
 
