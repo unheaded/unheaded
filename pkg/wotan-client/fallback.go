@@ -49,6 +49,7 @@ func bufferable(topic string) bool {
 // pendingMessage is a message waiting in the fallback queue for retry.
 type pendingMessage struct {
 	topic      string
+	joinAs     string // the name to join topic with, when this client has not yet
 	payload    []byte
 	enqueuedAt time.Time
 }
@@ -60,7 +61,7 @@ type FallbackStats struct {
 	Expired int64 // dropped unsent because older than the max age
 	Dropped int64 // dropped: queue full, topic left, or refused by Wotan on retry
 	Refused int64 // never buffered: control topic (chaos., config., deploy., cuirass.)
-	// Unconfirmed went out over HTTP and were not answered in time; Wotan may
+	// Unconfirmed went out and were not answered in time; Wotan may
 	// have them, so they are not sent again (ErrPublishUnconfirmed).
 	Unconfirmed int64
 	Pending     int // in the queue now
@@ -85,6 +86,10 @@ func (c *Client) countFallback(result string, n int64) {
 	if n <= 0 {
 		return
 	}
+	defer wotanClientFallbackTotal.WithLabelValues(result).Add(float64(n))
+	if c == nil { // a TopicStreamClient without HTTP: the metric alone
+		return
+	}
 	switch result {
 	case "queued":
 		atomic.AddInt64(&c.fallbackQueued, n)
@@ -99,7 +104,6 @@ func (c *Client) countFallback(result string, n int64) {
 	case "unconfirmed":
 		atomic.AddInt64(&c.fallbackUnconfirmed, n)
 	}
-	wotanClientFallbackTotal.WithLabelValues(result).Add(float64(n))
 }
 
 func (c *Client) clock() time.Time {
@@ -127,7 +131,11 @@ func (c *Client) fallbackEveryOr() time.Duration {
 // flusher is running. A control topic is refused, not queued. If the queue is
 // full the oldest message is dropped.
 func (c *Client) enqueueFallback(topic string, payload []byte) {
-	if !bufferable(topic) {
+	c.enqueue(pendingMessage{topic: topic, payload: payload})
+}
+
+func (c *Client) enqueue(msg pendingMessage) {
+	if !bufferable(msg.topic) {
 		c.countFallback("refused", 1)
 		return
 	}
@@ -138,9 +146,9 @@ func (c *Client) enqueueFallback(topic string, payload []byte) {
 		dropped = 1
 	}
 	// Copy payload to avoid caller mutation.
-	buf := make([]byte, len(payload))
-	copy(buf, payload)
-	c.fallbackQueue = append(c.fallbackQueue, pendingMessage{topic: topic, payload: buf, enqueuedAt: c.clock()})
+	msg.payload = append([]byte(nil), msg.payload...)
+	msg.enqueuedAt = c.clock()
+	c.fallbackQueue = append(c.fallbackQueue, msg)
 	c.fallbackMu.Unlock()
 
 	c.countFallback("dropped", dropped)
@@ -178,7 +186,14 @@ func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error
 		c.mu.RLock()
 		sub, ok := c.subscribers[msg.topic]
 		c.mu.RUnlock()
-		if !ok {
+		if !ok && msg.joinAs != "" {
+			var jerr error
+			if sub, jerr = c.Subscribe(ctx, msg.topic, msg.joinAs); jerr != nil {
+				err = fmt.Errorf("join %s: %w", msg.topic, jerr)
+				remaining = queue[i:]
+				break
+			}
+		} else if !ok {
 			dropped++ // topic no longer subscribed
 			continue
 		}

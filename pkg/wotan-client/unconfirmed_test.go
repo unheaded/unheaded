@@ -91,8 +91,8 @@ func TestPublishPreferGRPC_ADeadlineIsNoSecondSend(t *testing.T) {
 			if !errors.Is(err, ErrPublishUnconfirmed) {
 				t.Errorf("err = %v, want ErrPublishUnconfirmed", err)
 			}
-			if n := c.FallbackQueueLen(); n != 0 {
-				t.Errorf("%d messages queued to be sent again", n)
+			if st := c.FallbackStats(); st.Pending != 0 || st.Queued != 0 || st.Unconfirmed != 1 {
+				t.Errorf("stats %+v, want one unconfirmed and none queued to be sent again", st)
 			}
 			time.Sleep(100 * time.Millisecond) // a queued copy would go now
 			if g, _, h := p.counts(); g != 1 || h != 0 {
@@ -126,6 +126,9 @@ func TestTopicStreamClient_FallbackSendsNoSecondCopy(t *testing.T) {
 		}
 		if n := published.Load(); n != 0 {
 			t.Errorf("%v: %d copies over HTTP", code, n)
+		}
+		if n := httpc.FallbackStats().Unconfirmed; (n == 1) != (code == codes.DeadlineExceeded) {
+			t.Errorf("%v: %d counted as unconfirmed", code, n)
 		}
 	}
 }

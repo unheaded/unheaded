@@ -16,9 +16,9 @@ import (
 // gRPC side is healthy (one PublishTopic call; Wotan admits the publisher
 // itself, so no HTTP join is made), and over HTTP otherwise, joining topic
 // as displayName first. A gRPC link that fails degrades the client (the
-// re-probe brings gRPC back) and the message goes over HTTP, unless the
-// deadline passed: then Wotan may have it, and ErrPublishUnconfirmed is
-// returned. A refusal is returned as is, ResourceExhausted among them: one
+// re-probe brings gRPC back) and the message goes over HTTP, unless it had
+// left when the deadline passed: then Wotan may have it, and
+// ErrPublishUnconfirmed is returned. A refusal is returned as is, ResourceExhausted among them: one
 // topic or one member too many, which HTTP is refused too.
 //
 // It is for a high-rate publisher such as the trace collector, which kept
@@ -34,15 +34,27 @@ func (c *Client) PublishPreferGRPC(ctx context.Context, topic, displayName strin
 			return err
 		}
 		c.degradeToHTTP()
-		if deadlinePassed(err) {
-			return fmt.Errorf("%w: %w", ErrPublishUnconfirmed, err)
+		if errors.Is(err, ErrPublishUnconfirmed) {
+			c.countFallback("unconfirmed", 1)
+			return err
 		}
 	}
+	return c.publishJoined(ctx, topic, displayName, payload)
+}
+
+// publishJoined publishes over HTTP and joins topic as displayName first when
+// this client has not. With no time left even for that, the message waits in
+// the queue like any other that could not leave, and the flush joins.
+func (c *Client) publishJoined(ctx context.Context, topic, displayName string, payload []byte) error {
 	c.publishJoinMu.Lock()
 	_, joined := c.GetSubscriber(topic)
 	if !joined {
 		if _, err := c.Subscribe(ctx, topic, displayName); err != nil {
 			c.publishJoinMu.Unlock()
+			if ctx.Err() != nil && bufferable(topic) {
+				c.enqueue(pendingMessage{topic: topic, joinAs: displayName, payload: payload})
+				return fmt.Errorf("join %s (message buffered for retry): %w", topic, err)
+			}
 			return fmt.Errorf("join %s: %w", topic, err)
 		}
 	}
