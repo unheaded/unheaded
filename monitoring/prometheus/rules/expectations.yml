@@ -993,7 +993,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(prometheus_notifications_errors_total[15m]) - last_over_time(prometheus_notifications_errors_total[15m] offset 15m) >= 0) or last_over_time(prometheus_notifications_errors_total[15m]))) > 0
+          sum(((increase(prometheus_notifications_errors_total[15m]) > ((last_over_time(prometheus_notifications_errors_total[15m]) - last_over_time(prometheus_notifications_errors_total[15m] offset 15m) >= 0) or last_over_time(prometheus_notifications_errors_total[15m]))) or ((last_over_time(prometheus_notifications_errors_total[15m]) - last_over_time(prometheus_notifications_errors_total[15m] offset 15m) >= 0) or last_over_time(prometheus_notifications_errors_total[15m])))) > 0
         for: 10m
         labels:
           severity: warning
@@ -1008,7 +1008,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h]))) >= 3
+          sum(((increase(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h]) > ((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h]))) or ((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|unconfirmed|capped-hour"}[1h])))) >= 3
         for: 1m
         labels:
           severity: warning
@@ -1055,7 +1055,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(alertmanager_notifications_failed_total[15m]) - last_over_time(alertmanager_notifications_failed_total[15m] offset 15m) >= 0) or last_over_time(alertmanager_notifications_failed_total[15m]))) > 0
+          sum(((increase(alertmanager_notifications_failed_total[15m]) > ((last_over_time(alertmanager_notifications_failed_total[15m]) - last_over_time(alertmanager_notifications_failed_total[15m] offset 15m) >= 0) or last_over_time(alertmanager_notifications_failed_total[15m]))) or ((last_over_time(alertmanager_notifications_failed_total[15m]) - last_over_time(alertmanager_notifications_failed_total[15m] offset 15m) >= 0) or last_over_time(alertmanager_notifications_failed_total[15m])))) > 0
         for: 1m
         labels:
           severity: warning
@@ -1583,7 +1583,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h]))) > 0
+          sum(((increase(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h]) > ((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h]))) or ((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"failed|unconfirmed"}[1h])))) > 0
         for: 1m
         labels:
           severity: warning
@@ -1708,7 +1708,7 @@ groups:
           runbook_url: "wiki/Expectations.md#ready"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(prometheus_rule_evaluation_failures_total[15m]) - last_over_time(prometheus_rule_evaluation_failures_total[15m] offset 15m) >= 0) or last_over_time(prometheus_rule_evaluation_failures_total[15m]))) > 0
+          sum(((increase(prometheus_rule_evaluation_failures_total[15m]) > ((last_over_time(prometheus_rule_evaluation_failures_total[15m]) - last_over_time(prometheus_rule_evaluation_failures_total[15m] offset 15m) >= 0) or last_over_time(prometheus_rule_evaluation_failures_total[15m]))) or ((last_over_time(prometheus_rule_evaluation_failures_total[15m]) - last_over_time(prometheus_rule_evaluation_failures_total[15m] offset 15m) >= 0) or last_over_time(prometheus_rule_evaluation_failures_total[15m])))) > 0
         for: 1m
         labels:
           severity: warning
@@ -1770,7 +1770,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m]) - last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m] offset 5m) >= 0) or last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m]))) > 0
+          sum(((increase(vector_buffer_discarded_events_total{job="vector"}[5m]) > ((last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m]) - last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m] offset 5m) >= 0) or last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m]))) or ((last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m]) - last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m] offset 5m) >= 0) or last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m])))) > 0
         for: 1m
         labels:
           severity: warning

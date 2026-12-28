@@ -11,7 +11,8 @@
 # A counter here starts absent and is born at its first count, as the
 # mailer's and Vector's are: increase() in a row's expression is read by the
 # rule as the last value of the window less the last value of the window
-# before, so that a first count is a rise (cmd/warden, firstCount).
+# before, so that a first count is a rise (cmd/warden, firstCount), and as
+# increase() itself where a counter that began again makes that say more.
 # scripts/check-monitors-can-fail.sh fails a row of form over that has no
 # case here.
 rule_files:
@@ -89,6 +90,45 @@ tests:
         alertname: ExpectedSeriesOver
         exp_alerts: []
       - eval_time: 14m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/mail-refused, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/mail-refused has held for 1m: the relay refused a mail or did not answer for it: what it said has not reached you"
+              description: "west/series/mail-refused: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"failed|unconfirmed\"}[1h])) > 0"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # A counter that began again (N4): two mails, a restart of the mailer, and
+  # three more in the last hour. The new count less the old one is 1;
+  # increase() reads 3. Two of the three: quiet at 104m.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="page",outcome="sent"}'
+        values: '2x89 _x2 0x3 1x5 2x5 3x60'
+    alert_rule_test:
+      - eval_time: 104m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/alert-mail-volume, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/alert-mail-volume has held for 1m: more mail left than the digest and its caps explain: an alert is looping, or somebody else uses the sender"
+              description: "west/series/alert-mail-volume: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|unconfirmed|capped-hour\"}[1h])) >= 3"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # The same for a refused mail: two before the restart, two after it, and
+  # the counter reads 2 as an hour ago. Quiet before the restart.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="ticket",outcome="failed"}'
+        values: '2x89 _x2 1x5 2x60'
+    alert_rule_test:
+      - eval_time: 88m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 130m
         alertname: ExpectedSeriesOver
         exp_alerts:
           - exp_labels: {severity: warning, urgency: none, signal: west/series/mail-refused, kind: series, host: west, finding: over}
