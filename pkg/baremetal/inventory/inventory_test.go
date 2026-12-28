@@ -223,8 +223,6 @@ func TestList_Empty(t *testing.T) {
 // --- Filter tests ---
 
 func makeTestHardware() []*Hardware {
-	gpu := true
-	_ = gpu
 	return []*Hardware{
 		{
 			SerialNumber: "SN-BIG",

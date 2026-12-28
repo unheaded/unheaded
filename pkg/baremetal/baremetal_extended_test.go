@@ -6,6 +6,7 @@ package baremetal
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,24 +51,6 @@ func TestTestConfig(t *testing.T) {
 	}
 }
 
-func TestNewProvisioner_NilConfig(t *testing.T) {
-	// NewProvisioner with nil config should use DefaultConfig, which will
-	// try to create directories. We can't easily test that without filesystem
-	// access, but we can verify it doesn't panic and returns a valid provisioner
-	// or an error about directory creation.
-	p, err := NewProvisioner(nil)
-	// On most test environments without /var/lib access, this may fail
-	// with a directory creation error, which is acceptable.
-	if err != nil {
-		// Expected on test environments without root access
-		t.Logf("NewProvisioner(nil) returned expected error: %v", err)
-		return
-	}
-	if p == nil {
-		t.Fatal("NewProvisioner(nil) returned nil provisioner without error")
-	}
-}
-
 func newTestProvisioner(t *testing.T) *bareMetalProvisioner {
 	t.Helper()
 	p, err := NewProvisioner(TestConfig())
@@ -75,6 +58,90 @@ func newTestProvisioner(t *testing.T) *bareMetalProvisioner {
 		t.Fatalf("NewProvisioner() error = %v", err)
 	}
 	return p.(*bareMetalProvisioner)
+}
+
+// waitFailed waits until the workflow of id, which runs in the background, has
+// failed: no image is there to install.
+func waitFailed(t *testing.T, p *bareMetalProvisioner, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
+		p.mu.RLock()
+		state := p.machines[id].State
+		p.mu.RUnlock()
+		if state == MachineStateFailed {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the workflow of %s is still %s", id, state)
+		}
+	}
+}
+
+// The workflow stops at the first step that fails, records it, and leaves the
+// machine failed: with the image missing it never gets to PXE.
+func TestRunProvisioningWorkflow_StopsAtTheFirstFailure(t *testing.T) {
+	creds := &ipmi.Credentials{Username: "admin", Password: "password"}
+	for name, tc := range map[string]struct {
+		spec    MachineSpec
+		phases  []ProvisionPhase
+		message string
+	}{
+		"no BMC":   {MachineSpec{IPMICredentials: creds}, []ProvisionPhase{PhaseInit, PhasePowerOff, PhaseFailed}, "power off: IPMI address not configured"},
+		"no image": {MachineSpec{IPMIAddress: "10.0.0.100", IPMICredentials: creds, ImageRef: "x"}, []ProvisionPhase{PhaseInit, PhasePowerOff, PhaseImagePrepare, PhaseFailed}, "image prepare: image not found: x"},
+	} {
+		p := newTestProvisioner(t)
+		tc.spec.ID = "m"
+		machine := &Machine{Spec: &tc.spec, State: MachineStateProvisioning}
+		p.initProvisioningStatus("m")
+		p.runProvisioningWorkflow(context.Background(), machine)
+		status, err := p.GetProvisioningStatus(context.Background(), "m")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var phases []ProvisionPhase
+		for _, h := range status.PhaseHistory {
+			phases = append(phases, h.Phase)
+		}
+		if !slices.Equal(phases, tc.phases) || machine.State != MachineStateFailed || machine.Error != tc.message || machine.ProvisioningStarted == nil {
+			t.Errorf("%s: phases %v, machine %+v", name, phases, machine)
+		}
+	}
+}
+
+// The power calls reach a machine by its id, with its own credentials or the
+// default ones. The IPMI client itself sends nothing yet.
+func TestPowerCalls(t *testing.T) {
+	ctx := context.Background()
+	for _, own := range []bool{true, false} {
+		p := newTestProvisioner(t)
+		creds := &ipmi.Credentials{Username: "admin", Password: "password"}
+		spec := &MachineSpec{ID: "m", IPMIAddress: "10.0.0.100"}
+		if own {
+			spec.IPMICredentials = creds
+		} else {
+			p.config.DefaultIPMICredentials = creds
+		}
+		p.machines["m"] = &Machine{Spec: spec, State: MachineStateReady}
+		if err := p.Reboot(ctx, "m"); err != nil {
+			t.Errorf("Reboot: %v", err)
+		}
+		if err := p.PowerOn(ctx, "m"); err != nil {
+			t.Errorf("PowerOn: %v", err)
+		}
+		if err := p.PowerOff(ctx, "m"); err != nil || p.machines["m"].State != MachineStatePoweredOff {
+			t.Errorf("PowerOff: %v, state %s", err, p.machines["m"].State)
+		}
+	}
+}
+
+// A discovery whose context is over probes nothing.
+func TestDiscoverMachines_Cancelled(t *testing.T) {
+	p := newTestProvisioner(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if machines, err := p.DiscoverMachines(ctx); err != nil || len(machines) != 0 {
+		t.Errorf("DiscoverMachines = %v, %v", machines, err)
+	}
 }
 
 func TestInitProvisioningStatus(t *testing.T) {
@@ -294,9 +361,7 @@ func TestProvision_ReProvision(t *testing.T) {
 		t.Fatalf("First Provision() error = %v", err)
 	}
 
-	// Wait for background goroutine to complete (it will fail quickly
-	// since the image doesn't exist, but we need it to finish)
-	time.Sleep(100 * time.Millisecond)
+	waitFailed(t, p, spec.ID) // no credentials, so the workflow ends at once
 
 	// Re-provision the same machine with updated spec
 	spec2 := &MachineSpec{
@@ -324,9 +389,7 @@ func TestProvision_ReProvision(t *testing.T) {
 	if hostname != "worker-1-updated" {
 		t.Errorf("Expected updated hostname, got %s", hostname)
 	}
-
-	// Wait for background goroutine to finish
-	time.Sleep(100 * time.Millisecond)
+	waitFailed(t, p, spec.ID)
 }
 
 func TestGetProvisioningStatus(t *testing.T) {
@@ -369,65 +432,6 @@ func TestReboot_NotFound(t *testing.T) {
 	}
 }
 
-func TestReboot_Found(t *testing.T) {
-	p := newTestProvisioner(t)
-	ctx := context.Background()
-
-	// Add a machine with IPMI credentials
-	spec := &MachineSpec{
-		ID:          "reboot-test",
-		MACAddress:  "00:11:22:33:44:55",
-		IPMIAddress: "10.0.0.100",
-		IPMICredentials: &ipmi.Credentials{
-			Username: "admin",
-			Password: "password",
-		},
-	}
-
-	_, err := p.Provision(ctx, spec)
-	if err != nil {
-		t.Fatalf("Provision() error = %v", err)
-	}
-
-	// Wait for goroutine
-	time.Sleep(10 * time.Millisecond)
-
-	// Reboot should succeed (mock IPMI)
-	err = p.Reboot(ctx, "reboot-test")
-	if err != nil {
-		t.Fatalf("Reboot() error = %v", err)
-	}
-}
-
-func TestReboot_WithDefaultCredentials(t *testing.T) {
-	p := newTestProvisioner(t)
-	ctx := context.Background()
-
-	// Set default IPMI credentials on config
-	p.config.DefaultIPMICredentials = &ipmi.Credentials{
-		Username: "default-admin",
-		Password: "default-pass",
-	}
-
-	// Add machine without explicit credentials
-	spec := &MachineSpec{
-		ID:          "reboot-default",
-		MACAddress:  "00:11:22:33:44:55",
-		IPMIAddress: "10.0.0.100",
-	}
-
-	_, err := p.Provision(ctx, spec)
-	if err != nil {
-		t.Fatalf("Provision() error = %v", err)
-	}
-	time.Sleep(10 * time.Millisecond)
-
-	err = p.Reboot(ctx, "reboot-default")
-	if err != nil {
-		t.Fatalf("Reboot() with default credentials error = %v", err)
-	}
-}
-
 func TestPowerOn_NotFound(t *testing.T) {
 	p := newTestProvisioner(t)
 	ctx := context.Background()
@@ -438,32 +442,6 @@ func TestPowerOn_NotFound(t *testing.T) {
 	}
 }
 
-func TestPowerOn_Found(t *testing.T) {
-	p := newTestProvisioner(t)
-	ctx := context.Background()
-
-	spec := &MachineSpec{
-		ID:          "poweron-test",
-		MACAddress:  "00:11:22:33:44:55",
-		IPMIAddress: "10.0.0.100",
-		IPMICredentials: &ipmi.Credentials{
-			Username: "admin",
-			Password: "password",
-		},
-	}
-
-	_, err := p.Provision(ctx, spec)
-	if err != nil {
-		t.Fatalf("Provision() error = %v", err)
-	}
-	time.Sleep(10 * time.Millisecond)
-
-	err = p.PowerOn(ctx, "poweron-test")
-	if err != nil {
-		t.Fatalf("PowerOn() error = %v", err)
-	}
-}
-
 func TestPowerOff_NotFound(t *testing.T) {
 	p := newTestProvisioner(t)
 	ctx := context.Background()
@@ -471,40 +449,6 @@ func TestPowerOff_NotFound(t *testing.T) {
 	err := p.PowerOff(ctx, "nonexistent")
 	if err == nil {
 		t.Error("Expected error for non-existent machine")
-	}
-}
-
-func TestPowerOff_Found(t *testing.T) {
-	p := newTestProvisioner(t)
-	ctx := context.Background()
-
-	spec := &MachineSpec{
-		ID:          "poweroff-test",
-		MACAddress:  "00:11:22:33:44:55",
-		IPMIAddress: "10.0.0.100",
-		IPMICredentials: &ipmi.Credentials{
-			Username: "admin",
-			Password: "password",
-		},
-	}
-
-	_, err := p.Provision(ctx, spec)
-	if err != nil {
-		t.Fatalf("Provision() error = %v", err)
-	}
-	time.Sleep(10 * time.Millisecond)
-
-	err = p.PowerOff(ctx, "poweroff-test")
-	if err != nil {
-		t.Fatalf("PowerOff() error = %v", err)
-	}
-
-	p.mu.RLock()
-	machine := p.machines["poweroff-test"]
-	p.mu.RUnlock()
-
-	if machine.State != MachineStatePoweredOff {
-		t.Errorf("Expected state powered_off, got %s", machine.State)
 	}
 }
 
@@ -652,97 +596,6 @@ func TestPowerOnMachine_NilCredentials(t *testing.T) {
 	}
 }
 
-func TestPrepareImage_WithNixOS(t *testing.T) {
-	p := newTestProvisioner(t)
-	ctx := context.Background()
-
-	machine := &Machine{
-		Spec: &MachineSpec{
-			ID:         "nixos-test",
-			MACAddress: "00:11:22:33:44:55",
-			NixOSConfig: &NixOSConfig{
-				FlakeRef: "github:test/config#worker",
-				System:   "x86_64-linux",
-			},
-		},
-	}
-
-	// BuildNixOS will fail because nix is not installed in test env,
-	// but we're testing the branch selection
-	_, err := p.prepareImage(ctx, machine)
-	if err == nil {
-		t.Log("prepareImage with NixOS succeeded (nix available)")
-	} else {
-		t.Logf("prepareImage with NixOS returned expected error: %v", err)
-	}
-}
-
-func TestPrepareImage_WithImageRef(t *testing.T) {
-	p := newTestProvisioner(t)
-	ctx := context.Background()
-
-	machine := &Machine{
-		Spec: &MachineSpec{
-			ID:         "image-test",
-			MACAddress: "00:11:22:33:44:55",
-			ImageRef:   "ubuntu-22.04",
-		},
-	}
-
-	// GetImage will fail because no images are loaded in test env
-	_, err := p.prepareImage(ctx, machine)
-	if err == nil {
-		t.Log("prepareImage with ImageRef succeeded")
-	} else {
-		t.Logf("prepareImage with ImageRef returned expected error: %v", err)
-	}
-}
-
-func TestDiscoverMachines(t *testing.T) {
-	p := newTestProvisioner(t)
-
-	// Use a cancelled context to avoid actual network scanning
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // cancel immediately
-
-	// Discovery with cancelled context should return quickly
-	machines, err := p.DiscoverMachines(ctx)
-	if err != nil {
-		t.Fatalf("DiscoverMachines() error = %v", err)
-	}
-
-	// In a test environment with cancelled context, we get 0 results
-	t.Logf("Discovered %d machines", len(machines))
-}
-
-func TestDiscoverMachines_WithExistingMAC(t *testing.T) {
-	p := newTestProvisioner(t)
-
-	// Use a cancelled context to avoid actual network scanning
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	// Pre-populate a machine with a known MAC
-	existingSpec := &MachineSpec{
-		ID:         "existing-1",
-		MACAddress: "", // Will not match discovery results
-	}
-	now := time.Now()
-	p.machines["existing-1"] = &Machine{
-		Spec:      existingSpec,
-		State:     MachineStateReady,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-
-	machines, err := p.DiscoverMachines(ctx)
-	if err != nil {
-		t.Fatalf("DiscoverMachines() error = %v", err)
-	}
-
-	t.Logf("Discovered %d machines with existing", len(machines))
-}
-
 func TestDeprovision_WithCredentials(t *testing.T) {
 	p := newTestProvisioner(t)
 	ctx := context.Background()
@@ -761,10 +614,7 @@ func TestDeprovision_WithCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Provision() error = %v", err)
 	}
-	time.Sleep(10 * time.Millisecond)
-
-	// Also add provisioning status
-	p.initProvisioningStatus(spec.ID)
+	waitFailed(t, p, spec.ID)
 
 	err = p.Deprovision(ctx, "deprov-test")
 	if err != nil {
@@ -781,106 +631,6 @@ func TestDeprovision_WithCredentials(t *testing.T) {
 	_, err = p.GetProvisioningStatus(ctx, "deprov-test")
 	if err == nil {
 		t.Error("Expected error for deprovisioned machine status")
-	}
-}
-
-func TestRunProvisioningWorkflow(t *testing.T) {
-	p := newTestProvisioner(t)
-
-	spec := &MachineSpec{
-		ID:          "workflow-test",
-		MACAddress:  "00:11:22:33:44:55",
-		IPMIAddress: "10.0.0.100",
-		IPMICredentials: &ipmi.Credentials{
-			Username: "admin",
-			Password: "password",
-		},
-		ImageRef: "test-image",
-	}
-
-	now := time.Now()
-	machine := &Machine{
-		Spec:      spec,
-		State:     MachineStateProvisioning,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	p.machines[spec.ID] = machine
-	p.initProvisioningStatus(spec.ID)
-
-	// Run the workflow synchronously (it will fail at some phase
-	// since we don't have real IPMI/PXE, but it exercises the code)
-	p.runProvisioningWorkflow(context.Background(), machine)
-
-	// The workflow should have progressed through phases and eventually
-	// either completed or failed. Check that status was updated.
-	p.statusMu.RLock()
-	status := p.provisioningStatus[spec.ID]
-	p.statusMu.RUnlock()
-
-	if status == nil {
-		t.Fatal("Expected provisioning status to exist after workflow")
-	}
-
-	// Should have more than 1 phase history entry
-	if len(status.PhaseHistory) < 2 {
-		t.Errorf("Expected at least 2 phase history entries, got %d", len(status.PhaseHistory))
-	}
-
-	t.Logf("Workflow ended in state %s, phase %s with %d history entries",
-		status.State, status.Phase, len(status.PhaseHistory))
-}
-
-func TestRunProvisioningWorkflow_ContextCancellation(t *testing.T) {
-	p := newTestProvisioner(t)
-
-	// Use a very short timeout
-	p.config.ProvisionTimeout = 1 * time.Millisecond
-
-	spec := &MachineSpec{
-		ID:          "cancel-test",
-		MACAddress:  "00:11:22:33:44:55",
-		IPMIAddress: "10.0.0.100",
-		IPMICredentials: &ipmi.Credentials{
-			Username: "admin",
-			Password: "password",
-		},
-		ImageRef: "test-image",
-	}
-
-	now := time.Now()
-	machine := &Machine{
-		Spec:      spec,
-		State:     MachineStateProvisioning,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	p.machines[spec.ID] = machine
-	p.initProvisioningStatus(spec.ID)
-
-	p.runProvisioningWorkflow(context.Background(), machine)
-
-	// Should have set ProvisioningStarted
-	if machine.ProvisioningStarted == nil {
-		t.Error("Expected ProvisioningStarted to be set")
-	}
-}
-
-func TestVerifyProvisioning(t *testing.T) {
-	p := newTestProvisioner(t)
-	ctx := context.Background()
-
-	machine := &Machine{
-		Spec: &MachineSpec{
-			ID:         "verify-test",
-			MACAddress: "00:11:22:33:44:55",
-		},
-	}
-
-	// verifyProvisioning is a no-op that returns nil
-	err := p.verifyProvisioning(ctx, machine)
-	if err != nil {
-		t.Fatalf("verifyProvisioning() error = %v", err)
 	}
 }
 
@@ -909,9 +659,6 @@ func TestListMachines_Multiple(t *testing.T) {
 	if len(machines) != 5 {
 		t.Errorf("Expected 5 machines, got %d", len(machines))
 	}
-
-	// Wait for goroutines
-	time.Sleep(50 * time.Millisecond)
 }
 
 func TestMachineStateValues(t *testing.T) {

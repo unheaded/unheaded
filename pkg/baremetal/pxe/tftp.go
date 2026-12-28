@@ -25,7 +25,7 @@ type TFTPServer struct {
 
 	// File cache for frequently accessed files
 	cache     map[string]*cachedFile
-	cacheMu   sync.RWMutex
+	cacheMu   sync.Mutex
 	cacheSize int64
 	maxCache  int64
 
@@ -158,7 +158,7 @@ func (s *TFTPServer) WriteFile(path string, data []byte) error {
 
 	// Invalidate cache
 	s.cacheMu.Lock()
-	delete(s.cache, rel)
+	s.dropCached(rel)
 	s.cacheMu.Unlock()
 
 	return nil
@@ -184,7 +184,7 @@ func (s *TFTPServer) RemoveFile(path string) error {
 
 	// Invalidate cache
 	s.cacheMu.Lock()
-	delete(s.cache, rel)
+	s.dropCached(rel)
 	s.cacheMu.Unlock()
 
 	return nil
@@ -199,13 +199,13 @@ func (s *TFTPServer) ReadFile(path string) ([]byte, error) {
 	}
 
 	// Check cache first
-	s.cacheMu.RLock()
+	s.cacheMu.Lock()
 	cached, exists := s.cache[rel]
 	if exists {
 		cached.lastAccess = time.Now()
 		cached.hits++
 		data := cached.data
-		s.cacheMu.RUnlock()
+		s.cacheMu.Unlock()
 
 		s.stats.mu.Lock()
 		s.stats.CacheHits++
@@ -213,7 +213,7 @@ func (s *TFTPServer) ReadFile(path string) ([]byte, error) {
 
 		return data, nil
 	}
-	s.cacheMu.RUnlock()
+	s.cacheMu.Unlock()
 
 	s.stats.mu.Lock()
 	s.stats.CacheMisses++
@@ -244,6 +244,7 @@ func (s *TFTPServer) addToCache(path string, data []byte) {
 	defer s.cacheMu.Unlock()
 
 	size := int64(len(data))
+	s.dropCached(path)
 
 	// Evict if necessary
 	for s.cacheSize+size > s.maxCache && len(s.cache) > 0 {
@@ -259,6 +260,14 @@ func (s *TFTPServer) addToCache(path string, data []byte) {
 	s.cacheSize += size
 }
 
+// dropCached forgets path and what it took. The caller holds cacheMu.
+func (s *TFTPServer) dropCached(path string) {
+	if file, ok := s.cache[path]; ok {
+		s.cacheSize -= file.size
+		delete(s.cache, path)
+	}
+}
+
 // evictOne evicts the least recently used cache entry.
 func (s *TFTPServer) evictOne() {
 	var oldestPath string
@@ -272,8 +281,7 @@ func (s *TFTPServer) evictOne() {
 	}
 
 	if oldestPath != "" {
-		s.cacheSize -= s.cache[oldestPath].size
-		delete(s.cache, oldestPath)
+		s.dropCached(oldestPath)
 	}
 }
 
@@ -301,8 +309,7 @@ func (s *TFTPServer) cleanupCache() {
 
 	for path, file := range s.cache {
 		if file.lastAccess.Before(threshold) {
-			s.cacheSize -= file.size
-			delete(s.cache, path)
+			s.dropCached(path)
 		}
 	}
 }
