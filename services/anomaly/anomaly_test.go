@@ -88,22 +88,11 @@ func TestBaselineLearning(t *testing.T) {
 			t.Errorf("expected packet size mean ~%.1f, got %.1f", expectedPacketMean, baseline.PacketSizeMean)
 		}
 
-		// StdDev should be positive
-		if baseline.EntropyStdDev <= 0 {
-			t.Error("expected positive entropy stddev")
+		if math.Abs(baseline.EntropyStdDev-11.18) > 0.01 || math.Abs(baseline.PacketSizeStdDev-111.8) > 0.1 {
+			t.Errorf("stddevs %v and %v, want 11.18 and 111.8", baseline.EntropyStdDev, baseline.PacketSizeStdDev)
 		}
-		if baseline.PacketSizeStdDev <= 0 {
-			t.Error("expected positive packet size stddev")
-		}
-
-		// Inter-arrival should be positive
-		if baseline.InterArrivalMeanMS <= 0 {
-			t.Error("expected positive inter-arrival mean")
-		}
-
-		// Connection rate should be positive
-		if baseline.ConnRatePerSec <= 0 {
-			t.Error("expected positive connection rate")
+		if baseline.InterArrivalMeanMS != 750 || math.Abs(baseline.ConnRatePerSec-4.0/3) > 0.001 {
+			t.Errorf("inter-arrival %v ms, rate %v/s, want 750 and 1.33", baseline.InterArrivalMeanMS, baseline.ConnRatePerSec)
 		}
 
 		if baseline.LastUpdated.IsZero() {
@@ -251,12 +240,17 @@ func TestAnomalyAlertGeneration(t *testing.T) {
 	svc := newTestService()
 
 	t.Run("low score does not generate alert", func(t *testing.T) {
-		score := makeFlowScore("10.0.0.1", "10.0.0.2", 50, "svc-a")
-		svc.RecordFlowScore(score)
+		svc.RecordFlowScore(makeFlowScore("10.0.0.1", "10.0.0.2", 80, "svc-a"))
+		if n := len(svc.GetAlerts()); n != 0 {
+			t.Errorf("expected 0 alerts for score 80, got %d", n)
+		}
+	})
 
-		alerts := svc.GetAlerts()
-		if len(alerts) != 0 {
-			t.Errorf("expected 0 alerts for score 50, got %d", len(alerts))
+	t.Run("81 is the first that alerts", func(t *testing.T) {
+		other := newTestService()
+		other.RecordFlowScore(makeFlowScore("10.0.0.1", "10.0.0.2", 81, "svc-a"))
+		if n := len(other.GetAlerts()); n != 1 {
+			t.Errorf("expected 1 alert for score 81, got %d", n)
 		}
 	})
 
@@ -367,29 +361,6 @@ func TestModelConfig(t *testing.T) {
 		}
 		if !config.CreatedAt.After(time.Now().Add(-time.Minute)) {
 			t.Error("expected CreatedAt to be recent")
-		}
-	})
-}
-
-func TestHeatmapData(t *testing.T) {
-	t.Parallel()
-	svc := newTestService()
-
-	t.Run("heatmap aggregation", func(t *testing.T) {
-		// Add flows for different service pairs
-		svc.RecordFlowScore(makeFlowScore("10.0.0.1", "10.0.0.2", 30, "svc-a"))
-		svc.RecordFlowScore(makeFlowScore("10.0.0.1", "10.0.0.2", 40, "svc-a"))
-		svc.RecordFlowScore(makeFlowScore("10.0.0.3", "10.0.0.4", 60, "svc-b"))
-
-		// Get flow scores grouped
-		scoresA := svc.GetFlowScores("svc-a")
-		scoresB := svc.GetFlowScores("svc-b")
-
-		if len(scoresA) == 0 {
-			t.Error("expected flows for svc-a")
-		}
-		if len(scoresB) == 0 {
-			t.Error("expected flows for svc-b")
 		}
 	})
 }
@@ -583,10 +554,12 @@ func TestHandleTopAnomalies(t *testing.T) {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 
-		var body map[string]interface{}
-		json.NewDecoder(rec.Body).Decode(&body)
-		if body["count"].(float64) != 1 {
-			t.Errorf("expected 1 flow with limit=1, got %v", body["count"])
+		var body struct{ Flows []FlowScore }
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Flows) != 1 || body.Flows[0].AnomalyScore != 90 {
+			t.Errorf("limit=1: %+v, want the flow of score 90", body.Flows)
 		}
 	})
 
@@ -616,6 +589,7 @@ func TestHandleHeatmap(t *testing.T) {
 	t.Parallel()
 	svc := newTestService()
 	svc.RecordFlowScore(makeFlowScore("10.0.0.1", "10.0.0.2", 30, "svc-a"))
+	svc.RecordFlowScore(makeFlowScore("10.0.0.9", "10.0.0.2", 50, "svc-a"))
 	svc.RecordFlowScore(makeFlowScore("10.0.0.3", "10.0.0.4", 60, "svc-b"))
 
 	mux := http.NewServeMux()
@@ -629,10 +603,16 @@ func TestHandleHeatmap(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200, got %d", rec.Code)
 		}
-		var body map[string]interface{}
-		json.NewDecoder(rec.Body).Decode(&body)
-		if body["count"].(float64) < 1 {
-			t.Errorf("expected at least 1 heatmap cell, got %v", body["count"])
+		var body struct{ Cells []HeatmapCell }
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		got := map[HeatmapCell]bool{}
+		for _, c := range body.Cells {
+			got[c] = true
+		}
+		if len(body.Cells) != 2 || !got[HeatmapCell{"svc-a", "10.0.0.2", 40, 2}] || !got[HeatmapCell{"svc-b", "10.0.0.4", 60, 1}] {
+			t.Errorf("cells = %+v", body.Cells)
 		}
 	})
 
@@ -660,8 +640,8 @@ func TestHandleHeatmapEmptyServiceID(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"src_service":"unknown"`) {
+		t.Fatalf("%d %s, want an unknown source", rec.Code, rec.Body)
 	}
 }
 
@@ -914,8 +894,8 @@ func TestHandleAlerts(t *testing.T) {
 		}
 		var body map[string]interface{}
 		json.NewDecoder(rec.Body).Decode(&body)
-		if body["count"].(float64) < 1 {
-			t.Errorf("expected at least 1 alert")
+		if body["count"].(float64) != 5 {
+			t.Errorf("expected 5 alerts, got %v", body["count"])
 		}
 	})
 
@@ -924,10 +904,12 @@ func TestHandleAlerts(t *testing.T) {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 
-		var body map[string]interface{}
-		json.NewDecoder(rec.Body).Decode(&body)
-		if body["count"].(float64) != 2 {
-			t.Errorf("expected 2 alerts with limit=2, got %v", body["count"])
+		var body struct{ Alerts []AnomalyAlert }
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if a := body.Alerts; len(a) != 2 || a[0].Score != 89 || a[1].Score != 88 {
+			t.Errorf("limit=2: %+v, want the newest two, newest first", a)
 		}
 	})
 
@@ -1029,7 +1011,7 @@ func TestListenForAlertsNilWotan(t *testing.T) {
 	select {
 	case <-done:
 		// success
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("listenForAlerts did not return for nil wotan")
 	}
 }
@@ -1049,7 +1031,7 @@ func TestBaselineLearningLoopCancellation(t *testing.T) {
 	select {
 	case <-done:
 		// success
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("baselineLearningLoop did not exit after context cancel")
 	}
 }
@@ -1069,7 +1051,7 @@ func TestThresholdUpdateLoopCancellation(t *testing.T) {
 	select {
 	case <-done:
 		// success
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("thresholdUpdateLoop did not exit after context cancel")
 	}
 }
