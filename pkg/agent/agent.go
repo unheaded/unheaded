@@ -206,8 +206,8 @@ func (a *Agent) Run(ctx context.Context, goal string) (*Result, error) {
 // whether to continue or terminate. A streaming HTTP handler can
 // use this to emit Server-Sent Events as the loop progresses. The
 // callback returning false aborts the loop early (the trace up to
-// that point is preserved in Result; res.Answer is the last turn's
-// answer if any, otherwise the budget-hit fallback message).
+// that point is preserved in Result, and res.Answer says the stream was
+// cancelled); after a final answer it changes nothing.
 //
 // nil callback is permitted — the loop runs straight through, same
 // as Run. Callback return value is ignored when nil.
@@ -362,22 +362,11 @@ func (a *Agent) Stream(ctx context.Context, goal string, cb TurnCallback) (*Resu
 		return res, nil
 	}
 
-	// MaxTurns hit. Surface whatever we have.
+	// MaxTurns hit: every turn was a tool call, so there is no answer.
 	res.BudgetHit = true
 	res.TurnsUsed = a.cfg.MaxTurns
-	if last := lastTurn(res.Trace); last != nil && last.Answer != "" {
-		res.Answer = last.Answer
-	} else {
-		res.Answer = "(agent ran out of turns without producing a final answer)"
-	}
+	res.Answer = "(agent ran out of turns without producing a final answer)"
 	return res, nil
-}
-
-func lastTurn(trace []Turn) *Turn {
-	if len(trace) == 0 {
-		return nil
-	}
-	return &trace[len(trace)-1]
 }
 
 // isNoOpToolName reports whether the model emitted a tool_call that
@@ -501,12 +490,11 @@ func buildJustificationTokens(out modelOutput) []string {
 //   - words containing a digit (e.g., wave14, ADR-051)
 //   - hyphenated multi-word identifiers (e.g., wave14-truth, write-file)
 //   - snake_case identifiers (e.g., write_file)
-//   - dotted paths (e.g., os.WriteFile)
-//   - path fragments separated by /
+//   - CamelCase words (e.g., WriteFile)
 //
-// Plain English words (length <= 4 OR lowercase-only with no
-// internal punctuation/digit) are dropped. CamelCase and longer
-// uppercase-containing words are kept.
+// Text is split at blanks, punctuation, "." and "/", so a path or a dotted
+// name gives its parts. Shorter tokens than four bytes and plain words are
+// dropped.
 func extractIdentTokens(s string) []string {
 	// Split on whitespace and common punctuation.
 	splitter := func(r rune) bool {

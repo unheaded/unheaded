@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -668,5 +669,144 @@ func TestRun_RetrieveQueryLeavesThePerTurnCheckInPlace(t *testing.T) {
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Errorf("file should not exist; stat=%v", err)
+	}
+}
+
+func TestParseModelOutput(t *testing.T) {
+	for _, tc := range []struct {
+		raw, thought, answer, tool string
+		fails                      bool
+	}{
+		{raw: `Sure: {"thought":"t","answer":"a"} done`, thought: "t", answer: "a"},
+		{raw: "```\n{\"answer\":\"a\"}\n```\nand {more}", answer: "a"},
+		{raw: `{"thought":"t","tool_call":{"name":"read_file"}}`, thought: "t", tool: "read_file"},
+		// An unescaped quote breaks the JSON; the answer is still read.
+		{raw: `{"thought":"a \"b\"","answer":"println!("File: {}", x)\n\tok"}`, thought: `a "b"`, answer: "println!(\"File: {}\", x)\n\tok"},
+		{raw: "{\"thought\":\"t\",\"answer\":\"say \"hi\" now\"\n}", thought: "t", answer: `say "hi" now`},
+		// Broken, and no answer in it: a tool call is never guessed.
+		{raw: `{"thought":"t","tool_call":{"name":"write_file","args":{"content":"say "hi""}}}`, fails: true},
+		{raw: "{\"answer\":\"\n}", fails: true},
+		{raw: "} {", fails: true},
+		{raw: "{ never closed", fails: true},
+		{raw: "prose", fails: true},
+	} {
+		out, err := parseModelOutput(tc.raw)
+		tool := ""
+		if out.ToolCall != nil {
+			tool = out.ToolCall.Name
+		}
+		if (err != nil) != tc.fails || out.Thought != tc.thought || out.Answer != tc.answer || tool != tc.tool {
+			t.Errorf("%q: %+v tool %q, %v", tc.raw, out, tool, err)
+		}
+	}
+}
+
+// A tool call named "none" is an answer: nothing is dispatched.
+func TestRun_NoToolIsAnAnswer(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"thought":"no tool needed","tool_call":{"name":" None "}}`:   "no tool needed",
+		`{"thought":"t","answer":"said","tool_call":{"name":"no_op"}}`: "said",
+	} {
+		a, _ := newTestAgent(t, &mockLLM{responses: []string{raw}}, canonicalRefs())
+		res, err := a.Run(context.Background(), "q")
+		if err != nil || res.Answer != want || res.TurnsUsed != 1 || res.Trace[0].ToolCall != nil {
+			t.Errorf("%s: %+v, %v", raw, res, err)
+		}
+	}
+}
+
+func TestStream_CallbackStopsTheRun(t *testing.T) {
+	a, c := newTestAgent(t, nil, canonicalRefs())
+	target := filepath.Join(c.GetProjectRoot(), "x.txt")
+	if err := os.WriteFile(target, []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := `{"thought":"reading","tool_call":{"name":"read_file","args":{"path":"` + target + `"}}}`
+	llm := &mockLLM{responses: []string{read, read, `{"answer":"done"}`}}
+	a.llm = llm
+	var seen []Turn
+	res, err := a.Stream(context.Background(), "q", func(turn Turn) bool {
+		seen = append(seen, turn)
+		return len(seen) < 2
+	})
+	if err != nil || llm.calls != 2 || len(seen) != 2 || res.TurnsUsed != 2 || res.Answer != "(stream cancelled)" {
+		t.Errorf("%d model calls, %d turns seen, %+v, %v", llm.calls, len(seen), res, err)
+	}
+}
+
+// With a queue the held call goes there, and no token is made beside it.
+func TestRun_PendingGoesToTheQueue(t *testing.T) {
+	a, c := newTestAgent(t, nil, externalRefs())
+	target := filepath.Join(c.GetProjectRoot(), "out.txt")
+	a.llm = &mockLLM{responses: []string{
+		`{"thought":"write","tool_call":{"name":"write_file","args":{"path":"` + target + `","content":"hi"}}}`,
+		`{"answer":"held"}`,
+	}}
+	var queued champion.ToolCall
+	a.cfg.OnPending = func(_ context.Context, tc champion.ToolCall, _ string) string { queued = tc; return "q-7" }
+	res, err := a.Run(context.Background(), "write")
+	if err != nil || res.Trace[0].QueueID != "q-7" || res.Trace[0].PendingToken != "" || queued.Name != "write_file" {
+		t.Errorf("%+v, queued %+v, %v", res, queued, err)
+	}
+	if !strings.Contains(res.Trace[0].Observation, "pending user confirmation") {
+		t.Errorf("the model was told %q", res.Trace[0].Observation)
+	}
+}
+
+// Two texts under one topic name: neither can be checked, so a reference to
+// it fails. A reference nobody handed text for gets no digest.
+func TestRetrievedText_SameNameTwoTexts(t *testing.T) {
+	r := newRetrievedText()
+	one, two := champion.Reference{Topic: "t", SourcePath: "/a"}, champion.Reference{Topic: "t", SourcePath: "/b"}
+	got := r.add([]champion.Reference{one, two}, []TopicContent{{Ref: one, Content: "first"}})
+	if got[0].Digest != champion.ReferenceDigest("first") || got[1].Digest != "" {
+		t.Errorf("digests %q, %q", got[0].Digest, got[1].Digest)
+	}
+	r.add(nil, []TopicContent{{Ref: one, Content: "first"}})
+	if s, ok := r.lookup("t"); !ok || s != "first" {
+		t.Errorf("the same text twice: %q, %v", s, ok)
+	}
+	r.add(nil, []TopicContent{{Ref: two, Content: "second"}})
+	if s, ok := r.lookup("t"); ok {
+		t.Errorf("two texts, and %q was taken", s)
+	}
+}
+
+// What the per-turn check looks up: names in the reasoning and in the
+// arguments that name something, longest first, three at most.
+func TestJustificationTokens(t *testing.T) {
+	out := modelOutput{Thought: "Reading the `wave14-truth` note, then os.WriteFile on a/b/notes_v2.md; see abc1 a1b.",
+		ToolCall: &modelOutputToolCall{Args: map[string]any{"path": "docs/ADR-051.md", "id": 7, "content": "not_looked_up"}}}
+	want := []string{"wave14-truth", "WriteFile", "notes_v2", "ADR-051", "abc1"}
+	if got := buildJustificationTokens(out); !slices.Equal(got, want) {
+		t.Errorf("tokens %q, want %q", got, want)
+	}
+	if got := buildJustificationTokens(modelOutput{Thought: "Creating a plain answer"}); len(got) != 0 {
+		t.Errorf("plain words gave %q", got)
+	}
+	r := &queryAwareRetriever{}
+	a := New(Config{}, nil, r, nil)
+	a.deriveJustification(context.Background(), out, nil, newRetrievedText())
+	if !slices.Equal(r.calls, want[:3]) {
+		t.Errorf("looked up %q, want %q", r.calls, want[:3])
+	}
+}
+
+func TestSummarizeObservationIsBounded(t *testing.T) {
+	long := strings.Repeat("a", 4000)
+	for _, tc := range []struct {
+		in   any
+		want string
+	}{
+		{nil, "tool x: ok"},
+		{"text", "text"},
+		{long, long},
+		{long + "b", long + "\n…[truncated]"},
+		{map[string]int{"n": 1}, `{"n":1}`},
+		{[]string{long}, `["` + long[:3998] + "\n…[truncated]"},
+	} {
+		if got := summarizeObservation("x", tc.in); got != tc.want {
+			t.Errorf("%.20v: %d bytes, want %d", tc.in, len(got), len(tc.want))
+		}
 	}
 }
