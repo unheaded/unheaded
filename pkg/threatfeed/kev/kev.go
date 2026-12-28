@@ -147,6 +147,19 @@ func Diff(prev, cur *Catalog) Delta {
 // CDN's stale copy, or a feed put back. The one held stays.
 var ErrOlder = errors.New("older KEV catalog refused")
 
+// DefaultMaxShrinkPercent is how much smaller than the catalog held a new one
+// may be. CISA adds entries and seldom takes one back.
+const DefaultMaxShrinkPercent = 20
+
+// ErrShrunk is a well-formed catalog with far fewer entries than the one held.
+// The one held stays.
+var ErrShrunk = errors.New("KEV catalog refused: far fewer entries than are held")
+
+// Shrunk reports whether c has more than percent fewer entries than held.
+func (c *Catalog) Shrunk(held *Catalog, percent int) bool {
+	return held != nil && int64(c.Count)*100 < int64(held.Count)*int64(100-percent)
+}
+
 // futureSlack is how far ahead of this host's clock a held catalog's release
 // may lie before its date is not believed.
 const futureSlack = 24 * time.Hour
