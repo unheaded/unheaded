@@ -169,10 +169,10 @@ func (s *MemoryStorage) matchesQuery(event *audit.AuditEvent, query *audit.Audit
 	}
 
 	// Actor filter
-	if len(query.ActorIDs) > 0 && event.Actor != nil {
+	if len(query.ActorIDs) > 0 {
 		found := false
 		for _, id := range query.ActorIDs {
-			if event.Actor.ID == id {
+			if event.Actor != nil && event.Actor.ID == id {
 				found = true
 				break
 			}
@@ -211,10 +211,10 @@ func (s *MemoryStorage) matchesQuery(event *audit.AuditEvent, query *audit.Audit
 	}
 
 	// Resource type filter
-	if len(query.ResourceTypes) > 0 && event.Resource != nil {
+	if len(query.ResourceTypes) > 0 {
 		found := false
 		for _, rt := range query.ResourceTypes {
-			if event.Resource.Type == rt {
+			if event.Resource != nil && event.Resource.Type == rt {
 				found = true
 				break
 			}
