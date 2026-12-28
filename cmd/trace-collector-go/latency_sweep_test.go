@@ -68,9 +68,11 @@ func latencyEntries(n, keySize int, samples uint64) (keys, values [][]byte) {
 		k := make([]byte, keySize)
 		binary.LittleEndian.PutUint32(k[16:20], 1000)        // pid
 		binary.LittleEndian.PutUint32(k[20:24], uint32(i+1)) // tid
-		e := LatencyEntry{RTTNS: 1500, MinRTTNS: 1000, MaxRTTNS: 2000, Samples: samples, LastUpdateNS: uint64(i)}
-		v := e.Encode()
-		keys[i], values[i] = k, v[:]
+		v := make([]byte, 0, LatencyEntrySize)
+		for _, n := range []uint64{1500, 1000, 2000, samples, uint64(i)} { // latest, least, greatest, count, when
+			v = binary.LittleEndian.AppendUint64(v, n)
+		}
+		keys[i], values[i] = k, v
 	}
 	return keys, values
 }

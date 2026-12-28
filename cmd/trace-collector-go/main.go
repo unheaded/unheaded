@@ -844,9 +844,6 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 		}
 	}()
 
-	// Start publisher flush loop
-	go publisher.Run(ctx) // #nosec G118 -- publisher.Run already takes and honours ctx
-
 	// Start HTTP server
 	mux := http.NewServeMux()
 	mux.Handle("/health", &HealthHandler{State: state})
@@ -869,19 +866,29 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 		IdleTimeout:       60 * time.Second,
 	}
 
-	serveOn(ctx, httpServer, ls)
-
-	// Wait for shutdown
-	<-ctx.Done()
-
-	log.Info().Msg("unified mode shutting down")
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutdownCancel()
-	_ = httpServer.Shutdown(shutdownCtx)
+	publishAndServe(ctx, publisher, httpServer, ls)
 
 	// The BPF programs are closed by the deferred loader.Close.
 	log.Info().Msg("unified trace-collector-go stopped")
 	return nil
+}
+
+// publishAndServe runs the publisher and the HTTP server until ctx ends, and
+// returns when both have: the publisher's last flush is part of the stop.
+func publishAndServe(ctx context.Context, publisher *TracePublisher, srv *http.Server, ls listeners) {
+	flushed := make(chan struct{})
+	go func() {
+		defer close(flushed)
+		publisher.Run(ctx)
+	}()
+	serveOn(ctx, srv, ls)
+	<-ctx.Done()
+
+	log.Info().Msg("unified mode shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	<-flushed
 }
 
 // feedPackets notes, records and hands on every packet event but the
@@ -1153,7 +1160,7 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 	}
 }
 
-// lastFlush bounds the flush of a shutdown.
+// lastFlush bounds the flush of a shutdown, of either mode.
 const lastFlush = 5 * time.Second
 
 // flushAnamnesis sends every batch and empties the map. At a shutdown ctx is

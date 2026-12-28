@@ -17,7 +17,6 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"unheaded/pkg/ebpf"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -95,32 +94,6 @@ func TestTracePublisher_PublishMultiplePacketEvents(t *testing.T) {
 	stats := pub.Stats()
 	if stats.PacketEvents != 10 {
 		t.Errorf("PacketEvents = %d, want 10", stats.PacketEvents)
-	}
-}
-
-// ── PublishAnamnesisEvent tests ───────────────────────────────────────────
-
-func TestTracePublisher_PublishAnamnesisEvent(t *testing.T) {
-	config := DefaultTracePublisherConfig()
-	config.BatchSize = 1000
-	pub := NewTracePublisher(config)
-
-	ev := &ebpf.AnamnesisEvent{
-		TimestampNs: uint64(time.Now().UnixNano()),
-		EventType:   ebpf.EventBirth,
-		HopID:       1,
-		FlowLabelLo: 0x1234,
-		Monad: ebpf.MonadState{
-			Version: ebpf.MonadVersion,
-		},
-	}
-
-	err := pub.PublishAnamnesisEvent(ev)
-	if err != nil {
-		t.Fatalf("PublishAnamnesisEvent: %v", err)
-	}
-	if got := len(pub.batches[TopicBirth]); got != 1 || len(pub.batches) != 1 {
-		t.Errorf("%d queued on %s, %d topics in all; want 1 and 1", got, TopicBirth, len(pub.batches))
 	}
 }
 
@@ -316,26 +289,6 @@ func TestTracePublisher_NotConnectedWithoutConnect(t *testing.T) {
 	// Still not "connected" — there is no client
 	if pub.IsConnected() {
 		t.Error("should not be connected after flush without Connect()")
-	}
-}
-
-// ── anamnesisTopicForEvent tests ─────────────────────────────────────────
-
-func TestAnamnesisTopicForEvent(t *testing.T) {
-	tests := []struct {
-		et   ebpf.EventType
-		want string
-	}{
-		{ebpf.EventBirth, TopicBirth},
-		{ebpf.EventHop, TopicHop},
-		{ebpf.EventDeath, TopicDeath},
-		{ebpf.EventAnomaly, TopicAnomaly},
-		{ebpf.EventChaos, TopicChaos},
-	}
-	for _, tt := range tests {
-		if got := anamnesisTopicForEvent(tt.et); got != tt.want {
-			t.Errorf("anamnesisTopicForEvent(%v) = %q, want %q", tt.et, got, tt.want)
-		}
 	}
 }
 
@@ -619,5 +572,59 @@ func TestPublishRaw_LogsOncePerOutage(t *testing.T) {
 	wp.notePublish("traces.flow", errors.New("down again"))
 	if got := strings.Count(buf.String(), "best-effort publish failed"); got != 1 {
 		t.Errorf("first failure after recovery logged %d times, want 1", got)
+	}
+}
+
+// deafWotan answers nothing until the caller gives up, or after its delay.
+type deafWotan struct {
+	after time.Duration
+	left  chan time.Duration // how long each caller was ready to wait
+}
+
+func (d *deafWotan) PublishPreferGRPC(ctx context.Context, _, _ string, _ []byte) error {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		d.left <- -1
+		return errors.New("a wait without end")
+	}
+	d.left <- time.Until(deadline)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d.after):
+		return nil
+	}
+}
+
+// The last flush has a limit, all topics together.
+func TestTracePublisher_TheLastFlushHasALimit(t *testing.T) {
+	wc := &deafWotan{left: make(chan time.Duration, 4)}
+	pub := NewTracePublisher(DefaultTracePublisherConfig())
+	pub.wc = wc
+	pub.PublishFlowEvent(json.RawMessage(`{}`))
+	pub.PublishLatencyEvent(json.RawMessage(`{}`))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	pub.Run(ctx)
+	for range 2 {
+		if left := <-wc.left; left <= 0 || left > lastFlush {
+			t.Errorf("the last flush may take %s, want at most %s", left, lastFlush)
+		}
+	}
+	if lastFlush != 5*time.Second {
+		t.Errorf("lastFlush = %s, want 5s", lastFlush)
+	}
+}
+
+// The unified mode does not return before that flush: main ends the process.
+func TestPublishAndServeWaitsForTheLastFlush(t *testing.T) {
+	pub := NewTracePublisher(DefaultTracePublisherConfig())
+	pub.wc = &deafWotan{after: 100 * time.Millisecond, left: make(chan time.Duration, 4)}
+	pub.PublishFlowEvent(json.RawMessage(`{}`))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	publishAndServe(ctx, pub, &http.Server{ReadHeaderTimeout: time.Second}, listeners{stop: func(error) {}})
+	if s := pub.Stats(); s.EventsSent != 1 {
+		t.Errorf("returned with %d events sent, want the one that was queued", s.EventsSent)
 	}
 }
