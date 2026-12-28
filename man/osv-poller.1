@@ -14,6 +14,9 @@ OSV's bucket (https only) (default https://osv\-vulnerabilities.storage.googleap
 .B \-\-ecosystems \fISTRING\fR
 comma\-separated OSV ecosystem names (default Go,crates.io,PyPI)
 .TP
+.B \-\-max\-shrink\-percent \fISTRING\fR
+refuse a dump with more than this many percent fewer records than are held, 1..100; 100 takes any (default 20)
+.TP
 .B \-\-state\-dir \fISTRING\fR
 where each ecosystem's records and state live (default /var/lib/unheaded/threat\-feeds/osv)
 .TP
@@ -29,7 +32,8 @@ display this help and exit
 .B \-V, \-\-version
 output version information and exit
 .SH NOTES
-Environment: OSV_BASE_URL, OSV_ECOSYSTEMS, OSV_STATE_DIR, OSV_TEXTFILE_DIR stand for the flags.
+Environment: OSV_BASE_URL, OSV_ECOSYSTEMS, OSV_STATE_DIR, OSV_TEXTFILE_DIR, OSV_MAX_SHRINK_PERCENT stand for the flags.
+A dump with far fewer records than are held is refused; when it is right, take it with one run at \-\-max\-shrink\-percent 100.
 Exit: 0 every ecosystem current, 1 one or more failed (the copy in place stays), 2 usage.
 .SH EXAMPLES
 .EX

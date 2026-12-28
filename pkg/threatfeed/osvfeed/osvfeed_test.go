@@ -246,3 +246,44 @@ func TestNotModifiedWithoutACopyIsAnError(t *testing.T) {
 		t.Errorf("a state was written: %v", err)
 	}
 }
+
+// A dump with far fewer records than are held is refused and the copy stays;
+// one a little smaller is taken, and so is any first one.
+func TestADumpThatShrankIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		held, got, percent int
+		refused            bool
+	}{
+		{10, 8, 0, false}, // the default: 20 percent
+		{10, 7, 0, true},
+		{10, 9, 5, true},
+		{10, 1, 100, false},
+		{0, 1, 0, false},
+	} {
+		t.Run(fmt.Sprintf("%d to %d at %d", c.held, c.got, c.percent), func(t *testing.T) {
+			dir, want := t.TempDir(), c.got
+			if c.held > 0 {
+				if _, err := pull(t, dir, &bucket{body: zipOf(t, goodRecords(c.held)...), etag: `"v1"`}, Options{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := pull(t, dir, &bucket{body: zipOf(t, goodRecords(c.got)...), etag: `"v2"`}, Options{MaxShrinkPercent: c.percent})
+			if c.refused {
+				want = c.held
+				if !errors.Is(err, ErrShrunk) || !errors.Is(err, ErrRefused) {
+					t.Errorf("err %v, want ErrShrunk", err)
+				}
+			} else if err != nil {
+				t.Error(err)
+			}
+			vulns, err := osv.LoadDir(Current(dir, "Go"))
+			st, serr := ReadState(dir, "Go")
+			if err != nil || serr != nil || len(vulns) != want || st.Records != want {
+				t.Errorf("%d records held, state says %d, want %d: %v %v", len(vulns), st.Records, want, err, serr)
+			}
+			if dirs, _ := filepath.Glob(filepath.Join(dir, "Go", "records-*")); c.refused && len(dirs) != 1 {
+				t.Errorf("the refused records are still there: %v", dirs)
+			}
+		})
+	}
+}

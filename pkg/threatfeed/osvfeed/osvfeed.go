@@ -57,8 +57,15 @@ const (
 	DefaultMaxRecords    = 400000
 )
 
+// DefaultMaxShrinkPercent is how much smaller than the copy held a dump may
+// be. OSV keeps withdrawn records in its dumps, so a real one hardly shrinks.
+const DefaultMaxShrinkPercent = 20
+
 // ErrRefused wraps every reason a dump is not taken; the copy in place stays.
 var ErrRefused = errors.New("osv dump refused")
+
+// ErrShrunk is the ErrRefused of a dump with far fewer records than are held.
+var ErrShrunk = fmt.Errorf("%w: far fewer records than are held", ErrRefused)
 
 var (
 	ecoPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,31}$`)
@@ -76,7 +83,10 @@ type Options struct {
 	// MaxRejected is how many records may fail validation before the whole
 	// dump is refused; 0 means one in a hundred.
 	MaxRejected int
-	Now         func() time.Time
+	// MaxShrinkPercent is how many percent fewer records than the copy held a
+	// dump may have; 0 means DefaultMaxShrinkPercent, 100 takes any.
+	MaxShrinkPercent int
+	Now              func() time.Time
 }
 
 // State is <eco>/state.json.
@@ -175,6 +185,10 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 		_ = os.RemoveAll(out)
 		return Result{}, fmt.Errorf("%s: %w", eco, err)
 	}
+	if have && shrunk(records, prev.Records, o.MaxShrinkPercent) {
+		_ = os.RemoveAll(out)
+		return Result{}, fmt.Errorf("%s: %w: %d, held %d, at most %d%% fewer are taken", eco, ErrShrunk, records, prev.Records, o.MaxShrinkPercent)
+	}
 	if err := swap(ecoDir, name); err != nil {
 		_ = os.RemoveAll(out)
 		return Result{}, fmt.Errorf("%s: %w", eco, err)
@@ -188,6 +202,11 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	}
 	prune(ecoDir, name, prev.Current)
 	return Result{State: st, Changed: true}, nil
+}
+
+// shrunk reports whether got is more than percent below held.
+func shrunk(got, held, percent int) bool {
+	return int64(got)*100 < int64(held)*int64(100-percent)
 }
 
 // newRecordsDir makes records-<stamp>-<random> in ecoDir, 0750 so the
@@ -247,6 +266,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.MaxRecords <= 0 {
 		o.MaxRecords = DefaultMaxRecords
+	}
+	if o.MaxShrinkPercent <= 0 {
+		o.MaxShrinkPercent = DefaultMaxShrinkPercent
 	}
 	if o.Now == nil {
 		o.Now = time.Now

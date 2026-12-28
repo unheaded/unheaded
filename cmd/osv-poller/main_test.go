@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"net/http"
 	"net/http/httptest"
@@ -18,19 +19,22 @@ import (
 	"time"
 )
 
-func dump(t *testing.T) []byte {
+func dump(t *testing.T, n int) []byte {
 	t.Helper()
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)
-	f, _ := w.Create("GO-2026-0001.json")
-	_, _ = f.Write([]byte(`{"id":"GO-2026-0001","affected":[{"package":{"name":"example.test/m","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.2.0"}]}]}]}`))
+	for i := range n {
+		id := fmt.Sprintf("GO-2026-%04d", i+1)
+		f, _ := w.Create(id + ".json")
+		_, _ = f.Write([]byte(`{"id":"` + id + `","affected":[{"package":{"name":"example.test/m","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.2.0"}]}]}]}`))
+	}
 	_ = w.Close()
 	return b.Bytes()
 }
 
-// The bucket serves Go; any other ecosystem answers 404.
-func bucket(t *testing.T) *httptest.Server {
-	body := dump(t)
+// The bucket serves n records of Go; any other ecosystem answers 404.
+func bucket(t *testing.T, n int) *httptest.Server {
+	body := dump(t, n)
 	stated := crc32c(body)
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/Go/all.zip" {
@@ -55,7 +59,7 @@ func line(t *testing.T, text, prefix string) string {
 }
 
 func TestPullAllAndTextfile(t *testing.T) {
-	srv := bucket(t)
+	srv := bucket(t, 1)
 	defer srv.Close()
 	state, tf := t.TempDir(), t.TempDir()
 	t1 := time.Unix(1_800_000_000, 0)
@@ -93,12 +97,49 @@ func TestPullAllAndTextfile(t *testing.T) {
 	}
 }
 
+// A dump that shrank past the bound fails the run, is named in the log and in
+// a series of its own, and the setting decides the bound.
+func TestADumpThatShrankIsShown(t *testing.T) {
+	state, tf := t.TempDir(), t.TempDir()
+	var out, errb bytes.Buffer
+	one := func(n int, args ...string) (int, string) {
+		srv := bucket(t, n)
+		defer srv.Close()
+		cfg, err := parseFlags(append([]string{"--ecosystems", "Go", "--state-dir", state, "--textfile-dir", tf}, args...), &out, &errb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.baseURL = srv.URL
+		code := pullAll(cfg, &out, &errb, time.Now, true)
+		text, _ := os.ReadFile(filepath.Join(tf, "osv_poller.prom"))
+		return code, string(text)
+	}
+	const refused, records = `unheaded_osv_shrunk_refused{ecosystem="Go"}`, `unheaded_osv_records{ecosystem="Go"}`
+	if code, text := one(10); code != 0 || line(t, text, refused) != refused+" 0" {
+		t.Fatalf("the first: exit %d\n%s", code, text)
+	}
+	code, text := one(5)
+	if code != 1 || line(t, text, refused) != refused+" 1" || line(t, text, records) != records+" 10" {
+		t.Errorf("half as many: exit %d\n%s", code, text)
+	}
+	if !strings.Contains(errb.String(), "5, held 10") {
+		t.Errorf("the log says %q", errb.String())
+	}
+	t.Setenv("OSV_MAX_SHRINK_PERCENT", "50")
+	if code, text := one(5); code != 0 || line(t, text, refused) != refused+" 0" || line(t, text, records) != records+" 5" {
+		t.Errorf("with the bound at 50: exit %d\n%s", code, text)
+	}
+}
+
 func TestRunUsage(t *testing.T) {
 	var out, errb bytes.Buffer
 	for _, args := range [][]string{
 		{"--ecosystems", " , "},
 		{"--timeout", "1s"},
 		{"--state-dir", ""},
+		{"--max-shrink-percent", "0"},
+		{"--max-shrink-percent", "101"},
+		{"--max-shrink-percent", "ten"},
 		{"extra"},
 	} {
 		if code := run(args, &out, &errb, time.Now); code != 2 {

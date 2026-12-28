@@ -40,7 +40,8 @@ var spec = cmdline.Spec{
 		"osv-poller --state-dir /var/lib/unheaded/threat-feeds/osv --textfile-dir /var/lib/unheaded/textfile",
 		"osv-poller --ecosystems Go --state-dir /tmp/osv",
 	},
-	Details: "Environment: OSV_BASE_URL, OSV_ECOSYSTEMS, OSV_STATE_DIR, OSV_TEXTFILE_DIR stand for the flags.\n" +
+	Details: "Environment: OSV_BASE_URL, OSV_ECOSYSTEMS, OSV_STATE_DIR, OSV_TEXTFILE_DIR, OSV_MAX_SHRINK_PERCENT stand for the flags.\n" +
+		"A dump with far fewer records than are held is refused; when it is right, take it with one run at --max-shrink-percent 100.\n" +
 		"Exit: 0 every ecosystem current, 1 one or more failed (the copy in place stays), 2 usage.",
 }
 
@@ -50,6 +51,7 @@ type config struct {
 	stateDir   string
 	textfile   string
 	timeout    time.Duration
+	maxShrink  int // percent; 0 is the package's default
 }
 
 func envOr(k, def string) string {
@@ -67,6 +69,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.stateDir, "state-dir", envOr("OSV_STATE_DIR", "/var/lib/unheaded/threat-feeds/osv"), "where each ecosystem's records and state live")
 	fs.StringVar(&c.textfile, "textfile-dir", os.Getenv("OSV_TEXTFILE_DIR"), "write osv_poller.prom here; empty writes none")
 	fs.DurationVar(&c.timeout, "timeout", 10*time.Minute, "HTTP timeout per ecosystem")
+	shrink := fs.String("max-shrink-percent", envOr("OSV_MAX_SHRINK_PERCENT", strconv.Itoa(osvfeed.DefaultMaxShrinkPercent)), "refuse a dump with more than this many percent fewer records than are held, 1..100; 100 takes any")
 	if err := cmdline.ParseFlags(fs, spec, args, stdout, stderr); err != nil {
 		return c, err
 	}
@@ -81,6 +84,11 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 	if c.timeout < time.Minute || c.timeout > time.Hour {
 		return c, fmt.Errorf("--timeout %s outside 1m..1h", c.timeout)
 	}
+	n, err := strconv.Atoi(*shrink)
+	if err != nil || n < 1 || n > 100 {
+		return c, fmt.Errorf("--max-shrink-percent %q: not a whole number from 1 to 100", *shrink)
+	}
+	c.maxShrink = n
 	if c.stateDir == "" {
 		return c, errors.New("--state-dir is empty")
 	}
@@ -115,9 +123,9 @@ func pullAll(cfg config, stdout, stderr io.Writer, now func() time.Time, allowHT
 	failed := false
 	for _, eco := range cfg.ecosystems {
 		ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
-		res, err := osvfeed.Pull(ctx, cfg.stateDir, eco, osvfeed.Options{BaseURL: cfg.baseURL, Client: client, Now: now})
+		res, err := osvfeed.Pull(ctx, cfg.stateDir, eco, osvfeed.Options{BaseURL: cfg.baseURL, Client: client, Now: now, MaxShrinkPercent: cfg.maxShrink})
 		cancel()
-		r := ecoResult{eco: eco, ok: err == nil}
+		r := ecoResult{eco: eco, ok: err == nil, shrunk: errors.Is(err, osvfeed.ErrShrunk)}
 		if err != nil {
 			failed = true
 			fmt.Fprintf(stderr, "osv-poller: %s: %v\n", eco, err)
@@ -148,9 +156,10 @@ func pullAll(cfg config, stdout, stderr io.Writer, now func() time.Time, allowHT
 }
 
 type ecoResult struct {
-	eco   string
-	ok    bool
-	state osvfeed.State
+	eco    string
+	ok     bool
+	shrunk bool // refused for having far fewer records than are held
+	state  osvfeed.State
 }
 
 var successLine = regexp.MustCompile(`^unheaded_schedule_last_success_timestamp_seconds\{schedule="osv-poller"\} (\d+)$`)
@@ -190,6 +199,15 @@ func metricsText(at time.Time, code int, rs []ecoResult) string {
 			ok = 1
 		}
 		fmt.Fprintf(&b, "unheaded_osv_pull_ok{ecosystem=%q} %d\n", r.eco, ok)
+	}
+	fmt.Fprintln(&b, "# HELP unheaded_osv_shrunk_refused 1 when the ecosystem's last pull was refused for having far fewer records than are held.")
+	fmt.Fprintln(&b, "# TYPE unheaded_osv_shrunk_refused gauge")
+	for _, r := range rs {
+		shrunk := 0
+		if r.shrunk {
+			shrunk = 1
+		}
+		fmt.Fprintf(&b, "unheaded_osv_shrunk_refused{ecosystem=%q} %d\n", r.eco, shrunk)
 	}
 	return b.String()
 }

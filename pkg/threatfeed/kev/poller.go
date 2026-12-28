@@ -65,7 +65,7 @@ func (p *Poller) Current() *State {
 }
 
 // Poll fetches, validates and stores. On any error the stored catalog is
-// left as it was.
+// left as it was; a catalog older than it is an error (ErrOlder).
 func (p *Poller) Poll(ctx context.Context) (Outcome, error) {
 	now := time.Now
 	if p.Now != nil {
@@ -110,6 +110,10 @@ func (p *Poller) Poll(ctx context.Context) (Outcome, error) {
 		}
 		p.setState(prev, &st)
 		return Outcome{NotModified: true, State: st}, nil
+	}
+	if c.Older(prev, st.FetchedAt) {
+		return Outcome{}, fmt.Errorf("%w: version %s released %s, held is %s released %s", ErrOlder,
+			truncate(c.CatalogVersion, 40), truncate(c.DateReleased, 40), prev.CatalogVersion, prev.DateReleased)
 	}
 	if err := p.Store.Save(res.Body, c, st, st.FetchedAt); err != nil {
 		return Outcome{}, err

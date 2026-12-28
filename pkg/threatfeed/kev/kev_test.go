@@ -388,3 +388,67 @@ func TestPoller304WithoutStoredCatalog(t *testing.T) {
 		t.Fatal("304 with nothing stored must be an error")
 	}
 }
+
+// A catalog released before the one held is a stale copy: it is refused and
+// what is held stays, in memory and on disk. Whatever cannot be ordered is
+// taken, and so is the first catalog of all.
+func TestAnOlderCatalogIsRefused(t *testing.T) {
+	mk := func(version, released string, ids ...string) []byte {
+		b, err := json.Marshal(Catalog{CatalogVersion: version, DateReleased: released, Count: len(ids), Vulnerabilities: func() (vs []Vulnerability) {
+			for _, id := range ids {
+				vs = append(vs, Vulnerability{CVEID: id})
+			}
+			return vs
+		}()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	const day, before, after = "2026-12-20T17:00:05.4159Z", "2026-12-19T17:00:00Z", "2026-12-21T17:00:00Z"
+	for name, c := range map[string]struct {
+		heldVersion, heldDate, version, date string
+		older                                bool
+	}{
+		"released earlier":                   {"2026.12.20", day, "2026.12.19", before, true},
+		"released earlier, version newer":    {"2026.12.20", day, "2026.12.21", before, true},
+		"released later":                     {"2026.12.20", day, "2026.12.21", after, false},
+		"released later, version older":      {"2026.12.20", day, "2026.12.2", after, false},
+		"same version, corrected":            {"2026.12.20", day, "2026.12.20", day, false},
+		"no date, older version":             {"2026.12.10", "", "2026.12.9", "", true},
+		"no date, newer version":             {"2026.12.9", "", "2026.12.10", "", false},
+		"date gone, older version":           {"2026.12.20", day, "2026.12.19", "", true},
+		"nothing to order by":                {"b", "", "a", "", false},
+		"the held one is dated in years":     {"2099.01.01", "2099-01-01T00:00:00Z", "2026.12.20", day, false},
+		"the held one is an hour in advance": {"2026.12.28", "2026-12-28T01:00:00Z", "2026.12.20", day, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fd := &feed{}
+			fd.body.Store(mk(c.heldVersion, c.heldDate, "CVE-2024-0001", "CVE-2024-0002"))
+			srv := httptest.NewServer(fd)
+			defer srv.Close()
+			f, err := NewFetcher(srv.URL, 30*time.Second, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &Poller{Fetcher: f, Store: Store{Dir: t.TempDir()}, Now: func() time.Time { return now }}
+			if out, err := p.Poll(context.Background()); err != nil || !out.Bootstrap {
+				t.Fatalf("the first catalog: %+v %v", out, err)
+			}
+			fd.body.Store(mk(c.version, c.date, "CVE-2024-0001"))
+			_, err = p.Poll(context.Background())
+			want := 1
+			if c.older {
+				want = 2
+			}
+			if errors.Is(err, ErrOlder) != c.older || (!c.older && err != nil) {
+				t.Errorf("older %v, got %v", c.older, err)
+			}
+			onDisk, _, err := p.Store.Load()
+			if err != nil || onDisk.Count != want || p.Current().Count != want || p.Catalog().Count != want {
+				t.Errorf("%d entries on disk, %d in memory, want %d: %v", onDisk.Count, p.Current().Count, want, err)
+			}
+		})
+	}
+}

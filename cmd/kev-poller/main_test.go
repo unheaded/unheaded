@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -154,6 +155,14 @@ func TestDaemonPollPublishesAndServes(t *testing.T) {
 		t.Fatalf("change publishes update + delta: %+v", pubs)
 	}
 
+	// An older catalog: a failed pull, counted on its own, and nothing announced.
+	mu.Lock()
+	body = catalog("1", "CVE-2024-0001")
+	mu.Unlock()
+	if err := d.pollOnce(context.Background()); !errors.Is(err, kev.ErrOlder) || len(pubs) != 3 {
+		t.Fatalf("older catalog: %v, %d messages", err, len(pubs))
+	}
+
 	mu.Lock()
 	status = http.StatusBadGateway
 	mu.Unlock()
@@ -167,7 +176,8 @@ func TestDaemonPollPublishesAndServes(t *testing.T) {
 	_, m := get("/metrics")
 	for _, want := range []string{
 		"unheaded_kev_pull_success_total 2",
-		"unheaded_kev_pull_failure_total 1",
+		"unheaded_kev_pull_failure_total 2",
+		"unheaded_kev_older_refused_total 1",
 		"unheaded_kev_total_count 2",
 		"unheaded_kev_delta_count 1",
 		`unheaded_http_requests_total{method="GET",path="/ready",service="kev-poller",status="200"}`,

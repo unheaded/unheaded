@@ -13,7 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // DefaultURL is CISA's published JSON feed.
@@ -137,6 +141,48 @@ func Diff(prev, cur *Catalog) Delta {
 	sort.Slice(d.Added, func(i, j int) bool { return d.Added[i].CVEID < d.Added[j].CVEID })
 	sort.Strings(d.Removed)
 	return d
+}
+
+// ErrOlder is a well-formed catalog that was released before the one held: a
+// CDN's stale copy, or a feed put back. The one held stays.
+var ErrOlder = errors.New("older KEV catalog refused")
+
+// futureSlack is how far ahead of this host's clock a held catalog's release
+// may lie before its date is not believed.
+const futureSlack = 24 * time.Hour
+
+// Older reports whether c was released before held: by dateReleased, or by
+// catalogVersion when the dates are the same or one cannot be read. Two
+// catalogs that cannot be ordered are not older. A held catalog dated in the
+// future is held against nobody, or one wrong date would stop the feed.
+func (c *Catalog) Older(held *Catalog, now time.Time) bool {
+	if held == nil {
+		return false
+	}
+	was, err1 := time.Parse(time.RFC3339, held.DateReleased)
+	is, err2 := time.Parse(time.RFC3339, c.DateReleased)
+	if err1 == nil && was.After(now.Add(futureSlack)) {
+		return false
+	}
+	if err1 == nil && err2 == nil && !is.Equal(was) {
+		return is.Before(was)
+	}
+	a, ok1 := versionParts(c.CatalogVersion)
+	b, ok2 := versionParts(held.CatalogVersion)
+	return ok1 && ok2 && slices.Compare(a, b) < 0
+}
+
+// versionParts reads a catalogVersion such as 2026.04.24.
+func versionParts(v string) ([]int, bool) {
+	var out []int
+	for _, p := range strings.Split(v, ".") {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return nil, false
+		}
+		out = append(out, n)
+	}
+	return out, true
 }
 
 func truncate(s string, n int) string {
