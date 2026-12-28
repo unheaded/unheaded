@@ -5,6 +5,8 @@ package privacy
 
 import (
 	"context"
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -116,19 +118,74 @@ func TestRedactAddresses_LongRun(t *testing.T) {
 		if got := w.redact(in, newTagger()); strings.Contains(got, "1:1:1:1:1:1:1:1") {
 			t.Errorf("an address survived in %.40q", in)
 		}
-		return w.groups
+		return w.steps
 	}
 	if got := redactAddresses(strings.Repeat("1:", 100)+"1::1", newTagger()); got != "[REDACTED:mac#1][REDACTED:ipv6#1]" {
 		t.Errorf("a run is not taken as a whole: %q", got)
 	}
 	const n = 2_000
-	for _, end := range []string{"", "1::", "::1", ":::", "12345", "-"} {
-		for _, unit := range []string{"1:", "11:", "11-", "11.", "11_", "1111.", "1111-", "111111-", "x1-", "1-", "1.", "1::", "fe80::1 ", "11"} {
+	for _, end := range []string{"", "1::", "::1", ":::", "12345", "-", "%3A1", "3A", "#58;"} {
+		for _, unit := range []string{"1:", "11:", "11-", "11.", "11_", "1111.", "1111-", "111111-", "x1-", "1-", "1.", "1::", "fe80::1 ", "11",
+			"1%3A", "1%253A", "%25", "25", "%", "%3A", `1\u003a`, `\\`, `1\\x3a`, "1&#58;", "&amp;", "&", "&#0", "02%2D"} {
 			short, long := cost(strings.Repeat(unit, n)+end), cost(strings.Repeat(unit, 4*n)+end)
 			if long > 5*short+100 {
-				t.Errorf("%q and %q: %d groups are read, and %d for four times the text", unit, end, short, long)
+				t.Errorf("%q and %q: %d steps, and %d for four times the text", unit, end, short, long)
 			}
 		}
+	}
+}
+
+// An escape inside an address is read as its character, and all of it goes.
+func TestRedactAddresses_EscapedInside(t *testing.T) {
+	const v4, v6, mac = "[REDACTED:ipv4#1]", "[REDACTED:ipv6#1]", "[REDACTED:mac#1]"
+	for in, want := range map[string]string{
+		"q=2001%3Adb8%3A%3a5&x=%41%3A":       "q=" + v6 + "&x=%41%3A",
+		"2001%253Adb8%25253a%3A5 a%253Ab":    v6 + " a%253Ab",
+		"192%2E0%2e2%2E17%20ok":              v4 + "%20ok",
+		"02%3A00%3A00%3Aab%3Acd%3A01":        mac,
+		"02%2D00%2D00%2Dab%2Dcd%2D01":        mac,
+		"0200%2E00ab%2Ecd01":                 mac,
+		"%5B2001%3Adb8%3A%3A5%5D%3A443":      "%5B" + v6 + "%5D%3A443",
+		"%5Bfe80%3A%3A1%25eth0%5D%3A443":     "%5B" + v6 + "%5D%3A443",
+		"%5Bfe80%3A%3A1%2525eth0%5D":         "%5B" + v6 + "%5D",
+		"[fe80::1%25eth0%5D":                 "[" + v6 + "%5D",
+		"%3A%3Affff%3A192%2E0%2E2%2E17":      v4,
+		`"2001\u003adb8\u003A\u003a5\u0022`:  `"` + v6 + `\u0022`,
+		`192\u002e0\u002E2.17 \u003c`:        v4 + ` \u003c`,
+		`02\x3a00\x3A00\x3aab\x3acd\x3a01\n`: mac + `\n`,
+		`192\\u002e0\\x2e2.17\\n`:            v4 + `\\n`,
+		"2001&#58;db8&#x3a;&#X3A;5&#59;":     v6 + "&#59;",
+		"192&#46;0&#046;2&period;17&lt;":     v4 + "&lt;",
+		"2001&colon;db8&amp;#58;:5 &amp;":    v6 + " &amp;",
+		"2001&#58&#59;db8::5":                v6,
+		"::ffff:192.0.2%2E17":                v4,
+		"fe80::1%5D%3A443":                   v6 + "%5D%3A443",
+		"fe80::1%25eth0 x":                   v6 + " x",
+		// The same address has the same placeholder in either spelling.
+		"192.0.2.17 192%2E0%2E2%2E17": v4 + " " + v4,
+		// What reads as an escape may be a piece of the text.
+		"load 50%10.0.0.1":                         "load 50%[REDACTED:ipv4#1]",
+		"%2E192.0.2.17%2E":                         "%2E" + v4 + "%2E",
+		"fe80::1%eth0 x%3A":                        v6 + " x%3A",
+		"192.0.2.17%2E5 a":                         v4 + " a",
+		"[2001:db8::5]%3A443":                      "[" + v6 + "]%3A443",
+		"v1%2E2%2E3%2E4":                           "v1%2E2%2E3%2E4",
+		"100%, a\\b &#58; &;%":                     "100%, a\\b &#58; &;%",
+		"%zz%3 \\u00 \\x3 &#; &#999999; &#x; &#58": "%zz%3 \\u00 \\x3 &#; &#999999; &#x; &#58",
+		"\xff%3A\xc3é%2E":                          "\xff%3A\xc3é%2E",
+	} {
+		if got := redactAddresses(in, newTagger()); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+// spellings are the ways the character c is written inside an address.
+func spellings(c byte) []string {
+	return []string{
+		string(c), fmt.Sprintf("%%%02X", c), fmt.Sprintf("%%%02x", c), fmt.Sprintf("%%25%02X", c), fmt.Sprintf("%%2525%02x", c),
+		fmt.Sprintf(`\u%04x`, c), fmt.Sprintf(`\u%04X`, c), fmt.Sprintf(`\x%02x`, c), fmt.Sprintf(`\\u%04x`, c),
+		fmt.Sprintf("&#%d;", c), fmt.Sprintf("&#x%x;", c), fmt.Sprintf("&amp;#%d;", c),
 	}
 }
 
@@ -143,11 +200,58 @@ func FuzzRedactAddresses(f *testing.F) {
 				t.Fatalf("an address survived %s: %q", esc, got)
 			}
 		}
+		for _, addr := range []string{"192.0.2.217", "2001:db8::217", "fe80::217%eth0", "02:00:00:ab:cd:01", "02-00-00-ab-cd-01", "0200.00ab.cd01"} {
+			for n := range spellings(':') {
+				var in strings.Builder
+				for i := range len(addr) {
+					if isAlnum(addr[i]) {
+						in.WriteByte(addr[i])
+					} else {
+						in.WriteString(spellings(addr[i])[(n+i*len(before))%len(spellings(':'))])
+					}
+				}
+				text := before + " " + in.String() + " " + after
+				got := redactAddresses(text, newTagger())
+				if strings.Contains(got, in.String()) || !changesOnlySpans(text, got) {
+					t.Fatalf("%q became %q", text, got)
+				}
+			}
+		}
+		if text := before + after; !changesOnlySpans(text, redactAddresses(text, newTagger())) {
+			t.Fatalf("%q was changed outside an address", text)
+		}
 		got := redactAddresses(before+" ::ffff:192.0.2.217 02-00-00-ab-cd-01 nic02-00-00-ab-cd-01 mac0200.00ab.cd01 ip-192-0-2-217 "+after, newTagger())
 		if strings.Contains(got, "192.0.2.217 ") || strings.Contains(got, "ab-cd-01 ") || strings.Contains(got, "ab.cd01 ") || strings.Contains(got, "2-217 ") {
 			t.Fatalf("an address survived: %q", got)
 		}
 	})
+}
+
+var addressTag = regexp.MustCompile(`\[REDACTED:(?:mac|ipv4|ipv6)#\d+\]`)
+
+// changesOnlySpans reports whether got is text with pieces taken out for tags
+// and nothing else changed.
+func changesOnlySpans(text, got string) bool {
+	if addressTag.MatchString(text) {
+		return true // it cannot be told which tags are new
+	}
+	kept := addressTag.Split(got, -1)
+	if len(kept) == 1 {
+		return got == text
+	}
+	rest, ok := strings.CutPrefix(text, kept[0])
+	if !ok || !strings.HasSuffix(rest, kept[len(kept)-1]) {
+		return false
+	}
+	rest = strings.TrimSuffix(rest, kept[len(kept)-1])
+	for _, piece := range kept[1 : len(kept)-1] {
+		i := strings.Index(rest[min(1, len(rest)):], piece)
+		if i < 0 {
+			return false
+		}
+		rest = rest[min(1, len(rest))+i+len(piece):]
+	}
+	return rest != ""
 }
 
 func TestRedact_OpsTierTakesEveryAddressForm(t *testing.T) {

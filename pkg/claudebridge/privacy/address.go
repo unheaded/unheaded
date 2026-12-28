@@ -12,9 +12,15 @@ import (
 // six full groups and a dotted IPv4 address.
 const maxIPv6Text = 45
 
-// work counts the hex groups that were read, for the test that holds the cost of
-// a long line in proportion to its length.
-type work struct{ groups int }
+// work counts the hex groups and escapes that were read, for the test that
+// holds the cost of a long line in proportion to its length.
+type work struct{ steps int }
+
+// span is an address in a text: s[start:end].
+type span struct {
+	start, end  int
+	kind, value string
+}
 
 // redactAddresses replaces every MAC and IP address in s. It reads from the
 // left and takes the longest address that starts at a place, so an address
@@ -25,18 +31,62 @@ func redactAddresses(s string, tg *tagger) string { return new(work).redact(s, t
 func (w *work) redact(s string, tg *tagger) string {
 	var sb strings.Builder
 	done := 0
+	for _, a := range w.addresses(s) {
+		sb.WriteString(s[done:a.start])
+		sb.WriteString(tg.tag(a.kind, a.value))
+		done = a.end
+	}
+	sb.WriteString(s[done:])
+	return sb.String()
+}
+
+// addresses finds the addresses in s as it is written and as it reads with its
+// escapes taken (view). Both count: in "50%10.0.0.1" the %10 is no escape.
+// Where the two overlap, all of it is one address, with the value the view has.
+func (w *work) addresses(s string) []span {
+	written := w.scan(s)
+	v, ok := w.unescape(s)
+	if !ok {
+		return written
+	}
+	read := w.scan(v.text)
+	for i := range read {
+		read[i].start, read[i].end = v.at[read[i].start], v.at[read[i].end]
+	}
+	var all []span
+	for len(written) > 0 || len(read) > 0 {
+		var next span
+		fromView := len(written) == 0 || len(read) > 0 && read[0].start <= written[0].start
+		if fromView {
+			next, read = read[0], read[1:]
+		} else {
+			next, written = written[0], written[1:]
+		}
+		if n := len(all); n > 0 && next.start < all[n-1].end {
+			next.start, next.end = all[n-1].start, max(all[n-1].end, next.end)
+			if !fromView {
+				next.kind, next.value = all[n-1].kind, all[n-1].value
+			}
+			all[n-1] = next
+			continue
+		}
+		all = append(all, next)
+	}
+	return all
+}
+
+// scan finds the addresses in s, from the left, each as long as it can be.
+func (w *work) scan(s string) (found []span) {
 	for i := 0; i < len(s); {
 		kind, value, end := w.addressAt(s, i)
 		if end == 0 {
 			i++
 			continue
 		}
-		sb.WriteString(s[done:i])
-		sb.WriteString(tg.tag(kind, value))
-		i, done = end, end
+		found = append(found, span{i, end, kind, value})
+		i = end
 	}
-	sb.WriteString(s[done:])
-	return sb.String()
+	return found
 }
 
 // addressAt reads an address that starts at s[i]: its kind, a value that is
@@ -192,7 +242,8 @@ func ipv6At(s string, i int) (netip.Addr, int) {
 				end++
 			}
 		}
-		if end < len(s) && s[end] == '%' {
+		// An escape is no zone; %25eth0 is one in the view.
+		if end < len(s) && s[end] == '%' && !escapeEnds(s, min(end+3, len(s))) {
 			z := end + 1
 			for z < len(s) && isZone(s[z]) {
 				z++
@@ -313,7 +364,7 @@ func escapeEnds(s string, i int) bool {
 // returns the end of the last whole group and how many there are, most at most.
 func (w *work) hexGroups(s string, i int, sep byte, lo, hi, most int) (end, n int) {
 	for {
-		w.groups++
+		w.steps++
 		j := i
 		for j < len(s) && j-i <= hi && isHex(s[j]) {
 			j++
@@ -362,7 +413,7 @@ func isHex(c byte) bool { return isDigit(c) || c|0x20 >= 'a' && c|0x20 <= 'f' }
 
 func isAlnum(c byte) bool { return isDigit(c) || c|0x20 >= 'a' && c|0x20 <= 'z' }
 
-// isZone reports a byte of an interface name; % because a URL writes %25.
+// isZone reports a byte of an interface name.
 func isZone(c byte) bool {
-	return isAlnum(c) || c == '_' || c == '-' || c == '.' || c == '%' || c == '@'
+	return isAlnum(c) || c == '_' || c == '-' || c == '.' || c == '@'
 }
