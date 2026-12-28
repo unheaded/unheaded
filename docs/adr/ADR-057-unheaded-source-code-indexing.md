@@ -219,3 +219,38 @@ No tree-sitter, pgvector, bge-code-v1 or embeddings: third party, or parked in A
 ## Grimoire corpus, S-ANSWERED 2026-11-06
 
 DP-719 option A: the Python RAG stack under `tomb/grimoire/rag/` is gone and the kept corpus is served by this index. `codeindex.BuildCorpus` reads Markdown, plain text and STIX bundles from a directory, with no git, so it runs on the air-gapped Tomb VM. `retrieval.CorpusBackend` serves it; zhen-agentd joins it with `-corpus-index`, and `zhen-codeindex --search` answers on the VM. The source shard still excludes Grimoire paths: the corpus is a separate index. Search is by word, so the old index's semantic matching is given up: a synonym the text does not use finds nothing. Trust follows the directory: `threat-models/` and `kingdom-docs/` are `local`, everything else is `external`, and an external hit past `k` still reaches the gate.
+
+## Amendment proposed 2026-12-28
+
+For the author to accept together with this ADR, or to strike. The text above and the status are unchanged. Line numbers are of develop `2824f1e7b`.
+
+### What was built
+
+- **A word index of our own source, in files.** `pkg/codeindex/codeindex.go`: `Chunk` (line 30), search by shared words (`SearchContext`, 200), a chunk of at most 2,048 bytes (27), two slots on disk of which one is current (`Save` 278, `Load` 303). The package says of itself: no vectors, no embeddings (4-9).
+- **Chunks cut at functions and types.** Go through the standard library's parser, with doc comments and calls (`pkg/codeindex/chunk.go:29`). Rust and Python by matching the first line of a definition (140, 184, 189).
+- **Who calls what.** `Definition` (`codeindex.go:105`) and `Callers` (125), served as the MCP tools `code_definition` and `code_callers` (`cmd/zhen-mcp/tools.go:645`).
+- **Refresh from git.** `git ls-tree` gives each file's blob id; an unchanged file is not cut again (`pkg/codeindex/refresh.go:31-66`). One hook starts it after a commit and after a merge, on develop only (`scripts/git-hooks/post-commit`).
+- **Served beside vor** with the trust `local` (`pkg/retrieval/code.go:25-41`). Test code gives way to real code when places are short (72).
+
+### Where it differs from the decision
+
+| This ADR decides | Built | Why |
+|---|---|---|
+| tree-sitter with a grammar per language | Go's own parser; line matching for Rust and Python | tree-sitter is third party |
+| Embeddings from `bge-code-v1`, in a pgvector table | A word index in files | The model and pgvector are third party; the embedding service is parked in ADR-122 |
+| Go, Rust, Python, JavaScript, HTML, CSS, SQL, runbook YAML and `eval/` | Only `.go`, `.rs` and `.py`, under `cmd`, `pkg`, `services`, `crates` and `raft` (`Included`, `codeindex.go:70`) | "JS, SQL and YAML are out" was noted on 2026-11-04 without a reason. Left out as well: Doom (DP-314), Lich and Grimoire paths, generated code |
+| The call graph in a later phase, in a sibling table | Built at once, for Go only, in the same files | The standard library's parser gives it for nothing |
+| Callers found by package and name | Callers found by the bare name: two functions of one name are mixed (`codeindex.go:125`) | It needs no type check |
+| Refresh by pre-commit hook, CI job or daily run | After a commit or a merge | DP decision Q2 of ADR-056 (refresh on commit) |
+
+Commits: `12b9e6679`, `535e4624d`, `794590905` (2026-11-04); `be6b08e66` (2026-11-15).
+
+The section "Grimoire corpus" above records a later use of the same code. It is a second index and changes nothing here.
+
+### What is given up
+
+Search by meaning. "Where do we refuse an untrusted reference" finds the function only if its words are in it. The coding gate (`eval/coding-gate/`) was not run again with the index on, so the gain is not measured.
+
+### What accepting would mean
+
+The decision then reads: *our source is cut at functions and types, indexed by word and by call, refreshed from git after each commit, and served to Zhen as trusted text.* The embedder and the vector table leave this decision. The missing languages stay a small later piece: a cutter each, no new package.
