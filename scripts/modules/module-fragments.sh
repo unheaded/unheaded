@@ -50,8 +50,13 @@ if ! [[ "$name" =~ ^[a-z][a-z0-9-]{0,31}$ ]]; then
     exit 2
 fi
 
+# Other accounts write in TEXTFILE too: the temporary file has a name nobody
+# could take before, and -T puts nothing inside a directory of the final name.
 write_textfile() {
-    local enabled="$1" tmp="${TEXTFILE}/.module_${name}.prom.tmp"
+    local enabled="$1" tmp
+    tmp="$(mktemp "${TEXTFILE}/.module_${name}.prom.XXXXXXXX")"
+    # shellcheck disable=SC2064 # the name is fixed now, on purpose
+    trap "rm -f -- '$tmp'" EXIT
     {
         echo "# HELP unheaded_module_enabled 1 while the module's switch is on (ADR-149)."
         echo "# TYPE unheaded_module_enabled gauge"
@@ -61,7 +66,8 @@ write_textfile() {
         echo "unheaded_module_changed_timestamp_seconds{module=\"${name}\"} $(date +%s)"
     } > "$tmp"
     chmod 0644 "$tmp"
-    mv -f "$tmp" "${TEXTFILE}/module_${name}.prom"
+    mv -fT "$tmp" "${TEXTFILE}/module_${name}.prom"
+    trap - EXIT
 }
 
 # The module trees Prometheus loads, each with a flat directory RUN/_<tree>.

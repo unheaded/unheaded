@@ -94,5 +94,5 @@ trap 'rm -f "$tmp"' EXIT
 	echo "unheaded_user_units_last_run_timestamp_seconds{uid=\"$uid\"} $(date +%s)"
 } >"$tmp"
 chmod 0644 "$tmp"
-mv -f "$tmp" "$out"
+mv -fT "$tmp" "$out"
 trap - EXIT

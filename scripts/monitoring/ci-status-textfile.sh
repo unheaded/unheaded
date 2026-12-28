@@ -172,7 +172,7 @@ trap 'rm -f "$tmp"' EXIT
     [[ -z "$finished" ]] || printf '%s\n' "$finished"
 } > "$tmp"
 chmod 0644 "$tmp"
-mv -f "$tmp" "${dir}/ci_status.prom"
+mv -fT "$tmp" "${dir}/ci_status.prom"
 trap - EXIT
 
 # The other repositories, after this one's answer is safe on disk.
@@ -236,5 +236,5 @@ trap 'rm -f "$tmp"' EXIT
     while read -r r file ok; do [[ -z "$r" ]] || echo "unheaded_ci_extra_workflow_active{repo=\"$r\",workflow=\"$file\"} $ok"; done <<<"$states"
 } > "$tmp"
 chmod 0644 "$tmp"
-mv -f "$tmp" "${dir}/ci_status_extra.prom"
+mv -fT "$tmp" "${dir}/ci_status_extra.prom"
 trap - EXIT

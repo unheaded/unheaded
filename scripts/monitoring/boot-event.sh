@@ -113,7 +113,7 @@ write_textfile() {
         fi
     } >"$tmp"
     chmod 0644 "$tmp"
-    mv -f "$tmp" "${dir}/host_boot.prom"
+    mv -fT "$tmp" "${dir}/host_boot.prom"
     trap - EXIT
 }
 

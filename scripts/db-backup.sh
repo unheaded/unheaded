@@ -225,7 +225,9 @@ if [[ -n "${WELL_METRICS_DIR:-}" ]]; then
 	if [[ -n "$SET" ]]; then
 		file="${SET}_backup.prom" metric="unheaded_${SET}_backup" what="the $SET set of The Well"
 	fi
-	m="$WELL_METRICS_DIR/.$file.tmp"
+	# Other accounts write in that directory: a name nobody could take before.
+	m="$(mktemp "$WELL_METRICS_DIR/.$file.XXXXXXXX")"
+	trap 'rm -f -- "$m"' EXIT
 	{
 		echo "# HELP ${metric}_last_success_timestamp_seconds Last complete backup set of $what."
 		echo "# TYPE ${metric}_last_success_timestamp_seconds gauge"
@@ -236,6 +238,7 @@ if [[ -n "${WELL_METRICS_DIR:-}" ]]; then
 		echo "${metric}_rows $(awk -F'\t' 'NR > 1 {n += $3} END {print n + 0}' "$FINAL/rowcounts.tsv")"
 	} >"$m"
 	chmod 0644 "$m"
-	mv -f "$m" "$WELL_METRICS_DIR/$file"
+	mv -fT "$m" "$WELL_METRICS_DIR/$file"
+	trap - EXIT
 fi
 echo "[well] backup complete: $FINAL ($(du -sh "$FINAL" | cut -f1)); sets retained: $((${#SETS[@]} < KEEP ? ${#SETS[@]} : KEEP))"

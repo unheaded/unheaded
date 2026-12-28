@@ -153,6 +153,6 @@ trap 'rm -f "$tmp"' EXIT
     echo "unheaded_host_state_docker_ok $docker_ok"
 } >"$tmp"
 chmod 0644 "$tmp"
-mv -f "$tmp" "${dir}/host_state.prom"
+mv -fT "$tmp" "${dir}/host_state.prom"
 trap - EXIT
 [[ "$units_ok" == 1 ]]

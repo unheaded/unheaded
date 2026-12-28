@@ -136,9 +136,11 @@ marks() {
 
 # write <marks text>: the whole file, atomically, through PLANNED_STOP_SUDO.
 write() {
-    local sudo
+    local sudo beside
     tmp="$(mktemp)"
     trap 'rm -f "$tmp"' EXIT
+    # Other accounts write in the directory: a name nobody could take before.
+    beside="$(mktemp -u "${dir}/.planned_stop.XXXXXXXXXXXX")"
     {
         echo "# HELP ${metric} Until when a stop of this scope (all, an SLO or a container) is planned (scripts/monitoring/planned-stop.sh)"
         echo "# TYPE ${metric} gauge"
@@ -146,7 +148,8 @@ write() {
     } >"$tmp"
     sudo="$(as_writer)"
     # shellcheck disable=SC2086 # sudo is "" or a command and its flag
-    if ! $sudo install -T -m 0644 "$tmp" "${dir}/.planned_stop.tmp" || ! $sudo mv -fT "${dir}/.planned_stop.tmp" "$file"; then
+    if ! $sudo install -T -m 0644 "$tmp" "$beside" || ! $sudo mv -fT "$beside" "$file"; then
+        $sudo rm -f -- "$beside" || true
         echo "planned-stop: cannot write ${file}: run with sudo" >&2
         exit 1
     fi

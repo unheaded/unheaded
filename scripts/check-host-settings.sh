@@ -462,6 +462,7 @@ fi
 
 if [[ -n "${TEXTFILE}" ]]; then
 	tmp="$(mktemp "${TEXTFILE}/.unheaded_host_settings.prom.XXXXXX")"
+	trap 'rm -f -- "${tmp}"' EXIT
 	{
 		echo '# HELP unheaded_host_settings_drift_files Host settings that differ from their file in the repository (scripts/check-host-settings.sh).'
 		echo '# TYPE unheaded_host_settings_drift_files gauge'
@@ -474,7 +475,7 @@ if [[ -n "${TEXTFILE}" ]]; then
 		printf 'unheaded_host_settings_checked_timestamp_seconds{host="%s"} %d\n' "${HOST}" "$(date +%s)"
 	} >"${tmp}"
 	chmod 0644 "${tmp}"
-	mv -f "${tmp}" "${TEXTFILE}/unheaded_host_settings.prom"
+	mv -fT "${tmp}" "${TEXTFILE}/unheaded_host_settings.prom"
 fi
 
 if ((DRIFTS > 0)); then
