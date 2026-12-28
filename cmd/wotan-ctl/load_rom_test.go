@@ -113,8 +113,10 @@ func TestDisassembleMBC(t *testing.T) {
 	}
 }
 
-// Without the pinned maps load-rom only says what it would do; a file that is
-// missing or not whole words is refused before that.
+func testContext() *Context { return &Context{Logger: logger.New(io.Discard)} }
+
+// A dry run says what it would do, with no map; a file that is missing or not
+// whole words is refused before that.
 func TestLoadRomDryRun(t *testing.T) {
 	dir := t.TempDir()
 	put := func(name string, data []byte) string {
@@ -125,7 +127,7 @@ func TestLoadRomDryRun(t *testing.T) {
 		return p
 	}
 	rom := put("rom.mbc", []byte{0, 0, 0x10, 0x0F, 5, 0, 0x12, 0x01, 0, 0, 0, 0x28}) // little-endian words
-	ctx := &Context{Logger: logger.New(io.Discard)}
+	ctx := testContext()
 
 	out, err := os.Create(filepath.Join(dir, "out"))
 	if err != nil {
@@ -133,7 +135,7 @@ func TestLoadRomDryRun(t *testing.T) {
 	}
 	stdout := os.Stdout
 	os.Stdout = out
-	err = loadRom(ctx, 0x123456, rom, filepath.Join(dir, "no-maps"), true, true)
+	err = loadRom(ctx, 0x123456, rom, filepath.Join(dir, "no-maps"), true, true, true)
 	os.Stdout = stdout
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +154,7 @@ func TestLoadRomDryRun(t *testing.T) {
 	}
 
 	for _, bad := range []string{put("odd.mbc", make([]byte, 6)), filepath.Join(dir, "gone.mbc")} {
-		if err := loadRom(ctx, 1, bad, filepath.Join(dir, "no-maps"), false, false); err == nil {
+		if err := loadRom(ctx, 1, bad, filepath.Join(dir, "no-maps"), true, false, false); err == nil {
 			t.Errorf("%s: loaded", bad)
 		}
 	}

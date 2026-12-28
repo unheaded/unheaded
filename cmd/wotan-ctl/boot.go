@@ -137,18 +137,12 @@ func runBoot(ctx *Context, kernelPath, ramdiskPath, bootArgs, mapPinPath string,
 		return nil
 	}
 
-	// Try to open RAM_MAP
-	ramMap, bpfErr := openBPFMap(mapPinPath + "/RAM_MAP")
-	if bpfErr != nil {
-		fmt.Printf("[5/5] [DRY-RUN] BPF maps not available: %v\n", bpfErr)
-		printMemorySummary(mem)
-		fmt.Println()
-		fmt.Println("[DRY-RUN] Would set CPU state:")
-		fmt.Printf("  PC = 0x%08X\n", cfg.KernelLoadAddr)
-		fmt.Printf("  SP = 0x%08X\n", cfg.StackTop)
-		return nil
+	maps, err := openForWrite(mapPinPath, "RAM_MAP", "CPU_MAP")
+	if err != nil {
+		return err
 	}
-	defer ramMap.Close()
+	defer closeAll(maps)
+	ramMap, cpuMap := maps[0], maps[1]
 
 	// Write memory words
 	fmt.Printf("[5/5] Writing %d words to RAM_MAP...\n", len(mem))
@@ -162,14 +156,6 @@ func runBoot(ctx *Context, kernelPath, ramdiskPath, bootArgs, mapPinPath string,
 	fmt.Printf("       Wrote %d words to RAM_MAP\n", written)
 
 	// Set CPU state
-	cpuMap, err := openBPFMap(mapPinPath + "/CPU_MAP")
-	if err != nil {
-		fmt.Printf("WARNING: Could not open CPU_MAP: %v\n", err)
-		fmt.Println("CPU state not initialized. Set PC and SP manually.")
-		return nil
-	}
-	defer cpuMap.Close()
-
 	cpu := defaultCpuState(0)
 	cpu.PC = cfg.KernelLoadAddr >> 2 // Word address for PC
 	cpu.Regs[15] = cfg.StackTop      // SP

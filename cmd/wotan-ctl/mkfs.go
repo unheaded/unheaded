@@ -113,15 +113,14 @@ func runMkfs(ctx *Context, output, mapPinPath string, dryRun bool) error {
 			len(fs)*4, len(fs)*4/1024)
 	}
 
-	// Try to load into BPF RAM_MAP
+	// Else load it into BPF RAM_MAP
 	if output == "" {
-		ramMap, bpfErr := openBPFMap(mapPinPath + "/RAM_MAP")
-		if bpfErr != nil {
-			fmt.Printf("\n[3/3] BPF maps not available: %v\n", bpfErr)
-			fmt.Println("       Use --output to write to a file instead.")
-			return nil
+		maps, err := openForWrite(mapPinPath, "RAM_MAP")
+		if err != nil {
+			return fmt.Errorf("%w; --output writes the image to a file instead", err)
 		}
-		defer ramMap.Close()
+		defer closeAll(maps)
+		ramMap := maps[0]
 
 		fmt.Printf("\n[3/3] Loading filesystem into RAM_MAP at word 0x%X...\n",
 			upc.RamdiskBase>>2)
