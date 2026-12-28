@@ -4,9 +4,11 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -891,5 +893,63 @@ func TestWebhookToken(t *testing.T) {
 	p.Mailer.WebhookTokenFile = "relative/token"
 	if errs := p.validate(); len(errs) == 0 {
 		t.Error("a relative token path was accepted")
+	}
+}
+
+// Only the first document of the policy was read: SLOs in a second one were
+// checked by nobody and rendered nowhere.
+func TestLoadPolicy_ASecondDocumentIsRefused(t *testing.T) {
+	raw, err := os.ReadFile("../../" + policyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "p.yaml")
+	for more, ok := range map[string]bool{"": true, "\n---\nslos: []\n": false, "\n---\n{": false} {
+		if err := os.WriteFile(p, append(slices.Clone(raw), more...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadPolicy(p); (err == nil) != ok {
+			t.Errorf("%q after the policy: %v", more, err)
+		}
+	}
+}
+
+// Every value the policy may not hold, in the repository's own policy.
+func TestValidate_EachValueOutOfBounds(t *testing.T) {
+	load := func() *Policy {
+		p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if errs := load().validate(); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	for want, edit := range map[string]func(*Policy){
+		`webhook_token_file "/run/../etc/t"`: func(p *Policy) { p.Mailer.WebhookTokenFile = "/run/../etc/t" },
+		`urgency "loud"`:                     func(p *Policy) { p.Promote[0].Urgency = "loud" },
+		`page.group_wait "soon"`:             func(p *Policy) { p.Page.GroupWait = "soon" },
+		`page.group_interval ""`:             func(p *Policy) { p.Page.GroupInterval = "" },
+		`page.repeat_interval "12"`:          func(p *Policy) { p.Page.RepeatInterval = "12" },
+		`window "1 month"`:                   func(p *Policy) { p.Window = "1 month" },
+		`mailer.digest_at "24:00"`:           func(p *Policy) { p.Mailer.DigestAt = "24:00" },
+		`mailer.timezone ""`:                 func(p *Policy) { p.Mailer.Timezone = "" },
+		`mailer.timezone "Mars/Base"`:        func(p *Policy) { p.Mailer.Timezone = "Mars/Base" },
+		`mailer.immediate_group_wait "11m"`:  func(p *Policy) { p.Mailer.ImmediateGroupWait = "11m" },
+		`mailer.immediate_group_wait "1ms"`:  func(p *Policy) { p.Mailer.ImmediateGroupWait = "1ms" },
+		"objective 100: want 95 <=":          func(p *Policy) { p.SLOs[0].Objective = 100 },
+		"service, description, good and":     func(p *Policy) { p.SLOs[0].Service = "" },
+		"description, good and checks are":   func(p *Policy) { p.SLOs[0].Description = "" },
+		"good and checks are all":            func(p *Policy) { p.SLOs[0].Good = " \n" },
+		"checks are all required":            func(p *Policy) { p.SLOs[0].Checks = "" },
+		"name must match":                    func(p *Policy) { p.SLOs[0].Name = "a b" },
+		"no slos: nothing could ever notify": func(p *Policy) { p.SLOs = nil },
+	} {
+		p := load()
+		edit(p)
+		if errs := p.validate(); len(errs) == 0 || !strings.Contains(errors.Join(errs...).Error(), want) {
+			t.Errorf("want %q, got %v", want, errs)
+		}
 	}
 }
