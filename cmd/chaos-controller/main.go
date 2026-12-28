@@ -252,6 +252,13 @@ func build(c config, log *logger.Logger) (*yaldabaoth.Service, error) {
 	return s, nil
 }
 
+// What a stop spends beside the reverts. With the longest revert, both must
+// fit in the unit's TimeoutStopSec.
+const (
+	httpStopTimeout    = 10 * time.Second // requests in flight, before the running fault is reverted
+	journalOpenTimeout = 15 * time.Second // revert-all: opening the journal
+)
+
 // revertAll is `chaos-controller revert-all`. It needs only the journal
 // and the injectors: a controller whose allowlist, Cuirass or Victoria is
 // gone must still take its faults back (it runs as ExecStopPost).
@@ -260,7 +267,7 @@ func revertAll(c config, out io.Writer) int {
 	cfg.StateDir = c.stateDir
 	cfg.AbortFile = ""
 	log := logger.New(io.Discard)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), journalOpenTimeout)
 	defer cancel()
 	journal, closeJournal, err := experimentJournal(ctx, c.env)
 	if err != nil {
@@ -641,7 +648,7 @@ func main() {
 		}
 	case <-ctx.Done():
 	}
-	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	sctx, cancel := context.WithTimeout(context.Background(), httpStopTimeout)
 	defer cancel()
 	_ = srv.Shutdown(sctx)
 	a.gameday.Stop()

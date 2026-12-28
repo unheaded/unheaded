@@ -49,7 +49,9 @@ ExecStart=/usr/local/bin/chaos-controller
 ExecStopPost=/usr/local/bin/chaos-controller revert-all
 Restart=on-failure
 RestartSec=5s
-TimeoutStopSec=60s
+# Longer than a stop and the revert-all after it may take: a killed container
+# has 102 s to come back (cmd/chaos-controller/unit_test.go holds the two).
+TimeoutStopSec=120s
 
 LimitNOFILE=1024
 MemoryMax=128M
