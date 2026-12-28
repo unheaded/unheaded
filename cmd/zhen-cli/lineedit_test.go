@@ -156,7 +156,7 @@ func TestLineEditor_TabWithoutCompleterIsIgnored(t *testing.T) {
 	}
 }
 
-// Every command handleSlash answers is completable, and nothing else.
+// Every command that Tab completes is one handleSlash knows.
 func TestSlashCommandsMatchDispatch(t *testing.T) {
 	var out, errb bytes.Buffer
 	s := &session{out: &out, errOut: &errb, client: http.DefaultClient, agentdURL: "http://127.0.0.1:1"}
