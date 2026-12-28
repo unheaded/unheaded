@@ -155,7 +155,7 @@ func TestJournal_UnverifiedRevertKeepsEntryAndAlerts(t *testing.T) {
 
 func TestAbort_AllThreePathsRevert(t *testing.T) {
 	paths := map[string]func(fx *fixture){
-		"http": func(fx *fixture) { fx.s.Abort("http", "operator") },
+		"http": func(fx *fixture) { fx.s.Abort(context.Background(), "http", "operator") },
 		"wotan": func(fx *fixture) {
 			fx.s.HandleAbortMessage(&wotanClient.Message{Topic: TopicAbort, Payload: `{"reason":"game day over"}`})
 		},

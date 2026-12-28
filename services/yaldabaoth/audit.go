@@ -4,6 +4,7 @@
 package yaldabaoth
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -18,11 +19,40 @@ import (
 // controller, including who did it, what they did, and the outcome.
 type AuditEntry struct {
 	Timestamp time.Time `json:"timestamp"`
-	UserID    string    `json:"user_id,omitempty"`
-	Action    string    `json:"action"`
-	RuleID    string    `json:"rule_id,omitempty"`
-	RuleSpec  string    `json:"rule_spec,omitempty"`
-	Result    string    `json:"result"`
+	// UserID is the verified caller, or one of the By* values.
+	UserID   string `json:"user_id"`
+	Action   string `json:"action"`
+	RuleID   string `json:"rule_id,omitempty"`
+	RuleSpec string `json:"rule_spec,omitempty"`
+	Result   string `json:"result"`
+}
+
+// What stands for UserID when no verified caller acted. The parentheses keep
+// them apart from a subject of that name.
+const (
+	ByProgram    = "(chaos-controller)" // the controller itself: a revert, a start nobody asked for
+	ByUnverified = "(unverified)"       // a request whose sender nothing verified (auth off)
+	ByAbortFile  = "(abort file)"       // whoever may write CHAOS_ABORT_FILE's directory
+)
+
+type callerKey struct{}
+
+// WithCaller says who asked for what is done with ctx: the subject that was
+// authenticated, never a name the request itself carries. An empty one is
+// recorded as ByUnverified.
+func WithCaller(ctx context.Context, subject string) context.Context {
+	if subject == "" {
+		subject = ByUnverified
+	}
+	return context.WithValue(ctx, callerKey{}, subject)
+}
+
+// callerOf is the caller WithCaller put into ctx, or ByProgram.
+func callerOf(ctx context.Context) string {
+	if by, ok := ctx.Value(callerKey{}).(string); ok {
+		return by
+	}
+	return ByProgram
 }
 
 // ── AuditFilter ──────────────────────────────────────────────────────────

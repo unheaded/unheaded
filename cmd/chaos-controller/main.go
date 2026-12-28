@@ -415,8 +415,18 @@ func (a *api) routes(reg *metrics.Registry) *http.ServeMux {
 	return mux
 }
 
+// asCaller is the request's context with its authenticated subject as the
+// caller the audit trail names.
+func asCaller(r *http.Request) context.Context {
+	subject := ""
+	if id := auth.IdentityFromContext(r.Context()); id != nil {
+		subject = id.Subject
+	}
+	return yaldabaoth.WithCaller(r.Context(), subject)
+}
+
 func (a *api) start(w http.ResponseWriter, r *http.Request, exp *yaldabaoth.Experiment) {
-	got, err := a.s.StartExperiment(r.Context(), exp)
+	got, err := a.s.StartExperiment(asCaller(r), exp)
 	if err != nil {
 		writeErr(w, refusalStatus(err), err)
 		return
@@ -468,7 +478,7 @@ func (a *api) handleAbort(w http.ResponseWriter, r *http.Request) {
 	if !a.mustAuth(w) {
 		return
 	}
-	n := a.s.Abort("http", "POST /api/v1/chaos/abort")
+	n := a.s.Abort(asCaller(r), "http", "POST /api/v1/chaos/abort")
 	a.gameday.Stop()
 	httputil.WriteJSON(w, http.StatusOK, map[string]int{"aborted": n})
 }
@@ -520,7 +530,7 @@ func (a *api) handleGameDay(w http.ResponseWriter, r *http.Request) {
 		httputil.HandleRequestError(w, err)
 		return
 	}
-	if err := a.gameday.Schedule(sc); err != nil {
+	if err := a.gameday.Schedule(asCaller(r), sc); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

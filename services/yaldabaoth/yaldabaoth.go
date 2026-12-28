@@ -582,31 +582,32 @@ const (
 )
 
 // StartExperiment checks exp against the whole envelope and, if every
-// check passes, starts it. A refusal is a *Refusal, audited and counted.
+// check passes, starts it. A refusal is a *Refusal, audited and counted. The
+// audit entries name ctx's caller (WithCaller).
 func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experiment, error) {
 	if exp == nil {
-		return nil, s.refused(nil, refuse(RefuseInvalid, "no experiment"))
+		return nil, s.refused(ctx, nil, refuse(RefuseInvalid, "no experiment"))
 	}
 	e := copyExperiment(exp)
 	e.Status, e.Results, e.StartedAt, e.CompletedAt, e.Resolved = "", nil, nil, nil, nil
 	switch {
 	case len(e.Name) > maxNameLen:
-		return nil, s.refused(e, refuse(RefuseInvalid, "name longer than %d", maxNameLen))
+		return nil, s.refused(ctx, e, refuse(RefuseInvalid, "name longer than %d", maxNameLen))
 	case !knownTypes[e.Type]:
-		return nil, s.refused(e, refuse(RefuseInvalid, "unknown experiment type %q", e.Type))
+		return nil, s.refused(ctx, e, refuse(RefuseInvalid, "unknown experiment type %q", e.Type))
 	case e.Target.Kind == "" || e.Target.ID == "":
-		return nil, s.refused(e, refuse(RefuseInvalid, "target kind and id are required"))
+		return nil, s.refused(ctx, e, refuse(RefuseInvalid, "target kind and id are required"))
 	case e.SteadyState != nil && len(e.SteadyState.Probes) > maxProbes:
-		return nil, s.refused(e, refuse(RefuseInvalid, "at most %d probes", maxProbes))
+		return nil, s.refused(ctx, e, refuse(RefuseInvalid, "at most %d probes", maxProbes))
 	}
 	if s.abortPresent.Load() || s.abortFileExists() {
-		return nil, s.refused(e, refuse(RefuseAbortFile, "%s exists: remove it to allow experiments", s.config.AbortFile))
+		return nil, s.refused(ctx, e, refuse(RefuseAbortFile, "%s exists: remove it to allow experiments", s.config.AbortFile))
 	}
 	if s.journal == nil {
-		return nil, s.refused(e, refuse(RefuseNoJournal, "no state dir: a fault could not be journaled before it lands"))
+		return nil, s.refused(ctx, e, refuse(RefuseNoJournal, "no state dir: a fault could not be journaled before it lands"))
 	}
 	if s.deps.Guard == nil {
-		return nil, s.refused(e, refuse(RefuseNoGuard, "no Kingdom SLO guard (VM_URL): no experiment starts without one"))
+		return nil, s.refused(ctx, e, refuse(RefuseNoGuard, "no Kingdom SLO guard (VM_URL): no experiment starts without one"))
 	}
 	s.mu.RLock()
 	inj := s.injectors[e.Type]
@@ -615,13 +616,13 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 	abortGen := s.abortGen
 	s.mu.RUnlock()
 	if stopped {
-		return nil, s.refused(e, refuse(RefuseStopped, "the controller is stopping"))
+		return nil, s.refused(ctx, e, refuse(RefuseStopped, "the controller is stopping"))
 	}
 	if inj == nil {
 		if refuseMsg != "" {
-			return nil, s.refused(e, refuse(RefuseNoInjector, "%s", refuseMsg))
+			return nil, s.refused(ctx, e, refuse(RefuseNoInjector, "%s", refuseMsg))
 		}
-		return nil, s.refused(e, refuse(RefuseNoInjector, "%s is not implemented: no injector", e.Type))
+		return nil, s.refused(ctx, e, refuse(RefuseNoInjector, "%s is not implemented: no injector", e.Type))
 	}
 	limit := s.config.MaxConcurrentExperiments
 	if s.deps.Allowlist != nil && s.deps.Allowlist.Limits.MaxConcurrent < limit {
@@ -629,7 +630,7 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 	}
 	if s.deps.Hold != nil {
 		if held, why := s.deps.Hold.Hold(); held {
-			return nil, s.refused(e, refuse(RefuseCriticalAlert, "%s", why))
+			return nil, s.refused(ctx, e, refuse(RefuseCriticalAlert, "%s", why))
 		}
 	}
 	rt, err := s.deps.Allowlist.Check(ctx, e, s.env())
@@ -638,21 +639,21 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 		if !errors.As(err, &r) {
 			r = refuse(RefuseAllowlist, "%v", err)
 		}
-		return nil, s.refused(e, r)
+		return nil, s.refused(ctx, e, r)
 	}
 	e.Resolved = &rt
 
 	// Steady state must hold before anything is injected.
 	before, gerr := s.deps.Guard.Check(ctx)
 	if gerr != nil {
-		return nil, s.refused(e, refuse(RefuseSteadyState, "Kingdom SLO guard cannot read Victoria: %v", gerr))
+		return nil, s.refused(ctx, e, refuse(RefuseSteadyState, "Kingdom SLO guard cannot read Victoria: %v", gerr))
 	}
 	if !before.OK {
-		return nil, s.refused(e, refuse(RefuseSteadyState, "Kingdom SLO guard: %s", before.Reason))
+		return nil, s.refused(ctx, e, refuse(RefuseSteadyState, "Kingdom SLO guard: %s", before.Reason))
 	}
 	probes, ratio := s.checkProbes(ctx, e)
 	if e.SteadyState != nil && len(e.SteadyState.Probes) > 0 && ratio < e.SteadyState.minRatio() {
-		return nil, s.refused(e, refuse(RefuseSteadyState, "probes %.0f%% healthy before injection, need %.0f%%", ratio*100, e.SteadyState.minRatio()*100))
+		return nil, s.refused(ctx, e, refuse(RefuseSteadyState, "probes %.0f%% healthy before injection, need %.0f%%", ratio*100, e.SteadyState.minRatio()*100))
 	}
 
 	// Read before mu is taken: the journal can wait on its store, and an
@@ -661,11 +662,11 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
-		return nil, s.refused(e, refuse(RefuseStopped, "the controller is stopping"))
+		return nil, s.refused(ctx, e, refuse(RefuseStopped, "the controller is stopping"))
 	}
 	if s.abortGen != abortGen {
 		s.mu.Unlock()
-		return nil, s.refused(e, refuse(RefuseAborted, "an abort came while this experiment was being checked"))
+		return nil, s.refused(ctx, e, refuse(RefuseAborted, "an abort came while this experiment was being checked"))
 	}
 	// A fault whose revert failed is still in place although its experiment
 	// has ended: it counts, or the next one lands on top of it.
@@ -677,7 +678,7 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 	}
 	if n >= limit {
 		s.mu.Unlock()
-		return nil, s.refused(e, refuse(RefuseConcurrency, "%d experiment(s) running or not reverted, the limit is %d", n, limit))
+		return nil, s.refused(ctx, e, refuse(RefuseConcurrency, "%d experiment(s) running or not reverted, the limit is %d", n, limit))
 	}
 	s.expCounter++
 	e.ID = fmt.Sprintf("chaos-%d-%d", time.Now().UnixNano(), s.expCounter)
@@ -693,7 +694,7 @@ func (s *Service) StartExperiment(ctx context.Context, exp *Experiment) (*Experi
 	out := copyExperiment(e) // e belongs to the run from here on
 	s.mu.Unlock()
 
-	s.audit.Record(AuditEntry{Timestamp: now, Action: "start", RuleID: out.ID, RuleSpec: describe(out), Result: "running"})
+	s.audit.Record(AuditEntry{Timestamp: now, UserID: callerOf(ctx), Action: "start", RuleID: out.ID, RuleSpec: describe(out), Result: "running"})
 	s.publish(TopicStarted, map[string]any{"experiment_id": out.ID, "type": out.Type, "target": out.Target, "dry_run": s.config.DryRunMode})
 	go s.run(rctx, out.ID, rt, inj, r)
 	return out, nil
@@ -731,9 +732,9 @@ func describe(e *Experiment) string {
 }
 
 // refused audits, counts and (at a bounded rate) publishes a refusal.
-func (s *Service) refused(e *Experiment, r *Refusal) error {
+func (s *Service) refused(ctx context.Context, e *Experiment, r *Refusal) error {
 	s.refusals.WithLabelValues(string(r.Reason)).Inc()
-	s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), Action: "refuse", RuleSpec: describe(e), Result: r.Error()})
+	s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), UserID: callerOf(ctx), Action: "refuse", RuleSpec: describe(e), Result: r.Error()})
 	s.log.Warn().Str("reason", string(r.Reason)).Str("detail", r.Detail).Msg("chaos: experiment refused")
 	if s.refusalLimit.allow() {
 		var target Target
@@ -803,7 +804,7 @@ func (s *Service) run(ctx context.Context, id string, rt ResolvedTarget, inj Inj
 			result = "dry_run"
 		}
 		s.expTotal.WithLabelValues(string(e.Type), result).Inc()
-		s.audit.Record(AuditEntry{Timestamp: done, Action: "finish", RuleID: id, Result: result + " " + abortReason})
+		s.audit.Record(AuditEntry{Timestamp: done, UserID: callerOf(ctx), Action: "finish", RuleID: id, Result: result + " " + abortReason})
 		s.publish(TopicCompleted, map[string]any{"experiment_id": id, "status": status, "reverted": reverted,
 			"hypothesis_valid": hyp, "abort_reason": abortReason, "dry_run": dry})
 	}

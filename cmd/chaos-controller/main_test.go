@@ -311,7 +311,7 @@ func TestGameDay_AnAbortByAnyPathEndsIt(t *testing.T) {
 	if rec := h.do(http.MethodPost, "/api/v1/chaos/gameday", sc); rec.Code != http.StatusAccepted {
 		t.Fatalf("gameday = %d %s", rec.Code, rec.Body.String())
 	}
-	h.s.Abort("wotan", "enough")
+	h.s.Abort(context.Background(), "wotan", "enough")
 	deadline := time.Now().Add(10 * time.Second)
 	for h.a.gameday.Status().State != yaldabaoth.StateAborted {
 		if time.Now().After(deadline) {

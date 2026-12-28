@@ -254,7 +254,7 @@ func (s *Service) revertEntry(id, why string) (bool, *Finding) {
 		s.revertFails.Inc()
 		s.retryLater(id)
 		s.log.Error().Str("id", id).Str("why", why).Str("cause", cause).Msg("chaos: revert not verified; the journal entry stays")
-		s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), Action: "revert", RuleID: id, Result: "failed: " + cause})
+		s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), UserID: ByProgram, Action: "revert", RuleID: id, Result: "failed: " + cause})
 		s.publish(TopicRevertFailed, map[string]any{"experiment_id": id, "type": e.Type, "target": e.Target, "cause": cause})
 		return false, &Finding{Severity: SeverityHigh, Title: "Revert not verified",
 			Description: fmt.Sprintf("%s on %s/%s: %s", e.Type, e.Target.Kind, e.Target.ID, cause),
@@ -281,7 +281,7 @@ func (s *Service) revertEntry(id, why string) (bool, *Finding) {
 	s.disarmTTL(id)
 	s.dropRetry(id)
 	s.updateActive()
-	s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), Action: "revert", RuleID: id, Result: "verified (" + why + ")"})
+	s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), UserID: ByProgram, Action: "revert", RuleID: id, Result: "verified (" + why + ")"})
 	return true, nil
 }
 

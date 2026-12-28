@@ -70,7 +70,7 @@ func (g *abortingGuard) Check(ctx context.Context) (sloguard.Verdict, error) {
 func TestAbort_DuringTheChecksStopsTheStart(t *testing.T) {
 	g := &abortingGuard{fakeGuard: okGuard()}
 	fx := newFixture(t, func(_ *Config, d *Deps) { d.Guard = g })
-	g.abort = func() { fx.s.Abort("http", "operator") }
+	g.abort = func() { fx.s.Abort(context.Background(), "http", "operator") }
 	_, err := fx.s.StartExperiment(context.Background(), delayExp("steel-echo-v2-0", time.Minute))
 	if !isRefusal(err, RefuseAborted) {
 		t.Errorf("started across an abort: %v", err)

@@ -718,7 +718,7 @@ func TestGameDay_StopsAfterAnExperimentThatDidNotSucceed(t *testing.T) {
 			ran = append(ran, e.Name)
 			return &Experiment{ID: e.Name, Status: StatusCompleted, Results: res}, nil
 		}), nil)
-		if err := g.Schedule(GameDayScenario{Name: "day", Duration: time.Hour, Stages: []Stage{
+		if err := g.Schedule(context.Background(), GameDayScenario{Name: "day", Duration: time.Hour, Stages: []Stage{
 			stageOf("one", Experiment{Name: "a"}), stageOf("two", Experiment{Name: "b"})}}); err != nil {
 			t.Fatal(err)
 		}
@@ -734,7 +734,7 @@ func TestGameDay_EndsAtItsDuration(t *testing.T) {
 		return &Experiment{ID: e.Name, Results: &ExperimentResult{Success: true}}, nil
 	}), nil)
 	defer g.Cancel()
-	if err := g.Schedule(GameDayScenario{Name: "day", Duration: 20 * time.Millisecond, Stages: []Stage{stageOf("one", Experiment{Name: "a"})}}); err != nil {
+	if err := g.Schedule(context.Background(), GameDayScenario{Name: "day", Duration: 20 * time.Millisecond, Stages: []Stage{stageOf("one", Experiment{Name: "a"})}}); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, g, StateAborted)

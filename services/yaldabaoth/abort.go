@@ -45,8 +45,9 @@ func (s *Service) OnAbort(f func()) {
 }
 
 // Abort cancels every running experiment and returns how many it stopped. One
-// that is still being checked (that can take seconds) will not start.
-func (s *Service) Abort(path, reason string) int {
+// that is still being checked (that can take seconds) will not start. The
+// audit entry names ctx's caller (WithCaller).
+func (s *Service) Abort(ctx context.Context, path, reason string) int {
 	s.countAbort(path)
 	s.mu.Lock()
 	s.abortGen++
@@ -62,9 +63,9 @@ func (s *Service) Abort(path, reason string) int {
 	for _, id := range ids {
 		s.cancelRun(id, path, reason)
 	}
-	s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), Action: "abort", RuleSpec: path + ": " + reason, Result: "stopped " + strconv.Itoa(len(ids))})
+	s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), UserID: callerOf(ctx), Action: "abort", RuleSpec: path + ": " + reason, Result: "stopped " + strconv.Itoa(len(ids))})
 	if len(ids) > 0 {
-		s.log.Warn().Str("path", path).Str("reason", reason).Int("experiments", len(ids)).Msg("chaos: abort")
+		s.log.Warn().Str("path", path).Str("reason", reason).Str("by", callerOf(ctx)).Int("experiments", len(ids)).Msg("chaos: abort")
 	}
 	return len(ids)
 }
@@ -125,7 +126,7 @@ func (s *Service) watchAbortFile(ctx context.Context) {
 			n := len(s.runs)
 			s.mu.RUnlock()
 			if n > 0 {
-				s.Abort("file", "abort file "+s.config.AbortFile)
+				s.Abort(WithCaller(ctx, ByAbortFile), "file", "abort file "+s.config.AbortFile)
 			}
 		}
 		select {
@@ -191,5 +192,5 @@ func (s *Service) HandleAbortMessage(msg *wotanClient.Message) {
 		}
 		reason = body.Reason
 	}
-	s.Abort("wotan", reason)
+	s.Abort(WithCaller(context.Background(), msg.VerifiedSender), "wotan", reason)
 }

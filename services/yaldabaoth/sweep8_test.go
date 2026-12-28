@@ -5,6 +5,7 @@ package yaldabaoth
 
 import (
 	"bytes"
+	"context"
 	"encoding/pem"
 	"errors"
 	"net/http"
@@ -100,10 +101,10 @@ func TestGameDay_AnAbortBetweenStagesEndsIt(t *testing.T) {
 	fx.s.OnAbort(g.Cancel)
 	later := stageOf("later", *delayExp("steel-echo-v2-0", time.Second))
 	later.Delay = time.Hour
-	if err := g.Schedule(GameDayScenario{Name: "a", Duration: 2 * time.Hour, Stages: []Stage{later}}); err != nil {
+	if err := g.Schedule(context.Background(), GameDayScenario{Name: "a", Duration: 2 * time.Hour, Stages: []Stage{later}}); err != nil {
 		t.Fatal(err)
 	}
-	fx.s.Abort("wotan", "enough")
+	fx.s.Abort(context.Background(), "wotan", "enough")
 	waitState(t, g, StateAborted)
 	if n := fx.inj.injectedCount(); n != 0 {
 		t.Errorf("%d fault(s) after the abort", n)
