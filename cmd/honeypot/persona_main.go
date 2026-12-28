@@ -283,6 +283,9 @@ func (ps *persona) accept(g gated, port uint16) {
 			time.Sleep(acceptPause)
 			continue
 		}
+		// Who knocked, before anything they do or leave undone: a scan that asks
+		// for no login and no page is a touch like any other.
+		ps.log.Warn().Str("event", "connection").Uint16("port", port).Str("src", c.RemoteAddr().String()).Send()
 		go serveOne(c)
 	}
 }

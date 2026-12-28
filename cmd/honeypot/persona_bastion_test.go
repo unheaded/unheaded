@@ -140,6 +140,7 @@ func TestBastionShell(t *testing.T) {
 	ps, log, addr := bastionRig(t)
 	c := rootSession(t, addr)
 	defer func() { _ = c.Close() }()
+	src := `"src":"` + c.LocalAddr().String() + `"`
 	s, err := c.NewSession()
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +173,7 @@ func TestBastionShell(t *testing.T) {
 		t.Fatalf("ssh-config read %v", ps.m.read["ssh-config"].Value())
 	}
 	l := log.String()
-	if !strings.Contains(l, `"line":"foo$(x)"`) || strings.Contains(l, "\x1b") {
+	if !strings.Contains(l, `"event":"command",`+src+`,"line":"foo$(x)"`) || !strings.Contains(l, `"event":"bait_read",`+src+`,"bait":"ssh-config"`) || strings.Contains(l, "\x1b") {
 		t.Errorf("command log: %s", l)
 	}
 	if strings.Contains(l, strings.Repeat("A", 257)) || !strings.Contains(l, strings.Repeat("A", 256)) {

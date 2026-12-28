@@ -201,13 +201,22 @@ func TestRouterSession(t *testing.T) {
 		t.Fatal("an expired cookie is accepted")
 	}
 	ps.now = time.Now
+	ids := []string{}
+	at := time.Now()
+	ps.now = func() time.Time { return at }
 	for range maxSessions + 10 {
-		if _, err := ps.newSession(); err != nil {
+		at = at.Add(time.Second)
+		id, err := ps.newSession()
+		if err != nil {
 			t.Fatal(err)
 		}
+		ids = append(ids, id)
 	}
 	if len(ps.sessions) > maxSessions {
 		t.Fatalf("%d sessions kept", len(ps.sessions))
+	}
+	if ps.session(ids[9]) || !ps.session(ids[10]) || !ps.session(ids[len(ids)-1]) {
+		t.Error("past the bound the oldest login goes, and no other")
 	}
 }
 
