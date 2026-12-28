@@ -45,7 +45,7 @@ type Config struct {
 	// SyncWrites enables fsync after each write.
 	SyncWrites bool `json:"sync_writes" yaml:"sync_writes"`
 
-	// MaxSegments is the maximum number of segments to keep.
+	// MaxSegments is the maximum number of segments to keep; 0 keeps all.
 	MaxSegments int `json:"max_segments" yaml:"max_segments"`
 
 	// Logger is the logger instance.
@@ -406,7 +406,7 @@ func (w *WAL) Checkpoint(ctx context.Context) error {
 	numSegments := len(w.segments)
 	w.mu.Unlock()
 
-	if numSegments > w.cfg.MaxSegments {
+	if w.cfg.MaxSegments > 0 && numSegments > w.cfg.MaxSegments {
 		// Find the sequence of the oldest segment to keep
 		w.mu.Lock()
 		oldestToKeep := w.segments[numSegments-w.cfg.MaxSegments]
