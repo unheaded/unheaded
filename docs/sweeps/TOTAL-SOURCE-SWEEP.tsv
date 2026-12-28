@@ -2496,16 +2496,17 @@ pkg/deploy/artifact/registry.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 
 pkg/deploy/artifact/registry_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/artifact/storage.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/artifact/storage_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
-pkg/deploy/cuirassdriver/authorizer_test.go	PENDING			
+pkg/deploy/cuirassdriver/authorizer_test.go	SWEPT	CLEAN		
 pkg/deploy/cuirassdriver/cuirasstest/fake.go	PENDING			
 pkg/deploy/cuirassdriver/driver.go	SWEPT	TRIMMED	b93882c3	mended: the stable endpoint lost on an unreadable state or a refused move; a wrong health or proxy spec refused before a delete
-pkg/deploy/cuirassdriver/driver_test.go	PENDING			
-pkg/deploy/cuirassdriver/e2e_test.go	PENDING			
-pkg/deploy/cuirassdriver/fake_test.go	PENDING			
-pkg/deploy/cuirassdriver/ping_test.go	PENDING			
+pkg/deploy/cuirassdriver/driver_test.go	SWEPT	CLEAN		
+pkg/deploy/cuirassdriver/e2e_test.go	SWEPT	CLEAN		
+pkg/deploy/cuirassdriver/fake_test.go	SWEPT	CLEAN		
+pkg/deploy/cuirassdriver/ping_test.go	SWEPT	CLEAN		
 pkg/deploy/cuirassdriver/rollback.go	SWEPT	CLEAN		
-pkg/deploy/cuirassdriver/rollback_test.go	PENDING			
-pkg/deploy/cuirassdriver/sweep_test.go	PENDING			
+pkg/deploy/cuirassdriver/rollback_test.go	SWEPT	CLEAN		
+pkg/deploy/cuirassdriver/sweep7_test.go	SWEPT	TRIMMED	70255eb6a	new: redirects, waits, lost endpoint, bad specs, unhealthy and unmanaged instances
+pkg/deploy/cuirassdriver/sweep_test.go	SWEPT	CLEAN		
 pkg/deploy/deploy.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/deploy_engine_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/deploy_extended_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
@@ -2526,18 +2527,20 @@ pkg/deploy/pipeline/stage.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/pipeline/stage_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/pipeline/strategy.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
 pkg/deploy/pipeline/strategy_test.go	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
-pkg/deploy/rollback/history.go	SWEPT	FLAGGED		the Manager uses Add, Get and GetByService only; Query past the end returns everything, Total is counted after paging, trim leaves rollbackByID. Proposal: keep those three, remove the rest
-pkg/deploy/rollback/rollback.go	SWEPT	TRIMMED	a29907c8	mended: two rollbacks of one service at once; Cancel did not stop the work; a live record returned. Finished rollbacks are never pruned
-pkg/deploy/rollback/rollback_test.go	PENDING			
-pkg/deploy/rollback/sweep_test.go	PENDING			
-pkg/deploy/strategy/bluegreen.go	SWEPT	CLEAN		low: after a failed switch the endpoint may pass through green
+pkg/deploy/rollback/history.go	SWEPT	FLAGGED	868bd0d75	the Manager uses Add, Get and GetByService only; Total is counted after paging, trim leaves rollbackByID. Proposal: keep those three, remove the rest
+pkg/deploy/rollback/rollback.go	SWEPT	TRIMMED	868bd0d75	mended: Stop of the monitor stopped nothing and panicked the second time. Open: finished rollbacks are never pruned; no program uses the monitor
+pkg/deploy/rollback/rollback_test.go	SWEPT	TRIMMED	868bd0d75	mended: set-and-read-back tests, sleeps of 50 ms, a monitor test that needed no monitor
+pkg/deploy/rollback/sweep7_test.go	SWEPT	TRIMMED	868bd0d75	new: when the monitor rolls back, both ends reported, pages of a query
+pkg/deploy/rollback/sweep_test.go	SWEPT	CLEAN		
+pkg/deploy/strategy/bluegreen.go	SWEPT	TRIMMED	e4fc8de1f	mended: green instances that could not be deleted were not named. Low: after a failed switch the endpoint may pass through green
 pkg/deploy/strategy/canary.go	SWEPT	TRIMMED	c340d9ca	mended: rolled back reported with traffic or instances still on the canary; Rollback silent after a promotion
-pkg/deploy/strategy/driver_test.go	PENDING			
+pkg/deploy/strategy/driver_test.go	SWEPT	TRIMMED	e4fc8de1f	mended: a deploy that never got healthy was not required to fail or to keep the old version
 pkg/deploy/strategy/recreate.go	SWEPT	CLEAN		
-pkg/deploy/strategy/rolling.go	SWEPT	CLEAN		
+pkg/deploy/strategy/rolling.go	SWEPT	TRIMMED	e4fc8de1f	mended: the driver's Healthy at creation was taken as proof
 pkg/deploy/strategy/strategy.go	SWEPT	FLAGGED		Strategy.Status and Rollback are called by tests only; proposal: drop them from the interface
-pkg/deploy/strategy/strategy_test.go	PENDING			
-pkg/deploy/strategy/sweep_test.go	PENDING			
+pkg/deploy/strategy/strategy_test.go	SWEPT	TRIMMED	e4fc8de1f	mended: tests that set a field and read it back, callbacks overwritten before use
+pkg/deploy/strategy/sweep7_test.go	SWEPT	TRIMMED	e4fc8de1f	new: what sends a canary back, order of the switch, rolling bounds, undo after a cancel, failed rollback
+pkg/deploy/strategy/sweep_test.go	SWEPT	CLEAN		
 pkg/discovery/callers_test.go	PENDING			
 pkg/discovery/config.go	SWEPT	CLEAN		
 pkg/discovery/discovery.go	SWEPT	CLEAN		
@@ -2585,29 +2588,30 @@ pkg/dns/service_discovery_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E
 pkg/dns/udp_size_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/dns/zone.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/dns/zone_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
-pkg/ebpf/anamnesis.go	SWEPT	FLAGGED		DecodeComputeHopEvent expects 94 bytes, the Rust struct has 96 (miss_addr at 92); only tests call it
-pkg/ebpf/anamnesis_compute_test.go	PENDING			
-pkg/ebpf/anamnesis_legacy_fuzz_test.go	PENDING			
+pkg/ebpf/anamnesis.go	SWEPT	TRIMMED	f77e11ec0	mended: ComputeHopEvent read as 94 bytes, the Rust struct has 96 (miss_addr at 92); only tests call it
+pkg/ebpf/anamnesis_compute_test.go	SWEPT	TRIMMED	f77e11ec0	mended: the test shared the wrong 94-byte layout of the code; now read from the Rust source
+pkg/ebpf/anamnesis_legacy_fuzz_test.go	SWEPT	CLEAN		
 pkg/ebpf/anamnesis_reader.go	SWEPT	CLEAN		
 pkg/ebpf/anamnesis_reader_linux.go	SWEPT	CLEAN		
-pkg/ebpf/anamnesis_reader_test.go	PENDING			
-pkg/ebpf/anamnesis_spec_test.go	PENDING			
-pkg/ebpf/anamnesis_test.go	PENDING			
-pkg/ebpf/attr_pointers_test.go	PENDING			
-pkg/ebpf/lich005_fuzz_test.go	PENDING			
-pkg/ebpf/lich005_kernel_fuzz_test.go	PENDING			
-pkg/ebpf/link_attr_test.go	PENDING			
+pkg/ebpf/anamnesis_reader_test.go	SWEPT	TRIMMED	f77e11ec0	mended: a 50 ms sleep, counters read before they were final, 1 s timeouts
+pkg/ebpf/anamnesis_spec_test.go	SWEPT	CLEAN		
+pkg/ebpf/anamnesis_test.go	SWEPT	TRIMMED	f77e11ec0	mended: a random test that asserted nothing, CRC tests of another package, a doubled layout test
+pkg/ebpf/attr_pointers_test.go	SWEPT	CLEAN		
+pkg/ebpf/kernelversion_linux_test.go	SWEPT	TRIMMED	f77e11ec0	new: AtLeast and the parsing of a kernel release
+pkg/ebpf/lich005_fuzz_test.go	SWEPT	TRIMMED	f77e11ec0	mended: FuzzDecodeComputeHopEvent asserted nothing
+pkg/ebpf/lich005_kernel_fuzz_test.go	SWEPT	CLEAN		
+pkg/ebpf/link_attr_test.go	SWEPT	CLEAN		
 pkg/ebpf/loader.go	SWEPT	TRIMMED	ea2c64a5	mended: dropped ring records were not counted. Open: wrong bpf_prog_info layout, TC netlink attributes and raw tracepoint attach, none in use; an XDP netlink attach replaces another program
-pkg/ebpf/loader_budget_test.go	PENDING			
-pkg/ebpf/loader_goload_test.go	PENDING			
-pkg/ebpf/loader_integration_test.go	PENDING			
+pkg/ebpf/loader_budget_test.go	SWEPT	CLEAN		
+pkg/ebpf/loader_goload_test.go	SWEPT	CLEAN		
+pkg/ebpf/loader_integration_test.go	SWEPT	CLEAN		
 pkg/ebpf/loader_stub.go	SWEPT	CLEAN		
-pkg/ebpf/loader_stub_test.go	PENDING			
-pkg/ebpf/loader_subprog_test.go	PENDING			
-pkg/ebpf/loader_test.go	PENDING			
-pkg/ebpf/loader_verifierlog_test.go	PENDING			
-pkg/ebpf/map_bounds_test.go	PENDING			
-pkg/ebpf/map_dupfd_test.go	PENDING			
+pkg/ebpf/loader_stub_test.go	SWEPT	CLEAN		
+pkg/ebpf/loader_subprog_test.go	SWEPT	CLEAN		
+pkg/ebpf/loader_test.go	SWEPT	TRIMMED	f77e11ec0	mended: tests of their own values; one opened a loader on /sys/fs/bpf
+pkg/ebpf/loader_verifierlog_test.go	SWEPT	CLEAN		
+pkg/ebpf/map_bounds_test.go	SWEPT	CLEAN		
+pkg/ebpf/map_dupfd_test.go	SWEPT	CLEAN		
 pkg/ebpf/mapfreeze.go	SWEPT	DELETED	d4e6fc6d	removed outside the sweep
 pkg/ebpf/mapfreeze_test.go	SWEPT	DELETED	d4e6fc6d	removed outside the sweep
 pkg/ebpf/maploader/examples_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -2616,21 +2620,21 @@ pkg/ebpf/maploader/maploader.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/ebpf/maploader/maploader_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/ebpf/objtrust.go	SWEPT	CLEAN		
 pkg/ebpf/objtrust/check_linux.go	SWEPT	CLEAN		
-pkg/ebpf/objtrust/check_linux_test.go	PENDING			
+pkg/ebpf/objtrust/check_linux_test.go	SWEPT	CLEAN		
 pkg/ebpf/objtrust/objtrust.go	SWEPT	CLEAN		
-pkg/ebpf/objtrust/objtrust_test.go	PENDING			
+pkg/ebpf/objtrust/objtrust_test.go	SWEPT	CLEAN		
 pkg/ebpf/objtrust_linux_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 pkg/ebpf/objtrust_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 pkg/ebpf/pinned_linux.go	SWEPT	CLEAN		
-pkg/ebpf/pinned_linux_test.go	PENDING			
+pkg/ebpf/pinned_linux_test.go	SWEPT	CLEAN		
 pkg/ebpf/pinned_named_linux.go	SWEPT	CLEAN		
-pkg/ebpf/pinned_named_linux_test.go	PENDING			
+pkg/ebpf/pinned_named_linux_test.go	SWEPT	CLEAN		
 pkg/ebpf/pinned_stub.go	SWEPT	CLEAN		
-pkg/ebpf/relocation_bounds_test.go	PENDING			
+pkg/ebpf/relocation_bounds_test.go	SWEPT	CLEAN		
 pkg/ebpf/ring_consume_linux.go	SWEPT	CLEAN		
 pkg/ebpf/ring_consume_stub.go	SWEPT	CLEAN		
 pkg/ebpf/ringbuf_consume.go	SWEPT	CLEAN		
-pkg/ebpf/ringbuf_consume_test.go	PENDING			
+pkg/ebpf/ringbuf_consume_test.go	SWEPT	CLEAN		
 pkg/energy/energy.go	SWEPT	CLEAN		
 pkg/energy/energy_test.go	PENDING			
 pkg/enkrateia/enkrateia.go	SWEPT	TRIMMED	0f32ce72	mended: an alert dropped on a full buffer was not reported
@@ -3052,37 +3056,37 @@ pkg/probenet/probenet_test.go	PENDING
 pkg/protocol/amplification/amplification.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/amplification/amplification_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/bpfschema/bpfschema.go	SWEPT	CLEAN		
-pkg/protocol/bpfschema/bpfschema_test.go	PENDING			
-pkg/protocol/bpfschema/core_maps.go	SWEPT	CLEAN		
-pkg/protocol/bpfschema/core_maps_test.go	PENDING			
+pkg/protocol/bpfschema/bpfschema_test.go	SWEPT	TRIMMED	2c94c2c60	mended: two tests of their own buffers; a name list that left one map out
+pkg/protocol/bpfschema/core_maps.go	SWEPT	TRIMMED	2c94c2c60	mended: map size constants nothing used, several no longer those of the Rust programs
+pkg/protocol/bpfschema/core_maps_test.go	SWEPT	TRIMMED	2c94c2c60	mended: a test of constants nothing used; 128 bytes said for 136
 pkg/protocol/bpfschema/doc.go	SWEPT	CLEAN		
-pkg/protocol/bpfschema/event_type_spec_test.go	PENDING			
-pkg/protocol/bpfschema/flow_action_exhaustive_test.go	PENDING			
-pkg/protocol/bpfschema/flow_action_spec_test.go	PENDING			
-pkg/protocol/bpfschema/parity_test.go	PENDING			
-pkg/protocol/bpfschema/rust_source_test.go	PENDING			
-pkg/protocol/bpfschema/spec_registry_helpers_test.go	PENDING			
+pkg/protocol/bpfschema/event_type_spec_test.go	SWEPT	CLEAN		
+pkg/protocol/bpfschema/flow_action_exhaustive_test.go	SWEPT	CLEAN		
+pkg/protocol/bpfschema/flow_action_spec_test.go	SWEPT	CLEAN		
+pkg/protocol/bpfschema/parity_test.go	SWEPT	CLEAN		
+pkg/protocol/bpfschema/rust_source_test.go	SWEPT	TRIMMED	2c94c2c60	mended: flags, circuit states and chaos modes were not compared with the Rust
+pkg/protocol/bpfschema/spec_registry_helpers_test.go	SWEPT	CLEAN		
 pkg/protocol/dos/dos.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/dos/dos_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
-pkg/protocol/encoding/crc16_single_test.go	PENDING			
-pkg/protocol/encoding/crc_vector_test.go	PENDING			
-pkg/protocol/encoding/encoding.go	SWEPT	CLEAN		
-pkg/protocol/encoding/encoding_fuzz_test.go	PENDING			
-pkg/protocol/encoding/encoding_test.go	PENDING			
+pkg/protocol/encoding/crc16_single_test.go	SWEPT	TRIMMED	2c94c2c60	mended: skipped when the Rust source is missing
+pkg/protocol/encoding/crc_vector_test.go	SWEPT	CLEAN		
+pkg/protocol/encoding/encoding.go	SWEPT	TRIMMED	2c94c2c60	mended: the exponent formula in a comment was not that of the code
+pkg/protocol/encoding/encoding_fuzz_test.go	SWEPT	TRIMMED	2c94c2c60	mended: CRC and exponent targets compared a value with itself or nothing
+pkg/protocol/encoding/encoding_test.go	SWEPT	TRIMMED	2c94c2c60	mended: loose exponent checks, one of three truncated varints, a self-compare
 pkg/protocol/errors/doc.go	PENDING			
 pkg/protocol/errors/errors.go	PENDING			
-pkg/protocol/errors/errors_test.go	PENDING			
+pkg/protocol/errors/errors_test.go	SWEPT	CLEAN		
 pkg/protocol/flowtype/flowtype.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/flowtype/flowtype_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
-pkg/protocol/fuzz/fuzz_encoding_test.go	PENDING			
-pkg/protocol/integrity/hmac.go	PENDING			
-pkg/protocol/integrity/hmac_test.go	PENDING			
+pkg/protocol/fuzz/fuzz_encoding_test.go	SWEPT	DELETED	2c94c2c60	fuzzed encoders written in the test file; targets for the real ones are in encoding
+pkg/protocol/integrity/hmac.go	SWEPT	TRIMMED	2c94c2c60	mended: a comment said HKDF; it is one HMAC-SHA256
+pkg/protocol/integrity/hmac_test.go	SWEPT	TRIMMED	2c94c2c60	mended: a CRC vector that was wrong and only logged; no known answer for the HMAC
 pkg/protocol/intermediary/intermediary.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/intermediary/intermediary_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/lifecycle/lifecycle.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/lifecycle/lifecycle_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
-pkg/protocol/migration/migration.go	PENDING			
-pkg/protocol/migration/migration_test.go	PENDING			
+pkg/protocol/migration/migration.go	SWEPT	FLAGGED		ValidateToken accepts any six bytes, ValidateRetryToken refuses every token; no program uses the package. Proposal: delete it
+pkg/protocol/migration/migration_test.go	SWEPT	TRIMMED	2c94c2c60	mended: blessed a validator that accepts everything; two sleeps of 150 ms
 pkg/protocol/prefetch/prefetch.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/prefetch/prefetch_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/registry/registry.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
@@ -3091,15 +3095,15 @@ pkg/protocol/sequence/sequence.go	SWEPT	DELETED	fb8e1f7c	removed outside the swe
 pkg/protocol/sequence/sequence_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/settings/settings.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 pkg/protocol/settings/settings_test.go	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
-pkg/protocol/sophiasync/helpers_test.go	PENDING			
-pkg/protocol/sophiasync/paramset_test.go	PENDING			
+pkg/protocol/sophiasync/helpers_test.go	SWEPT	CLEAN		
+pkg/protocol/sophiasync/paramset_test.go	SWEPT	CLEAN		
 pkg/protocol/sophiasync/signing.go	PENDING			
-pkg/protocol/sophiasync/signing_test.go	PENDING			
+pkg/protocol/sophiasync/signing_test.go	SWEPT	CLEAN		
 pkg/protocol/sophiasync/sophiasync.go	PENDING			
-pkg/protocol/sophiasync/sophiasync_test.go	PENDING			
+pkg/protocol/sophiasync/sophiasync_test.go	SWEPT	TRIMMED	2c94c2c60	mended: nil logger cases passed a logger; error texts and the grace period not checked
 pkg/protocol/tlv/tlv.go	PENDING			
-pkg/protocol/tlv/tlv_fuzz_test.go	PENDING			
-pkg/protocol/tlv/tlv_test.go	PENDING			
+pkg/protocol/tlv/tlv_fuzz_test.go	SWEPT	TRIMMED	2c94c2c60	mended: FuzzValidateBlock asserted nothing; a failed Serialize was passed over
+pkg/protocol/tlv/tlv_test.go	SWEPT	CLEAN		
 pkg/repolink/repolink.go	SWEPT	CLEAN		
 pkg/repolink/repolink_test.go	PENDING			
 pkg/retrieval/adv_poison_test.go	PENDING			
@@ -4168,15 +4172,16 @@ services/sophia/sophia.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sophia/sophia_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sophia/sovereign_map.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sword/analysis.go	SWEPT	TRIMMED	98cccc6a	mended: with two canaries a restart of one counted the other's history or hid its errors; a page over the cap was judged in part
-services/sword/analysis_test.go	PENDING			
-services/sword/deployrequest_fuzz_test.go	PENDING			
+services/sword/analysis_test.go	SWEPT	TRIMMED	42fda0505	mended: a check of its own numbers; a local round trip had to be under 100 ms
+services/sword/deployrequest_fuzz_test.go	SWEPT	CLEAN		
 services/sword/events.go	SWEPT	CLEAN		
 services/sword/history.go	SWEPT	CLEAN		
-services/sword/history_test.go	PENDING			
-services/sword/hold_test.go	PENDING			
-services/sword/sweep_test.go	PENDING			
+services/sword/history_test.go	SWEPT	CLEAN		
+services/sword/hold_test.go	SWEPT	CLEAN		
+services/sword/sweep7_test.go	SWEPT	TRIMMED	42fda0505	new: failed and refused rollbacks, full history, import into the Well, unsaved changes
+services/sword/sweep_test.go	SWEPT	TRIMMED	42fda0505	mended: names its own short wait
 services/sword/sword.go	SWEPT	TRIMMED	c8cd0b85	mended: rollback with the failed release's own health and proxy; error check off when no threshold; bad thresholds accepted; rollback begun while stopping
-services/sword/sword_test.go	PENDING			
+services/sword/sword_test.go	SWEPT	TRIMMED	42fda0505	mended: 200 ms for a healthy deploy; the end of the first of two deploys not checked
 services/tassets/tassets.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/tassets/tassets_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/telemetry/telemetry.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
@@ -4360,41 +4365,43 @@ services/wotan/proto/topic.proto	SWEPT	CLEAN
 services/wotan/proto/topic_grpc.pb.go	SKIPPED			generated
 services/yaldabaoth/abort.go	SWEPT	TRIMMED	606a26b6	mended: an abort during the checks did not stop the start
 services/yaldabaoth/allowlist.go	SWEPT	TRIMMED	606a26b6	mended: a huge delay overflowed under max_delay; an alternation in a pattern was not anchored. Open: network_partition is 100% loss whatever max_loss_percent says
-services/yaldabaoth/allowlist_fuzz_test.go	PENDING			
-services/yaldabaoth/allowlist_test.go	PENDING			
+services/yaldabaoth/allowlist_fuzz_test.go	SWEPT	CLEAN		
+services/yaldabaoth/allowlist_test.go	SWEPT	CLEAN		
 services/yaldabaoth/audit.go	SWEPT	TRIMMED	70af7729	mended: the log line did not say what was started against what. Open: UserID is never filled; Query, Export, Clear and Len have test callers only
-services/yaldabaoth/audit_test.go	PENDING			
+services/yaldabaoth/audit_test.go	SWEPT	CLEAN		
 services/yaldabaoth/gameday.go	SWEPT	TRIMMED	70af7729	mended: an abort between two stages did not end the game day
-services/yaldabaoth/gameday_test.go	PENDING			
-services/yaldabaoth/helpers_test.go	PENDING			
-services/yaldabaoth/hold_test.go	PENDING			
+services/yaldabaoth/gameday_test.go	SWEPT	CLEAN		
+services/yaldabaoth/helpers_test.go	SWEPT	CLEAN		
+services/yaldabaoth/hold_test.go	SWEPT	CLEAN		
 services/yaldabaoth/inject.go	SWEPT	CLEAN		
-services/yaldabaoth/inject_container.go	SWEPT	TRIMMED	70af7729	mended: the client did not trust the deployment CA; an empty state from Cuirass closed the journal entry of a killed instance
-services/yaldabaoth/inject_container_test.go	PENDING			
+services/yaldabaoth/inject_container.go	SWEPT	TRIMMED	49517c299	mended: revert budget named. Earlier (70af7729): deployment CA not trusted; an empty state closed the journal entry of a killed instance
+services/yaldabaoth/inject_container_test.go	SWEPT	CLEAN		
 services/yaldabaoth/inject_netem.go	SWEPT	TRIMMED	70af7729	mended: tc replace took a root qdisc of somebody else away for good
-services/yaldabaoth/inject_netem_test.go	PENDING			
-services/yaldabaoth/inject_systemd.go	SWEPT	TRIMMED	70af7729	mended: the revert started a unit that was not running before. Open: the host name east is fixed in the code
-services/yaldabaoth/inject_systemd_test.go	PENDING			
-services/yaldabaoth/journal.go	SWEPT	FLAGGED		a failed revert is retried at the TTL, at start and by revert-all only. Proposal: retry on a timer
-services/yaldabaoth/journal_test.go	PENDING			
+services/yaldabaoth/inject_netem_test.go	SWEPT	CLEAN		
+services/yaldabaoth/inject_systemd.go	SWEPT	TRIMMED	49517c299	mended: the wait for Restart= used up the whole revert, so the unit was never started. Open: the host name east is fixed in the code
+services/yaldabaoth/inject_systemd_test.go	SWEPT	CLEAN		
+services/yaldabaoth/journal.go	SWEPT	TRIMMED	49517c299	mended: 30 s for every revert, one lock for all. Open: a failed revert is retried at the TTL, at start and by revert-all only. Proposal: retry on a timer
+services/yaldabaoth/journal_test.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well.go	SWEPT	CLEAN		
-services/yaldabaoth/journal_well_test.go	PENDING			
+services/yaldabaoth/journal_well_test.go	SWEPT	CLEAN		
 services/yaldabaoth/packet/backend_linux.go	SWEPT	TRIMMED	70af7729	mended: a pin that cannot be read counted as gone
-services/yaldabaoth/packet/backend_linux_test.go	PENDING			
+services/yaldabaoth/packet/backend_linux_test.go	SWEPT	CLEAN		
 services/yaldabaoth/packet/packet.go	SWEPT	CLEAN		
-services/yaldabaoth/packet/packet_test.go	PENDING			
+services/yaldabaoth/packet/packet_test.go	SWEPT	CLEAN		
+services/yaldabaoth/packet/parity_linux_test.go	SWEPT	TRIMMED	49517c299	new: counters, config key and mark against the Rust source; a missing qdisc against a failed tc
 services/yaldabaoth/ready.go	SWEPT	CLEAN		
-services/yaldabaoth/ready_test.go	PENDING			
+services/yaldabaoth/ready_test.go	SWEPT	CLEAN		
 services/yaldabaoth/resolver.go	SWEPT	CLEAN		
-services/yaldabaoth/resolver_test.go	PENDING			
-services/yaldabaoth/review_test.go	PENDING			
+services/yaldabaoth/resolver_test.go	SWEPT	CLEAN		
+services/yaldabaoth/review_test.go	SWEPT	CLEAN		
 services/yaldabaoth/steadystate.go	SWEPT	CLEAN		
-services/yaldabaoth/steadystate_test.go	PENDING			
-services/yaldabaoth/sweep8_test.go	PENDING			
-services/yaldabaoth/sweep_test.go	PENDING			
-services/yaldabaoth/unimplemented_test.go	PENDING			
-services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	70af7729	mended: hook for the above
-services/yaldabaoth/yaldabaoth_test.go	PENDING			
+services/yaldabaoth/steadystate_test.go	SWEPT	CLEAN		
+services/yaldabaoth/sweep12_test.go	SWEPT	TRIMMED	49517c299	new: revert budget and locks, journal order and failures, abort sources, allowlist limits, game day end
+services/yaldabaoth/sweep8_test.go	SWEPT	CLEAN		
+services/yaldabaoth/sweep_test.go	SWEPT	CLEAN		
+services/yaldabaoth/unimplemented_test.go	SWEPT	CLEAN		
+services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	49517c299	mended: hook for the revert budget and locks
+services/yaldabaoth/yaldabaoth_test.go	SWEPT	CLEAN		
 skills/marshal-eval-review.html	SWEPT	FLAGGED		record of one review, February; loads Google Fonts and a script from cdn.sheetjs.com. Proposal: remove
 tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
 tests/doom-memwrite/doom_memwrite_integration_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
