@@ -205,6 +205,12 @@ type Error struct {
 	Detail   string   `json:"detail,omitempty"`
 }
 
+// fold is one spelling for all that encoding/json takes for one name: beside
+// the case, U+017F reads as s and U+212A as k.
+func fold(k string) string {
+	return strings.ToLower(strings.ToUpper(k))
+}
+
 // noDuplicateKeys refuses an object naming a member twice at its top level.
 func noDuplicateKeys(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -219,10 +225,10 @@ func noDuplicateKeys(raw []byte) error {
 			return fmt.Errorf("%w: %v", ErrInvalidSyntax, err)
 		}
 		k, _ := t.(string)
-		if seen[strings.ToLower(k)] {
+		if seen[fold(k)] {
 			return fmt.Errorf("%w: %q twice", ErrInvalidSyntax, k)
 		}
-		seen[strings.ToLower(k)] = true
+		seen[fold(k)] = true
 		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalidSyntax, err)
@@ -258,7 +264,7 @@ func ParseUser(raw []byte) (User, error) {
 		return User{}, fmt.Errorf("%w: %v", ErrInvalidSyntax, err)
 	}
 	for k := range probe {
-		switch strings.ToLower(k) {
+		switch fold(k) {
 		case "password", "roles", "entitlements", "x509certificates":
 			return User{}, fmt.Errorf("%w: %s is not set over SCIM here", ErrMutability, k)
 		}
