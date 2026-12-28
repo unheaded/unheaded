@@ -132,9 +132,13 @@ tests:
 
   # huginn logs 1 line/s for a week, then nothing, while kev-poller on the
   # same host keeps logging. Its rate is 0 from +10m: LogSilence at +40m.
-  # kev-poller does not alert.
+  # kev-poller does not alert. docker.service logs 1 line/s for the first 90
+  # minutes of each day and nothing in the rest: its baseline at this time of
+  # day is 60 lines/min, and today it is quiet, but it is quiet in most hours.
   - interval: 1m
     input_series:
+      - series: 'unheaded_log_lines_total{job="vector",instance="v",host="west",unit="docker.service",level="info"}'
+        values: '0+60x89 5340x1349 5400+60x89 10740x1349 10800+60x89 16140x1349 16200+60x89 21540x1349 21600+60x89 26940x1349 27000+60x89 32340x1349 32400+60x89 37740x1349 37740x60'
       - series: 'unheaded_log_lines_total{job="vector",instance="v",host="west",unit="huginn.service",level="info"}'
         values: '0+60x10080 604800x60'
       - series: 'unheaded_log_lines_total{job="vector",instance="v",host="west",unit="unheaded-kev-poller.service",level="info"}'
