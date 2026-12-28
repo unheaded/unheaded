@@ -557,22 +557,6 @@ func TestSingleJoiningSlash(t *testing.T) {
 	}
 }
 
-func TestIsHopByHopHeader(t *testing.T) {
-	hops := []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
-	for _, h := range hops {
-		if !isHopByHopHeader(h) {
-			t.Fatalf("expected %q to be hop-by-hop", h)
-		}
-	}
-
-	nonHops := []string{"Content-Type", "Authorization", "X-Custom"}
-	for _, h := range nonHops {
-		if isHopByHopHeader(h) {
-			t.Fatalf("expected %q to NOT be hop-by-hop", h)
-		}
-	}
-}
-
 func TestCopyHeaders(t *testing.T) {
 	src := http.Header{
 		"Content-Type":  {"application/json"},

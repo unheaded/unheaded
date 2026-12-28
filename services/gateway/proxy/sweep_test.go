@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"unheaded/services/gateway/config"
+	"unheaded/services/gateway/middleware"
 )
 
 func sweepProxy(cfg *config.RouteConfig, cb *CircuitBreaker, backends ...string) *ReverseProxy {
@@ -249,5 +251,49 @@ func TestHealthCheckTakesABackendOut(t *testing.T) {
 		case <-time.After(20 * time.Second):
 			t.Errorf("%s: the check has no end", path)
 		}
+	}
+}
+
+// A header for the next hop alone goes no further, in either direction: the
+// known ones and those Connection names. A header the gateway sets itself is
+// no one's to take away that way. (Of an answer whose Connection says "close"
+// too, net/http has dropped that header before the proxy can read it.)
+func TestHopByHopHeadersStopHere(t *testing.T) {
+	hop := []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Upgrade", "X-One", "X-Two", "X-Three"}
+	set := func(h http.Header) {
+		for _, k := range hop {
+			h.Set(k, "v")
+		}
+		h.Set("X-Kept", "v")
+		h["Connection"] = []string{"keep-alive, x-one ,X-TWO", "X-Three", "X-Forwarded-For, X-Forwarded-Host, X-Forwarded-Proto, X-Real-IP, X-Trace-ID, X-Span-ID, X-Limit"}
+	}
+	var seen http.Header
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Clone()
+		w.Header().Set("X-Limit", "the backend's")
+		set(w.Header())
+	}))
+	defer backend.Close()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	set(r.Header)
+	r = r.WithContext(context.WithValue(r.Context(), middleware.TraceIDKey, "abc"))
+	w := httptest.NewRecorder()
+	w.Header().Set("X-Limit", "5") // as the rate limiter does
+	sweepProxy(&config.RouteConfig{}, nil, backend.URL).ServeHTTP(w, r)
+	for _, k := range hop {
+		if v := seen.Values(k); len(v) != 0 {
+			t.Errorf("%s reached the backend: %q", k, v)
+		}
+		if v := w.Header().Values(k); len(v) != 0 {
+			t.Errorf("%s reached the client: %q", k, v)
+		}
+	}
+	for _, k := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "X-Trace-Id", "X-Span-Id", "X-Kept"} {
+		if seen.Get(k) == "" {
+			t.Errorf("%s is missing at the backend", k)
+		}
+	}
+	if w.Header().Get("X-Kept") == "" || w.Header().Get("X-Trace-Id") != "abc" || !slices.Equal(w.Header().Values("X-Limit"), []string{"5"}) {
+		t.Errorf("the client got %v", w.Header())
 	}
 }
