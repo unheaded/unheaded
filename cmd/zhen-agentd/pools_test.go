@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,8 +27,11 @@ func TestOpenPools_NeedsZhenDSN(t *testing.T) {
 	if _, err := buildActionStore("pg"); err == nil || !strings.Contains(err.Error(), "WELL_ZHEN_DSN") {
 		t.Errorf("-action-store=pg: %v", err)
 	}
-	if _, _, err := openWorkerStore(ctx); err == nil || !strings.Contains(err.Error(), "WELL_ZHEN_DSN") {
+	if _, _, err := openWorkerStore(ctx, 1, slog.Default()); err == nil || !strings.Contains(err.Error(), "WELL_ZHEN_DSN") {
 		t.Errorf("-worker: %v", err)
+	}
+	if _, _, err := openWorkerStore(ctx, 0, slog.Default()); err == nil || !strings.Contains(err.Error(), "-scan-cards") {
+		t.Errorf("-scan-cards 0: %v", err)
 	}
 }
 
