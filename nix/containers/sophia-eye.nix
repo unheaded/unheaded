@@ -51,7 +51,25 @@ in
         };
       };
 
-      config = { config, pkgs, ... }: {
+      config = { config, lib, pkgs, ... }: {
+
+        imports = [
+          ../modules/hardening.nix
+        ];
+
+        # sophia-gateway binds 20105, above 1024, so it gets no capability:
+        # [ "" ] is an empty list to systemd, [ ] would leave the line out.
+        unheaded.hardening = {
+          enable = true;
+          serviceName = "sophia-gateway";
+          allowedCapabilities = [ "" ];
+          writablePaths = [ "/var/cache/sophia-gateway" ];
+        };
+
+        # The container has the host's network (privateNetwork = false): the
+        # module's rules end in a DROP of all but 10.10.10.0/24, which would be
+        # the host's own. allowedTCPPorts below still holds.
+        networking.firewall.extraCommands = lib.mkForce "";
 
         # System packages for AI stack
         environment.systemPackages = with pkgs; [
@@ -173,8 +191,8 @@ in
             DynamicUser = true;
             StateDirectory = "sophia-gateway";
             CacheDirectory = "sophia-gateway";
+            LogsDirectory = "sophia-gateway";
             WorkingDirectory = "/var/lib/sophia-gateway";
-            NoNewPrivileges = true;
             ExecStart = "${pkgs.go}/bin/go run ${sophia-gateway-src}/main.go";
             Restart = "on-failure";
             RestartSec = "15s";
@@ -203,7 +221,14 @@ in
             DynamicUser = true;
             StateDirectory = "embeddings-bge";
             WorkingDirectory = "/var/lib/embeddings-bge";
+            # The hardening module takes one service; it also closes /dev and
+            # writable code pages, which a model on the GPU needs.
+            CapabilityBoundingSet = [ "" ];
             NoNewPrivileges = true;
+            PrivateTmp = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            SystemCallFilter = [ "@system-service" "~@privileged" ];
             # It reads the model and may use the GPU.
             SupplementaryGroups = [ "render" "video" ];
             ReadOnlyPaths = [ "/data/models" ];
