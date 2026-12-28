@@ -16,12 +16,10 @@ import (
 	"unheaded/pkg/gjallarhorn"
 )
 
-const gjallarhornPort = 16901
-
 func main() {
 	var (
 		multicast = flag.Bool("multicast", false, "join link-local multicast group")
-		mcastAddr = flag.String("mcast-addr", "ff02::1:abba", "multicast group")
+		mcastAddr = flag.String("mcast-addr", gjallarhorn.MulticastGroup, "multicast group")
 		iface     = flag.String("iface", "eth0", "interface for multicast")
 		listenIP  = flag.String("listen", "::", "listen address (unicast)")
 	)
@@ -47,7 +45,7 @@ func main() {
 		if err != nil {
 			fatal("multicast listen: %v", err)
 		}
-		fmt.Printf("Listening on multicast [%s]:%d via %s\n", *mcastAddr, gjallarhornPort, *iface)
+		fmt.Printf("Listening on multicast [%s]:%d via %s\n", *mcastAddr, gjallarhorn.Port, *iface)
 	} else {
 		addr, aerr := udpAddr(*listenIP)
 		if aerr != nil {
@@ -57,7 +55,7 @@ func main() {
 		if err != nil {
 			fatal("listen: %v", err)
 		}
-		fmt.Printf("Listening on unicast [%s]:%d\n", *listenIP, gjallarhornPort)
+		fmt.Printf("Listening on unicast [%s]:%d\n", *listenIP, gjallarhorn.Port)
 	}
 	defer conn.Close()
 
@@ -91,7 +89,7 @@ func udpAddr(s string) (*net.UDPAddr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, gjallarhornPort)), nil
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, gjallarhorn.Port)), nil
 }
 
 func fatal(f string, args ...interface{}) {

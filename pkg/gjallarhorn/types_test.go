@@ -3,8 +3,25 @@ package gjallarhorn
 
 import (
 	"bytes"
+	"encoding/hex"
+	"net/netip"
 	"testing"
 )
+
+// The layout of the package comment, byte for byte.
+func TestMarshalLayout(t *testing.T) {
+	got := (&Packet{Kind: ReverifyUnicast, ClusterID: 0x01020304, ManifestPtr: 0x05060708090A0B0C}).Marshal()
+	if want := "474a4c5202" + "01020304" + "05060708090a0b0c" + "000000"; hex.EncodeToString(got) != want {
+		t.Errorf("%x, want %s", got, want)
+	}
+}
+
+// The horn must not leave the link.
+func TestMulticastGroupIsLinkLocal(t *testing.T) {
+	if a := netip.MustParseAddr(MulticastGroup); !a.Is6() || !a.IsLinkLocalMulticast() {
+		t.Errorf("%s is no link-local IPv6 group", a)
+	}
+}
 
 func TestMarshalUnmarshalRoundTrip(t *testing.T) {
 	p := &Packet{
@@ -53,13 +70,6 @@ func TestUnmarshalRejectsBadKind(t *testing.T) {
 	_, err := Unmarshal(buf)
 	if err != ErrBadKind {
 		t.Fatalf("expected ErrBadKind, got %v", err)
-	}
-}
-
-func TestPacketSize20Bytes(t *testing.T) {
-	// Hard requirement from ADR-043: must fit in 20-byte Monad register
-	if PacketSize != 20 {
-		t.Fatalf("PacketSize must be 20 bytes (Monad register), got %d", PacketSize)
 	}
 }
 
