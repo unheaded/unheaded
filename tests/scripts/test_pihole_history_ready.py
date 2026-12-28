@@ -21,8 +21,8 @@ while (($#)); do [[ "$1" == --host ]] && host=$2; shift; done
 
 def test_the_loop_waits_for_the_real_server(tmp_path):
     text = SCRIPT.read_text()
-    db = re.search(r"^db\(\) .*$", text, re.M)
-    loop = re.search(r"^up=0\n.*?^done$", text, re.M | re.S)
+    db = re.search(r"^db\(\) .*$", text, re.MULTILINE)
+    loop = re.search(r"^up=0\n.*?^done$", text, re.MULTILINE | re.DOTALL)
     assert db and loop
     (tmp_path / "docker").write_text(DOCKER)
     (tmp_path / "sleep").write_text("#!/bin/bash\n")

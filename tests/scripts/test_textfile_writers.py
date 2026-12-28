@@ -13,9 +13,9 @@ import subprocess
 import time
 
 import pytest
-
 from test_db_backup import DOCKER as BACKUP_DOCKER
-from test_well_scripts import DRILL, Rig as WellRig
+from test_well_scripts import DRILL
+from test_well_scripts import Rig as WellRig
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = pathlib.Path(os.environ.get("TEXTFILE_WRITERS_UNDER_TEST", REPO / "scripts"))
@@ -217,7 +217,7 @@ def test_a_link_to_a_directory_in_the_files_place_takes_nothing(rig, name):
 
 @pytest.mark.parametrize("name", SHELL)
 def test_a_write_that_fails_is_said_and_leaves_nothing(rig, name):
-    run, out, _, _ = WRITERS[name]
+    run, _, _, _ = WRITERS[name]
     # Only the move into the directory's file fails.
     rig.stub("mv", f'[[ "${{!#}}" != "{rig.dir}/"* ]] || exit 1\nexec /usr/bin/mv "$@"')
     p = run(rig)

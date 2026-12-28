@@ -63,7 +63,7 @@ def test_every_account_of_a_unit_that_writes_there_is_known():
     script, seen = OWNERS.read_text(), 0
     for unit in (REPO / "deploy/systemd").glob("*.service"):
         text = unit.read_text()
-        user = re.search(r"^User=(\S+)$", text, re.M)
+        user = re.search(r"^User=(\S+)$", text, re.MULTILINE)
         if DIR in text and user and user[1] not in READERS:
             seen += 1
             assert f"echo {user[1]} ;;" in script, unit.name
