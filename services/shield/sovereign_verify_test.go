@@ -54,7 +54,9 @@ func TestSovereignVerifier_InsufficientSlots(t *testing.T) {
 	}
 }
 
-func TestSovereignVerifier_2of3_Pass(t *testing.T) {
+// The slots share the packet's one hash prefix, so only the signature it was
+// made of can be valid: two of three never is.
+func TestSovereignVerifier_OneOfTwoIsNotEnough(t *testing.T) {
 	v := NewPQCVerifier()
 	// Permissive crypto verify that always passes.
 	v.SetCryptoVerify(func(algoID uint8, message, signature, pubKey []byte) (bool, error) {
@@ -64,7 +66,6 @@ func TestSovereignVerifier_2of3_Pass(t *testing.T) {
 	sig1 := []byte("sig-hash-based-test-data")
 	sig2 := []byte("sig-lattice-test-data-44")
 	hashPfx1 := testHashPfx(sig1)
-	hashPfx2 := testHashPfx(sig2)
 
 	v.LoadSignature(10, &SigEntry{AlgoID: 0x01, ParamSet: 0x01, Tier: 0x03, Signature: sig1})
 	v.LoadSignature(20, &SigEntry{AlgoID: 0x02, ParamSet: 0x01, Tier: 0x03, Signature: sig2})
@@ -94,10 +95,9 @@ func TestSovereignVerifier_2of3_Pass(t *testing.T) {
 	result := sv.VerifySovereign(pkt, sov)
 	// Only slot 0 should pass (hashPfx matches sig1).
 	// Slot 1 will fail on hashPfx (pkt.HashPfx = hashPfx1, but sig2 has hashPfx2).
-	t.Logf("ValidCount=%d, DistinctFamilies=%d, Passed=%v",
-		result.ValidCount, result.DistinctFamilies, result.Passed)
-
-	_ = hashPfx2 // both computed for documentation
+	if result.Passed || result.ValidCount != 1 || !result.SlotResults[0].Valid {
+		t.Errorf("%+v, want slot 0 alone valid and no pass", result)
+	}
 }
 
 func TestPrecomputeSovereignSigs_FamilyDiversity(t *testing.T) {
@@ -179,6 +179,13 @@ func TestVerifySovereignFromSophia(t *testing.T) {
 	// Without loaded sigs/keys, verification will fail.
 	if result.Passed {
 		t.Fatal("should fail without loaded sigs")
+	}
+	got, err := mgr.LookupSovereignSig(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status1 != 0x02 || got.Status2 != 0x02 {
+		t.Errorf("stored statuses %#x and %#x, want failed (0x02)", got.Status1, got.Status2)
 	}
 }
 

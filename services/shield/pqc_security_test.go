@@ -4,6 +4,8 @@
 package shield
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -82,17 +84,15 @@ func TestPacketBitmapWindow_LargeSkip(t *testing.T) {
 }
 
 func TestEntropyMonitor_Check(t *testing.T) {
-	em := NewEntropyMonitor(256)
-
-	bits := em.AvailableBits()
-	if bits == -1 {
-		t.Skip("entropy file not available (non-Linux)")
-	}
-
-	// On a healthy Linux system, entropy should be >= 256.
-	err := em.Check()
-	if err != nil {
-		t.Logf("entropy check: %v (bits=%d)", err, bits)
+	for text, ok := range map[string]bool{"256\n": true, "255\n": false, "many\n": false} {
+		em := NewEntropyMonitor(256)
+		em.entropyFile = filepath.Join(t.TempDir(), "entropy_avail")
+		if err := os.WriteFile(em.entropyFile, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := em.Check(); (err == nil) != ok {
+			t.Errorf("%q: %v, want accepted %v", text, err, ok)
+		}
 	}
 }
 
@@ -208,16 +208,9 @@ func TestSecurityHardening_PinVerification(t *testing.T) {
 
 func TestSecurityHardening_CheckEntropy(t *testing.T) {
 	sh := NewSecurityHardening()
-
-	err := sh.CheckEntropy()
-	bits := sh.EntropyBits()
-
-	if bits == -1 {
-		t.Skip("entropy file not available")
-	}
-
-	if err != nil && bits >= 256 {
-		t.Fatalf("entropy check failed but bits=%d >= 256", bits)
+	sh.entropyMonitor.entropyFile = filepath.Join(t.TempDir(), "absent")
+	if err := sh.CheckEntropy(); err == nil || sh.EntropyBits() != -1 {
+		t.Errorf("no entropy file: %v, %d bits", err, sh.EntropyBits())
 	}
 }
 

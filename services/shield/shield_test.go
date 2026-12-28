@@ -437,6 +437,46 @@ func TestRateLimiter_Allow(t *testing.T) {
 	}
 }
 
+func TestRateLimiter_RefillsAfterTheWindow(t *testing.T) {
+	rl := &RateLimiter{buckets: make(map[string]*bucket)}
+	for range 3 {
+		rl.Allow("k", 2, time.Hour)
+	}
+	rl.buckets["k"].lastFill = time.Now().Add(-59 * time.Minute)
+	if rl.Allow("k", 2, time.Hour) {
+		t.Error("allowed before the window ended")
+	}
+	rl.buckets["k"].lastFill = time.Now().Add(-5 * time.Hour)
+	for i, want := range []bool{true, true, false} {
+		if got := rl.Allow("k", 2, time.Hour); got != want {
+			t.Errorf("request %d after five windows: allowed %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestRegisterRoutes(t *testing.T) {
+	svc := newTestService(&Config{DefaultRateLimit: 1, RateLimitWindow: time.Hour})
+	for range 2 { // the second is throttled
+		svc.Evaluate(context.Background(), newTestRequest("", "10.0.0.1", "GET", "/"))
+	}
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	for path, want := range map[string]string{
+		"/health":  `"status":"healthy"`,
+		"/ready":   `"ready":true`,
+		"/metrics": "\nshield_requests_processed_total 2\n",
+	} {
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, httptest.NewRequest("GET", path, nil))
+		if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), want) {
+			t.Errorf("%s: %d %s, want %q", path, rr.Code, rr.Body, want)
+		}
+		if path == "/metrics" && !strings.Contains(rr.Body.String(), "\nshield_requests_blocked_total 1\n") {
+			t.Errorf("no blocked request in %s", rr.Body)
+		}
+	}
+}
+
 func TestRateLimiter_SeparateKeys(t *testing.T) {
 	rl := &RateLimiter{buckets: make(map[string]*bucket)}
 	window := time.Minute
@@ -1233,35 +1273,35 @@ func TestService_Middleware_Challenge(t *testing.T) {
 	}
 }
 
-func TestService_Middleware_RequestID(t *testing.T) {
+func TestService_Middleware_LogActionPasses(t *testing.T) {
 	svc := newTestService(&Config{
 		DefaultRateLimit: 10000,
 		RateLimitWindow:  time.Minute,
 	})
 
-	// Add a rule that will match so we can inspect the decision.
 	svc.AddRule(&Rule{
 		ID: "log-all", Name: "Log All", Type: RuleTypeCustom,
 		Action: ActionLog, Enabled: true, Priority: 1,
 		Conditions: []Condition{{Field: "method", Operator: "equals", Value: "GET"}},
 	})
 
+	called := false
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
 		w.WriteHeader(http.StatusOK)
 	})
 
 	wrapped := svc.Middleware()(inner)
 
 	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("X-Request-ID", "trace-abc-123")
 	req.RemoteAddr = "10.0.0.1:5555"
 	rr := httptest.NewRecorder()
 
 	wrapped.ServeHTTP(rr, req)
 
 	// The request should pass through since ActionLog does not block.
-	if rr.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", rr.Code, http.StatusOK)
+	if rr.Code != http.StatusOK || !called {
+		t.Errorf("status = %d, handler called %v", rr.Code, called)
 	}
 }
 
@@ -1364,6 +1404,9 @@ func TestService_ConcurrentRuleManagement(t *testing.T) {
 	}
 
 	wg.Wait()
+	if n := len(svc.ListRules()); n != 0 {
+		t.Errorf("%d rules left", n)
+	}
 }
 
 func TestService_ConcurrentStats(t *testing.T) {
@@ -1459,10 +1502,8 @@ func TestService_Evaluate_LargeBody(t *testing.T) {
 		Timestamp: time.Now(),
 	}
 
-	// Should not panic or fail.
-	d := svc.Evaluate(context.Background(), req)
-	if d == nil {
-		t.Fatal("decision should not be nil")
+	if d := svc.Evaluate(context.Background(), req); d.Action != ActionAllow {
+		t.Errorf("action = %s, want allow", d.Action)
 	}
 }
 
@@ -1475,11 +1516,13 @@ func TestService_Evaluate_ContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // cancel immediately
 
-	// Evaluate with a cancelled context should still return a decision
-	// (the current implementation does not check context cancellation).
-	d := svc.Evaluate(ctx, newTestRequest("", "10.0.0.1", "GET", "/"))
-	if d == nil {
-		t.Fatal("decision should not be nil even with cancelled context")
+	// A client that hung up is judged as any other.
+	svc.AddRule(&Rule{
+		ID: "b", Name: "b", Type: RuleTypeCustom, Action: ActionBlock, Enabled: true,
+		Conditions: []Condition{{Field: "source_ip", Operator: "equals", Value: "10.0.0.1"}},
+	})
+	if d := svc.Evaluate(ctx, newTestRequest("", "10.0.0.1", "GET", "/")); d.Action != ActionBlock {
+		t.Errorf("action = %s, want block", d.Action)
 	}
 }
 
