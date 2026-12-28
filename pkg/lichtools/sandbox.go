@@ -39,8 +39,9 @@ var (
 	// memory limit (× the safety factor). Refused rather than risking OOM.
 	ErrWontFit = errors.New("lichtools: sandbox will not fit in available memory")
 	// ErrNoConfinement: the unprivileged confinement tools are unavailable, so
-	// no no-egress sandbox can be built. Fail closed — never run unconfined.
-	ErrNoConfinement = errors.New("lichtools: no confinement substrate available (need unshare + user namespaces)")
+	// no sandbox without egress and with limits can be built. Fail closed —
+	// never run unconfined.
+	ErrNoConfinement = errors.New("lichtools: no confinement substrate available (need unshare, prlimit and user namespaces)")
 	// ErrHalted: the kill switch has tripped; no new sandbox is spawned.
 	ErrHalted = errors.New("lichtools: halted by kill switch")
 )
@@ -110,14 +111,18 @@ type netnsSandbox struct {
 // NewNetnsSandbox builds the unprivileged sandbox. readOnly lists host dirs the
 // confined command needs although they lie under a hidden path (the repository
 // and the Go toolchain under a home). writable lists host dirs it may write to
-// (e.g. the results tree); everything else is read-only or hidden. Returns ErrNoConfinement if unshare is unavailable, so a caller
-// never silently runs unconfined.
+// (e.g. the results tree); everything else is read-only or hidden. Returns
+// ErrNoConfinement if unshare or prlimit is unavailable, so a caller never
+// silently runs unconfined or without its process and CPU limits.
 func NewNetnsSandbox(memFitSafety float64, readOnly []string, writable ...string) (Sandbox, error) {
 	ub, err := exec.LookPath("unshare")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNoConfinement, err)
 	}
-	pb, _ := exec.LookPath("prlimit") // optional; limits degrade gracefully if absent
+	pb, err := exec.LookPath("prlimit")
+	if err != nil {
+		return nil, fmt.Errorf("%w: the process and CPU limits need it: %v", ErrNoConfinement, err)
+	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		sh = "/bin/sh"
@@ -248,33 +253,23 @@ func (s *netnsSandbox) Exec(ctx context.Context, h *Handle, argv []string) (Exec
 // confineArgv wraps the caller argv in:
 //
 //	unshare -r -n -m --pid --mount-proc --fork -- sh -c '<prelude>; exec "$@"' sh \
-//	    unshare -r -m -- [prlimit --nproc --as --cpu --] argv...
+//	    unshare -r -m -- prlimit --nproc --cpu [--as] -- argv...
 //
 // The prelude (runs as mapped-root inside the namespaces) builds the file
 // system view; the second unshare locks it.
 func (s *netnsSandbox) confineArgv(lim Limits, argv []string) []string {
+	cpuSecs := max(int(lim.WallTimeout/time.Second)+5, 5) // CPU-seconds backstop beyond the wall timeout
 	inner := make([]string, 0, len(argv)+10)
-	inner = append(inner, s.unshareBin, "-r", "-m", "--")
-	if s.prlimitBin != "" {
-		cpuSecs := int(lim.WallTimeout/time.Second) + 5 // CPU-seconds backstop beyond the wall timeout
-		if cpuSecs < 5 {
-			cpuSecs = 5
-		}
-		pl := []string{
-			s.prlimitBin,
-			"--nproc=" + strconv.Itoa(lim.PidsMax),
-			"--cpu=" + strconv.Itoa(cpuSecs),
-		}
-		// RLIMIT_AS only when set (>0). The Go toolchain reserves a large
-		// virtual arena, so run_harness passes ASBytes<=0 to skip it and relies
-		// on the fit preflight + wall timeout + pids cap + semaphore instead.
-		if lim.ASBytes > 0 {
-			pl = append(pl, "--as="+strconv.FormatInt(lim.ASBytes, 10))
-		}
-		pl = append(pl, "--")
-		inner = append(inner, pl...)
+	inner = append(inner, s.unshareBin, "-r", "-m", "--", s.prlimitBin,
+		"--nproc="+strconv.Itoa(lim.PidsMax),
+		"--cpu="+strconv.Itoa(cpuSecs))
+	// RLIMIT_AS only when set (>0). The Go toolchain reserves a large
+	// virtual arena, so run_harness passes ASBytes<=0 to skip it and relies
+	// on the fit preflight + wall timeout + pids cap + semaphore instead.
+	if lim.ASBytes > 0 {
+		inner = append(inner, "--as="+strconv.FormatInt(lim.ASBytes, 10))
 	}
-	inner = append(inner, argv...)
+	inner = append(append(inner, "--"), argv...)
 
 	out := []string{s.unshareBin, "-r", "-n", "-m", "--pid", "--mount-proc", "--fork", "--",
 		s.shBin, "-c", s.prelude() + `exec "$@"`, "sh"}

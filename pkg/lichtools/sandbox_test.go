@@ -75,7 +75,7 @@ func TestNetnsSandbox_Prelude_WritableQuoted(t *testing.T) {
 // prelude, and what keeps them hidden is the second user namespace.
 func TestNetnsSandbox_HidesTheHost(t *testing.T) {
 	t.Setenv("HOME", "/srv/someone")
-	s := &netnsSandbox{unshareBin: "/usr/bin/unshare", shBin: "/bin/sh", readOnly: []string{"/home/x/repo/sub", "/home/x/repo"}}
+	s := &netnsSandbox{unshareBin: "/usr/bin/unshare", prlimitBin: "/usr/bin/prlimit", shBin: "/bin/sh", readOnly: []string{"/home/x/repo/sub", "/home/x/repo"}}
 	p := s.prelude()
 	for _, h := range append([]string{"/run", "/home", "/root", "/srv/someone"}, sandbox.DefaultHidden...) {
 		if !strings.Contains(p, "cover '"+h+"'\n") {
@@ -86,7 +86,7 @@ func TestNetnsSandbox_HidesTheHost(t *testing.T) {
 		t.Errorf("prelude does not keep the read-only paths: %s", p)
 	}
 	argv := s.confineArgv(Limits{}, []string{"echo", "hi"})
-	want := []string{"sh", "/usr/bin/unshare", "-r", "-m", "--", "echo", "hi"}
+	want := []string{"sh", "/usr/bin/unshare", "-r", "-m", "--", "/usr/bin/prlimit", "--nproc=0", "--cpu=5", "--", "echo", "hi"}
 	if got := argv[len(argv)-len(want):]; !slices.Equal(got, want) {
 		t.Errorf("the command is not in a second user namespace: %q", got)
 	}
@@ -126,6 +126,27 @@ func TestNewNetnsSandbox_NoUnshareIsNoSandbox(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if sb, err := NewNetnsSandbox(1.2, nil); !errors.Is(err, ErrNoConfinement) || sb != nil {
 		t.Fatalf("got %v, %v, want ErrNoConfinement", sb, err)
+	}
+}
+
+// Without prlimit the process and CPU limits were left out and nothing said so.
+func TestNewNetnsSandbox_NoPrlimitIsNoSandbox(t *testing.T) {
+	bin := t.TempDir()
+	for _, name := range []string{"unshare", "prlimit"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	if _, err := NewNetnsSandbox(1.2, nil); err != nil {
+		t.Fatalf("with both programs: %v", err)
+	}
+	if err := os.Remove(filepath.Join(bin, "prlimit")); err != nil {
+		t.Fatal(err)
+	}
+	sb, err := NewNetnsSandbox(1.2, nil)
+	if !errors.Is(err, ErrNoConfinement) || sb != nil || !strings.Contains(err.Error(), `"prlimit"`) {
+		t.Fatalf("got %v, %v, want ErrNoConfinement that names prlimit", sb, err)
 	}
 }
 
@@ -187,9 +208,6 @@ func TestNetnsSandbox_WallTimeout(t *testing.T) {
 func TestNetnsSandbox_RlimitsApplied(t *testing.T) {
 	requireBareMetal(t)
 	s := bareMetalSandbox(t)
-	if s.(*netnsSandbox).prlimitBin == "" {
-		t.Skip("prlimit unavailable; rlimit proof needs it")
-	}
 	const memBytes = 512 << 20 // comfortable AS for the shell; 512 MiB
 	h, err := s.Spawn(context.Background(), Target{Kind: KindHarness, Name: "001"}, Limits{PidsMax: 123, MemBytes: memBytes, ASBytes: memBytes})
 	if err != nil {

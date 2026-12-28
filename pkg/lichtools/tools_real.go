@@ -354,7 +354,7 @@ func (p *Provider) triage(ctx context.Context, in triageInput) (zhentools.Result
 		return refused(err), nil
 	}
 	if p.sandbox == nil {
-		return zhentools.Result{IsError: true, Text: "lich_triage: no confinement substrate (fail-closed)"}, nil
+		return zhentools.Result{IsError: true, Text: "lich_triage: refused (fail-closed): " + ErrNoConfinement.Error()}, nil
 	}
 	if p.ks != nil && p.ks.Tripped() {
 		return zhentools.Result{IsError: true, Text: ErrHalted.Error()}, nil

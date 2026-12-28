@@ -59,7 +59,7 @@ and symlink escapes.
 The substrate is the **unprivileged `unshare` sandbox** (`pkg/lichtools.netnsSandbox`).
 Creating an LXD container / nftables rule / named netns is an **[ESCALATE]** per the
 sprint's SAFETY brief, so it is NOT used; the unprivileged user+net+pid+mount namespace
-is the default and needs no root. If `unshare`/user-namespaces are unavailable the
+is the default and needs no root. If `unshare`, `prlimit` or user namespaces are unavailable the
 sandbox returns `ErrNoConfinement` and `run_harness` **fails closed** — it never runs
 unconfined.
 
