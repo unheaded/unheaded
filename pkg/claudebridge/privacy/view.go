@@ -28,7 +28,7 @@ const longestEntity = 8
 // escape is taken as soon as its last byte is there, so one that was escaped
 // again (%253A, \\u003a, &amp;#58;) is taken from the inside out.
 func (w *work) unescape(s string) (view, bool) {
-	if !strings.ContainsAny(s, `%\&`) {
+	if !strings.ContainsAny(s, `%\&[`) {
 		return view{}, false
 	}
 	text, at := make([]byte, 0, len(s)), make([]int, 0, len(s)+1)
@@ -47,6 +47,7 @@ func (w *work) unescape(s string) (view, bool) {
 }
 
 // lastEscape reads the escape t ends in: its character and its length, or 0.
+// A defanged [.] or [:] counts as one.
 func lastEscape(t []byte) (byte, int) {
 	hex := func(prefix string, digits int) (byte, int) {
 		n := len(prefix) + digits
@@ -59,6 +60,10 @@ func lastEscape(t []byte) (byte, int) {
 	case last == '\\':
 		if len(t) > 1 && t[len(t)-2] == '\\' {
 			return '\\', 2
+		}
+	case last == ']':
+		if n := len(t); n > 2 && t[n-3] == '[' && (t[n-2] == '.' || t[n-2] == ':') {
+			return t[n-2], 3
 		}
 	case last == ';':
 		return entity(t)

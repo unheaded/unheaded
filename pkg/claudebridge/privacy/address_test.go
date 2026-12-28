@@ -126,7 +126,7 @@ func TestRedactAddresses_LongRun(t *testing.T) {
 	const n = 2_000
 	for _, end := range []string{"", "1::", "::1", ":::", "12345", "-", "%3A1", "3A", "#58;"} {
 		for _, unit := range []string{"1:", "11:", "11-", "11.", "11_", "1111.", "1111-", "111111-", "x1-", "1-", "1.", "1::", "fe80::1 ", "11",
-			"1%3A", "1%253A", "%25", "25", "%", "%3A", `1\u003a`, `\\`, `1\\x3a`, "1&#58;", "&amp;", "&", "&#0", "02%2D"} {
+			"1%3A", "1%253A", "%25", "25", "%", "%3A", `1\u003a`, `\\`, `1\\x3a`, "1&#58;", "&amp;", "&", "&#0", "02%2D", "1[.]", "11[:]", "[."} {
 			short, long := cost(strings.Repeat(unit, n)+end), cost(strings.Repeat(unit, 4*n)+end)
 			if long > 5*short+100 {
 				t.Errorf("%q and %q: %d steps, and %d for four times the text", unit, end, short, long)
@@ -180,12 +180,29 @@ func TestRedactAddresses_EscapedInside(t *testing.T) {
 	}
 }
 
+func TestRedactAddresses_Defanged(t *testing.T) {
+	const v4, v6 = "[REDACTED:ipv4#1]", "[REDACTED:ipv6#1]"
+	for in, want := range map[string]string{
+		"192[.]0[.]2[.]17 seen":          v4 + " seen",
+		"hxxp://192[.]0[.]2[.]17[:]80/a": "hxxp://" + v4 + "[:]80/a",
+		"hxxps[:]//192.0.2[.]17/":        "hxxps[:]//" + v4 + "/",
+		"192%5B.%5D0[%2E]2.17":           v4,
+		"2001[:]db8[:][:]5":              v6,
+		"a[.]b x[.] [:] list[:]":         "a[.]b x[.] [:] list[:]",
+	} {
+		if got := redactAddresses(in, newTagger()); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
 // spellings are the ways the character c is written inside an address.
 func spellings(c byte) []string {
 	return []string{
 		string(c), fmt.Sprintf("%%%02X", c), fmt.Sprintf("%%%02x", c), fmt.Sprintf("%%25%02X", c), fmt.Sprintf("%%2525%02x", c),
 		fmt.Sprintf(`\u%04x`, c), fmt.Sprintf(`\u%04X`, c), fmt.Sprintf(`\x%02x`, c), fmt.Sprintf(`\\u%04x`, c),
 		fmt.Sprintf("&#%d;", c), fmt.Sprintf("&#x%x;", c), fmt.Sprintf("&amp;#%d;", c),
+		strings.NewReplacer("[-]", "-", "[%]", "%").Replace("[" + string(c) + "]"),
 	}
 }
 
