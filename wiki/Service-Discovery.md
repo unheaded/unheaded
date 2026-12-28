@@ -1,6 +1,6 @@
 # Service Discovery — The Cartographer's Eye
 
-Four-layer service name resolution, implemented in `pkg/discovery/`.
+Services announce themselves on Wotan (`pkg/discovery/`). `Resolver` was written to fall through four layers; only the first is reached by a program. Nothing calls layers 2 to 4, so when Wotan is down nothing is resolved from them.
 
 ## Resolution Cascade
 
@@ -82,4 +82,4 @@ admits the `data` network, `172.28.1.0/24`.
 
 ## Static Fallback
 
-`configs/services.yaml` contains all service endpoints with Doom Range ports. Used when Wotan is unavailable.
+`configs/services.yaml` lists service endpoints with Doom Range ports. No program reads it through `pkg/discovery` (`LoadStaticConfig` has no caller).

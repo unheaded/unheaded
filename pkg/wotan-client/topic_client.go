@@ -14,8 +14,10 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"unheaded/pkg/auth"
 	"unheaded/pkg/wotansig"
@@ -211,7 +213,7 @@ func NewTopicStreamClient(grpcAddr string, opts ...TopicStreamOption) (*TopicStr
 
 	dial := append([]grpc.DialOption{grpc.WithTransportCredentials(creds),
 		grpc.WithPerRPCCredentials(newTokenAuth(c.tokenOpts, isPlaintext(creds), grpcAddr))}, serverName...)
-	conn, err := grpc.NewClient(grpcAddr, dial...)
+	conn, err := newConn(grpcAddr, dial...)
 	if err != nil {
 		return nil, fmt.Errorf("dial gRPC server %s: %w", grpcAddr, err)
 	}
@@ -247,7 +249,7 @@ func NewTopicStreamClientWithTLS(grpcAddr string, creds credentials.TransportCre
 		opt(c)
 	}
 
-	conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(creds),
+	conn, err := newConn(grpcAddr, grpc.WithTransportCredentials(creds),
 		grpc.WithPerRPCCredentials(newTokenAuth(c.tokenOpts, isPlaintext(creds), grpcAddr)))
 	if err != nil {
 		return nil, fmt.Errorf("dial gRPC server %s: %w", grpcAddr, err)
@@ -328,13 +330,19 @@ func (c *TopicStreamClient) Publish(ctx context.Context, topic string, payload [
 	}
 
 	var trailer metadata.MD
-	_, err := c.client.PublishTopic(ctx, req, grpc.Trailer(&trailer))
+	callCtx, sent := noteSent(ctx)
+	_, err := c.client.PublishTopic(callCtx, req, grpc.Trailer(&trailer))
 	if err != nil {
 		err = withTrailerCode(err, trailer)
 		c.recordFailure()
-		// Try HTTP fallback on gRPC failure. If that fails too, say why
-		// gRPC failed: the fallback's error alone hid it.
-		if c.httpClient != nil {
+		if sent.Load() && deadlinePassed(err) {
+			c.httpClient.countFallback("unconfirmed", 1)
+			return fmt.Errorf("%w: publish topic: %w", ErrPublishUnconfirmed, err)
+		}
+		// Try HTTP fallback on gRPC failure, unless Wotan has no room for
+		// the topic, which it has not over HTTP either. If that fails too,
+		// say why gRPC failed: the fallback's error alone hid it.
+		if c.httpClient != nil && status.Code(err) != codes.ResourceExhausted {
 			if herr := c.fallbackPublish(ctx, sub, payload); herr != nil {
 				return fmt.Errorf("publish topic: %w (HTTP fallback: %v)", err, herr)
 			}
@@ -371,12 +379,7 @@ func publishMetadata(md map[string]string, displayName string) map[string]string
 // under the same display name first: without it every fallback publish
 // failed "not subscribed to topic".
 func (c *TopicStreamClient) fallbackPublish(ctx context.Context, sub *Subscriber, payload []byte) error {
-	if _, ok := c.httpClient.GetSubscriber(sub.Topic); !ok {
-		if _, err := c.httpClient.Subscribe(ctx, sub.Topic, sub.DisplayName); err != nil {
-			return fmt.Errorf("join %s: %w", sub.Topic, err)
-		}
-	}
-	return c.httpClient.Publish(ctx, sub.Topic, payload)
+	return c.httpClient.publishJoined(ctx, sub.Topic, sub.DisplayName, payload)
 }
 
 // GetMessages retrieves messages from a topic.

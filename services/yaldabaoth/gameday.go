@@ -161,8 +161,9 @@ func validateScenario(sc GameDayScenario) error {
 	return nil
 }
 
-// Schedule validates and starts a scenario.
-func (g *GameDayScheduler) Schedule(sc GameDayScenario) error {
+// Schedule validates and starts a scenario. It outlives ctx, whose caller
+// (WithCaller) is the one its experiments are recorded for.
+func (g *GameDayScheduler) Schedule(ctx context.Context, sc GameDayScenario) error {
 	if err := validateScenario(sc); err != nil {
 		return err
 	}
@@ -177,7 +178,7 @@ func (g *GameDayScheduler) Schedule(sc GameDayScenario) error {
 	now := time.Now().UTC()
 	g.scenario, g.state, g.currentStage = &sc, StateRunning, 0
 	g.startedAt, g.completedAt, g.lastError, g.experiments = &now, nil, "", nil
-	ctx, cancel := context.WithTimeout(context.Background(), sc.Duration)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sc.Duration)
 	g.cancelFn = cancel
 	g.done = make(chan struct{})
 	g.publish("gameday.started", map[string]any{"scenario": sc.Name, "stages": len(sc.Stages)})

@@ -99,6 +99,7 @@ type Server struct {
 	opt     Options
 	alarms  *alarms
 	streams map[string]*stream
+	start   time.Time
 	certs   []*auditstream.Cert
 	slots   chan struct{}
 	wg      sync.WaitGroup
@@ -117,6 +118,8 @@ type stream struct {
 	conn      net.Conn  // the one that may append
 	turned    time.Time // when another one was turned away while conn was there
 	last      time.Time // when a line came, or the start; its monotonic part is what counts
+	before    silence   // what the silence was at the start, until a line comes
+	savedAt   time.Time
 	marked    auditstream.Head
 	markedAt  time.Time
 	clockSaid bool
@@ -136,7 +139,7 @@ func New(opt Options) (*Server, error) {
 	if opt.Log == nil {
 		opt.Log = func(string) {}
 	}
-	s := &Server{opt: opt, streams: map[string]*stream{}, slots: make(chan struct{}, opt.Limits.MaxConns), from: map[string]int{}}
+	s := &Server{opt: opt, streams: map[string]*stream{}, start: time.Now(), slots: make(chan struct{}, opt.Limits.MaxConns), from: map[string]int{}}
 	s.alarms = newAlarms(&alarms{data: opt.Data, state: opt.State, name: opt.Name, again: time.Duration(opt.Limits.Again), aDay: opt.Limits.MailsADay, remind: time.Duration(opt.Limits.Remind), allWell: opt.Limits.AllWell, status: s.status, send: opt.Send, now: opt.Now, log: opt.Log})
 	for i, snd := range opt.Senders {
 		for _, c := range s.certs {
@@ -156,7 +159,7 @@ func New(opt Options) (*Server, error) {
 			if err := st.load(); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
-			s.streams[name] = &stream{st: st, sender: i, last: time.Now(), marked: st.kept.Head}
+			s.streams[name] = &stream{st: st, sender: i, last: time.Now(), before: st.silent.goneOn(opt.Now()), marked: st.kept.Head}
 		}
 	}
 	if len(s.streams) == 0 {
@@ -199,7 +202,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	s.wg.Wait()
 	for _, st := range s.streams {
 		st.mu.Lock()
-		_ = st.st.saveSeen()
+		_ = s.save(st)
 		st.st.close()
 		st.mu.Unlock()
 	}
@@ -372,9 +375,9 @@ func (s *Server) append(st *stream, batch [][]byte) (auditstream.Head, auditstre
 	}
 	if head != was {
 		if s.alarms.End(name) {
-			s.alarms.Raise(Alarm{Kind: KindBack, Stream: name, Head: head, Text: fmt.Sprintf("lines come again, after %s", time.Since(st.last).Round(time.Second))})
+			s.alarms.Raise(Alarm{Kind: KindBack, Stream: name, Head: head, Text: fmt.Sprintf("lines come again, after %s", st.quiet().Round(time.Second))})
 		}
-		st.last = time.Now()
+		st.last, st.before = time.Now(), silence{}
 		s.clock(st, batch[len(batch)-1])
 	}
 	return head, no
@@ -405,7 +408,7 @@ func (s *Server) status() string {
 	for _, name := range slices.Sorted(maps.Keys(s.streams)) {
 		st := s.streams[name]
 		st.mu.Lock()
-		h, ago := st.st.kept.Head, time.Since(st.last)
+		h, ago := st.st.kept.Head, st.quiet()
 		st.mu.Unlock()
 		fmt.Fprintf(&b, "%s  line %d of life %s, %s ago\n    %s\n", name, h.N, h.Life, ago.Round(time.Second), h.Hash)
 	}
@@ -448,6 +451,28 @@ type Mark struct {
 	Head   auditstream.Head `json:"head"`
 }
 
+// quiet is how long nothing has come, restarts and the time between them
+// included.
+func (st *stream) quiet() time.Duration {
+	return st.before.Up + st.before.Gone + time.Since(st.last)
+}
+
+// tooLong reports whether nothing has come for longer than limit. While this
+// receiver was away itself no line could come, so that time counts only once it
+// has listened for the time a live stream has; what it listened through, over
+// all restarts, always counts.
+func (s *Server) tooLong(st *stream, limit time.Duration) bool {
+	return st.before.Up+time.Since(st.last) > limit ||
+		st.quiet() > limit && time.Since(s.start) > time.Duration(s.opt.Limits.Silent)
+}
+
+// save writes the end of the stream and its silence for the next start.
+func (s *Server) save(st *stream) error {
+	st.savedAt = time.Now()
+	st.st.silent = silence{At: s.opt.Now().UTC(), Up: st.before.Up + time.Since(st.last), Gone: st.before.Gone}
+	return st.st.saveSeen()
+}
+
 func (s *Server) look() {
 	for name, st := range s.streams {
 		st.mu.Lock()
@@ -459,13 +484,17 @@ func (s *Server) look() {
 		case away:
 			limit, text = s.opt.Limits.MaxAway, "nothing has come for %s since the host went down with a goodbye"
 		}
-		if quiet := time.Since(st.last); quiet > time.Duration(limit) && !s.alarms.Lasts(classSilent, name) {
-			s.alarms.Raise(Alarm{Kind: KindSilent, Stream: name, Head: st.st.kept.Head, Text: fmt.Sprintf(text, quiet.Round(time.Second))})
+		if s.tooLong(st, time.Duration(limit)) && !s.alarms.Lasts(classSilent, name) {
+			s.alarms.Raise(Alarm{Kind: KindSilent, Stream: name, Head: st.st.kept.Head, Text: fmt.Sprintf(text, st.quiet().Round(time.Second))})
 		}
 		if head := st.st.kept.Head; head != st.marked && time.Since(st.markedAt) >= markEvery {
 			st.marked, st.markedAt = head, time.Now()
-			if err := errors.Join(st.st.saveSeen(), s.alarms.note(Mark{At: s.opt.Now().UTC(), Kind: "mark", Stream: name, Head: head}, false)); err != nil {
+			if err := errors.Join(s.save(st), s.alarms.note(Mark{At: s.opt.Now().UTC(), Kind: "mark", Stream: name, Head: head}, false)); err != nil {
 				s.opt.Log("a mark could not be written: " + err.Error())
+			}
+		} else if time.Since(st.savedAt) >= markEvery {
+			if err := s.save(st); err != nil {
+				s.opt.Log("the silence could not be written down: " + err.Error())
 			}
 		}
 		st.mu.Unlock()

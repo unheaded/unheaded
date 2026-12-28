@@ -303,3 +303,39 @@ func TestOvernightFlags_CapHasARange(t *testing.T) {
 		}
 	}
 }
+
+// pollStore answers each poll for cards as its script says, then as an empty
+// board.
+type pollStore struct {
+	*zhenagent.MemStore
+	polls []error
+}
+
+func (p *pollStore) Candidates(context.Context, int) ([]zhenagent.Card, error) {
+	if len(p.polls) == 0 {
+		return nil, nil
+	}
+	err := p.polls[0]
+	p.polls = p.polls[1:]
+	return nil, err
+}
+
+// Two failures with a poll between them that worked are not two in a row.
+func TestNight_AnEmptyPollEndsTheRow(t *testing.T) {
+	down := errors.New("the board does not answer")
+	for name, c := range map[string]struct {
+		polls []error
+		stop  stopReason
+	}{
+		"apart":    {[]error{down, nil, down, nil, nil, down}, stopWindowEnd},
+		"in a row": {[]error{down, nil, down, down}, stopInfraFailures},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newNightRig(t, 0)
+			rig.w.cfg.Store = &pollStore{MemStore: rig.m, polls: c.polls}
+			if rep := runNight(context.Background(), rig.w, rig.oc); rep.Stop != c.stop {
+				t.Errorf("stop = %s (%s), want %s", rep.Stop, rep.StopDetail, c.stop)
+			}
+		})
+	}
+}

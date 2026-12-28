@@ -14,10 +14,11 @@ cmd/akira/discover_test.go	SWEPT	TRIMMED	8b1a71059	mended: no test held the pref
 cmd/akira/exec_config_test.go	SWEPT	CLEAN		
 cmd/akira/lich_summon.go	SWEPT	FLAGGED		only tests reach it; designed, held by ADR-063
 cmd/akira/lich_summon_test.go	SWEPT	TRIMMED	8b1a71059	mended: no test held the second target gate
-cmd/akira/main.go	SWEPT	TRIMMED	0326f9690	mended: joined Wotan once at start only; nothing to watch was no error; the end of an outage gave no restart back. Open: goes on without its HTTP API when the listen fails; unknown config keys are ignored
+cmd/akira/main.go	SWEPT	TRIMMED	282ca719f	mended: joined Wotan once at start only; nothing to watch was no error; the end of an outage gave no restart back. mended: went on without its HTTP API when the listen failed. Open: unknown config keys are ignored
 cmd/akira/main_test.go	SWEPT	CLEAN		
-cmd/akira/publish.go	SWEPT	TRIMMED	9c6c189b	mended: a hanging Wotan held the sweep. Open: a severity change that fails to publish is not sent again
-cmd/akira/publish_test.go	SWEPT	TRIMMED	8b1a71059	mended: no test held the deadline of a publish
+cmd/akira/outbox_test.go	SWEPT	TRIMMED	282ca719f	new: what failed is sent again, the newest per service; a lost listener ends the program
+cmd/akira/publish.go	SWEPT	TRIMMED	282ca719f	mended: a hanging Wotan held the sweep. mended: a severity change that failed to publish was not sent again
+cmd/akira/publish_test.go	SWEPT	TRIMMED	282ca719f	mended: no test held the deadline of a publish; follows the outbox
 cmd/akira/ready_test.go	SWEPT	CLEAN		
 cmd/akira/remediate.go	SWEPT	CLEAN		
 cmd/akira/remediate_test.go	SWEPT	CLEAN		
@@ -97,16 +98,19 @@ cmd/cask-verify/main.go	SWEPT	CLEAN
 cmd/cask-verify/main_test.go	SWEPT	TRIMMED	4fb73c772	the usage cases failed for the missing files, not for the usage
 cmd/cert-gen/main.go	SWEPT	TRIMMED	4fb73c772	mended: as root it followed a symlink in a directory a service owns, and kept a wide mode on a key. Open: written in place, because compose mounts single certificates; an unused function is out
 cmd/cert-gen/main_test.go	SWEPT	TRIMMED	4fb73c772	added: half a CA is refused; two tests of a function nothing called are out
-cmd/chaos-controller/auth_e2e_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/auth_e2e_test.go	SWEPT	TRIMMED	bb362491f	added: the audit names the key's subject
 cmd/chaos-controller/injectors_linux.go	SWEPT	CLEAN		
 cmd/chaos-controller/injectors_other.go	SWEPT	CLEAN		
 cmd/chaos-controller/journal.go	SWEPT	TRIMMED	82f79f8cc	the Well's settings are read by a function of their own, for the test
 cmd/chaos-controller/journal_test.go	SWEPT	CLEAN		
-cmd/chaos-controller/main.go	SWEPT	TRIMMED	583d793d4	mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out; mended: the unit killed it before its reverts could end; the systemd host comes from the allowlist; settings for the pause after a failed revert
+cmd/chaos-controller/main.go	SWEPT	TRIMMED	131da6d63	mended: a lost API listener ended it with exit 0 and it stayed down; mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out; mended: the unit killed it before its reverts could end; the systemd host comes from the allowlist; settings for the pause after a failed revert; the audit is given the request's caller; a listener with /metrics and no API
 cmd/chaos-controller/main_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/metrics.go	SWEPT	TRIMMED	6136f95ad	new: /metrics where no experiment can be started
+cmd/chaos-controller/metrics_test.go	SWEPT	TRIMMED	6136f95ad	new: that listener has no API; what stops the start; drop-in and scrape agree
 cmd/chaos-controller/packetcmd.go	SWEPT	TRIMMED	82f79f8cc	mended: packet-chaos started while the abort file was there; a Ctrl-C while the fault was put in place left it there. Open: two runs at once revert each other's fault
 cmd/chaos-controller/packetcmd_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/ready_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/serve_test.go	SWEPT	TRIMMED	131da6d63	new: a lost listener and a stop both revert; only the first is exit 1
 cmd/chaos-controller/sweep_test.go	SWEPT	TRIMMED	82f79f8cc	new: a signal never cuts the revert short, no journal no fault, the fence reaches the engine
 cmd/chaos-controller/tls_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/unit_test.go	SWEPT	TRIMMED	583d793d4	new: a stop fits the unit's TimeoutStopSec; added: the systemd host and the retry settings reach the service
@@ -196,6 +200,7 @@ cmd/crypto-inventory/testdata/rust/crates/tonicy/src/main.rs	SWEPT	CLEAN
 cmd/crypto-inventory/tree.go	SWEPT	TRIMMED	25a6778cb	mended: a tree with no source file passed
 cmd/crypto-inventory/tree_test.go	SWEPT	CLEAN		
 cmd/dashboard-backend/flow_names_test.go	SWEPT	CLEAN		
+cmd/dashboard-backend/infra_panel_test.go	SWEPT	TRIMMED	752f722f2	new: runs testdata/infra_panel.cjs
 cmd/dashboard-backend/internal/ebpf/anamnesis.go	SWEPT	FLAGGED		proposed for removal: AnamnesisIngestor and FlowBuilder are used by tests only; a null in an event array would end the process
 cmd/dashboard-backend/internal/ebpf/anamnesis_test.go	SWEPT	FLAGGED	a4b4ac11	tests internal/ebpf/anamnesis.go, which nothing but tests uses: goes with it. Sleeps mended meanwhile
 cmd/dashboard-backend/internal/ebpf/e2e_bpf_dashboard_test.go	SWEPT	FLAGGED	a4b4ac11	tests internal/ebpf/anamnesis.go, which nothing but tests uses: goes with it. Sleeps mended meanwhile
@@ -282,8 +287,8 @@ cmd/dashboard-backend/internal/server/ready_test.go	SWEPT	CLEAN
 cmd/dashboard-backend/internal/server/securitytxt.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/securitytxt_test.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/served_test.go	SWEPT	TRIMMED	a4b4ac11	the package's test configuration, on a free port
-cmd/dashboard-backend/internal/server/server.go	SWEPT	TRIMMED	cc4de5be	mended: a host could answer as another; hosts asked one by one outlasted WriteTimeout. Open: service writes answer saved and change memory only; the stream filter is not applied; infrastructure is fixed text
-cmd/dashboard-backend/internal/server/server_extended_test.go	SWEPT	TRIMMED	a4b4ac11	ran on the live dashboard's port and asked the host's services: a free port and closed targets now; spans, filters and limits were not checked; new: a service configuration's life, no history without the Well, the overall word, security headers
+cmd/dashboard-backend/internal/server/server.go	SWEPT	TRIMMED	752f722f2	mended: the infrastructure answer stated a runtime, bridge, subnet and VXLAN nobody measured; mended: a host could answer as another; hosts asked one by one outlasted WriteTimeout. Open: service writes answer saved and change memory only; the stream filter is not applied
+cmd/dashboard-backend/internal/server/server_extended_test.go	SWEPT	TRIMMED	752f722f2	the infrastructure answer holds only what is counted; ran on the live dashboard's port and asked the host's services: a free port and closed targets now; spans, filters and limits were not checked; new: a service configuration's life, no history without the Well, the overall word, security headers
 cmd/dashboard-backend/internal/server/service_config_body_test.go	SWEPT	CLEAN		
 cmd/dashboard-backend/internal/server/session_test.go	SWEPT	TRIMMED	a4b4ac11	the package's test configuration, on a free port
 cmd/dashboard-backend/internal/server/stream_subs_test.go	SWEPT	CLEAN		
@@ -342,6 +347,7 @@ cmd/dashboard-backend/static/logs.html	SWEPT	TRIMMED	387e1033	mended: labels bou
 cmd/dashboard-backend/static/styles.css	SWEPT	FLAGGED		low: rules no page uses; a service card looks clickable and is not. Proposal: prune
 cmd/dashboard-backend/static/verdicts.html	SWEPT	CLEAN		
 cmd/dashboard-backend/static_assets_test.go	SWEPT	CLEAN		
+cmd/dashboard-backend/testdata/infra_panel.cjs	SWEPT	TRIMMED	752f722f2	new: the panel says -- or unknown for what the backend does not say
 cmd/dashboard-backend/topics_test.go	SWEPT	CLEAN		
 cmd/dashboard-backend/wotan_absent_test.go	SWEPT	CLEAN		
 cmd/demo-trace-injector/main.go	SWEPT	FLAGGED		publishes made-up traces into the live topics, not told apart from real ones; fixed localhost addresses; its header says safe to delete. Proposal: remove
@@ -529,16 +535,16 @@ cmd/kanban-app/zhenoptin_test.go	SWEPT	CLEAN
 cmd/kanban-app/zhenruns.go	SWEPT	CLEAN		low: the lock is held while the database is opened, 2 s at most
 cmd/kanban-app/zhenruns_test.go	SWEPT	CLEAN		
 cmd/kev-poller/listen_test.go	SWEPT	TRIMMED	d9d20def2	mended: read KEV_LISTEN of the host
-cmd/kev-poller/main.go	SWEPT	TRIMMED	cc82d5097	mended: an older catalog replaced the held one; refusals are counted
-cmd/kev-poller/main_test.go	SWEPT	TRIMMED	d9d20def2	mended: no test held the times and counts a pull leaves, the pruning or the exit codes
+cmd/kev-poller/main.go	SWEPT	TRIMMED	d61483798	mended: an older catalog replaced the held one; refusals are counted; mended: a far smaller catalog replaced the held one; setting and count
+cmd/kev-poller/main_test.go	SWEPT	TRIMMED	d61483798	mended: no test held the times and counts a pull leaves, the pruning or the exit codes; added: a catalog that shrank
 cmd/kev-poller/run_test.go	SWEPT	TRIMMED	d9d20def2	mended: no test held that a good pull ends the waiting
 cmd/lich-mcp/confirm_cmd.go	SWEPT	TRIMMED	7549cdf4a	mended: text of a model reached the approver's terminal with its control characters; the arguments were not shown
 cmd/lich-mcp/confirm_test.go	SWEPT	CLEAN		
 cmd/lich-mcp/confirmgate.go	SWEPT	TRIMMED	7549cdf4a	mended: an approved call ran the caller's arguments, not the ticket's
 cmd/lich-mcp/drive.go	SWEPT	TRIMMED	7549cdf4a	mended: the policy's daily cap was not used; no ledger path meant a cap that began at zero; reply unescaped on a terminal
 cmd/lich-mcp/drive_test.go	SWEPT	CLEAN		
-cmd/lich-mcp/main.go	SWEPT	CLEAN		
-cmd/lich-mcp/main_test.go	SWEPT	CLEAN		
+cmd/lich-mcp/main.go	SWEPT	TRIMMED	654c6145d	the server logs a call without an id through its own logger
+cmd/lich-mcp/main_test.go	SWEPT	TRIMMED	654c6145d	added: a tools/call without an id runs nothing
 cmd/lich-mcp/routing_boundary_test.go	SWEPT	CLEAN		
 cmd/lich-mcp/send_test.go	SWEPT	CLEAN		
 cmd/lich-mcp/sweep12_test.go	SWEPT	CLEAN		
@@ -815,12 +821,12 @@ cmd/unheaded-auth/ready.go	SWEPT	CLEAN
 cmd/unheaded-auth/ready_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/review_fixes_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/review_reset_test.go	SWEPT	CLEAN		
-cmd/unheaded-auth/scim.go	SWEPT	TRIMMED	a906485b	mended: the paused gauge forgot a pause at a restart and kept it after a resume. Open: a disable whose sessions could not be ended is only logged
+cmd/unheaded-auth/scim.go	SWEPT	TRIMMED	67ac454f5	mended: a disable whose sessions could not be ended was answered as done; mended: the paused gauge forgot a pause at a restart and kept it after a resume
 cmd/unheaded-auth/scim_inactive_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/scim_test.go	SWEPT	TRIMMED	db327ffe2	mended: a replace of a group's members was never sent
 cmd/unheaded-auth/static/login.css	SWEPT	CLEAN		
 cmd/unheaded-auth/static/login.js	SWEPT	CLEAN		
-cmd/unheaded-auth/sweep_test.go	SWEPT	CLEAN		
+cmd/unheaded-auth/sweep_test.go	SWEPT	TRIMMED	67ac454f5	new cases: sessions that cannot be ended are a 503 and end at the next try
 cmd/unheaded-auth/testdata/loginjs_answers.cjs	SWEPT	CLEAN		
 cmd/unheaded-auth/testlog_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/token.go	SWEPT	CLEAN		
@@ -839,32 +845,33 @@ cmd/unheaded-baseline/main.go	SWEPT	TRIMMED	74b8a9de	mended: the mode before an 
 cmd/unheaded-baseline/main_test.go	SWEPT	TRIMMED	ca8d106a6	added: a baseline others can write is refused
 cmd/unheaded-baseline/wotan.go	SWEPT	CLEAN		
 cmd/unheaded-baseline/wotan_test.go	SWEPT	TRIMMED	ca8d106a6	mended: the test without an address held nothing; added: a critical event alone is published
-cmd/unheaded-cli/cmd/api.go	SWEPT	TRIMMED	f161261e	mended: a service's error text reached the terminal raw and without a limit
+cmd/unheaded-cli/cmd/api.go	SWEPT	TRIMMED	cddb79014	mended: tls_ca, tls_cert and tls_key of a context were read and never used; mended: a service's error text reached the terminal raw and without a limit
 cmd/unheaded-cli/cmd/apikey.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/apikey_test.go	SWEPT	TRIMMED	953c782e4	mended: no test held the state a listed key is shown in
 cmd/unheaded-cli/cmd/audit.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/audit_test.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/completion.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/completion_test.go	SWEPT	CLEAN		
-cmd/unheaded-cli/cmd/config.go	SWEPT	TRIMMED	f161261e	mended: a broken config was read as the defaults and overwritten by the next set; written through a rename. Open: tls_* and defaults.namespace are read and never used
+cmd/unheaded-cli/cmd/config.go	SWEPT	TRIMMED	cddb79014	mended: the tls keys are known to get, set, list and validate. Open: defaults.namespace is read and never used; mended: a broken config was read as the defaults and overwritten by the next set; written through a rename
 cmd/unheaded-cli/cmd/config_file_test.go	SWEPT	TRIMMED	953c782e4	mended: no test held validate, init without --force or a failed write
-cmd/unheaded-cli/cmd/container.go	SWEPT	CLEAN		
-cmd/unheaded-cli/cmd/cuirass_auth_test.go	SWEPT	CLEAN		
+cmd/unheaded-cli/cmd/container.go	SWEPT	TRIMMED	cddb79014	calls carry the context
+cmd/unheaded-cli/cmd/context_tls_test.go	SWEPT	TRIMMED	cddb79014	new: the TLS files of a context are used, or refused by name
+cmd/unheaded-cli/cmd/cuirass_auth_test.go	SWEPT	TRIMMED	cddb79014	calls carry the context
 cmd/unheaded-cli/cmd/generate.go	SWEPT	TRIMMED	f161261e	mended: an unknown service generated nothing and said success
 cmd/unheaded-cli/cmd/hop.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/hop_test.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/network.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/observe.go	SWEPT	FLAGGED		an unknown service gets the made-up port 8080 in the Nagios definition; five services are in the code. Proposal: take them from the manifest, refuse the rest
 cmd/unheaded-cli/cmd/observe_test.go	SWEPT	CLEAN		
-cmd/unheaded-cli/cmd/root.go	SWEPT	TRIMMED	f161261e	mended: a broken config file ended in the defaults. Open: an unknown --output is a table without a word
+cmd/unheaded-cli/cmd/root.go	SWEPT	TRIMMED	cddb79014	mended: an unknown --output was a table without a word; mended: a broken config file ended in the defaults
 cmd/unheaded-cli/cmd/root_test.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/secret.go	SWEPT	TRIMMED	953c782e4	set no longer repeats an argument in its error; generate refuses a length under 1; mended: delete without --force exited 0 with nothing deleted; "7xd" was 7 days. Open: rotate, generate --charset and set --from-file wait for a store
 cmd/unheaded-cli/cmd/secret_test.go	SWEPT	TRIMMED	953c782e4	mended: tests for delete without --force and for durations
-cmd/unheaded-cli/cmd/service.go	SWEPT	CLEAN		
-cmd/unheaded-cli/cmd/service_test.go	SWEPT	TRIMMED	953c782e4	mended: no test held UNHEADED_ENDPOINT, a missing context, refused creates or the response cap
+cmd/unheaded-cli/cmd/service.go	SWEPT	TRIMMED	cddb79014	calls carry the context
+cmd/unheaded-cli/cmd/service_test.go	SWEPT	TRIMMED	cddb79014	calls carry the context; mended: no test held UNHEADED_ENDPOINT, a missing context, refused creates or the response cap
 cmd/unheaded-cli/cmd/session.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/session_test.go	SWEPT	TRIMMED	953c782e4	mended: no test held the word that a list is cut, or a bad --front
-cmd/unheaded-cli/cmd/status.go	SWEPT	CLEAN		
+cmd/unheaded-cli/cmd/status.go	SWEPT	TRIMMED	cddb79014	calls carry the context
 cmd/unheaded-cli/cmd/token.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/token_test.go	SWEPT	CLEAN		
 cmd/unheaded-cli/cmd/version.go	SWEPT	CLEAN		
@@ -887,8 +894,8 @@ cmd/unheaded-daemon/chaos_action_test.go	SWEPT	CLEAN
 cmd/unheaded-daemon/containerspec_fuzz_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/desired_store.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/desired_store_test.go	SWEPT	CLEAN		
-cmd/unheaded-daemon/health_probe.go	SWEPT	TRIMMED	9c7de80b	mended: the health gauge kept the last verdict of a stopped instance. Open: probes run under the state lock, so API reads wait
-cmd/unheaded-daemon/health_probe_test.go	SWEPT	CLEAN		
+cmd/unheaded-daemon/health_probe.go	SWEPT	TRIMMED	4fed82418	mended: the health gauge kept the last verdict of a stopped instance. mended: probes ran under the state lock, so API reads waited
+cmd/unheaded-daemon/health_probe_test.go	SWEPT	TRIMMED	4fed82418	added: the lock during a probe, instances that change meanwhile, probes side by side
 cmd/unheaded-daemon/internal/config/config.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/internal/config/config_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/internal/ebpf/loader.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
@@ -898,10 +905,10 @@ cmd/unheaded-daemon/internal/state/state.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL 
 cmd/unheaded-daemon/internal/state/state_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/limits_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/logagg_metrics_test.go	SWEPT	CLEAN		
-cmd/unheaded-daemon/lxd_rest.go	SWEPT	FLAGGED		restart is graceful only: a wedged instance is never restarted. Proposal: force after a failed graceful one
+cmd/unheaded-daemon/lxd_rest.go	SWEPT	FLAGGED	4fed82418	restart is graceful only: a wedged instance is never restarted. Proposal: force after a failed graceful one; carries the instance's pid
 cmd/unheaded-daemon/lxd_rest_pq_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/lxd_rest_test.go	SWEPT	CLEAN		
-cmd/unheaded-daemon/main.go	SWEPT	TRIMMED	f1a93f5d	mended: a lost state file with prune deleted every managed instance; poll_interval 0 panicked. Open: a changed image or label on an existing instance is no drift
+cmd/unheaded-daemon/main.go	SWEPT	TRIMMED	4fed82418	mended: a lost state file with prune deleted every managed instance; poll_interval 0 panicked. Open: a changed image or label on an existing instance is no drift; one reconcile at a time; the state is read again after the probes
 cmd/unheaded-daemon/main_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/observability_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/proxy_device.go	SWEPT	CLEAN		
@@ -925,7 +932,7 @@ cmd/unheaded-watch/main.go	SWEPT	CLEAN
 cmd/unheaded-watch/render.go	SWEPT	CLEAN		
 cmd/unheaded-watch/render_test.go	SWEPT	CLEAN		
 cmd/unheaded-watch/sample.go	SWEPT	CLEAN		
-cmd/unheaded-watch/sample_test.go	SWEPT	CLEAN		
+cmd/unheaded-watch/sample_test.go	SWEPT	TRIMMED	32911b025	added: the table of another family or name
 cmd/unheaded-watch/window.go	SWEPT	CLEAN		
 cmd/unheaded/main.go	SWEPT	CLEAN		
 cmd/upc-bootctl/src/bootparams.rs	SWEPT	CLEAN		
@@ -1054,15 +1061,16 @@ cmd/wiki-server/sheetlinks.go	SWEPT	CLEAN
 cmd/wiki-server/sheetlinks_test.go	SWEPT	CLEAN		
 cmd/wiki-server/sweep_test.go	SWEPT	CLEAN		
 cmd/wiki-server/xss_test.go	SWEPT	CLEAN		
-cmd/wotan-ctl/boot.go	SWEPT	CLEAN		low: CPU_MAP that does not open is a warning; exit 0 after RAM is written
-cmd/wotan-ctl/bpf_maps.go	SWEPT	CLEAN		low: no pinned map, or no permission, is a dry run with exit 0
+cmd/wotan-ctl/boot.go	SWEPT	TRIMMED	d5fbafae8	mended: a map that does not open is exit 1, with nothing written; a boot that stops says how far it got
+cmd/wotan-ctl/bpf_maps.go	SWEPT	TRIMMED	d5fbafae8	mended: all maps of a command open before the first write; a write that stops says how far it got
 cmd/wotan-ctl/bpf_maps_test.go	SWEPT	CLEAN		
 cmd/wotan-ctl/doom.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/wotan-ctl/load_mem.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-cmd/wotan-ctl/load_rom.go	SWEPT	TRIMMED	f07fe24e0	mended: dead branches, an untrue comment, a silent CPU_MAP. low: a map that does not open is a dry run with exit 0
-cmd/wotan-ctl/load_rom_test.go	SWEPT	TRIMMED	f07fe24e0	exact disassembly, refused files; the old tests only looked for no panic
+cmd/wotan-ctl/load_rom.go	SWEPT	TRIMMED	d5fbafae8	mended: --dry-run; a map that does not open, or a CPU state not taken, is exit 1; a load that stops says how far it got
+cmd/wotan-ctl/load_rom_test.go	SWEPT	TRIMMED	29dbcd620	the dry run is asked for
 cmd/wotan-ctl/main.go	SWEPT	CLEAN		
-cmd/wotan-ctl/mkfs.go	SWEPT	CLEAN		low: zero words are not written into a live map, so old bytes stay; a Close error is ignored
+cmd/wotan-ctl/mkfs.go	SWEPT	TRIMMED	d5fbafae8	mended: a map that does not open is exit 1; a write that stops says how far it got. low: zero words are not written into a live map, so old bytes stay; a Close error is ignored
+cmd/wotan-ctl/openmap_test.go	SWEPT	TRIMMED	d5fbafae8	new: exit status and writes of the three commands without their maps, one map at a time; what a stopped write says
 cmd/yggdrasil-evidence/cask.go	SWEPT	CLEAN		
 cmd/yggdrasil-evidence/cask_test.go	SWEPT	CLEAN		
 cmd/yggdrasil-evidence/custody.go	SWEPT	CLEAN		
@@ -1094,6 +1102,7 @@ cmd/zhen-agentd/authstart.go	SWEPT	CLEAN
 cmd/zhen-agentd/authstart_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/bind.go	SWEPT	CLEAN		
 cmd/zhen-agentd/bind_test.go	SWEPT	CLEAN		
+cmd/zhen-agentd/cardsnapshot_test.go	SWEPT	TRIMMED	b65a4d6d7	new: the daemon's own Champions have the snapshot store
 cmd/zhen-agentd/confirm_queue_test.go	SWEPT	TRIMMED	ffe86b4c8	roots outside the allow-list; a full queue is a refusal
 cmd/zhen-agentd/conversations.go	SWEPT	FLAGGED		a conversation saved again after a timeout is there twice. Proposal: an ID from the caller, unique
 cmd/zhen-agentd/conversations_test.go	SWEPT	CLEAN		
@@ -1105,7 +1114,7 @@ cmd/zhen-agentd/integration_test.go	SWEPT	TRIMMED	609a4c4fa	a slow retrieval on 
 cmd/zhen-agentd/kanban_test.go	SWEPT	TRIMMED	609a4c4fa	the live smoke refuses the real board
 cmd/zhen-agentd/kanbanstore.go	SWEPT	CLEAN		low: the seen-version map is the daemon's, so one person's list refreshes what another's update is judged by
 cmd/zhen-agentd/kanbanstore_wellint_test.go	SWEPT	CLEAN		
-cmd/zhen-agentd/main.go	SWEPT	TRIMMED	936139d7	mended: a caller who hung up made /ready false for all; a late shutdown lost audit rows; a call's own error was taken for the token's. Open: max_turns, k and max_tokens of /ask have no upper limit
+cmd/zhen-agentd/main.go	SWEPT	TRIMMED	b65a4d6d7	mended: its Champions had no snapshot store, so no change could be taken back; mended: a caller who hung up made /ready false for all; a late shutdown lost audit rows; a call's own error was taken for the token's. Open: max_turns, k and max_tokens of /ask have no upper limit
 cmd/zhen-agentd/memory.go	SWEPT	CLEAN		
 cmd/zhen-agentd/memory_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/metrics.go	SWEPT	TRIMMED	33341d52	mended: a panicking request was in no metric, and a 1xx was taken for the answer
@@ -1119,11 +1128,11 @@ cmd/zhen-agentd/module_gate_test.go	SWEPT	CLEAN
 cmd/zhen-agentd/morning_report.go	SWEPT	TRIMMED	936139d7	mended: terminal escapes in the report
 cmd/zhen-agentd/morning_report_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/openapi.go	SWEPT	CLEAN		
-cmd/zhen-agentd/overnight.go	SWEPT	FLAGGED		an empty poll does not reset the count of infrastructure failures, so three spread over a night end it
+cmd/zhen-agentd/overnight.go	SWEPT	TRIMMED	0d5e0df20	mended: an empty poll did not reset the count of infrastructure failures
 cmd/zhen-agentd/overnight_main.go	SWEPT	CLEAN		
-cmd/zhen-agentd/overnight_test.go	SWEPT	TRIMMED	ffe86b4c8	no card without its spend and memory checks
+cmd/zhen-agentd/overnight_test.go	SWEPT	TRIMMED	0d5e0df20	failures spread over a night do not end it; no card without its spend and memory checks
 cmd/zhen-agentd/pools.go	SWEPT	CLEAN		
-cmd/zhen-agentd/pools_test.go	SWEPT	CLEAN		
+cmd/zhen-agentd/pools_test.go	SWEPT	TRIMMED	804849f04	a scan that stops at its bound is said
 cmd/zhen-agentd/principal_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/ratelimit.go	SWEPT	CLEAN		
 cmd/zhen-agentd/ratelimit_peer_test.go	SWEPT	CLEAN		
@@ -1146,12 +1155,12 @@ cmd/zhen-agentd/uifronts.go	SWEPT	CLEAN
 cmd/zhen-agentd/uifronts_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/usage_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/whoami_test.go	SWEPT	CLEAN		
-cmd/zhen-agentd/worker.go	SWEPT	TRIMMED	86ac44c1	mended: card text could rebuild its closing marker; a file name could leave another out of the commit; a title cut inside a character
+cmd/zhen-agentd/worker.go	SWEPT	TRIMMED	804849f04	mended: 20 cards were tried a poll; 100 now; mended: card text could rebuild its closing marker; a file name could leave another out of the commit; a title cut inside a character
 cmd/zhen-agentd/worker_gpu_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/worker_hold_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/worker_hold_wiring_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/worker_hostile_test.go	SWEPT	CLEAN		
-cmd/zhen-agentd/worker_main.go	SWEPT	CLEAN		
+cmd/zhen-agentd/worker_main.go	SWEPT	TRIMMED	804849f04	new flag -scan-cards
 cmd/zhen-agentd/worker_outsider_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/worker_prune_test.go	SWEPT	CLEAN		
 cmd/zhen-agentd/worker_test.go	SWEPT	CLEAN		
@@ -1282,14 +1291,15 @@ cmd/zhen-claude/routed_test.go	SWEPT	TRIMMED	eec783b95	-local-only with -family 
 cmd/zhen-claude/seal_cmd.go	SWEPT	CLEAN		
 cmd/zhen-claude/seal_cmd_test.go	SWEPT	CLEAN		
 cmd/zhen-claude/terminal_test.go	SWEPT	CLEAN		
-cmd/zhen-cli/agentd.go	SWEPT	TRIMMED	df2eae25	mended: a memory or a model name reached the terminal with its control characters. Open: the API key goes over plain http to any ZHEN_AGENTD_URL, and X-API-Key follows a redirect
+cmd/zhen-cli/agentd.go	SWEPT	TRIMMED	ef16d06f7	mended: the API key went over plain http to any host and followed a redirect; mended: a memory or a model name reached the terminal with its control characters
 cmd/zhen-cli/apikey.go	SWEPT	CLEAN		
 cmd/zhen-cli/color_test.go	SWEPT	CLEAN		
+cmd/zhen-cli/keysafe_test.go	SWEPT	TRIMMED	ef16d06f7	new: where the key may go
 cmd/zhen-cli/lineedit.go	SWEPT	CLEAN		
 cmd/zhen-cli/lineedit_linux.go	SWEPT	CLEAN		
 cmd/zhen-cli/lineedit_other.go	SWEPT	CLEAN		
 cmd/zhen-cli/lineedit_test.go	SWEPT	TRIMMED	de307734d	an untrue comment
-cmd/zhen-cli/main.go	SWEPT	TRIMMED	de307734d	mended: an answer, a topic or a refusal reached the terminal with its control characters; the model server's reply had no bound. low: an empty or truncated answer is not said; mended: a refused request showed no reason
+cmd/zhen-cli/main.go	SWEPT	TRIMMED	ef16d06f7	says at the start that a URL is not fit for the key; mended: an answer, a topic or a refusal reached the terminal with its control characters; the model server's reply had no bound. low: an empty or truncated answer is not said; mended: a refused request showed no reason
 cmd/zhen-cli/main_test.go	SWEPT	TRIMMED	de307734d	added: a refused request says why, a failed one-shot exits 1; removed tests of the JSON package
 cmd/zhen-cli/phase3_test.go	SWEPT	TRIMMED	de307734d	a comment on the wrong test
 cmd/zhen-cli/session.go	SWEPT	CLEAN		low: the signal handler reads the turns while the main loop may add one
@@ -1297,11 +1307,13 @@ cmd/zhen-cli/sweep11_test.go	SWEPT	TRIMMED	de307734d	added: what the model is se
 cmd/zhen-codeindex/main.go	SWEPT	CLEAN		
 cmd/zhen-codeindex/main_test.go	SWEPT	TRIMMED	c4d574d8d	added: one build at a time, a failed build says so
 cmd/zhen-codeindex/tomb_test.go	SWEPT	CLEAN		
-cmd/zhen-eval/brains.go	SWEPT	TRIMMED	86b133fb	mended: no bridge for the runbook prompt, so each runbook-draft task failed on Claude. low: its temporary project root is not removed
+cmd/zhen-eval/brains.go	SWEPT	TRIMMED	fbbd1ff43	asks a fixture for go test -json; mended: no bridge for the runbook prompt, so each runbook-draft task failed on Claude. low: its temporary project root is not removed
 cmd/zhen-eval/champion_runbooks_test.go	SWEPT	CLEAN		
-cmd/zhen-eval/judge.go	SWEPT	CLEAN		
-cmd/zhen-eval/main.go	SWEPT	TRIMMED	86b133fb	mended: -skip-done took a results file with a cut line for empty and paid for every task again
+cmd/zhen-eval/judge.go	SWEPT	TRIMMED	fbbd1ff43	mended: an answer could add a file that runs in the check's place, or end the tests early with exit 0. Open: code that prints a forged test result
+cmd/zhen-eval/judgeplace_test.go	SWEPT	TRIMMED	fbbd1ff43	new: files in the judge's place, early exits, every solution proven, a run without an answer
+cmd/zhen-eval/main.go	SWEPT	TRIMMED	99a14d3fb	mended: a run in which nothing was answered exited 0; mended: -skip-done took a results file with a cut line for empty and paid for every task again
 cmd/zhen-eval/main_test.go	SWEPT	TRIMMED	de307734d	mended: skipped where a symlink fails
+cmd/zhen-eval/proof.go	SWEPT	TRIMMED	fbbd1ff43	new: the fixture's tests must be seen to pass
 cmd/zhen-eval/runbook.go	SWEPT	CLEAN		low: a runbook tool that leaves a child with its output is waited for
 cmd/zhen-eval/runbook_test.go	SWEPT	CLEAN		
 cmd/zhen-eval/sweep11_test.go	SWEPT	TRIMMED	de307734d	added: the spend cap
@@ -1322,8 +1334,9 @@ cmd/zhen-flywheel/store_mem_test.go	SWEPT	DELETED	ba3bdbab	removed outside the s
 cmd/zhen-flywheel/store_pg.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/zhen-flywheel/well_integration_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/zhen-mcp/enablement_runbook_test.go	SWEPT	CLEAN		
-cmd/zhen-mcp/main.go	SWEPT	CLEAN		
-cmd/zhen-mcp/main_test.go	SWEPT	TRIMMED	19b0a37a9	a fixed path in /tmp is gone
+cmd/zhen-mcp/limits_test.go	SWEPT	TRIMMED	3b702eaeb	new: opt-ins, refused arguments, names, paths and size limits
+cmd/zhen-mcp/main.go	SWEPT	TRIMMED	654c6145d	the server logs a call without an id through its own logger
+cmd/zhen-mcp/main_test.go	SWEPT	TRIMMED	654c6145d	a fixed path in /tmp is gone; added: a tools/call without an id runs nothing
 cmd/zhen-mcp/tools.go	SWEPT	CLEAN		low: the addresses service_health asks are fixed in code
 cmd/zhen-rag/main.go	SWEPT	TRIMMED	df2eae25	mended: the answer reached the terminal with its control characters; the model server's reply had no bound
 cmd/zhen-rag/main_test.go	SWEPT	CLEAN		
@@ -1363,11 +1376,12 @@ crates/monad-mbc/src/assembler.rs	SWEPT	TRIMMED	c35f370ed	mended: a repeated lab
 crates/monad-mbc/src/bin/mbc_asm.rs	SWEPT	CLEAN		
 crates/monad-mbc/src/bin/mbc_emulate.rs	SWEPT	CLEAN		
 crates/monad-mbc/src/bin/rv32i_to_mbc.rs	SWEPT	TRIMMED	c35f370ed	mended: an ELF64 file was accepted; sidecar path. Open: assumes .text at address 0
+crates/monad-mbc/src/cmdline.rs	SWEPT	TRIMMED	582ae246b	new: ADR-111's command-line shape for the crates' binaries, standard library only
 crates/monad-mbc/src/cpu.rs	SWEPT	TRIMMED	c35f370ed	untrue header. Open: Cpu is a second CPU type nothing uses
 crates/monad-mbc/src/disasm.rs	SWEPT	TRIMMED	c35f370ed	mended: 8 valid opcodes printed UNKNOWN; an overflow on a branch target
 crates/monad-mbc/src/execute.rs	SWEPT	TRIMMED	c35f370ed	mended: yield and waitpid clobbered the next process (4ba521ba3); JMPR and CALLR read the wrong register field. Open: DIV by zero, NEG and stack rules differ from the eBPF program
 crates/monad-mbc/src/instruction.rs	SWEPT	TRIMMED	c35f370ed	mended: INT, IRET and MULHU were refused as invalid
-crates/monad-mbc/src/lib.rs	SWEPT	CLEAN		
+crates/monad-mbc/src/lib.rs	SWEPT	TRIMMED	582ae246b	names the new module cmdline
 crates/monad-mbc/src/translator.rs	SWEPT	TRIMMED	c35f370ed	mended: jalr dropped a negative offset and overwrote rs1 on a positive one. Open: signed DIV and REM are unsigned; BLT, BGE, SLT wrong on signed overflow; MULHSU approximate
 crates/monad-mbc/tests/ascend_parity.rs	SWEPT	CLEAN		
 crates/monad-mbc/tests/asm_fixtures.rs	SWEPT	CLEAN		
@@ -1400,14 +1414,14 @@ crates/upc-api/tests/freeze.rs	SWEPT	CLEAN
 crates/upc-api/tests/io_gates.rs	SWEPT	CLEAN		
 crates/upc-api/tests/rv2mbc_sha.rs	SWEPT	CLEAN		
 crates/upc-bootstub/src/lib.rs	SWEPT	TRIMMED	5c9f71d2e	untrue header. Open: used by nothing
-crates/upc-cartridge/src/bin/cart.rs	SWEPT	TRIMMED	88d709f38	mended: replay and diff that compared nothing exited 0; build wrote an image the loader refuses; --slot 256 was slot 0; run cut fields to 32 bits
-crates/upc-cartridge/src/bin/trainquant.rs	SWEPT	CLEAN		
+crates/upc-cartridge/src/bin/cart.rs	SWEPT	TRIMMED	582ae246b	mended: replay and diff that compared nothing exited 0; build wrote an image the loader refuses; --slot 256 was slot 0; run cut fields to 32 bits; the command line follows ADR-111
+crates/upc-cartridge/src/bin/trainquant.rs	SWEPT	TRIMMED	582ae246b	the command line follows ADR-111
 crates/upc-cartridge/src/diff.rs	SWEPT	CLEAN		
 crates/upc-cartridge/src/lib.rs	SWEPT	CLEAN		
 crates/upc-cartridge/src/reference.rs	SWEPT	CLEAN		
 crates/upc-cartridge/src/replay.rs	SWEPT	CLEAN		
 crates/upc-cartridge/src/scorer.rs	SWEPT	CLEAN		
-crates/upc-cartridge/tests/cli.rs	SWEPT	CLEAN		
+crates/upc-cartridge/tests/cli.rs	SWEPT	TRIMMED	582ae246b	added: --help, --version and usage errors of both binaries
 crates/upc-cartridge/tests/diff.rs	SWEPT	CLEAN		
 crates/upc-cartridge/tests/differential.rs	SWEPT	CLEAN		
 crates/upc-cartridge/tests/image_validate.rs	SWEPT	CLEAN		
@@ -1525,7 +1539,7 @@ dashboard/js/trace-viewer.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/js/version-panel.js	SWEPT	DELETED	216915b1	S-REAL-STEEL Phase 1, E1 G2
 dashboard/logs.html	SWEPT	FLAGGED		served by nothing. Proposal: remove
 dashboard/panels/ai-inference.html	SWEPT	FLAGGED		served by nothing. no page includes it. Proposal: remove
-dashboard/panels/infrastructure.html	SWEPT	FLAGGED		served by nothing. no page includes it; says operational when nothing said so. Proposal: remove
+dashboard/panels/infrastructure.html	SWEPT	TRIMMED	752f722f2	mended: an absent field was shown as VXLAN, operational, 1450 bytes. Served by nothing, no page includes it. Proposal: remove
 dashboard/panels/services.html	SWEPT	FLAGGED		served by nothing. no page includes it; dependency names unescaped. Proposal: remove
 dashboard/upc-console.html	SWEPT	TRIMMED	2320bc67	mended: a socket let go took the next one with it. Open: xterm from cdn.jsdelivr.net, no content policy; 0xDE is read as instance 0. Proposal: vendor xterm
 db/converge/2026-10-15-live-unheaded-app.sql	SWEPT	CLEAN		
@@ -1721,28 +1735,28 @@ eval/champion-runbooks/fixtures/fix-self-approved/validate_runbook.py	SWEPT	CLEA
 eval/coding-gate/run-gemma-vet.sh	SWEPT	FLAGGED		proposed for removal: one-shot of 2026-05-04 that writes over its own graded results; named by two dated notes only
 eval/grounding/run.sh	SWEPT	CLEAN		
 eval/memory-ablation/run.sh	SWEPT	TRIMMED	fd7c8228	mended: wrote over graded results; an HTTP error was an answer
-eval/two-brains/fixtures/go-context-cancel/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-context-cancel/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-context-cancel/lib.go	PENDING			
 eval/two-brains/fixtures/go-context-cancel/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-data-race/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-data-race/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-data-race/lib.go	PENDING			
 eval/two-brains/fixtures/go-data-race/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-join-trailing/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-join-trailing/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-join-trailing/lib.go	PENDING			
 eval/two-brains/fixtures/go-join-trailing/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-nil-map/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-nil-map/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-nil-map/lib.go	PENDING			
 eval/two-brains/fixtures/go-nil-map/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-off-by-one/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-off-by-one/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-off-by-one/lib.go	PENDING			
 eval/two-brains/fixtures/go-off-by-one/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-table-test-extend/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-table-test-extend/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-table-test-extend/lib.go	PENDING			
 eval/two-brains/fixtures/go-table-test-extend/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-unhandled-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-unhandled-error/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-unhandled-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-unhandled-error/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-wrap-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-wrap-error/check.sh	SWEPT	TRIMMED	fbbd1ff43	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-wrap-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-wrap-error/lib_test.go	PENDING			
 eval/two-brains/fixtures/py-chunks-partial/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
@@ -1829,7 +1843,7 @@ nix/containers/kanban-app.nix	SWEPT	FLAGGED		does not evaluate; the program read
 nix/containers/micromanager-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/containers/micromanager.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/containers/monad-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-nix/containers/sophia-eye.nix	SWEPT	FLAGGED		nothing imports it, does not evaluate; opens Qdrant without a login to all. Proposal: delete
+nix/containers/sophia-eye.nix	SWEPT	FLAGGED	9f252b6b4	mended: hardened like its siblings. Open: nothing imports it, does not evaluate; opens Qdrant without a login to all. Proposal: delete
 nix/containers/sophia-service.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/containers/timeguru-service.nix	SWEPT	FLAGGED		does not evaluate; the program reads none of its TIMEGURU_ variables, no login is set up
 nix/containers/timeguru.nix	SWEPT	FLAGGED		nothing imports it; no User=, so root. timeguru-service.nix is the used one. Proposal: delete
@@ -1854,7 +1868,7 @@ nix/packages/micromanager.nix	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 nix/packages/timeguru.nix	SWEPT	TRIMMED	684b654c5	mended: its source had no go.mod and was the older main.go. Needs a nixpkgs with Go 1.27
 nix/packages/wotan.nix	SWEPT	TRIMMED	684b654c5	mended: its source was a path that does not exist; licence said MIT. Needs a nixpkgs with Go 1.27
 nix/tests/container-tests.nix	SWEPT	TRIMMED	684b654c5	mended: Go 1.21. Open: needs LXD, which left nixpkgs
-nix/tests/container_test.go	SWEPT	TRIMMED	c08f55850	rewritten: checked its own table, and asked live containers when LXD had them; now reads the definitions, comments removed
+nix/tests/container_test.go	SWEPT	TRIMMED	9f252b6b4	every definition is read for the hardening import
 nix/yggdrasil/anchor.nix	SWEPT	FLAGGED		Debian 12 is in long-term support only since June 2026; the anchor is a Round Table decision
 nix/yggdrasil/bin/yggdrasil-doctor-upc	PENDING			
 nix/yggdrasil/provisioners/01-ssh-and-sudo.sh	SWEPT	TRIMMED	7bbe00eb	mended: no key or a page that is no key fails the build; sshd -t before the restart
@@ -1993,8 +2007,9 @@ pkg/auditstream/receive/mail.go	SWEPT	TRIMMED	15082b4a	mended: one address refus
 pkg/auditstream/receive/receive_test.go	SWEPT	TRIMMED	d42bb8e0	the dependency test skips only without a go tool, else fails
 pkg/auditstream/receive/review_test.go	SWEPT	TRIMMED	d42bb8e0	the refusals of a full disk are checked
 pkg/auditstream/receive/rows.go	SWEPT	CLEAN		
-pkg/auditstream/receive/server.go	SWEPT	FLAGGED		a sender's "lost" and "dropped" lines are stored and not mailed; a restart begins the silence timer anew
-pkg/auditstream/receive/store.go	SWEPT	TRIMMED	15082b4a	mended: a read error was taken for the end of the file and acknowledged lines were cut out of it
+pkg/auditstream/receive/server.go	SWEPT	TRIMMED	8e6dbaca0	mended: a restart began the silence timer anew. Open: a sender's "lost" and "dropped" lines are stored and not mailed
+pkg/auditstream/receive/silence_test.go	SWEPT	TRIMMED	8e6dbaca0	new: silence over restarts, an absence of the receiver, a clock that went back
+pkg/auditstream/receive/store.go	SWEPT	TRIMMED	8e6dbaca0	the silence is kept in seen.json; mended: a read error was taken for the end of the file and acknowledged lines were cut out of it
 pkg/auditstream/receive/sweep_test.go	SWEPT	TRIMMED	d42bb8e0	new: places for strangers, closing at a start, the end kept at a stop, late beats, no path in a mail, bound on waiting mails, a changed closed file
 pkg/auditstream/receive/verify.go	SWEPT	TRIMMED	15082b4a	mended: a bad sector kept verify and heads from ever ending
 pkg/auditstream/send/send.go	SWEPT	CLEAN		
@@ -2127,7 +2142,7 @@ pkg/bff/forward_test.go	SWEPT	CLEAN
 pkg/bff/front_rules_test.go	SWEPT	CLEAN		
 pkg/bff/fuzz_test.go	SWEPT	CLEAN		
 pkg/bff/live_session_test.go	SWEPT	CLEAN		
-pkg/bff/mfa.go	SWEPT	FLAGGED		an issuer that is only unreachable reads as a wrong second factor, and the try is charged
+pkg/bff/mfa.go	SWEPT	TRIMMED	e3f1e2506	mended: an issuer that is only unreachable read as a wrong second factor (502 issuer_unavailable now), and the try was charged (f00ce80f0)
 pkg/bff/mfa_refund_test.go	SWEPT	TRIMMED	85c094b89	mended: no test held that a key step the issuer took costs nothing
 pkg/bff/mfa_test.go	SWEPT	CLEAN		
 pkg/bff/mfa_unavailable_test.go	SWEPT	CLEAN		
@@ -2198,6 +2213,7 @@ pkg/champion/adv_teach_test.go	SWEPT	CLEAN
 pkg/champion/audit_test.go	SWEPT	CLEAN		
 pkg/champion/branchsandbox.go	SWEPT	CLEAN		
 pkg/champion/branchsandbox_test.go	SWEPT	TRIMMED	67a4b4e3c	skipped when git failed
+pkg/champion/cardsnapshot_test.go	SWEPT	TRIMMED	b65a4d6d7	new: no snapshot, no change to a card
 pkg/champion/chain.go	SWEPT	CLEAN		
 pkg/champion/champion.go	SWEPT	CLEAN		
 pkg/champion/champion_test.go	SWEPT	TRIMMED	67a4b4e3c	a time bound, a comment twice
@@ -2209,7 +2225,7 @@ pkg/champion/confirmcall_fuzz_test.go	SWEPT	CLEAN
 pkg/champion/confirmcall_test.go	SWEPT	TRIMMED	67a4b4e3c	a skip became a failure; added: only the two confirmable tools can be confirmed
 pkg/champion/dispatch.go	SWEPT	TRIMMED	1c0fcb3e	mended: a dry_run that is not a boolean ran live
 pkg/champion/dispatch_test.go	SWEPT	TRIMMED	67a4b4e3c	a skip hid a missing runbooks/; an untrue comment
-pkg/champion/failedstore_test.go	SWEPT	TRIMMED	67a4b4e3c	new: store and audit refusals, redaction in a memory, output bounds
+pkg/champion/failedstore_test.go	SWEPT	TRIMMED	b65a4d6d7	the card exists before it is refused; new: store and audit refusals, redaction in a memory, output bounds
 pkg/champion/humanhold_test.go	SWEPT	CLEAN		
 pkg/champion/integration_test.go	SWEPT	CLEAN		
 pkg/champion/memory.go	SWEPT	TRIMMED	93c40a16	mended: source and model were cut inside a character; a NUL is refused by name
@@ -2254,7 +2270,7 @@ pkg/champion/toolcall_test.go	SWEPT	TRIMMED	72bcb3bf0	added: Rule 3 through the 
 pkg/champion/tools.go	SWEPT	CLEAN		
 pkg/champion/tools_test.go	SWEPT	CLEAN		
 pkg/champion/trust_fuzz_test.go	SWEPT	CLEAN		
-pkg/champion/write.go	SWEPT	TRIMMED	67a4b4e3c	mended: a runbook cut off by its caller or the 10 min limit left its step running. low: a card is updated when its snapshot could not be saved
+pkg/champion/write.go	SWEPT	TRIMMED	b65a4d6d7	mended: a card was updated when its snapshot could not be saved; mended: a runbook cut off by its caller or the 10 min limit left its step running
 pkg/champion/write_atomic_test.go	SWEPT	CLEAN		
 pkg/champion/write_test.go	SWEPT	TRIMMED	67a4b4e3c	a time bound
 pkg/claudebridge/adv_describe_test.go	SWEPT	TRIMMED	608d72d75	the diff the approver reads is the change
@@ -2278,16 +2294,19 @@ pkg/claudebridge/gate.go	SWEPT	CLEAN
 pkg/claudebridge/local.go	SWEPT	CLEAN		low: a check that times out leaves its children running; a cancelled one reads as timed out
 pkg/claudebridge/local_test.go	SWEPT	CLEAN		
 pkg/claudebridge/prices.go	SWEPT	TRIMMED	b2804d06	mended: a table without cache prices counted cached tokens as free
+pkg/claudebridge/privacy/address.go	SWEPT	TRIMMED	9f424d33f	mended: an IPv4 address behind an escape or a word stayed (205286815), so did a MAC with dashes behind a name and other spellings (235d27865); a long run was read again from each place (8100120e5); an address with escapes inside it stayed. Open: the forms listed in wiki/Zhen-Privacy-Tiers.md
+pkg/claudebridge/privacy/address_test.go	SWEPT	TRIMMED	ca43aba55	new: address forms, escapes inside them, a fuzz test, the work for two lengths, the wiki's list of what stays
 pkg/claudebridge/privacy/bite_off.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/bite_on.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/classify.go	SWEPT	TRIMMED	fcb740b2	mended: a file name read as a git pattern made an untracked file repository text. Open: uncommitted edits to a tracked file count as repository text
 pkg/claudebridge/privacy/filter.go	SWEPT	TRIMMED	fcb740b2	mended: an unknown privacy mode was treated as standard
 pkg/claudebridge/privacy/filter_test.go	SWEPT	CLEAN		
-pkg/claudebridge/privacy/privacy.go	SWEPT	TRIMMED	3e7b960a	mended: a secret named in JSON, in quotes or at the end of a longer name was left. Open: an IPv4-mapped IPv6 address keeps its last three octets; a MAC with dashes is kept
-pkg/claudebridge/privacy/privacy_test.go	SWEPT	CLEAN		
-pkg/claudebridge/privacy/scanner_test.go	SWEPT	CLEAN		
+pkg/claudebridge/privacy/privacy.go	SWEPT	TRIMMED	cc62f1190	mended: an IPv4-mapped address kept its last three octets, a MAC with dashes was kept; mended: a secret named in JSON, in quotes or at the end of a longer name was left
+pkg/claudebridge/privacy/privacy_test.go	SWEPT	TRIMMED	9869bc32f	a wider time bound
+pkg/claudebridge/privacy/scanner_test.go	SWEPT	TRIMMED	9869bc32f	added: a scanner that reports nothing and then fails is not believed
 pkg/claudebridge/privacy/sweep11_test.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/sweep_test.go	SWEPT	CLEAN		
+pkg/claudebridge/privacy/view.go	SWEPT	TRIMMED	b75e2203f	new: a text with its escapes read as characters, and where each one starts
 pkg/claudebridge/privacy_bridge_test.go	SWEPT	CLEAN		
 pkg/claudebridge/route.go	SWEPT	CLEAN		
 pkg/claudebridge/router.go	SWEPT	TRIMMED	b2804d06	mended: check output was cut before it was redacted, so half a secret passed. low: Run with a nil Config panics
@@ -2305,7 +2324,7 @@ pkg/cmdline/man_test.go	SWEPT	CLEAN
 pkg/cmdline/policy_test.go	SWEPT	TRIMMED	65b88fbf1	mended: an empty walk passed
 pkg/codeindex/chunk.go	SWEPT	CLEAN		
 pkg/codeindex/codeindex.go	SWEPT	CLEAN		low: Save takes no lock itself; the callers do
-pkg/codeindex/codeindex_test.go	SWEPT	CLEAN		
+pkg/codeindex/codeindex_test.go	SWEPT	TRIMMED	92fc98a40	added: an index that could not be written is an error
 pkg/codeindex/corpus.go	SWEPT	CLEAN		
 pkg/codeindex/corpus_test.go	SWEPT	CLEAN		
 pkg/codeindex/refresh.go	SWEPT	CLEAN		
@@ -2904,8 +2923,8 @@ pkg/mcpclient/protocol.go	SWEPT	CLEAN
 pkg/mcpclient/sanitize.go	SWEPT	CLEAN		
 pkg/mcpclient/sanitize_test.go	SWEPT	CLEAN		
 pkg/mcpclient/tools.go	SWEPT	CLEAN		
-pkg/mcpserver/mcpserver.go	SWEPT	CLEAN		
-pkg/mcpserver/mcpserver_test.go	SWEPT	CLEAN		
+pkg/mcpserver/mcpserver.go	SWEPT	TRIMMED	654c6145d	mended: a tools/call without an id ran the tool and answered nobody; it runs nothing and is logged
+pkg/mcpserver/mcpserver_test.go	SWEPT	TRIMMED	654c6145d	added: the default bound, an endless line, what ends the stream, a call without an id
 pkg/mesh/circuit.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
 pkg/mesh/config.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
 pkg/mesh/discovery.go	SWEPT	DELETED	ac7f2e38	S-REAL-STEEL Phase 1, E1 G10d
@@ -3013,9 +3032,9 @@ pkg/metrics/prom/prom.go	SWEPT	CLEAN
 pkg/metrics/runtime_golden_test.go	SWEPT	CLEAN		
 pkg/metrics/validation_test.go	SWEPT	CLEAN		
 pkg/modules/bind.go	SWEPT	CLEAN		
-pkg/modules/bind_test.go	SWEPT	CLEAN		
+pkg/modules/bind_test.go	SWEPT	TRIMMED	a5ed761ed	added: the most prefixes, a private address outside the allowlist
 pkg/modules/modules.go	SWEPT	CLEAN		
-pkg/modules/modules_test.go	SWEPT	CLEAN		
+pkg/modules/modules_test.go	SWEPT	TRIMMED	a5ed761ed	the path cases named files that were not there; added: ones that are
 pkg/monad/flags.go	PENDING			
 pkg/monad/pqc_value.go	PENDING			
 pkg/monad/pqc_value_test.go	SWEPT	CLEAN		
@@ -3064,9 +3083,9 @@ pkg/oidcrp/parse_test.go	SWEPT	TRIMMED	190d5ebb4	mended: fifteen broken rules pa
 pkg/oidcrp/sweep_test.go	SWEPT	CLEAN		
 pkg/policy/verification.go	SWEPT	FLAGGED		reached by shield code only tests run; an unknown tier falls back to NONE, pinned by a test
 pkg/policy/verification_test.go	SWEPT	TRIMMED	19b0a37a9	two boundary tests asserted nothing
-pkg/ports/names.go	SWEPT	CLEAN		
+pkg/ports/names.go	SWEPT	TRIMMED	6136f95ad	added: ChaosMetrics
 pkg/ports/names_test.go	SWEPT	CLEAN		
-pkg/ports/ports.go	SWEPT	CLEAN		
+pkg/ports/ports.go	SWEPT	TRIMMED	6136f95ad	added: ChaosMetrics
 pkg/ports/ports_test.go	SWEPT	TRIMMED	65b88fbf1	mended: the hand-kept table lacked two ports; read from the source now
 pkg/ports/retired_ports_test.go	SWEPT	CLEAN		
 pkg/pqc_policy/nist_level.go	PENDING			
@@ -3185,10 +3204,11 @@ pkg/scheduler/quota.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/scheduler/quota_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/scheduler/scheduler.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/scheduler/scheduler_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
-pkg/scim/fuzz_test.go	SWEPT	CLEAN		
-pkg/scim/scim.go	SWEPT	TRIMMED	a0c9d3b79	mended: "active": null disabled a user; an attribute twice in one value had a random result, and so had one twice in other letters
+pkg/scim/fuzz_test.go	SWEPT	TRIMMED	b84251db3	new: paths of a PATCH
+pkg/scim/scim.go	SWEPT	TRIMMED	b84251db3	mended: the work e-mail path Entra sends was refused; mended: "active": null disabled a user; an attribute twice in one value had a random result, and so had one twice in other letters
 pkg/scim/scim_test.go	SWEPT	CLEAN		
 pkg/scim/sweep_test.go	SWEPT	TRIMMED	a0c9d3b79	mended: no test held the bounds, the filter's grammar or a name in other letters
+pkg/scim/workemail_test.go	SWEPT	TRIMMED	b84251db3	new: the work e-mail path
 pkg/sealedcask/casktest/casktest.go	SWEPT	CLEAN		
 pkg/sealedcask/sealedcask.go	SWEPT	FLAGGED		exec bits and empty directories are outside the signature (format change)
 pkg/sealedcask/sealedcask_test.go	SWEPT	CLEAN		
@@ -3290,9 +3310,9 @@ pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced 
 pkg/threatfeed/inventory/inventory_test.go	SWEPT	TRIMMED	d9d20def2	mended: no test held the bound on a line or the vendor directory
 pkg/threatfeed/kev/fetch.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/fuzz_test.go	SWEPT	CLEAN		
-pkg/threatfeed/kev/kev.go	SWEPT	TRIMMED	cc82d5097	mended: an older catalog can be told from the held one
-pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	8bd53314f	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap; added: an older catalog, and one that cannot be ordered
-pkg/threatfeed/kev/poller.go	SWEPT	TRIMMED	cc82d5097	mended: an older catalog replaced the held one
+pkg/threatfeed/kev/kev.go	SWEPT	TRIMMED	d61483798	mended: an older catalog can be told from the held one; a catalog that shrank can be told
+pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	d61483798	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap; added: an older catalog, and one that cannot be ordered; added: a catalog that shrank
+pkg/threatfeed/kev/poller.go	SWEPT	TRIMMED	d61483798	mended: an older catalog replaced the held one; mended: a far smaller catalog replaced the held one
 pkg/threatfeed/kev/report.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack_test.go	SWEPT	TRIMMED	d9d20def2	mended: no test held the first day of a report or its cut list
@@ -3310,7 +3330,7 @@ pkg/tls/aes256/policy_test.go	SWEPT	CLEAN
 pkg/tls/ca.go	SWEPT	CLEAN		
 pkg/tls/ca_kinds_test.go	SWEPT	CLEAN		
 pkg/tls/ca_test.go	SWEPT	TRIMMED	12d3394c1	mended: three tests of TLS off read the host's environment
-pkg/tls/client.go	SWEPT	CLEAN		
+pkg/tls/client.go	SWEPT	TRIMMED	cddb79014	the comment names its second caller
 pkg/tls/export_test.go	SWEPT	CLEAN		
 pkg/tls/grpc.go	SWEPT	CLEAN		
 pkg/tls/kex_cnsa_test.go	SWEPT	TRIMMED	860d7ee39	mended: a gauge set once a process took what this test had changed
@@ -3328,7 +3348,7 @@ pkg/tls/pqtest/pqtest.go	SWEPT	CLEAN
 pkg/tls/pqtest/pqtest_test.go	SWEPT	TRIMMED	a1da1bff4	mended: a limit of half the timeout
 pkg/tls/serve_test.go	SWEPT	CLEAN		
 pkg/tls/server.go	SWEPT	TRIMMED	62270e97	mended: client certificates required with an empty CA file served everybody
-pkg/tls/setup.go	SWEPT	CLEAN		low: UNHEADED_TLS_ENABLED other than "true" (1, TRUE) means plaintext, with a warning only off loopback
+pkg/tls/setup.go	SWEPT	TRIMMED	1b8a7cd50	ServerTLSConfig exported for the gateway. low: UNHEADED_TLS_ENABLED other than "true" (1, TRUE) means plaintext, with a warning only off loopback
 pkg/tls/setup_rules_test.go	SWEPT	CLEAN		
 pkg/tls/strict_server_test.go	SWEPT	CLEAN		
 pkg/tls/suite_test.go	SWEPT	TRIMMED	860d7ee39	mended: a gauge set once a process took what this test had changed
@@ -3358,7 +3378,7 @@ pkg/transport/wotan_test.go	SWEPT	TRIMMED	d1eec4b26	added: health follows publis
 pkg/uids/compose_test.go	SWEPT	CLEAN		
 pkg/uids/helm_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 pkg/uids/uids.go	SWEPT	CLEAN		
-pkg/uids/uids_test.go	SWEPT	CLEAN		
+pkg/uids/uids_test.go	SWEPT	TRIMMED	b08ae216c	the shared-UID case used a UID out of range, so nothing held the sharing rule
 pkg/upc/bflt.go	SWEPT	TRIMMED	268936eab	mended: sizes from the header wrapped in 32 bits: a panic (then 81c0f3bc1)
 pkg/upc/bflt_test.go	SWEPT	CLEAN		
 pkg/upc/boot.go	SWEPT	CLEAN		
@@ -3374,11 +3394,11 @@ pkg/validation/bounds_check_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1,
 pkg/validation/syscall_validator.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/validation/syscall_validator_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/vmquery/vmquery.go	SWEPT	CLEAN		
-pkg/vmquery/vmquery_test.go	SWEPT	TRIMMED	19b0a37a9	a wider time bound
+pkg/vmquery/vmquery_test.go	SWEPT	TRIMMED	b08ae216c	the size and status cases passed without their check; added: malformed samples; a wider time bound
 pkg/vorclient/vorclient.go	SWEPT	CLEAN		
 pkg/vorclient/vorclient_test.go	SWEPT	CLEAN		
 pkg/vorquery/vorquery.go	SWEPT	CLEAN		low: the lock is held over the topic listing (5 s), and waiters do not see their own context end
-pkg/vorquery/vorquery_test.go	SWEPT	CLEAN		
+pkg/vorquery/vorquery_test.go	SWEPT	TRIMMED	b08ae216c	added: the second pass is bounded in what it reads and answers
 pkg/waf/detection/bot.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/detection/bot_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/detection/path.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -3454,14 +3474,14 @@ pkg/worker/retry.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/scheduler.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/wotan-client/auth.go	SWEPT	CLEAN		
 pkg/wotan-client/auth_test.go	SWEPT	CLEAN		
-pkg/wotan-client/client.go	SWEPT	TRIMMED	73edfb14	mended: an event without a sequence replayed the whole history at the next reconnect; a stream opened after Close ran on
+pkg/wotan-client/client.go	SWEPT	TRIMMED	d41e06dcf	mended: an event without a sequence replayed the whole history at the next reconnect; a stream opened after Close ran on; mended: a publish that ran into its deadline after it was sent was sent again
 pkg/wotan-client/client_extended_test.go	SWEPT	TRIMMED	77279276	an unheard port instead of a fixed one; dead letters checked by content; each sent once in order
 pkg/wotan-client/client_test.go	SWEPT	TRIMMED	77279276	backpressure on the real send; Close checked; concurrent starts must succeed
 pkg/wotan-client/close_and_limit_test.go	SWEPT	CLEAN		
-pkg/wotan-client/fallback.go	SWEPT	TRIMMED	73edfb14	mended: a rate limit during the flush dropped the backlog
+pkg/wotan-client/fallback.go	SWEPT	TRIMMED	ffaeaa206	a queued message can join its topic first; mended: a rate limit during the flush dropped the backlog; mended: the flush sent an unanswered message again
 pkg/wotan-client/fallback_recovery_test.go	SWEPT	CLEAN		
 pkg/wotan-client/fallback_test.go	SWEPT	CLEAN		
-pkg/wotan-client/grpc_client.go	SWEPT	TRIMMED	73edfb14	mended: an ending stream took its successor's entry away
+pkg/wotan-client/grpc_client.go	SWEPT	TRIMMED	ffaeaa206	mended: did not say that a message may have arrived; mended: an ending stream took its successor's entry away
 pkg/wotan-client/grpc_client_verified_test.go	SWEPT	CLEAN		
 pkg/wotan-client/idempotency.go	SWEPT	FLAGGED		proposed for removal: IdempotencyCache has no caller outside its own tests
 pkg/wotan-client/idempotency_test.go	SWEPT	TRIMMED	77279276	expiry without sleeps
@@ -3475,23 +3495,25 @@ pkg/wotan-client/pattern_fuzz_test.go	SWEPT	CLEAN
 pkg/wotan-client/pattern_test.go	SWEPT	CLEAN		
 pkg/wotan-client/policy_test.go	SWEPT	TRIMMED	77279276	a floor on the binaries it checks
 pkg/wotan-client/probe_test.go	SWEPT	CLEAN		
-pkg/wotan-client/publish_grpc.go	SWEPT	FLAGGED		ResourceExhausted (a full room) counts as a transport failure and degrades the client
+pkg/wotan-client/publish_grpc.go	SWEPT	TRIMMED	ffaeaa206	mended: a deadline while connecting lost the message; unconfirmed ones were not counted; mended: ResourceExhausted (a full room) counted as a transport failure and degraded the client
 pkg/wotan-client/publish_grpc_test.go	SWEPT	TRIMMED	77279276	every publish must succeed
 pkg/wotan-client/publish_signed.go	SWEPT	CLEAN		
 pkg/wotan-client/publish_signed_required_test.go	SWEPT	CLEAN		
 pkg/wotan-client/publish_signed_test.go	SWEPT	CLEAN		
 pkg/wotan-client/query_ended_test.go	SWEPT	CLEAN		
 pkg/wotan-client/rejoin_test.go	SWEPT	CLEAN		
-pkg/wotan-client/reliability.go	SWEPT	FLAGGED		proposed for removal: PublishWithAck and dead letters has no caller outside its own tests; the live metrics here stay
+pkg/wotan-client/reliability.go	SWEPT	FLAGGED	d41e06dcf	proposed for removal: PublishWithAck and dead letters has no caller outside its own tests; the live metrics here stay; an unanswered publish is not tried again
 pkg/wotan-client/reliability_test.go	SWEPT	TRIMMED	77279276	two tests of nothing removed; the fallback gauge is checked
 pkg/wotan-client/reprobe.go	SWEPT	CLEAN		
 pkg/wotan-client/reprobe_test.go	SWEPT	CLEAN		
 pkg/wotan-client/restart_resume_test.go	SWEPT	CLEAN		
 pkg/wotan-client/s77_transport_state_test.go	SWEPT	TRIMMED	77279276	three tests of nothing removed, one renamed for what it checks
+pkg/wotan-client/sent.go	SWEPT	TRIMMED	ffaeaa206	new: whether a gRPC message left
+pkg/wotan-client/sent_test.go	SWEPT	TRIMMED	ffaeaa206	new: a deadline before the send, for every constructor
 pkg/wotan-client/stream_health.go	SWEPT	TRIMMED	73edfb14	comment only
 pkg/wotan-client/stream_health_test.go	SWEPT	CLEAN		
-pkg/wotan-client/stream_loop.go	SWEPT	TRIMMED	73edfb14	mended: a stream went on after Close
-pkg/wotan-client/stream_refusal_test.go	SWEPT	CLEAN		
+pkg/wotan-client/stream_loop.go	SWEPT	TRIMMED	d41e06dcf	mended: a stream went on after Close; a full topic keeps the stream on gRPC
+pkg/wotan-client/stream_refusal_test.go	SWEPT	TRIMMED	d41e06dcf	ResourceExhausted is a refusal of the topic
 pkg/wotan-client/stream_return_test.go	SWEPT	TRIMMED	77279276	waits for the stream, not a time
 pkg/wotan-client/subscribe_retry.go	SWEPT	CLEAN		
 pkg/wotan-client/subscribe_retry_test.go	SWEPT	CLEAN		
@@ -3499,10 +3521,11 @@ pkg/wotan-client/timeout.go	SWEPT	FLAGGED		proposed for removal: PublishWithTime
 pkg/wotan-client/timeout_test.go	SWEPT	CLEAN		
 pkg/wotan-client/tls_server_name_test.go	SWEPT	CLEAN		
 pkg/wotan-client/tls_test.go	SWEPT	CLEAN		
-pkg/wotan-client/topic_client.go	SWEPT	FLAGGED		proposed for removal: TopicStreamClient has no caller outside its own tests
-pkg/wotan-client/topic_client_test.go	SWEPT	TRIMMED	77279276	a test of a non-nil value removed; resume cursor polled
+pkg/wotan-client/topic_client.go	SWEPT	TRIMMED	ffaeaa206	mended: a deadline while connecting lost the message; proposed for removal: TopicStreamClient has no caller outside its own tests; a full topic keeps the stream on gRPC
+pkg/wotan-client/topic_client_test.go	SWEPT	TRIMMED	ffaeaa206	dials as the client does; a test of a non-nil value removed; resume cursor polled
 pkg/wotan-client/transport_bench_test.go	SWEPT	TRIMMED	77279276	a test that only logged removed; unheard port
 pkg/wotan-client/transport_tls.go	SWEPT	CLEAN		
+pkg/wotan-client/unconfirmed_test.go	SWEPT	TRIMMED	ffaeaa206	the unconfirmed ones are counted; new: a message that may have arrived is not sent twice
 pkg/wotan-client/wotanerr_test.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest_test.go	SWEPT	CLEAN		
@@ -3517,24 +3540,25 @@ pkg/wotansig/keys_test.go	SWEPT	CLEAN
 pkg/wotansig/paramset_test.go	SWEPT	CLEAN		
 pkg/wotansig/wotansig.go	SWEPT	TRIMMED	5e607439	a NUL in topic or sender is refused on signing and verifying
 pkg/wotansig/wotansig_test.go	SWEPT	TRIMMED	65b88fbf1	added: a refused key is counted
+pkg/zhenagent/candidates_page_test.go	SWEPT	TRIMMED	804849f04	new: cards past the first page are found, the scan is bounded
 pkg/zhenagent/movecard_test.go	SWEPT	CLEAN		
 pkg/zhenagent/movecard_wellint_test.go	SWEPT	CLEAN		
 pkg/zhenagent/run.go	SWEPT	TRIMMED	0a4d9cf5	mended: an error text the Well refuses left the run active; the memory store read a run outside its lock
 pkg/zhenagent/spec.go	SWEPT	TRIMMED	8985a10a0	mended: max_claude_usd .nan passed the bound
 pkg/zhenagent/spec_test.go	SWEPT	TRIMMED	8985a10a0	added: a budget of .nan is refused
-pkg/zhenagent/sqlstore.go	SWEPT	FLAGGED		only the 200 oldest cards are looked at, so that many ineligible ones hide the rest
+pkg/zhenagent/sqlstore.go	SWEPT	TRIMMED	804849f04	mended: only the 200 oldest cards were looked at. Open: the page query has not run on a real Postgres
 pkg/zhenagent/sqlstore_split_test.go	SWEPT	CLEAN		
-pkg/zhenagent/sqlstore_split_wellint_test.go	SWEPT	CLEAN		
+pkg/zhenagent/sqlstore_split_wellint_test.go	SWEPT	TRIMMED	804849f04	a board of several pages; not run, needs a database
 pkg/zhenagent/store_test.go	SWEPT	TRIMMED	8985a10a0	added: candidates of the memory store; conformance checks values
 pkg/zhenagent/store_well_test.go	SWEPT	TRIMMED	8985a10a0	mended: without its DSN the wellint test skipped, now it fails; not run
 pkg/zhenagent/text_test.go	SWEPT	CLEAN		
 pkg/zhenapproval/approval.go	SWEPT	CLEAN		
-pkg/zhenapproval/approval_test.go	SWEPT	CLEAN		
+pkg/zhenapproval/approval_test.go	SWEPT	TRIMMED	3279dc368	added: a signed approval of a call no daemon runs, every directory above the key, bad deployment names
 pkg/zhenapproval/approvaltest/device.go	SWEPT	CLEAN		
 pkg/zhenapproval/device.go	SWEPT	CLEAN		
-pkg/zhenapproval/device_test.go	SWEPT	CLEAN		
+pkg/zhenapproval/device_test.go	SWEPT	TRIMMED	3279dc368	the oversize case passed without the limit
 pkg/zhencapture/capture.go	SWEPT	TRIMMED	25513afa	mended: a secret in a tool's input known only by its key was kept. Open: a short write leaves half a line that spoils the next record
-pkg/zhencapture/capture_test.go	SWEPT	CLEAN		
+pkg/zhencapture/capture_test.go	SWEPT	TRIMMED	32911b025	added: a directory some levels down in a work tree
 pkg/zhencapture/keyed_test.go	SWEPT	CLEAN		
 pkg/zhencapture/redact.go	SWEPT	CLEAN		
 pkg/zhenmemory/zhenmemory.go	SWEPT	CLEAN		
@@ -3544,14 +3568,14 @@ pkg/zhenrag/oneline.go	SWEPT	CLEAN
 pkg/zhenrag/oneline_test.go	SWEPT	CLEAN		
 pkg/zhenrag/prompt.go	SWEPT	CLEAN		
 pkg/zhenrag/python.go	SWEPT	CLEAN		
-pkg/zhenrag/shellread.go	SWEPT	TRIMMED	72bcb3bf0	new: reads a command as words, for Rule 3
-pkg/zhenrag/shellread_test.go	SWEPT	TRIMMED	11ff6113a	new: every spelling of the refused commands, and harmless neighbours
+pkg/zhenrag/shellread.go	SWEPT	TRIMMED	928ee212a	Rule 3 also refuses stopping the machine, writing into the system or moving a file out of it, and git commands that discard work. low: a path that begins with a variable passes; git checkout NAME PATH, git stash drop and git branch -D are not seen
+pkg/zhenrag/shellread_test.go	SWEPT	TRIMMED	928ee212a	the new forms and their harmless neighbours
 pkg/zhenrag/strip.go	SWEPT	CLEAN		
 pkg/zhenrag/strip_test.go	SWEPT	CLEAN		
-pkg/zhenrag/verbs.go	SWEPT	TRIMMED	72bcb3bf0	mended: Rule 3 missed a destructive command in other spellings. low: poweroff, halt and git clean pass
+pkg/zhenrag/verbs.go	SWEPT	TRIMMED	928ee212a	the comment names the programs judged
 pkg/zhenrag/zhenrag_test.go	SWEPT	TRIMMED	f742ee475	added: the long and mixed forms of rm, push and reset
 pkg/zhenroute/zhenroute.go	SWEPT	TRIMMED	22f26780	mended: a cost past the day's cap was not recorded; Claude was told the wrong check path
-pkg/zhenroute/zhenroute_test.go	SWEPT	CLEAN		
+pkg/zhenroute/zhenroute_test.go	SWEPT	TRIMMED	32911b025	added: limits for an unlisted family, what the model reads, the protected files
 pkg/zhentools/zhentools.go	SWEPT	CLEAN		
 proto/ebpf_telemetry.proto	SWEPT	FLAGGED		no code is made from it and nothing serves it. Proposal: remove
 proto/unheaded/v1/doc.go	SWEPT	CLEAN		
@@ -3807,7 +3831,7 @@ scripts/host/remediate.sh	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 scripts/host/remediate_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/init-project.sh	SWEPT	DELETED	8641ecb7	removed outside the sweep
 scripts/install-chaos-east.sh	SWEPT	TRIMMED	9269a927	mended: a polkit rule that cannot be rendered leaves the old one
-scripts/install-chaos-west.sh	SWEPT	TRIMMED	9269a927	trimmed: --help printed a line of code
+scripts/install-chaos-west.sh	SWEPT	TRIMMED	6136f95ad	trimmed: --help printed a line of code; installs the metrics drop-in
 scripts/install-nerdctl.sh	SWEPT	FLAGGED	9269a927	proposed for removal with three-crowns, its only user; the archives' sha256 is required
 scripts/install-prerequisites.sh	SWEPT	CLEAN		
 scripts/k8s-lab-down.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4096,11 +4120,11 @@ services/cuirass/cuirass.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/cuirass/cuirass_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/firewall/firewall.go	PENDING			
 services/firewall/firewall_test.go	SWEPT	FLAGGED		sound in form, two assert nothing; no program imports the service
-services/gateway/chain_test.go	SWEPT	TRIMMED	4f6a7aea1	new: login, limiter, CORS, system endpoints and the TLS listener; a refused login is limited, logged and counted
-services/gateway/cmd/main.go	SWEPT	TRIMMED	f3eb9ce5	mended: a reload said a new certificate was in use, and it was not
-services/gateway/config/config.go	SWEPT	FLAGGED		UNHEADED_TLS_ENABLED and the mTLS settings are read and never used; a route's rate_limit too
+services/gateway/chain_test.go	SWEPT	TRIMMED	1b8a7cd50	new: login, limiter, CORS, system endpoints and the TLS listener; a refused login is limited, logged and counted; UNHEADED_TLS_* reach the listener or stop the start
+services/gateway/cmd/main.go	SWEPT	TRIMMED	1b8a7cd50	mended: a reload said a new certificate was in use, and it was not
+services/gateway/config/config.go	SWEPT	FLAGGED	1b8a7cd50	mended: UNHEADED_TLS_* and the mTLS settings were read and never used. Open: a route's rate_limit is still read and never used
 services/gateway/config/config_test.go	SWEPT	TRIMMED	cd14813e6	mended: no test held that a file keeps the defaults it leaves out
-services/gateway/gateway.go	SWEPT	TRIMMED	4f6a7aea1	mended: Wotan events lost with their request, a goroutine for each without bound; a reload left the health checker on the old routes; refused logins were not limited, logged or counted. Open: the limiter keeps a bucket for each address, an IPv6 one whole
+services/gateway/gateway.go	SWEPT	TRIMMED	1b8a7cd50	mended: Wotan events lost with their request, a goroutine for each without bound; a reload left the health checker on the old routes; refused logins were not limited, logged or counted; TLS settings not applied. Open: the limiter keeps a bucket for each address, an IPv6 one whole
 services/gateway/gateway_coverage_test.go	SWEPT	TRIMMED	cd14813e6	mended: the double start test only logged; a test of nothing removed
 services/gateway/gateway_test.go	SWEPT	TRIMMED	cd14813e6	mended: the open breaker and the empty bucket raced the clock
 services/gateway/late_wotan_test.go	SWEPT	CLEAN		
@@ -4242,7 +4266,7 @@ services/timeguru/internal/sync/sync_test.go	SWEPT	TRIMMED	1c908fbc0	a helper st
 services/timeguru/internal/timeline/hasdate_test.go	SWEPT	CLEAN		
 services/timeguru/internal/timeline/timeline.go	SWEPT	TRIMMED	1c908fbc0	mended: an empty timeline was valid; a milestone named twice was valid
 services/timeguru/internal/timeline/timeline_test.go	SWEPT	TRIMMED	1c908fbc0	phase cases failed on their status alone; added: a milestone named twice
-services/timeguru/main.go	SWEPT	FLAGGED		the older service: a race on its timeline, reads Markdown as YAML; nix/packages/timeguru.nix still builds it. Proposal: build ./cmd/timeguru there and delete this
+services/timeguru/main.go	SWEPT	FLAGGED		the older service, built by nothing since 684b654c5 (nix/packages/timeguru.nix builds ./cmd/timeguru): a race on its timeline, reads Markdown as YAML. Proposal: delete this
 services/timeguru/router_test.go	SWEPT	CLEAN		
 services/vambraces/vambraces.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/vambraces/vambraces_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
@@ -4252,7 +4276,7 @@ services/wotan/cmd/wotan/admin_key.go	SWEPT	CLEAN
 services/wotan/cmd/wotan/admin_key_test.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/allowlist_test.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/auth_test.go	SWEPT	CLEAN		
-services/wotan/cmd/wotan/main.go	SWEPT	TRIMMED	c71e5409	mended: the gRPC limits come from the largest publish; the log's signatures are remembered at the start. Open: messages of the log are not served again; SetKeep knows the built-in signed prefixes only
+services/wotan/cmd/wotan/main.go	SWEPT	TRIMMED	393cca8d9	mended: the gRPC limits come from the largest publish; the log's signatures are remembered at the start. Open: messages of the log are not served again; mended: SetKeep knew the built-in signed prefixes only
 services/wotan/cmd/wotan/main_test.go	SWEPT	TRIMMED	e3f2fbb5	a ticker test that could not fail removed
 services/wotan/cmd/wotan/ready.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/ready_test.go	SWEPT	TRIMMED	c71e5409	follows the store's signature
@@ -4262,7 +4286,7 @@ services/wotan/cmd/wotan/shutdown.go	SWEPT	CLEAN
 services/wotan/cmd/wotan/shutdown_test.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/tls.go	SWEPT	CLEAN		low: one of the two gRPC certificate flags alone is passed over
 services/wotan/cmd/wotan/tls_pq_test.go	SWEPT	TRIMMED	e3f2fbb5	a classical-only client must be refused
-services/wotan/cmd/wotan/wiring_test.go	SWEPT	TRIMMED	c71e5409	new: a started Wotan holds topic file, signatures, SIGHUP and bounds; a signature is used once across a restart
+services/wotan/cmd/wotan/wiring_test.go	SWEPT	TRIMMED	393cca8d9	new: a started Wotan holds topic file, signatures, SIGHUP and bounds; a signature is used once across a restart; added: signed topics of the topic file are evicted last
 services/wotan/internal/api/api_extended_test.go	SWEPT	CLEAN		
 services/wotan/internal/api/auth_test.go	SWEPT	CLEAN		
 services/wotan/internal/api/config_topics_test.go	SWEPT	CLEAN		
@@ -4331,7 +4355,7 @@ services/wotan/internal/member/member.go	SWEPT	TRIMMED	54cae2c3	mended: shared m
 services/wotan/internal/member/member_reap_test.go	SWEPT	CLEAN		
 services/wotan/internal/member/member_snapshot_test.go	SWEPT	CLEAN		
 services/wotan/internal/member/member_test.go	SWEPT	TRIMMED	e3f2fbb5	a test of a struct literal removed
-services/wotan/internal/metrics/metrics.go	SWEPT	CLEAN		
+services/wotan/internal/metrics/metrics.go	SWEPT	TRIMMED	393cca8d9	added: the signed topics' footprint and evictions
 services/wotan/internal/metrics/metrics_test.go	SWEPT	TRIMMED	e3f2fbb5	nil checks replaced by values
 services/wotan/internal/middleware/admin_auth_test.go	SWEPT	DELETED	4a3226c6	tests of the removed admin-auth middleware
 services/wotan/internal/middleware/cors_credentials_test.go	SWEPT	CLEAN		
@@ -4345,8 +4369,8 @@ services/wotan/internal/middleware/ratelimit_probe_test.go	SWEPT	CLEAN
 services/wotan/internal/middleware/ratelimit_test.go	SWEPT	TRIMMED	e3f2fbb5	no refill during a test; cleanup polled
 services/wotan/internal/ringbuffer/ringbuffer.go	SWEPT	TRIMMED	e9950b7b	tells a reader what was gone before it read
 services/wotan/internal/ringbuffer/ringbuffer_test.go	SWEPT	TRIMMED	e9950b7b	a comment that was untrue; what is gone is counted
-services/wotan/internal/room/room.go	SWEPT	TRIMMED	9cbb08db	key-values and room statistics nothing used removed
-services/wotan/internal/room/room_test.go	SWEPT	TRIMMED	e3f2fbb5	the count after a concurrent run is exact
+services/wotan/internal/room/room.go	SWEPT	TRIMMED	393cca8d9	key-values and room statistics nothing used removed; mended: signed topics alone stayed over the byte budget
+services/wotan/internal/room/room_test.go	SWEPT	TRIMMED	393cca8d9	the count after a concurrent run is exact; signed topics are bounded too
 services/wotan/internal/signing/golden_test.go	SWEPT	CLEAN		
 services/wotan/internal/signing/policy.go	SWEPT	TRIMMED	c71e5409	takes the signatures of the log at the start
 services/wotan/internal/signing/policy_prefix_test.go	SWEPT	CLEAN		
@@ -4389,13 +4413,14 @@ services/wotan/proto/replication_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/topic.pb.go	SKIPPED			generated
 services/wotan/proto/topic.proto	SWEPT	CLEAN		
 services/wotan/proto/topic_grpc.pb.go	SKIPPED			generated
-services/yaldabaoth/abort.go	SWEPT	TRIMMED	606a26b6	mended: an abort during the checks did not stop the start
+services/yaldabaoth/abort.go	SWEPT	TRIMMED	bb362491f	mended: an abort during the checks did not stop the start; the audit names who aborted
 services/yaldabaoth/allowlist.go	SWEPT	TRIMMED	606a26b6	mended: a huge delay overflowed under max_delay; an alternation in a pattern was not anchored. Open: network_partition is 100% loss whatever max_loss_percent says
 services/yaldabaoth/allowlist_fuzz_test.go	SWEPT	CLEAN		
 services/yaldabaoth/allowlist_test.go	SWEPT	CLEAN		
-services/yaldabaoth/audit.go	SWEPT	TRIMMED	70af7729	mended: the log line did not say what was started against what. Open: UserID is never filled; Query, Export, Clear and Len have test callers only
+services/yaldabaoth/audit.go	SWEPT	TRIMMED	bb362491f	mended: the log line did not say what was started against what. mended: UserID was never filled. Open: Query, Export, Clear and Len have test callers only
 services/yaldabaoth/audit_test.go	SWEPT	CLEAN		
-services/yaldabaoth/gameday.go	SWEPT	TRIMMED	70af7729	mended: an abort between two stages did not end the game day
+services/yaldabaoth/caller_test.go	SWEPT	TRIMMED	bb362491f	new: who is named for a start, a refusal, a game day and each abort path
+services/yaldabaoth/gameday.go	SWEPT	TRIMMED	bb362491f	mended: an abort between two stages did not end the game day; its experiments carry who scheduled it
 services/yaldabaoth/gameday_test.go	SWEPT	CLEAN		
 services/yaldabaoth/helpers_test.go	SWEPT	CLEAN		
 services/yaldabaoth/hold_test.go	SWEPT	CLEAN		
@@ -4406,7 +4431,7 @@ services/yaldabaoth/inject_netem.go	SWEPT	TRIMMED	70af7729	mended: tc replace to
 services/yaldabaoth/inject_netem_test.go	SWEPT	CLEAN		
 services/yaldabaoth/inject_systemd.go	SWEPT	TRIMMED	583d793d4	mended: the wait for Restart= used up the whole revert, so the unit was never started; mended: the host name east was fixed in the code; it is the allowlist's systemd.host
 services/yaldabaoth/inject_systemd_test.go	SWEPT	TRIMMED	583d793d4	added: the allowlist names the host
-services/yaldabaoth/journal.go	SWEPT	TRIMMED	583d793d4	mended: 30 s for every revert, one lock for all; mended: a failed revert was tried again at the TTL, at start and by revert-all only
+services/yaldabaoth/journal.go	SWEPT	TRIMMED	bb362491f	mended: 30 s for every revert, one lock for all; mended: a failed revert was tried again at the TTL, at start and by revert-all only; the audit says a revert is the program's
 services/yaldabaoth/journal_test.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well_test.go	SWEPT	CLEAN		
@@ -4427,7 +4452,7 @@ services/yaldabaoth/sweep12_test.go	SWEPT	TRIMMED	4cdcf5745	new: revert budget a
 services/yaldabaoth/sweep8_test.go	SWEPT	CLEAN		
 services/yaldabaoth/sweep_test.go	SWEPT	CLEAN		
 services/yaldabaoth/unimplemented_test.go	SWEPT	CLEAN		
-services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	583d793d4	mended: hook for the revert budget and locks; mended: state, settings and metrics of the retries
+services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	bb362491f	mended: hook for the revert budget and locks; mended: state, settings and metrics of the retries; the audit names the caller
 services/yaldabaoth/yaldabaoth_test.go	SWEPT	CLEAN		
 skills/marshal-eval-review.html	SWEPT	FLAGGED		record of one review, February; loads Google Fonts and a script from cdn.sheetjs.com. Proposal: remove
 tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
@@ -4490,6 +4515,7 @@ tests/runbooks/test_wotan_oom_recovery.py	SWEPT	CLEAN
 tests/runbooks/test_wotan_pending_approval.py	SWEPT	CLEAN		
 tests/runbooks/test_zhen_overnight_abort.py	SWEPT	CLEAN		
 tests/s77/s77_verification_test.go	SWEPT	DELETED	70937e255	looked for words in sprint documents
+tests/scripts/test_adr_index.py	SWEPT	TRIMMED	80f8666f2	new: the ADR index and its mirror equal the ADR files
 tests/scripts/test_alert_mailer_wotan_compose.py	SWEPT	CLEAN		
 tests/scripts/test_cerydwyn_answers.py	SWEPT	CLEAN		
 tests/scripts/test_cerydwyn_url_scheme.py	SWEPT	CLEAN		

@@ -269,6 +269,16 @@ func (g *Gateway) wotanMiddleware(next http.Handler) http.Handler {
 
 // Start starts the gateway.
 func (g *Gateway) Start(ctx context.Context) error {
+	// Before anything runs: TLS that was asked for and cannot be had ends the
+	// gateway, it does not make a plaintext listener.
+	var tlsCfg *tls.Config
+	if l := g.cfg.ListenerTLS(); l.Enabled {
+		var err error
+		if tlsCfg, err = l.ServerTLSConfig(); err != nil {
+			return fmt.Errorf("gateway listener: %w", err)
+		}
+	}
+
 	g.mu.Lock()
 	if g.running {
 		g.mu.Unlock()
@@ -325,6 +335,7 @@ func (g *Gateway) Start(ctx context.Context) error {
 		WriteTimeout:      g.cfg.Server.WriteTimeout,
 		IdleTimeout:       g.cfg.Server.IdleTimeout,
 		MaxHeaderBytes:    g.cfg.Server.MaxHeaderBytes,
+		TLSConfig:         tlsCfg,
 	}
 
 	// Start health checker
@@ -338,24 +349,15 @@ func (g *Gateway) Start(ctx context.Context) error {
 	g.log.Info().
 		Int("http_port", g.cfg.Server.HTTPPort).
 		Int("routes", len(g.cfg.Routes)).
+		Bool("tls", tlsCfg != nil).
 		Msg("Starting API Gateway")
 
 	// Start HTTP server
 	errCh := make(chan error, 1)
 	go func() {
-		var err error
-		if g.cfg.Server.TLSCertFile != "" && g.cfg.Server.TLSKeyFile != "" {
-			// The Browser profile on this package's listener, as every HTTP
-			// listener (ADR-159); net/http's own would take classical clients.
-			var cert tls.Certificate
-			if cert, err = tls.LoadX509KeyPair(g.cfg.Server.TLSCertFile, g.cfg.Server.TLSKeyFile); err == nil {
-				g.httpServer.TLSConfig = pqtls.ApplyBrowser(&tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13})
-				err = pqtls.ListenAndServe(g.httpServer)
-			}
-		} else {
-			err = g.httpServer.ListenAndServe()
-		}
-		if err != nil && err != http.ErrServerClosed {
+		// pkg/tls's listener (ADR-159): net/http's own would take classical
+		// clients.
+		if err := pqtls.ListenAndServe(g.httpServer); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}
 	}()

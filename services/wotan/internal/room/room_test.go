@@ -802,13 +802,14 @@ func TestEnforceTotal(t *testing.T) {
 	}
 	before := big.Buffer.Footprint() + small.Buffer.Footprint()
 
-	if total, dropped := m.EnforceTotal(); total != before || dropped != 0 {
-		t.Fatalf("no budget set: total %d dropped %d", total, dropped)
+	if u := m.EnforceTotal(); u.Total != before || u.Dropped != 0 {
+		t.Fatalf("no budget set: %+v", u)
 	}
 
 	budget := before / 2
 	m.SetTotalBytes(budget)
-	total, dropped := m.EnforceTotal()
+	u1 := m.EnforceTotal()
+	total, dropped := u1.Total, u1.Dropped
 	if total > budget || dropped == 0 {
 		t.Fatalf("total %d over budget %d (dropped %d)", total, budget, dropped)
 	}
@@ -825,36 +826,53 @@ func TestEnforceTotal(t *testing.T) {
 
 	// A budget below one room's floor empties the largest first, then the next.
 	m.SetTotalBytes(1)
-	if total, _ := m.EnforceTotal(); total > 1 {
-		t.Fatalf("total %d over a 1-byte budget", total)
+	if u := m.EnforceTotal(); u.Total > 1 {
+		t.Fatalf("%+v over a 1-byte budget", u)
 	}
 }
 
-// TestEnforceTotalKeep: rooms SetKeep protects count toward the total but
-// lose nothing, even when they are the largest; with only protected rooms
-// left over budget, EnforceTotal stops instead of spinning.
+// TestEnforceTotalKeep: rooms SetKeep names count toward the total and lose
+// nothing while another room has something to give, even when they are the
+// largest. Alone over the budget they are held to it, largest first and
+// oldest first, and the result says so.
 func TestEnforceTotalKeep(t *testing.T) {
 	m := NewManager(1000)
 	cfg, _ := m.Create("config.west", "config.west")
+	small, _ := m.Create("config.east", "config.east")
 	logs, _ := m.Create("logs.a.info", "logs.a.info")
 	u := uuid.New()
 	for i := 0; i < 50; i++ {
-		cfg.SendMessage(u, strings.Repeat("c", 1000))
+		cfg.SendMessage(u, fmt.Sprintf("%02d%s", i, strings.Repeat("c", 998)))
 		logs.SendMessage(u, strings.Repeat("l", 100))
 	}
+	small.SendMessage(u, "s")
 	m.SetKeep(func(id string) bool { return strings.HasPrefix(id, "config.") })
-	m.SetTotalBytes(cfg.Buffer.Footprint() + logs.Buffer.Footprint()/2)
-	total, dropped := m.EnforceTotal()
-	if cfg.Buffer.Count() != 50 {
-		t.Fatalf("protected room lost %d messages", 50-cfg.Buffer.Count())
+	kept := cfg.Buffer.Footprint() + small.Buffer.Footprint()
+	budget := kept + logs.Buffer.Footprint()/2
+	m.SetTotalBytes(budget)
+	got := m.EnforceTotal()
+	if cfg.Buffer.Count() != 50 || small.Buffer.Count() != 1 || got.KeptDropped != 0 || got.KeptRooms != nil {
+		t.Fatalf("protected rooms lost messages: %+v", got)
 	}
-	if dropped == 0 || total > cfg.Buffer.Footprint()+logs.Buffer.Footprint() {
-		t.Fatalf("unprotected room not trimmed: total %d dropped %d", total, dropped)
+	if got.Dropped == 0 || got.Total > budget || got.Kept != kept || got.Total != kept+logs.Buffer.Footprint() {
+		t.Fatalf("unprotected room not trimmed, or counted wrongly: %+v", got)
 	}
 
-	m.SetTotalBytes(1)
-	if total, _ := m.EnforceTotal(); total != cfg.Buffer.Footprint() || logs.Buffer.Count() != 0 || cfg.Buffer.Count() != 50 {
-		t.Fatalf("over budget with only a protected room: total %d, logs %d, config %d", total, logs.Buffer.Count(), cfg.Buffer.Count())
+	budget = kept / 2
+	m.SetTotalBytes(budget)
+	got = m.EnforceTotal()
+	if logs.Buffer.Count() != 0 || small.Buffer.Count() != 1 {
+		t.Fatalf("logs hold %d, the small protected room %d; want 0 and 1", logs.Buffer.Count(), small.Buffer.Count())
+	}
+	left := cfg.Buffer.Footprint() + small.Buffer.Footprint()
+	if left > budget || got.Total != left || got.Kept != left {
+		t.Fatalf("protected rooms hold %d over a budget of %d: %+v", left, budget, got)
+	}
+	if got.KeptDropped != 50-cfg.Buffer.Count() || len(got.KeptRooms) != 1 || got.KeptRooms[0] != "config.west" {
+		t.Fatalf("the loss is not reported: %+v, %d left", got, cfg.Buffer.Count())
+	}
+	if msgs := cfg.Buffer.Get(); len(msgs) == 0 || !strings.HasPrefix(msgs[len(msgs)-1].Content, "49") {
+		t.Fatal("the newest message went before older ones")
 	}
 }
 

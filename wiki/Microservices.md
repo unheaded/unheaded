@@ -89,7 +89,7 @@ See [[UPC Overview|UPC-Overview]] and [[Doom on UPC|Doom-on-UPC]].
 
 | Binary | What it does |
 |--------|--------------|
-| `unheaded-cli` | The Gauntlets: the Kingdom CLI. Containers through Cuirass, service health through Akira, logs through dashboard-backend; commands nothing serves (secrets, network, start/stop/exec, deploy/restart/scale) fail instead of printing sample data |
+| `unheaded-cli` | The Gauntlets: the Kingdom CLI. Containers through Cuirass, service health through Akira, logs through dashboard-backend; commands nothing serves (secrets, network, start/stop/exec, deploy/restart/scale) fail instead of printing sample data. A context in `~/.unheaded/config.yaml` may set `tls_ca` (trusted in place of the system's and the deployment's CA), `tls_cert` and `tls_key` (shown to a server that asks), full paths, none by default: `unheaded config set contexts.<context>.tls_ca /path/ca.crt`. With one set, an address of that context that is not https is refused |
 | `wotan-ctl` | Wotan control CLI |
 | `zhen-cli`, `zhen-agent`, `zhen-rag` | Zhen interactive CLI, one-shot agent, RAG glue |
 | `zhen-claude` | ZhenAI's bridge to the Claude API (ADR-104): a one-shot prompt or a REPL, every tool call through the Champion gate |

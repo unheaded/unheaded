@@ -277,6 +277,7 @@ type lxdInstance struct {
 	Config  map[string]string            `json:"config"`
 	Devices map[string]map[string]string `json:"devices"`
 	State   *struct {
+		Pid     int64 `json:"pid"`
 		Network map[string]struct {
 			HostName  string `json:"host_name"`
 			Addresses []struct {
@@ -307,6 +308,7 @@ func (in *lxdInstance) toState() *ContainerState {
 	if in.State == nil {
 		return s
 	}
+	s.pid = in.State.Pid
 	ifaces := make([]string, 0, len(in.State.Network))
 	for name := range in.State.Network {
 		ifaces = append(ifaces, name)

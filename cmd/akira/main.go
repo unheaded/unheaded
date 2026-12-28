@@ -293,7 +293,7 @@ func main() {
 	publish := func(string, interface{}) {}
 	flush := func() {}
 	if wotan != nil {
-		out := newOutbox(newWotanPublisher(wotan, healthSigner, metrics.DefaultRegistry).publish)
+		out := newOutbox(newWotanPublisher(wotan, healthSigner, metrics.DefaultRegistry).publish, health.HealthCheckInterval, metrics.DefaultRegistry)
 		publish, flush = out.publish, out.close
 	}
 
@@ -345,11 +345,7 @@ func main() {
 			Int("failing", v.Failing).
 			Int("reporters", v.Reporters).
 			Msg("consensus severity changed")
-		publish(topicConsensus, struct {
-			health.Verdict
-			Node string `json:"node"`
-			Time int64  `json:"time"`
-		}{v, *nodeID, time.Now().UnixMilli()})
+		publish(topicConsensus, consensusMessage{v, *nodeID, time.Now().UnixMilli()})
 	})
 
 	noUnit := execTargetNames(targets)
@@ -414,7 +410,9 @@ func main() {
 	go func() {
 		log.Info().Str("addr", srv.Addr).Bool("tls", tlsOn).Msg("Akira HTTP API listening")
 		if err := utls.ListenAndServe(srv); err != nil && err != http.ErrServerClosed {
-			log.Error().Err(err).Msg("Akira HTTP API listen failed")
+			// Its /health, /ready and /metrics are gone with it: end, and be
+			// started again, rather than run on where nobody can see.
+			log.Fatal().Err(err).Msg("Akira HTTP API listen failed")
 		}
 	}()
 

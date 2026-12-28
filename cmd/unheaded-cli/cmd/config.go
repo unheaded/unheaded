@@ -155,6 +155,9 @@ func newConfigListCommand() *Command {
 					ConfigItem{Key: "context.wotan_addr", Value: cluster.WotanAddr, Source: "file", Description: "Wotan address"},
 					ConfigItem{Key: "context.akira", Value: cluster.Akira, Source: "file", Description: "Akira (health consensus) endpoint"},
 					ConfigItem{Key: "context.dashboard", Value: cluster.Dashboard, Source: "file", Description: "Dashboard (logs) endpoint"},
+					ConfigItem{Key: "context.tls_ca", Value: cluster.TLSCA, Source: "file", Description: "CA file, in place of the system's and the deployment's"},
+					ConfigItem{Key: "context.tls_cert", Value: cluster.TLSCert, Source: "file", Description: "Client certificate file"},
+					ConfigItem{Key: "context.tls_key", Value: cluster.TLSKey, Source: "file", Description: "Client key file"},
 				)
 			}
 
@@ -357,6 +360,12 @@ func getConfigValue(config *Config, key string) (string, error) {
 				return ctx.Akira, nil
 			case "dashboard":
 				return ctx.Dashboard, nil
+			case "tls_ca":
+				return ctx.TLSCA, nil
+			case "tls_cert":
+				return ctx.TLSCert, nil
+			case "tls_key":
+				return ctx.TLSKey, nil
 			default:
 				return "", fmt.Errorf("unknown context field: %s", field)
 			}
@@ -405,6 +414,12 @@ func setConfigValue(config *Config, key, value string) error {
 				ctx.Akira = value
 			case "dashboard":
 				ctx.Dashboard = value
+			case "tls_ca":
+				ctx.TLSCA = value
+			case "tls_cert":
+				ctx.TLSCert = value
+			case "tls_key":
+				ctx.TLSKey = value
 			default:
 				return fmt.Errorf("unknown context field: %s", field)
 			}
@@ -433,6 +448,9 @@ func validateConfig(config *Config) []string {
 	for name, ctx := range config.Contexts {
 		if ctx.Endpoint == "" {
 			errors = append(errors, fmt.Sprintf("context '%s' has no endpoint", name))
+		}
+		if _, err := ctx.clientTLS(); err != nil {
+			errors = append(errors, fmt.Sprintf("context '%s': %s", name, err))
 		}
 	}
 

@@ -14,9 +14,12 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -66,6 +69,11 @@ var (
 	// ErrSubscriberNotApproved: Wotan does not know this subscriber ID as an
 	// approved member, e.g. because it restarted and forgot its members.
 	ErrSubscriberNotApproved = errors.New("subscriber not approved")
+	// ErrPublishUnconfirmed: the deadline passed after the message had gone
+	// out. Wotan may hold it, and cannot tell a second copy from a new
+	// message, so the client does not send it again: a caller that does may
+	// publish it twice.
+	ErrPublishUnconfirmed = errors.New("publish not confirmed in time; Wotan may have taken it")
 )
 
 // Message represents a Wotan message
@@ -214,11 +222,12 @@ type Client struct {
 	// flushMu serialises flushes so buffered messages leave in order.
 	flushMu sync.Mutex
 	// Atomic counters (FallbackStats).
-	fallbackDrops   int64
-	fallbackQueued  int64
-	fallbackFlushed int64
-	fallbackExpired int64
-	fallbackRefused int64
+	fallbackDrops       int64
+	fallbackQueued      int64
+	fallbackFlushed     int64
+	fallbackExpired     int64
+	fallbackRefused     int64
+	fallbackUnconfirmed int64
 	// fallbackMaxAge / fallbackEvery: 0 means maxFallbackAge / fallbackFlushEvery.
 	fallbackMaxAge time.Duration
 	fallbackEvery  time.Duration
@@ -586,9 +595,11 @@ func (c *Client) markApproved(topic string, sub *Subscriber) {
 }
 
 // Publish sends a message to a topic.
-// When Wotan cannot be reached (connection failure, 502/503/504) the message
+// When Wotan cannot be reached (connection failure, 502/503) the message
 // is buffered in a local fallback queue and a background flusher delivers it
-// once Wotan answers, unless it is older than maxFallbackAge by then. Control
+// once Wotan answers, unless it is older than maxFallbackAge by then. A
+// message that went out and was not answered in time is not buffered
+// (ErrPublishUnconfirmed). Control
 // topics (chaos., config., deploy., cuirass.) are never buffered: Publish
 // returns the error and the caller decides.
 func (c *Client) Publish(ctx context.Context, topic string, payload []byte) error {
@@ -653,10 +664,18 @@ func (c *Client) Publish(ctx context.Context, topic string, payload []byte) erro
 	return nil
 }
 
+// gaveUp reports whether err is this side ending the wait: a deadline or a
+// cancelled context, as opposed to a connection that failed.
+func gaveUp(ctx context.Context, err error) bool {
+	var ne net.Error
+	return ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
 // doPublish performs the actual HTTP POST to Wotan.
 // Returns (networkErr, appErr). Only one will be non-nil at a time.
 // networkErr: transport/connectivity failures (safe to retry).
-// appErr: server-side rejections (403, 404, etc.) that should not be retried.
+// appErr: server-side rejections (403, 404, etc.) that should not be retried,
+// and ErrPublishUnconfirmed, which must not be.
 func (c *Client) doPublish(ctx context.Context, topic, subscriberID string, payload []byte) (networkErr, appErr error) {
 	if err := wotansig.RefuseUnsigned(topic); err != nil {
 		return nil, err // every unsigned path ends here (fallback flush, dead letters)
@@ -670,7 +689,9 @@ func (c *Client) doPublish(ctx context.Context, topic, subscriberID string, payl
 		return fmt.Errorf("marshal request: %w", err), nil
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST",
+	var sent atomic.Bool // set before the request leaves; the transport calls it on its own goroutine
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
+	req, err := http.NewRequestWithContext(traced, "POST",
 		fmt.Sprintf("%s/topics/%s/publish", c.baseURL, url.PathEscape(topic)),
 		bytes.NewReader(jsonBody))
 	if err != nil {
@@ -683,6 +704,10 @@ func (c *Client) doPublish(ctx context.Context, topic, subscriberID string, payl
 
 	resp, err := c.controlClient.Do(req)
 	if err != nil {
+		if sent.Load() && gaveUp(ctx, err) {
+			c.countFallback("unconfirmed", 1)
+			return nil, fmt.Errorf("%w: publish request: %w", ErrPublishUnconfirmed, err)
+		}
 		return fmt.Errorf("publish request: %w", err), nil
 	}
 	defer drainBody(resp)
@@ -690,7 +715,11 @@ func (c *Client) doPublish(ctx context.Context, topic, subscriberID string, payl
 	switch resp.StatusCode {
 	case http.StatusCreated:
 		return nil, nil
-	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	case http.StatusGatewayTimeout:
+		// A proxy handed the message on and Wotan did not answer it in time.
+		c.countFallback("unconfirmed", 1)
+		return nil, fmt.Errorf("%w: HTTP %d: %w", ErrPublishUnconfirmed, resp.StatusCode, c.parseError(resp))
+	case http.StatusBadGateway, http.StatusServiceUnavailable:
 		// Wotan (or the proxy in front of it) cannot take the message right
 		// now: as retryable as a refused connection.
 		return fmt.Errorf("publish: HTTP %d: %w", resp.StatusCode, c.parseError(resp)), nil

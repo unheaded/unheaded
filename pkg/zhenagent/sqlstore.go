@@ -23,7 +23,18 @@ import (
 //
 // A tool that only reads or reviews runs (zhen-claude review) may leave Board
 // nil: a method that needs the board then returns ErrNoBoard.
-type SQLStore struct{ Board, Runs *sql.DB }
+type SQLStore struct {
+	Board, Runs *sql.DB
+	// ScanCards is how many of the board's eligible cards one Candidates call
+	// reads at most (0: DefaultScanCards).
+	ScanCards int
+	// ScanFull, when set, is told that a call read that many and stopped with
+	// cards left unread and fewer found than asked for.
+	ScanFull func(scanned int)
+}
+
+// DefaultScanCards bounds one Candidates call.
+const DefaultScanCards = 5000
 
 // ErrNoBoard is returned by a method that moves or reads cards on a store
 // built without the board's pool.
@@ -45,12 +56,12 @@ var (
 // eligibleTypes as a SQL array, in a stable order.
 var eligibleTypeList = []string{"bug", "docs", "task", "tech-debt"}
 
-// candidateScan bounds the board read before the runs filter.
-const candidateScan = 200
+// candidatePage is how many cards are read from the board at a time.
+const candidatePage = 200
 
-// Candidates implements Store: the board's eligible cards (one database),
-// then the ones with no active run and fewer than MaxAttempts counted runs
-// (the other).
+// Candidates implements Store: the board's eligible cards (one database) a
+// page at a time, oldest first, and of each page the ones with no active run
+// and fewer than MaxAttempts counted runs (the other), until limit are found.
 func (s SQLStore) Candidates(ctx context.Context, limit int) ([]Card, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -58,31 +69,85 @@ func (s SQLStore) Candidates(ctx context.Context, limit int) ([]Card, error) {
 	if s.Board == nil {
 		return nil, ErrNoBoard
 	}
+	most := s.ScanCards
+	if most <= 0 {
+		most = DefaultScanCards
+	}
+	var out []Card
+	var after cardPlace
+	for scanned := 0; ; {
+		// One more than is read tells whether any are left.
+		page := min(candidatePage, most-scanned)
+		cards, next, more, err := s.boardPage(ctx, after, page)
+		if err != nil {
+			return nil, err
+		}
+		skip, err := s.spentCards(ctx, cards)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cards {
+			if skip[c.ID] {
+				continue
+			}
+			if out = append(out, c); len(out) == limit {
+				return out, nil
+			}
+		}
+		scanned += len(cards)
+		if !more {
+			return out, nil
+		}
+		if scanned >= most {
+			if s.ScanFull != nil {
+				s.ScanFull(scanned)
+			}
+			return out, nil
+		}
+		after = next
+	}
+}
+
+// cardPlace is a card's place in the board's order; the zero value is before
+// every card.
+type cardPlace struct {
+	created time.Time
+	id      string
+}
+
+// boardPage reads up to n eligible cards after a place, the place of the last
+// one, and whether more follow.
+func (s SQLStore) boardPage(ctx context.Context, after cardPlace, n int) (cards []Card, last cardPlace, more bool, err error) {
 	rows, err := s.Board.QueryContext(ctx, `
-		SELECT t.id, t.title, t.description, t.status, t.type, t.owner, t.progress, o.card_sha256
+		SELECT t.id, t.title, t.description, t.status, t.type, t.owner, t.progress, o.card_sha256, t.created_at
 		  FROM kanban_tasks t
 		  JOIN kanban_zhen_optin o ON o.card_id = t.id
 		 WHERE t.owner = $1 AND t.status = 'todo' AND t.type = ANY($2)
 		   AND t.deleted_at IS NULL AND t.archived_at IS NULL
+		   AND (t.created_at, t.id) > ($3::timestamptz, $4::text)
 		 ORDER BY t.created_at, t.id
-		 LIMIT $3`, Owner, pq.Array(eligibleTypeList), candidateScan)
+		 LIMIT $5`, Owner, pq.Array(eligibleTypeList), after.created, after.id, n+1)
 	if err != nil {
-		return nil, fmt.Errorf("zhenagent: candidates: %w", err)
+		return nil, last, false, fmt.Errorf("zhenagent: candidates: %w", err)
 	}
-	var cards []Card
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var c Card
-		if err := rows.Scan(&c.ID, &c.Title, &c.Description, &c.Status, &c.Type, &c.Owner, &c.Progress, &c.OptInSHA256); err != nil {
-			_ = rows.Close()
-			return nil, err
+		if len(cards) == n {
+			more = true
+			break
 		}
+		var c Card
+		if err := rows.Scan(&c.ID, &c.Title, &c.Description, &c.Status, &c.Type, &c.Owner, &c.Progress, &c.OptInSHA256, &last.created); err != nil {
+			return nil, last, false, err
+		}
+		last.id = c.ID
 		cards = append(cards, c)
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, err
-	}
-	_ = rows.Close()
+	return cards, last, more, rows.Err()
+}
+
+// spentCards are those of cards with an active run or no attempt left.
+func (s SQLStore) spentCards(ctx context.Context, cards []Card) (map[string]bool, error) {
 	if len(cards) == 0 {
 		return nil, nil
 	}
@@ -90,39 +155,26 @@ func (s SQLStore) Candidates(ctx context.Context, limit int) ([]Card, error) {
 	for i, c := range cards {
 		ids[i] = c.ID
 	}
-	rrows, err := s.Runs.QueryContext(ctx, `
+	rows, err := s.Runs.QueryContext(ctx, `
 		SELECT card_id, bool_or(status IN ('claimed', 'running')), count(*) FILTER (WHERE status <> 'cancelled')
 		  FROM zhen_agent_runs WHERE card_id = ANY($1) GROUP BY card_id`, pq.Array(ids))
 	if err != nil {
 		return nil, fmt.Errorf("zhenagent: candidates' runs: %w", err)
 	}
-	defer func() { _ = rrows.Close() }()
+	defer func() { _ = rows.Close() }()
 	skip := map[string]bool{}
-	for rrows.Next() {
+	for rows.Next() {
 		var id string
 		var active bool
 		var n int
-		if err := rrows.Scan(&id, &active, &n); err != nil {
+		if err := rows.Scan(&id, &active, &n); err != nil {
 			return nil, err
 		}
 		if active || n >= MaxAttempts {
 			skip[id] = true
 		}
 	}
-	if err := rrows.Err(); err != nil {
-		return nil, err
-	}
-	var out []Card
-	for _, c := range cards {
-		if skip[c.ID] {
-			continue
-		}
-		out = append(out, c)
-		if len(out) == limit {
-			break
-		}
-	}
-	return out, nil
+	return skip, rows.Err()
 }
 
 // Attempts implements Store.

@@ -70,6 +70,7 @@ unheaded_auth_scim_paused
 unheaded_auth_users_file_refused
 unheaded_baseline_last_run_timestamp_seconds
 unheaded_beat_last_seen_timestamp_seconds
+unheaded_chat_room_buffer_signed_evicted_total
 unheaded_chat_stream_errors_total
 unheaded_ci_run_checked_timestamp_seconds
 unheaded_ci_run_finished_timestamp_seconds
@@ -150,6 +151,8 @@ zhen_audit_dropped_total
 zhen_audit_errors_total
 zhen_audit_trail_up
 zhen_scheduler_heartbeat_timestamp_seconds
+chaos_revert_failures_total  # only in job chaos-controller
+chaos_reverts_failing  # only in job chaos-controller
 node_boot_time_seconds  # only in job node_exporter
 syslog_relay_dropped_total  # only in job syslog-relay
 syslog_relay_unknown_sender_total  # only in job syslog-relay

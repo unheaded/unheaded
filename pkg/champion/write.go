@@ -582,6 +582,32 @@ func (c *Champion) CreateKanbanTask(ctx context.Context, task *KanbanTask) error
 	return nil
 }
 
+// snapshotCard keeps the card as it is before a change. A card that cannot be
+// read, or with a snapshot store set not be kept, stops the change.
+func (c *Champion) snapshotCard(ctx context.Context, actionID int64, id string) error {
+	existing, err := c.kanbanStore.GetTask(ctx, id)
+	if err == nil && existing == nil {
+		err = errors.New("the store has no such card")
+	}
+	if err != nil {
+		return fmt.Errorf("card %s cannot be read before the change (nothing changed): %w", id, err)
+	}
+	if c.snapshotStore == nil {
+		return nil
+	}
+	if actionID <= 0 {
+		return fmt.Errorf("card %s: no action to keep a snapshot under (nothing changed)", id)
+	}
+	before, err := json.Marshal(existing)
+	if err == nil {
+		err = c.snapshotStore.SaveSnapshot(ctx, actionID, "kanban_task", id, string(before), "", nil)
+	}
+	if err != nil {
+		return fmt.Errorf("snapshot of card %s before the change (nothing changed): %w", id, err)
+	}
+	return nil
+}
+
 // UpdateKanbanTask updates a Kanban task with snapshot for revert.
 func (c *Champion) UpdateKanbanTask(ctx context.Context, id string, updates map[string]interface{}) error {
 	start := time.Now()
@@ -596,10 +622,10 @@ func (c *Champion) UpdateKanbanTask(ctx context.Context, id string, updates map[
 		return fmt.Errorf("no kanban store configured")
 	}
 
-	// Snapshot before state
-	if existing, err := c.kanbanStore.GetTask(ctx, id); err == nil && c.snapshotStore != nil && actionID > 0 {
-		beforeJSON, _ := json.Marshal(existing)
-		_ = c.snapshotStore.SaveSnapshot(ctx, actionID, "kanban_task", id, string(beforeJSON), "", nil)
+	// The card as it is first: a change that cannot be put back is not made.
+	if err := c.snapshotCard(ctx, actionID, id); err != nil {
+		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
+		return err
 	}
 
 	if err := c.kanbanStore.UpdateTask(ctx, id, updates); err != nil {

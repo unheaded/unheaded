@@ -49,6 +49,7 @@ func bufferable(topic string) bool {
 // pendingMessage is a message waiting in the fallback queue for retry.
 type pendingMessage struct {
 	topic      string
+	joinAs     string // the name to join topic with, when this client has not yet
 	payload    []byte
 	enqueuedAt time.Time
 }
@@ -60,18 +61,22 @@ type FallbackStats struct {
 	Expired int64 // dropped unsent because older than the max age
 	Dropped int64 // dropped: queue full, topic left, or refused by Wotan on retry
 	Refused int64 // never buffered: control topic (chaos., config., deploy., cuirass.)
-	Pending int   // in the queue now
+	// Unconfirmed went out and were not answered in time; Wotan may
+	// have them, so they are not sent again (ErrPublishUnconfirmed).
+	Unconfirmed int64
+	Pending     int // in the queue now
 }
 
 // FallbackStats returns the fallback queue's counters.
 func (c *Client) FallbackStats() FallbackStats {
 	return FallbackStats{
-		Queued:  atomic.LoadInt64(&c.fallbackQueued),
-		Flushed: atomic.LoadInt64(&c.fallbackFlushed),
-		Expired: atomic.LoadInt64(&c.fallbackExpired),
-		Dropped: atomic.LoadInt64(&c.fallbackDrops),
-		Refused: atomic.LoadInt64(&c.fallbackRefused),
-		Pending: c.FallbackQueueLen(),
+		Queued:      atomic.LoadInt64(&c.fallbackQueued),
+		Flushed:     atomic.LoadInt64(&c.fallbackFlushed),
+		Expired:     atomic.LoadInt64(&c.fallbackExpired),
+		Dropped:     atomic.LoadInt64(&c.fallbackDrops),
+		Refused:     atomic.LoadInt64(&c.fallbackRefused),
+		Unconfirmed: atomic.LoadInt64(&c.fallbackUnconfirmed),
+		Pending:     c.FallbackQueueLen(),
 	}
 }
 
@@ -79,6 +84,10 @@ func (c *Client) FallbackStats() FallbackStats {
 // unheaded_wotan_client_fallback_total metric.
 func (c *Client) countFallback(result string, n int64) {
 	if n <= 0 {
+		return
+	}
+	defer wotanClientFallbackTotal.WithLabelValues(result).Add(float64(n))
+	if c == nil { // a TopicStreamClient without HTTP: the metric alone
 		return
 	}
 	switch result {
@@ -92,8 +101,9 @@ func (c *Client) countFallback(result string, n int64) {
 		atomic.AddInt64(&c.fallbackDrops, n)
 	case "refused":
 		atomic.AddInt64(&c.fallbackRefused, n)
+	case "unconfirmed":
+		atomic.AddInt64(&c.fallbackUnconfirmed, n)
 	}
-	wotanClientFallbackTotal.WithLabelValues(result).Add(float64(n))
 }
 
 func (c *Client) clock() time.Time {
@@ -121,7 +131,11 @@ func (c *Client) fallbackEveryOr() time.Duration {
 // flusher is running. A control topic is refused, not queued. If the queue is
 // full the oldest message is dropped.
 func (c *Client) enqueueFallback(topic string, payload []byte) {
-	if !bufferable(topic) {
+	c.enqueue(pendingMessage{topic: topic, payload: payload})
+}
+
+func (c *Client) enqueue(msg pendingMessage) {
+	if !bufferable(msg.topic) {
 		c.countFallback("refused", 1)
 		return
 	}
@@ -132,9 +146,9 @@ func (c *Client) enqueueFallback(topic string, payload []byte) {
 		dropped = 1
 	}
 	// Copy payload to avoid caller mutation.
-	buf := make([]byte, len(payload))
-	copy(buf, payload)
-	c.fallbackQueue = append(c.fallbackQueue, pendingMessage{topic: topic, payload: buf, enqueuedAt: c.clock()})
+	msg.payload = append([]byte(nil), msg.payload...)
+	msg.enqueuedAt = c.clock()
+	c.fallbackQueue = append(c.fallbackQueue, msg)
 	c.fallbackMu.Unlock()
 
 	c.countFallback("dropped", dropped)
@@ -145,7 +159,8 @@ func (c *Client) enqueueFallback(topic string, payload []byte) {
 
 // FlushFallbackQueue re-publishes buffered messages, oldest first. It stops at
 // the first network failure, or when Wotan's rate limiter says so, so the
-// rest keep their order. It drops entries older than the max age, and joins
+// rest keep their order. A message Wotan did not answer in time is given up,
+// for Wotan may have it, and the rest wait for the next pass. It drops entries older than the max age, and joins
 // again (once per topic) when Wotan has forgotten the membership, which it
 // does on restart. Returns the number delivered and the last error.
 func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error) {
@@ -171,7 +186,14 @@ func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error
 		c.mu.RLock()
 		sub, ok := c.subscribers[msg.topic]
 		c.mu.RUnlock()
-		if !ok {
+		if !ok && msg.joinAs != "" {
+			var jerr error
+			if sub, jerr = c.Subscribe(ctx, msg.topic, msg.joinAs); jerr != nil {
+				err = fmt.Errorf("join %s: %w", msg.topic, jerr)
+				remaining = queue[i:]
+				break
+			}
+		} else if !ok {
 			dropped++ // topic no longer subscribed
 			continue
 		}
@@ -192,6 +214,11 @@ func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error
 		if errors.Is(appErr, ErrRateLimited) {
 			// Too fast, not refused: the next pass goes on from here.
 			netErr, appErr = appErr, nil
+		}
+		if errors.Is(appErr, ErrPublishUnconfirmed) {
+			err = appErr
+			remaining = queue[i+1:]
+			break
 		}
 		if netErr != nil {
 			err = netErr

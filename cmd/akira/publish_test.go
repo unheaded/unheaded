@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
@@ -128,10 +129,11 @@ func TestWotanGRPCAddr(t *testing.T) {
 func TestOutbox_ASendThatHangsDoesNotHoldTheSweep(t *testing.T) {
 	release := make(chan struct{})
 	var sent []int
-	o := newOutbox(func(_ string, v interface{}) {
+	o := newOutbox(func(_ string, v interface{}) error {
 		<-release
 		sent = append(sent, v.(int))
-	})
+		return nil
+	}, time.Hour, metrics.NewRegistry())
 	const n = maxOutbox + 10
 	for i := range n { // more than fit: the last ones are dropped, none waits
 		o.publish(topicReports, i)

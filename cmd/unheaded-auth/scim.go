@@ -57,6 +57,10 @@ var (
 		Name: "unheaded_auth_scim_paused",
 		Help: "1 while a provider's SCIM writes are paused after too many disables in an hour; only `unheaded-auth scim resume` lifts it",
 	}, []string{"provider"})
+	sessionsNotEnded = auto.NewCounterVec(prom.CounterOpts{
+		Name: "unheaded_auth_fed_sessions_not_ended_total",
+		Help: "Times a federated person's browser sessions should have ended and the Well did not end them, by provider",
+	}, []string{"provider"})
 )
 
 // sessionRevoker ends a federated person's sessions (migration 070).
@@ -459,6 +463,11 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 			s.scimAdoptByPost(ctx, w, c, ex, su, now)
 			return
 		}
+		// The same POST again, after one that made them disabled and could not
+		// end the sessions: that first, then the answer that they exist.
+		if lerr == nil && su.Active != nil && !*su.Active && ex.Status != identity.StatusActive && !s.scimEndSessions(ctx, w, c, ex) {
+			return
+		}
 		roles := []string{}
 		if c.p.DefaultRole != "" {
 			roles = append(roles, c.p.DefaultRole)
@@ -479,9 +488,9 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 			storeError(s, w, c, err)
 			return
 		}
-		if inactive {
-			// A session under this name can only be of a person deleted here.
-			_ = s.revokeFederated(ctx, u, "scim:"+c.p.ID)
+		// A session under this name can only be of a person deleted here.
+		if inactive && !s.scimEndSessions(ctx, w, c, u) {
+			return
 		}
 		s.scimAudit(c, "created")
 		w.Header().Set("Location", s.scimBase(c.p)+"/Users/"+strconv.FormatInt(u.ID, 10))
@@ -555,8 +564,20 @@ func (s *issuer) scimDisable(ctx context.Context, w http.ResponseWriter, c *scim
 			return false
 		}
 	}
-	_ = s.revokeFederated(ctx, u, "scim:"+c.p.ID)
-	return true
+	return s.scimEndSessions(ctx, w, c, u)
+}
+
+// scimEndSessions ends a disabled person's sessions. When that fails the
+// provider gets a 503 and asks again; the disable stands, and the same call
+// then ends them. false means the answer has been written.
+func (s *issuer) scimEndSessions(ctx context.Context, w http.ResponseWriter, c *scimCall, u identity.User) bool {
+	if s.revokeFederated(ctx, u, "scim:"+c.p.ID) == nil {
+		return true
+	}
+	s.scimAudit(c, "sessions_not_ended")
+	w.Header().Set("Retry-After", "30")
+	scimError(w, http.StatusServiceUnavailable, "", "the person is disabled, but their sessions could not be ended; send the same request again")
+	return false
 }
 
 // revokeFederated ends u's browser sessions; a failure is loud, and the
@@ -567,6 +588,7 @@ func (s *issuer) revokeFederated(ctx context.Context, u identity.User, by string
 	}
 	n, err := s.cfg.Revoker.RevokeSubject(ctx, u.Name, by)
 	if err != nil {
+		sessionsNotEnded.WithLabelValues(u.Provider).Inc()
 		log.Error().Err(err).Str("user", u.Name).Msg("sessions not ended; they end by themselves when idle")
 		return err
 	}

@@ -12,7 +12,8 @@
 //	threats.cisa-kev.delta    CVEs added/removed since the last catalog
 //
 // A failed pull keeps the last good catalog and retries with backoff. A
-// catalog older than the stored one counts as a failed pull.
+// catalog older than the stored one, or with far fewer entries, counts as a
+// failed pull.
 //
 // Usage:
 //
@@ -36,6 +37,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -72,18 +74,19 @@ const (
 )
 
 type config struct {
-	url      string
-	interval time.Duration
-	retryMax time.Duration
-	stateDir string
-	keep     time.Duration
-	timeout  time.Duration
-	port     int
-	listen   string
-	wotan    string
-	node     string
-	stack    string
-	once     bool
+	url       string
+	interval  time.Duration
+	retryMax  time.Duration
+	stateDir  string
+	keep      time.Duration
+	timeout   time.Duration
+	port      int
+	listen    string
+	wotan     string
+	node      string
+	stack     string
+	once      bool
+	maxShrink int // percent
 }
 
 var kevSpec = cmdline.Spec{
@@ -106,6 +109,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.wotan, "wotan", envOr("WOTAN_ADDR", "localhost:18000"), "Wotan HTTP address; empty disables publishing")
 	fs.StringVar(&c.node, "node", "", "node identifier (default: hostname)")
 	fs.StringVar(&c.stack, "stack", os.Getenv("KEV_STACK"), "stack file (config/kev-poller/stack.yaml): tag entries the Kingdom runs")
+	shrink := fs.String("max-shrink-percent", envOr("KEV_MAX_SHRINK_PERCENT", strconv.Itoa(kev.DefaultMaxShrinkPercent)), "refuse a catalog with more than this many percent fewer entries than are held, 1..100; 100 takes any")
 	fs.BoolVar(&c.once, "once", false, "pull once, print a summary, exit (non-zero on failure)")
 	if err := cmdline.ParseFlags(fs, kevSpec, args, stdout, stderr); err != nil {
 		return c, err
@@ -126,6 +130,11 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 		return c, fmt.Errorf("--retry-max %s outside %s..%s (the interval)", r, minBackoff, d)
 	}
 	c.retryMax = r
+	n, err := strconv.Atoi(*shrink)
+	if err != nil || n < 1 || n > 100 {
+		return c, fmt.Errorf("--max-shrink-percent %q: not a whole number from 1 to 100", *shrink)
+	}
+	c.maxShrink = n
 	if c.keep < 0 {
 		return c, errors.New("--keep must not be negative")
 	}
@@ -171,7 +180,7 @@ func main() {
 			log.Fatal().Err(err).Msg("bad stack file")
 		}
 	}
-	p := &kev.Poller{Fetcher: fetcher, Store: kev.Store{Dir: cfg.stateDir}}
+	p := cfg.poller(fetcher)
 	if err := p.Init(); err != nil {
 		// The next good pull replaces it; until then there is nothing to diff against.
 		log.Error().Err(err).Str("dir", cfg.stateDir).Msg("stored catalog unusable; next pull is a bootstrap")
@@ -225,6 +234,10 @@ func main() {
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
 	log.Info().Msg("kev-poller stopped")
+}
+
+func (c config) poller(f *kev.Fetcher) *kev.Poller {
+	return &kev.Poller{Fetcher: f, Store: kev.Store{Dir: c.stateDir}, MaxShrinkPercent: c.maxShrink}
 }
 
 // listenList is --listen, or loopback on --port when it is empty.
@@ -282,6 +295,7 @@ type pollMetrics struct {
 	success     *metrics.Counter
 	failure     *metrics.Counter
 	older       *metrics.Counter
+	shrunk      *metrics.Counter
 	lastPull    *metrics.Gauge
 	lastSuccess *metrics.Gauge
 	count       *metrics.Gauge
@@ -296,6 +310,7 @@ func newPollMetrics() *pollMetrics {
 		success:     metrics.NewCounter("unheaded_kev_pull_success_total", "Pulls that ended with a valid catalog stored or confirmed unchanged", nil),
 		failure:     metrics.NewCounter("unheaded_kev_pull_failure_total", "Pulls that failed (network, HTTP status, validation, storage)", nil),
 		older:       metrics.NewCounter("unheaded_kev_older_refused_total", "Pulls whose catalog was older than the stored one, which was kept; also counted as failures", nil),
+		shrunk:      metrics.NewCounter("unheaded_kev_shrunk_refused_total", "Pulls whose catalog had far fewer entries than the stored one, which was kept; also counted as failures", nil),
 		lastPull:    metrics.NewGauge("unheaded_kev_last_pull_timestamp_seconds", "Unix time of the last pull attempt", nil),
 		lastSuccess: metrics.NewGauge("unheaded_kev_last_success_timestamp_seconds", "Unix time of the last successful pull; alert on its age", nil),
 		count:       metrics.NewGauge("unheaded_kev_total_count", "Entries in the stored catalog", nil),
@@ -303,7 +318,7 @@ func newPollMetrics() *pollMetrics {
 		relevant:    metrics.NewGauge("unheaded_kev_stack_count", "Entries in the stored catalog that match the stack file", nil),
 		relAdded:    metrics.NewCounter("unheaded_kev_stack_added_total", "Added entries that match the stack file, since start", nil),
 	}
-	for _, c := range []metrics.Collector{m.success, m.failure, m.older, m.lastPull, m.lastSuccess, m.count, m.delta, m.relevant, m.relAdded} {
+	for _, c := range []metrics.Collector{m.success, m.failure, m.older, m.shrunk, m.lastPull, m.lastSuccess, m.count, m.delta, m.relevant, m.relAdded} {
 		m.reg.MustRegister(c)
 	}
 	return m
@@ -435,6 +450,9 @@ func (d *daemon) pollOnce(ctx context.Context) error {
 		d.metrics.failure.Inc()
 		if errors.Is(err, kev.ErrOlder) {
 			d.metrics.older.Inc()
+		}
+		if errors.Is(err, kev.ErrShrunk) {
+			d.metrics.shrunk.Inc()
 		}
 		log.Warn().Err(err).Msg("pull failed; keeping the last good catalog")
 		return err

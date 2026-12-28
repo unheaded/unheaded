@@ -23,7 +23,10 @@ type Outcome struct {
 type Poller struct {
 	Fetcher *Fetcher
 	Store   Store
-	Now     func() time.Time
+	// MaxShrinkPercent is how many percent fewer entries than the catalog
+	// held a new one may have; 0 means DefaultMaxShrinkPercent, 100 takes any.
+	MaxShrinkPercent int
+	Now              func() time.Time
 
 	mu    sync.RWMutex
 	cur   *Catalog
@@ -65,7 +68,8 @@ func (p *Poller) Current() *State {
 }
 
 // Poll fetches, validates and stores. On any error the stored catalog is
-// left as it was; a catalog older than it is an error (ErrOlder).
+// left as it was; a catalog older than it, or with far
+// fewer entries, is an error (ErrOlder, ErrShrunk).
 func (p *Poller) Poll(ctx context.Context) (Outcome, error) {
 	now := time.Now
 	if p.Now != nil {
@@ -114,6 +118,14 @@ func (p *Poller) Poll(ctx context.Context) (Outcome, error) {
 	if c.Older(prev, st.FetchedAt) {
 		return Outcome{}, fmt.Errorf("%w: version %s released %s, held is %s released %s", ErrOlder,
 			truncate(c.CatalogVersion, 40), truncate(c.DateReleased, 40), prev.CatalogVersion, prev.DateReleased)
+	}
+	limit := p.MaxShrinkPercent
+	if limit <= 0 {
+		limit = DefaultMaxShrinkPercent
+	}
+	if c.Shrunk(prev, limit) {
+		return Outcome{}, fmt.Errorf("%w: version %s has %d, held is %s with %d, at most %d%% fewer are taken", ErrShrunk,
+			truncate(c.CatalogVersion, 40), c.Count, prev.CatalogVersion, prev.Count, limit)
 	}
 	if err := p.Store.Save(res.Body, c, st, st.FetchedAt); err != nil {
 		return Outcome{}, err

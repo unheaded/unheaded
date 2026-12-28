@@ -166,6 +166,6 @@ func TestStartExperiment_SecondConcurrentIsRefused(t *testing.T) {
 	if !isRefusal(err, RefuseConcurrency) {
 		t.Fatalf("second concurrent experiment: %v", err)
 	}
-	fx.s.Abort("http", "test over")
+	fx.s.Abort(context.Background(), "http", "test over")
 	fx.wait(t, first.ID)
 }

@@ -217,6 +217,7 @@ func (s *server) serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		Instructions:    "Lich red-team tools, confined to this operator's own sandboxes and local harnesses. Scope is enforced server-side; findings are never auto-published.",
 		Handler:         lichHandler{s},
 		MaxMessageBytes: maxMessageBytes,
+		Log:             s.log,
 	}
 	return ms.Serve(ctx, r, w)
 }

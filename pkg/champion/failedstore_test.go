@@ -38,7 +38,9 @@ func TestMutations_StoreRefusalIsReported(t *testing.T) {
 		},
 	} {
 		c, store := newTestChampion(t)
-		c.WithKanbanStore(brokenKanban{newMockKanbanStore()}).WithMemoryStore(&brokenMemory{})
+		cards := newMockKanbanStore()
+		cards.tasks["1"] = &KanbanTask{ID: "1"}
+		c.WithKanbanStore(brokenKanban{cards}).WithMemoryStore(&brokenMemory{})
 		if err := call(c); !errors.Is(err, errStoreDown) {
 			t.Errorf("%s = %v", name, err)
 		}

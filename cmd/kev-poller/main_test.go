@@ -27,7 +27,8 @@ func TestParseFlagsInterval(t *testing.T) {
 			t.Errorf("--interval %s accepted", bad)
 		}
 	}
-	for _, bad := range [][]string{{"--interval", "2m", "--retry-max", "1m"}, {"--keep", "-1h"}} {
+	for _, bad := range [][]string{{"--interval", "2m", "--retry-max", "1m"}, {"--keep", "-1h"},
+		{"--max-shrink-percent", "0"}, {"--max-shrink-percent", "101"}, {"--max-shrink-percent", "ten"}} {
 		if _, err := parseFlags(bad, io.Discard, io.Discard); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
@@ -185,6 +186,52 @@ func TestDaemonPollPublishesAndServes(t *testing.T) {
 		if !strings.Contains(m, want) {
 			t.Errorf("/metrics lacks %q", want)
 		}
+	}
+}
+
+// A newer catalog that shrank past the bound is a failed pull, counted on its
+// own and announced to nobody; the setting decides the bound.
+func TestACatalogThatShrankIsCounted(t *testing.T) {
+	body := catalog("1", "CVE-2024-0001", "CVE-2024-0002")
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer feed.Close()
+	f, err := kev.NewFetcher(feed.URL, 5*time.Second, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pubs := 0
+	start := func() *daemon {
+		cfg, err := parseFlags([]string{"--state-dir", dir}, io.Discard, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &daemon{cfg: cfg, poller: cfg.poller(f), metrics: newPollMetrics(), publish: func(string, []byte) error { pubs++; return nil }}
+		if err := d.poller.Init(); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := start()
+	if err := d.pollOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	body = catalog("2", "CVE-2024-0001")
+	if err := d.pollOnce(t.Context()); !errors.Is(err, kev.ErrShrunk) || pubs != 1 {
+		t.Fatalf("half the catalog: %v, %d messages", err, pubs)
+	}
+	rr := httptest.NewRecorder()
+	d.handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, want := range []string{"unheaded_kev_shrunk_refused_total 1", "unheaded_kev_older_refused_total 0", "unheaded_kev_pull_failure_total 1", "unheaded_kev_total_count 2"} {
+		if !strings.Contains(rr.Body.String(), want) {
+			t.Errorf("/metrics lacks %q", want)
+		}
+	}
+	// The way out for a smaller catalog that is right: the setting and a restart.
+	t.Setenv("KEV_MAX_SHRINK_PERCENT", "100")
+	d = start()
+	if err := d.pollOnce(t.Context()); err != nil || d.poller.Current().Count != 1 {
+		t.Errorf("with the bound at 100: %v, %d entries", err, d.poller.Current().Count)
 	}
 }
 

@@ -1,0 +1,35 @@
+# Prometheus alert rules - the chaos engine's reverts (2026-12-28)
+# Unheaded Kingdom infrastructure
+# License: GPL-3.0-or-later, Copyright (c) 2024-2026 Stevie Bellis
+#
+# Every fault chaos-controller injects has a revert. One that fails, or that
+# cannot be verified, leaves the fault in place: the controller tries again
+# after 30 s, doubling to 15 min, for as long as it takes. Until 2026-12-28
+# only its log, Wotan's chaos.revert_failed and its /health said so.
+#
+# Producer: chaos-controller on west, /metrics on the overlay address
+# (CHAOS_METRICS_ADDR), scraped by VictoriaMetrics as job chaos-controller and
+# federated from there. East's controller has no scrape.
+#   chaos_reverts_failing         faults in place whose last revert failed
+#   chaos_revert_failures_total   tries that failed
+# Both are there at zero from the start. The gauge fires for as long as the
+# fault is in place; the counter also shows the try that failed and went well
+# the next time, for a quarter of an hour.
+#
+# A controller that is down has neither series: its ExecStopPost runs
+# revert-all and fails the unit while a fault is left (UnitFailed), and the
+# scrape row in config/monitoring/expectations.yaml sees the target go.
+groups:
+  - name: chaos-reverts
+    rules:
+      - alert: ChaosRevertFailing
+        expr: |
+          chaos_reverts_failing{job="chaos-controller"} > 0
+            or increase(chaos_revert_failures_total{job="chaos-controller"}[15m]) > 0
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "A chaos fault on {{ $labels.host }} could not be reverted"
+          description: "The controller tries again by itself, at most 15 min apart. Its log line \"revert not verified\" names the experiment and the cause; chaos_reverts_failing says whether a fault is still in place"
+          runbook_url: "wiki/Chaos-Engineering.md#a-revert-that-fails"

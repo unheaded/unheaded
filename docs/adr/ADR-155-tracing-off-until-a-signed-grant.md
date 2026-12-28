@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-155: Tracing is off until a signed Wotan grant turns it on, for a while
 
-**Status:** Proposed. No plan, no branch, no code, no host changed.
+**Status:** Proposed. A plan exists (`docs/battle-plans/S-TRACE-GRANT-battle-plan.md`), parked; no code. The one change on a host is T4: east's collector is stopped and disabled since 2026-11-27.
 **Date:** 2026-11-27
 **Related:** ADR-043 and `wiki/Wotan-Topic-Signing.md` (ML-DSA-65 signed topics), ADR-103 (service identities), ADR-147 (every service earns its place), ADR-150 (east and west as a pair), ADR-153 (east's tripwire).
 

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"unheaded/pkg/metrics"
@@ -39,6 +40,10 @@ const (
 	healthProbeTimeout   = 2 * time.Second
 	healthBodyLimit      = 4 << 10
 	healthFailsUnhealthy = 3 // consecutive failed probes before "unhealthy"
+	healthProbesAtOnce   = 8
+	// healthProbesTime is the probes' share of a sync's 30 s; the rest is for
+	// LXD. An instance they do not reach in it keeps its verdict.
+	healthProbesTime = 15 * time.Second
 )
 
 // healthPathRe: an absolute path of unreserved characters and slashes; no
@@ -133,11 +138,70 @@ type healthRecord struct {
 	status string // healthy, unhealthy, or "" until the first verdict
 }
 
-// probeHealth probes every running managed instance whose desired spec has a
-// Health check and records the verdict: one pass makes it healthy, three
-// failures in a row unhealthy (the plan then restarts it, in enforce mode).
+// healthTarget is one probe to make, and after it what came of it. ip, pid
+// and check say which instance and which question the answer is about.
+type healthTarget struct {
+	id    string
+	ip    string
+	pid   int64
+	check HealthSpec
+	done  bool // false: the sync ran out of time first
+	err   error
+}
+
+// healthTargets lists the probes of this sync: every running managed instance
+// whose desired spec has a Health check. The caller holds stateManager.mu.
+func (d *Daemon) healthTargets() []healthTarget {
+	if d.prober == nil {
+		d.prober = newHTTPProber(healthProbeTimeout)
+	}
+	var out []healthTarget
+	for id, spec := range d.stateManager.desired {
+		if actual := d.stateManager.actual[id]; spec.Health != nil && probeable(actual) {
+			out = append(out, healthTarget{id: id, ip: actual.IP, pid: actual.pid, check: *spec.Health})
+		}
+	}
+	return out
+}
+
+func probeable(a *ContainerState) bool {
+	return a != nil && a.Managed && a.Status == "running"
+}
+
+// probeAll makes the probes, a few at a time, and fills in their results. It
+// waits up to healthProbeTimeout for each instance that does not answer, so
+// the caller must not hold stateManager.mu: every API read would wait too.
+func (d *Daemon) probeAll(ctx context.Context, targets []healthTarget) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, healthProbesAtOnce)
+	for i := range targets {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func(t *healthTarget) {
+			defer func() { <-slots; wg.Done() }()
+			if ctx.Err() != nil {
+				return
+			}
+			ip, err := probeAddress(t.ip, d.config.ProbeSubnets)
+			if err == nil {
+				pctx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+				err = d.prober.Probe(pctx, ip, t.check.Port, t.check.Path)
+				cancel()
+			}
+			// A probe cut short by the sync's deadline is not the instance's fault.
+			t.done, t.err = err == nil || ctx.Err() == nil, err
+		}(&targets[i])
+	}
+	wg.Wait()
+}
+
+// recordHealth takes the results into the verdicts: one pass makes an
+// instance healthy, three failures in a row unhealthy (the plan then restarts
+// it, in enforce mode). The state must have been read again since the probes:
+// a result about an instance that has changed meanwhile (restarted, another
+// address, another check) counts for nothing, and the instance starts afresh.
 // The caller holds stateManager.mu.
-func (d *Daemon) probeHealth(ctx context.Context) {
+func (d *Daemon) recordHealth(results []healthTarget) {
 	if d.health == nil {
 		d.health = map[string]*healthRecord{}
 	}
@@ -147,53 +211,43 @@ func (d *Daemon) probeHealth(ctx context.Context) {
 			d.healthGauge.DeletePartialMatch(metrics.Labels{"id": id})
 		}
 	}
-	prober := d.prober
-	if prober == nil {
-		prober = newHTTPProber(healthProbeTimeout)
-		d.prober = prober
-	}
 	for id, spec := range d.stateManager.desired {
-		if ctx.Err() != nil {
-			// Out of time for this sync: the rest keep their verdicts. A probe
-			// cut short by the sync's deadline is not the instance's fault.
-			return
-		}
-		actual, ok := d.stateManager.actual[id]
-		if spec.Health == nil {
-			continue
-		}
-		if !ok || !actual.Managed || actual.Status != "running" {
+		if spec.Health != nil && !probeable(d.stateManager.actual[id]) {
 			// Nothing to probe: the last verdict was about another process.
 			d.resetHealth(id)
 			d.healthGauge.WithLabelValues(id).Set(-1)
+		}
+	}
+	for _, t := range results {
+		spec, actual := d.stateManager.desired[t.id], d.stateManager.actual[t.id]
+		if spec == nil || spec.Health == nil || !probeable(actual) {
 			continue
 		}
-		rec := d.health[id]
+		if actual.IP != t.ip || actual.pid != t.pid || *spec.Health != t.check {
+			d.log.Info().Str("id", t.id).Msg("Instance changed while it was probed; result dropped")
+			d.resetHealth(t.id)
+			actual.Health = "unknown"
+			d.healthGauge.WithLabelValues(t.id).Set(-1)
+			continue
+		}
+		if !t.done {
+			continue // out of time for this sync: it keeps its verdict
+		}
+		rec := d.health[t.id]
 		if rec == nil {
 			rec = &healthRecord{}
-			d.health[id] = rec
+			d.health[t.id] = rec
 		}
-		var err error
-		if ip, aerr := probeAddress(actual.IP, d.config.ProbeSubnets); aerr != nil {
-			err = aerr
-		} else {
-			pctx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
-			err = prober.Probe(pctx, ip, spec.Health.Port, spec.Health.Path)
-			cancel()
-			if err != nil && ctx.Err() != nil {
-				return // the sync ran out of time, not the instance
-			}
-		}
-		if err == nil {
+		if t.err == nil {
 			rec.fails, rec.status = 0, "healthy"
 		} else {
 			rec.fails++
 			if rec.fails >= healthFailsUnhealthy {
 				rec.status = "unhealthy"
 			}
-			d.log.Warn().Err(err).Str("id", id).Int("consecutive_failures", rec.fails).Msg("Health probe failed")
+			d.log.Warn().Err(t.err).Str("id", t.id).Int("consecutive_failures", rec.fails).Msg("Health probe failed")
 		}
-		d.applyHealth(id, actual)
+		d.applyHealth(t.id, actual)
 	}
 }
 

@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,13 +30,68 @@ const apiMaxResponse = 8 << 20
 
 // apiClient reaches the Kingdom's services. With UNHEADED_TLS_ENABLED=true
 // and UNHEADED_TLS_CA_CERT it trusts the deployment CA as well as the
-// system roots (S-IRON-GATE Phase 8: every service listens TLS).
-func apiClient() (*http.Client, error) {
+// system roots (S-IRON-GATE Phase 8: every service listens TLS). The context's
+// tls_ca takes the place of both, and its tls_cert and tls_key are shown to a
+// server that asks. They are refused for a plain http target: nothing would be
+// checked there.
+func apiClient(c *Cluster, target string) (*http.Client, error) {
 	tr, err := utls.TransportTrustingDeploymentCA()
 	if err != nil {
 		return nil, err
 	}
+	if set := c.tlsKeys(); len(set) > 0 {
+		if !strings.HasPrefix(strings.ToLower(target), "https://") {
+			return nil, fmt.Errorf("the context sets %s and %s is not https: use an https address, or take the setting out", strings.Join(set, ", "), target)
+		}
+		cfg, err := c.clientTLS()
+		if err != nil {
+			return nil, err
+		}
+		if cfg.RootCAs == nil && tr.TLSClientConfig != nil {
+			cfg.RootCAs = tr.TLSClientConfig.RootCAs
+		}
+		tr.TLSClientConfig = cfg
+	}
 	return &http.Client{Timeout: 10 * time.Second, Transport: tr}, nil
+}
+
+// tlsKeys names the context's TLS settings that are set.
+func (c *Cluster) tlsKeys() (set []string) {
+	for _, s := range []struct{ key, file string }{{"tls_cert", c.TLSCert}, {"tls_key", c.TLSKey}, {"tls_ca", c.TLSCA}} {
+		if s.file != "" {
+			set = append(set, s.key)
+		}
+	}
+	return set
+}
+
+// clientTLS reads the context's certificate, key and CA. RootCAs is nil without
+// a tls_ca.
+func (c *Cluster) clientTLS() (*tls.Config, error) {
+	if (c.TLSCert == "") != (c.TLSKey == "") {
+		return nil, errors.New("tls_cert and tls_key go together: only one is set")
+	}
+	var cfg utls.ClientConfig
+	for _, s := range []struct {
+		key, file string
+		into      *[]byte
+	}{{"tls_cert", c.TLSCert, &cfg.CertPEM}, {"tls_key", c.TLSKey, &cfg.KeyPEM}, {"tls_ca", c.TLSCA, &cfg.CAPEM}} {
+		if s.file == "" {
+			continue
+		}
+		if !filepath.IsAbs(s.file) {
+			return nil, fmt.Errorf("%s: %q is not a full path", s.key, s.file)
+		}
+		b, err := os.ReadFile(s.file)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.key, err)
+		}
+		if len(b) == 0 {
+			return nil, fmt.Errorf("%s: %s is empty", s.key, s.file)
+		}
+		*s.into = b
+	}
+	return utls.NewClientTLSConfig(cfg)
 }
 
 var (
@@ -93,8 +149,8 @@ var cliHostKeyFile = "/etc/unheaded/keys/unheaded-cli.key"
 // callCuirass is callJSON for Cuirass: it authenticates as the CLI with a
 // service token minted for Cuirass (S-IRON-GATE Step 166), unless
 // UNHEADED_TOKEN is set.
-func callCuirass(method, target string, body, out any) error {
-	return callJSONAs(cuirassAudience, method, target, body, out)
+func callCuirass(ctx *Context, method, target string, body, out any) error {
+	return callJSONAs(ctx, cuirassAudience, method, target, body, out)
 }
 
 // cliKeyFile is the CLI's key: AUTH_KEY_FILE, then
@@ -142,12 +198,20 @@ func authorization(aud string) (string, error) {
 
 // callJSON sends body (if any) as JSON and decodes a 2xx response into out
 // (if any). UNHEADED_TOKEN, when set, goes as a bearer token.
-func callJSON(method, target string, body, out any) error {
-	return callJSONAs("", method, target, body, out)
+func callJSON(ctx *Context, method, target string, body, out any) error {
+	return callJSONAs(ctx, "", method, target, body, out)
 }
 
 // callJSONAs is callJSON authenticating for audience aud (see authorization).
-func callJSONAs(aud, method, target string, body, out any) error {
+func callJSONAs(ctx *Context, aud, method, target string, body, out any) error {
+	c, err := ctx.cluster()
+	if err != nil {
+		return err
+	}
+	client, err := apiClient(c, target)
+	if err != nil {
+		return err
+	}
 	authz, err := authorization(aud)
 	if err != nil {
 		return err
@@ -169,10 +233,6 @@ func callJSONAs(aud, method, target string, body, out any) error {
 	}
 	if authz != "" {
 		req.Header.Set("Authorization", authz)
-	}
-	client, err := apiClient()
-	if err != nil {
-		return err
 	}
 	resp, err := client.Do(req)
 	if err != nil {

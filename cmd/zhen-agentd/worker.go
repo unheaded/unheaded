@@ -263,10 +263,13 @@ func (w *worker) expire(ctx context.Context) error {
 	return nil
 }
 
+// pickFrom is how many candidates one poll looks at: the most the store gives.
+const pickFrom = 100
+
 // pick finds the first card the worker may take, with its spec and
 // branch; the rest of what it looked at is in skipped.
 func (w *worker) pick(ctx context.Context) (zhenagent.Card, zhenagent.Spec, string, []skipNote, error) {
-	cands, err := w.cfg.Store.Candidates(ctx, 20)
+	cands, err := w.cfg.Store.Candidates(ctx, pickFrom)
 	if err != nil {
 		return zhenagent.Card{}, zhenagent.Spec{}, "", nil, err
 	}
@@ -311,6 +314,9 @@ func (w *worker) pick(ctx context.Context) (zhenagent.Card, zhenagent.Spec, stri
 			continue
 		}
 		return c, spec, branch, skipped, nil
+	}
+	if len(cands) >= pickFrom {
+		w.cfg.Log.Warn("worker_scan_full", "scanned", len(cands), "hint", "none of these candidates can be taken (worker_skip says why) and newer ones were not looked at")
 	}
 	return zhenagent.Card{}, zhenagent.Spec{}, "", skipped, nil
 }

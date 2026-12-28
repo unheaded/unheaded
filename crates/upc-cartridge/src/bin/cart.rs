@@ -1,19 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `cart` — build, validate and inspect MBC cartridge images (ADR-108).
 //!
-//! ```text
-//! cart build --stage xdp|tick --asm X.s [--data W.bin] [--max-insn N]
-//!            [--loop-bound N] [--entry N] [--fail-closed] -o X.cart
-//! cart validate X.cart|-     # "-" reads stdin (the loader pipes its in-memory bytes)
-//! cart info X.cart|-
-//! cart run X.cart --inputs LOG   # reference run of an XDP-stage input log
-//! cart tick X.cart --jobs LOG    # reference run of tick-stage jobs (label f0..f7 per line)
-//! cart replay X.cart TRACE [--slot S] [--run K] [--to N] [--watch rN|mem[A]] [--steps]
-//!                                # Anamnesis replay of recorded runs (exit 3 on divergence)
-//! cart diff [--seed HEX] [--count N] [--out DIR] [--sport-base P] [--now-base NS]
-//!                                # differential: shared step vs host MBC emulator in lockstep
-//!                                # on random cartridges (exit 3 on divergence)
-//! ```
+//! `cart --help` lists the commands and their options.
 //!
 //! `diff` without `--out` draws random inputs. With `--out` every case gets
 //! the input `pkg/cartridge`'s three-engine test sends through BPF (case i:
@@ -27,23 +15,98 @@
 //! per EMIT, `queue flow=L f0..f7` per QUEUE, then `final flow=L hash=H` per
 //! flow (sorted). `pkg/cartridge` compares BPF runs against this.
 //!
-//! Exit status: 0 ok, 1 refused (decode or validation error, nothing to
-//! compare), 2 usage, 3 divergence (replay, diff).
+//! `replay` re-executes recorded runs; `diff` runs random cartridges through
+//! the shared step and the host MBC emulator in lockstep.
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use monad_common::cart::{N_PKT, N_TICK, STAGE_TICK, STAGE_XDP};
+use monad_mbc::cmdline::{Args, Command, Fail, Opt, Spec};
 use upc_cartridge::{validate, Image, FLAG_FAIL_CLOSED};
 
 const MAX_INPUT: u64 = 1 << 20; // a .cart is at most 52 + 8 KiB; refuse anything absurd
 
-fn usage() -> ExitCode {
-    eprintln!(
-        "usage:\n  cart build --stage xdp|tick --asm X.s [--data W.bin] [--max-insn N] [--loop-bound N] [--entry N] [--fail-closed] -o X.cart\n  cart validate X.cart|-\n  cart info X.cart|-\n  cart run X.cart --inputs LOG\n  cart tick X.cart --jobs LOG\n  cart replay X.cart TRACE [--slot S] [--run K] [--to N] [--watch rN|mem[A]] [--steps]\n  cart diff [--seed HEX] [--count N] [--out DIR] [--sport-base P] [--now-base NS]"
-    );
-    ExitCode::from(2)
+const fn opt(name: &'static str, value: &'static str, help: &'static str) -> Opt {
+    Opt { name, value, help }
 }
+
+static SPEC: Spec = Spec {
+    name: "cart",
+    purpose: "Build, validate, inspect and run MBC cartridge images (ADR-108).",
+    version: env!("CARGO_PKG_VERSION"),
+    commands: &[
+        Command {
+            name: "build",
+            purpose: "assemble a cartridge image",
+            operands: &[],
+            options: &[
+                opt("--stage", "xdp|tick", "the stage it runs in (required)"),
+                opt("--asm", "FILE", "MBC assembly source (required)"),
+                opt("-o", "FILE", "the image to write (required)"),
+                opt("--data", "FILE", "initial DATA words, little-endian"),
+                opt("--max-insn", "N", "instruction budget (default: the stage's cap)"),
+                opt("--loop-bound", "N", "calls a tick job may take (default 0)"),
+                opt("--entry", "N", "first instruction (default 0)"),
+                opt("--fail-closed", "", "a fault drops the packet"),
+            ],
+        },
+        Command {
+            name: "validate",
+            purpose: "check an image as the loader does (\"-\": stdin)",
+            operands: &["FILE"],
+            options: &[],
+        },
+        Command {
+            name: "info",
+            purpose: "check an image and print its header (\"-\": stdin)",
+            operands: &["FILE"],
+            options: &[],
+        },
+        Command {
+            name: "run",
+            purpose: "reference run of an XDP-stage image",
+            operands: &["FILE"],
+            options: &[opt("--inputs", "LOG", "packets, a line each: flow now_ns f0..f12 (required)")],
+        },
+        Command {
+            name: "tick",
+            purpose: "reference run of a tick-stage image",
+            operands: &["FILE"],
+            options: &[opt("--jobs", "LOG", "jobs, a line each: label f0..f7 (required)")],
+        },
+        Command {
+            name: "replay",
+            purpose: "re-execute the recorded runs of a trace and compare them",
+            operands: &["FILE", "TRACE"],
+            options: &[
+                opt("--slot", "0..3", "the slot (default: the one that ran FILE)"),
+                opt("--run", "K", "only the K-th run of the slot"),
+                opt("--to", "N", "print the state after step N"),
+                opt("--watch", "rN|mem[A]", "print each change of a register or word"),
+                opt("--steps", "", "print every step"),
+            ],
+        },
+        Command {
+            name: "diff",
+            purpose: "compare the shared step with the host emulator on random images",
+            operands: &[],
+            options: &[
+                opt("--seed", "N", "random seed (default 0xc3c35eed)"),
+                opt("--count", "N", "images, at most 100000 (default 1000)"),
+                opt("--out", "DIR", "write the images and manifest.txt there"),
+                opt("--sport-base", "PORT", "UDP source port of the first case (default 10000)"),
+                opt("--now-base", "NS", "clock of the first case (default 7000000000)"),
+            ],
+        },
+    ],
+    details: "Numbers are decimal or 0x.\nExit status: 0 ok, 1 refused or failed, 2 a wrong command line, 3 divergence (replay, diff).",
+    examples: &[
+        "cart build --stage xdp --asm cartridges/pass.s -o pass.cart",
+        "cart validate pass.cart",
+        "cart diff --seed 0x17 --count 20000",
+    ],
+};
 
 fn read_input(path: &str) -> Result<Vec<u8>, String> {
     let mut buf = Vec::new();
@@ -68,53 +131,33 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn parse_u16(s: Option<&String>, name: &str) -> Result<u16, String> {
-    let s = s.ok_or_else(|| format!("{name} needs a value"))?;
-    let v = if let Some(h) = s.strip_prefix("0x") {
-        u16::from_str_radix(h, 16)
-    } else {
-        s.parse()
-    };
-    v.map_err(|_| format!("{name}: bad number {s:?}"))
+/// A 16-bit number option.
+fn num16(a: &Args, name: &str) -> Result<Option<u16>, Fail> {
+    Ok(a.number(name, u16::MAX.into())?.map(|n| n as u16))
 }
 
-fn build(args: &[String]) -> Result<(), String> {
-    let (mut stage, mut asm, mut data, mut out) = (None, None, None, None);
-    let (mut max_insn, mut loop_bound, mut entry, mut flags) = (None, 0u16, 0u16, 0u16);
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--stage" => {
-                stage = Some(match it.next().map(String::as_str) {
-                    Some("xdp") => STAGE_XDP,
-                    Some("tick") => STAGE_TICK,
-                    other => return Err(format!("--stage: want xdp or tick, got {other:?}")),
-                })
-            }
-            "--asm" => asm = it.next().cloned(),
-            "--data" => data = it.next().cloned(),
-            "-o" => out = it.next().cloned(),
-            "--max-insn" => max_insn = Some(parse_u16(it.next(), "--max-insn")?),
-            "--loop-bound" => loop_bound = parse_u16(it.next(), "--loop-bound")?,
-            "--entry" => entry = parse_u16(it.next(), "--entry")?,
-            "--fail-closed" => flags |= FLAG_FAIL_CLOSED,
-            other => return Err(format!("unknown argument {other:?}")),
-        }
-    }
-    let stage = stage.ok_or("--stage is required")?;
-    let asm = asm.ok_or("--asm is required")?;
-    let out = out.ok_or("-o is required")?;
-    let src = String::from_utf8(read_input(&asm)?).map_err(|_| format!("{asm}: not UTF-8"))?;
+fn build(a: &Args) -> Result<(), Fail> {
+    let stage = match a.need("--stage")? {
+        "xdp" => STAGE_XDP,
+        "tick" => STAGE_TICK,
+        _ => return Err(a.invalid("--stage")),
+    };
+    let asm = a.need("--asm")?;
+    let out = a.need("-o")?;
+    let max_insn = num16(a, "--max-insn")?;
+    let loop_bound = num16(a, "--loop-bound")?.unwrap_or(0);
+    let entry = num16(a, "--entry")?.unwrap_or(0);
+    let flags = a.get("--fail-closed").map_or(0, |_| FLAG_FAIL_CLOSED);
+    let src = String::from_utf8(read_input(asm)?).map_err(|_| format!("{asm}: not UTF-8"))?;
     let rom = monad_mbc::assembler::assemble(&src).map_err(|e| format!("{asm}: {e}"))?;
-    let data = match data {
+    let data = match a.get("--data") {
         None => vec![],
         Some(p) => {
-            let b = read_input(&p)?;
+            let b = read_input(p)?;
             if b.len() % 4 != 0 {
-                return Err(format!(
-                    "{p}: {} bytes is not a whole number of words",
-                    b.len()
-                ));
+                return Err(
+                    format!("{p}: {} bytes is not a whole number of words", b.len()).into(),
+                );
             }
             b.as_chunks::<4>()
                 .0
@@ -128,7 +171,8 @@ fn build(args: &[String]) -> Result<(), String> {
             "rom {} words (1..=1024), data {} words (<=1024)",
             rom.len(),
             data.len()
-        ));
+        )
+        .into());
     }
     let cap = if stage == STAGE_XDP { N_PKT } else { N_TICK } as u16;
     let img = Image {
@@ -144,7 +188,7 @@ fn build(args: &[String]) -> Result<(), String> {
     let bytes = img.encode();
     // What the loader will do first; --entry is only checked there.
     Image::decode(&bytes).map_err(|e| format!("{asm}: {e}"))?;
-    std::fs::write(&out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
     println!(
         "{out}: stage={} rom={} data={} max_insn={} back_edges={} syscalls={:?} bytes={} sha256={}",
         if stage == STAGE_XDP { "xdp" } else { "tick" },
@@ -316,57 +360,36 @@ enum Watch {
     Mem(usize),
 }
 
-fn parse_watch(s: &str) -> Result<Watch, String> {
+/// r0..r15, or mem[ADDR] with ADDR below 0x100 and 4-aligned.
+fn parse_watch(s: &str) -> Option<Watch> {
     if let Some(r) = s.strip_prefix('r') {
-        let n: usize = r
-            .parse()
-            .map_err(|_| format!("--watch {s}: want rN or mem[ADDR]"))?;
-        if n < 16 {
-            return Ok(Watch::Reg(n));
-        }
+        return r.parse().ok().filter(|n| *n < 16).map(Watch::Reg);
     }
-    if let Some(a) = s.strip_prefix("mem[").and_then(|x| x.strip_suffix(']')) {
-        let addr = if let Some(h) = a.strip_prefix("0x") {
-            usize::from_str_radix(h, 16)
-        } else {
-            a.parse()
-        }
-        .map_err(|_| format!("--watch {s}: bad address"))?;
-        if addr < 0x100 && addr % 4 == 0 {
-            return Ok(Watch::Mem(addr / 4));
-        }
+    let a = s.strip_prefix("mem[")?.strip_suffix(']')?;
+    let addr = match a.strip_prefix("0x") {
+        Some(h) => usize::from_str_radix(h, 16),
+        None => a.parse(),
     }
-    Err(format!(
-        "--watch {s}: want r0..r15 or mem[ADDR] (ADDR < 0x100, 4-aligned)"
-    ))
+    .ok()?;
+    (addr < 0x100 && addr % 4 == 0).then_some(Watch::Mem(addr / 4))
 }
 
 /// Anamnesis replay (S5 Phase 16): re-execute recorded runs of the slot that
 /// ran `img_path` and check every state hash.
 ///
-/// `cart replay X.cart TRACE [--slot S] [--run K] [--to N] [--watch rN|mem[A]] [--steps]`
-/// Exit status: 0 every complete run bit-exact, 3 a divergence, 1 an error or
-/// no complete run, 2 usage.
-fn replay_cmd(args: &[String]) -> Result<bool, String> {
+/// Ok(false) is a divergence; no complete run to compare is an error.
+fn replay_cmd(a: &Args) -> Result<bool, Fail> {
     use sha2::{Digest, Sha256};
     use upc_cartridge::replay::{disasm, replay, Trace};
-    let (img_path, trace_path) = match args {
-        [a, b, ..] => (a.as_str(), b.as_str()),
-        _ => return Err("replay needs X.cart and a trace".into()),
+    let (img_path, trace_path) = (a.operand(0), a.operand(1));
+    let slot = a.number("--slot", 3)?.map(|n| n as u8);
+    let only = num16(a, "--run")?.map(usize::from);
+    let to = num16(a, "--to")?.map(usize::from);
+    let watch = match a.get("--watch") {
+        Some(w) => Some(parse_watch(w).ok_or_else(|| a.invalid("--watch"))?),
+        None => None,
     };
-    let (mut slot, mut only, mut to, mut watch, mut steps) = (None, None, None, None, false);
-    let mut it = args[2..].iter();
-    while let Some(a) = it.next() {
-        let mut val = || it.next().ok_or_else(|| format!("{a} needs a value"));
-        match a.as_str() {
-            "--slot" => slot = Some(parse_u16(Some(val()?), "--slot")?),
-            "--run" => only = Some(parse_u16(Some(val()?), "--run")? as usize),
-            "--to" => to = Some(parse_u16(Some(val()?), "--to")? as usize),
-            "--watch" => watch = Some(parse_watch(val()?)?),
-            "--steps" => steps = true,
-            other => return Err(format!("unknown argument {other:?}")),
-        }
-    }
+    let steps = a.get("--steps").is_some();
     let raw = read_input(img_path)?;
     let img = Image::decode(&raw).map_err(|e| format!("{img_path}: {e}"))?;
     validate(&img).map_err(|e| format!("{img_path}: {e}"))?;
@@ -381,8 +404,7 @@ fn replay_cmd(args: &[String]) -> Result<bool, String> {
     };
     let slot =
         match slot {
-            Some(s) if s < 4 => s as u8,
-            Some(s) => return Err(format!("--slot {s} outside 0..3")),
+            Some(s) => s,
             None => trace.slot_sha.iter().position(|s| *s == file_sha).ok_or(
                 "this image is not the one any slot ran in the trace (use --slot to force)",
             )? as u8,
@@ -480,34 +502,23 @@ fn replay_cmd(args: &[String]) -> Result<bool, String> {
 
 /// `cart diff`: the S5 Phase 17 differential (shared step vs host MBC
 /// emulator, lockstep). Returns Ok(false) on any divergence.
-fn diff_cmd(args: &[String]) -> Result<bool, String> {
+fn diff_cmd(a: &Args) -> Result<bool, Fail> {
     use upc_cartridge::diff::{bpf_case_input, gen_input, gen_xdp_cartridge, lockstep, XorShift};
-    let (mut seed, mut count, mut out) = (0xC3C3_5EEDu64, 1000u32, None::<String>);
-    let (mut sport_base, mut now_base) = (10_000u32, 7_000_000_000u64);
-    let num = |s: Option<&String>, name: &str| -> Result<u64, String> {
-        let s = s.ok_or_else(|| format!("{name} needs a value"))?;
-        let v = match s.strip_prefix("0x") {
-            Some(h) => u64::from_str_radix(h, 16),
-            None => s.parse(),
-        };
-        v.map_err(|_| format!("{name}: bad number {s:?}"))
-    };
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--seed" => seed = num(it.next(), "--seed")?,
-            "--count" => count = num(it.next(), "--count")?.min(100_000) as u32,
-            "--out" => out = it.next().cloned(),
-            "--sport-base" => sport_base = num(it.next(), "--sport-base")?.min(65_535) as u32,
-            "--now-base" => now_base = num(it.next(), "--now-base")?,
-            other => return Err(format!("unknown argument {other:?}")),
-        }
-    }
+    let seed = a.number("--seed", u64::MAX)?.unwrap_or(0xC3C3_5EED);
+    let count = a.number("--count", 100_000)?.unwrap_or(1000) as u32;
     if count == 0 {
-        return Err("--count 0 compares nothing".into());
+        return Err(a.invalid("--count")); // it would compare nothing
     }
+    let out = a.get("--out");
+    let sport_base = a.number("--sport-base", 65_535)?.unwrap_or(10_000) as u32;
+    // Room for the clock of the last case.
+    let now_base = a
+        .number("--now-base", u64::MAX / 2)?
+        .unwrap_or(7_000_000_000);
     if out.is_some() && sport_base + count > 65_536 {
-        return Err("--sport-base + --count must stay within the UDP port range".into());
+        return Err(Fail::Usage(
+            "--sport-base and --count leave the range of UDP ports".into(),
+        ));
     }
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
@@ -576,40 +587,25 @@ fn diff_cmd(args: &[String]) -> Result<bool, String> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("replay") {
-        return match replay_cmd(&args[1..]) {
-            Ok(true) => ExitCode::SUCCESS,
-            Ok(false) => ExitCode::from(3),
-            Err(e) => {
-                eprintln!("cart: {e}");
-                ExitCode::from(1)
+    SPEC.main(|a| {
+        let same = match a.command {
+            "replay" => replay_cmd(a)?,
+            "diff" => diff_cmd(a)?,
+            other => {
+                match other {
+                    "build" => build(a)?,
+                    "validate" => check(a.operand(0), false)?,
+                    "info" => check(a.operand(0), true)?,
+                    "run" => run_log(a.operand(0), a.need("--inputs")?)?,
+                    _ => tick_log(a.operand(0), a.need("--jobs")?)?,
+                }
+                true
             }
         };
-    }
-    if args.first().map(String::as_str) == Some("diff") {
-        return match diff_cmd(&args[1..]) {
-            Ok(true) => ExitCode::SUCCESS,
-            Ok(false) => ExitCode::from(3),
-            Err(e) => {
-                eprintln!("cart: {e}");
-                ExitCode::from(1)
-            }
-        };
-    }
-    let res = match args.first().map(String::as_str) {
-        Some("build") => build(&args[1..]),
-        Some("validate") if args.len() == 2 => check(&args[1], false),
-        Some("info") if args.len() == 2 => check(&args[1], true),
-        Some("run") if args.len() == 4 && args[2] == "--inputs" => run_log(&args[1], &args[3]),
-        Some("tick") if args.len() == 4 && args[2] == "--jobs" => tick_log(&args[1], &args[3]),
-        _ => return usage(),
-    };
-    match res {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("cart: {e}");
-            ExitCode::from(1)
-        }
-    }
+        Ok(if same {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(3)
+        })
+    })
 }

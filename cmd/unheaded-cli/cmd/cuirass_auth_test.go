@@ -43,7 +43,7 @@ func TestCallCuirass_MintsServiceToken(t *testing.T) {
 
 	t.Setenv("UNHEADED_TOKEN", "")
 	t.Setenv("AUTH_KEY_FILE", filepath.Join(keys, "unheaded-cli.key"))
-	if err := callCuirass(http.MethodPut, srv.URL+"/api/v1/containers/web", map[string]string{"name": "web"}, nil); err != nil {
+	if err := callCuirass(&Context{Config: DefaultConfig()}, http.MethodPut, srv.URL+"/api/v1/containers/web", map[string]string{"name": "web"}, nil); err != nil {
 		t.Fatalf("callCuirass with the CLI key: %v", err)
 	}
 	if seen == nil || seen.Subject != "unheaded-cli" {
@@ -51,7 +51,7 @@ func TestCallCuirass_MintsServiceToken(t *testing.T) {
 	}
 
 	t.Setenv("UNHEADED_TOKEN", "not-a-valid-token")
-	if err := callCuirass(http.MethodPut, srv.URL+"/api/v1/containers/web", map[string]string{}, nil); !isHTTPStatus(err, http.StatusUnauthorized) {
+	if err := callCuirass(&Context{Config: DefaultConfig()}, http.MethodPut, srv.URL+"/api/v1/containers/web", map[string]string{}, nil); !isHTTPStatus(err, http.StatusUnauthorized) {
 		t.Errorf("UNHEADED_TOKEN should win over the key file: err %v, want HTTP 401", err)
 	}
 }
@@ -61,7 +61,7 @@ func TestCallCuirass_BadKeyFileFailsLoud(t *testing.T) {
 	t.Setenv("AUTH_KEY_FILE", filepath.Join(t.TempDir(), "missing.key"))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
 	defer srv.Close()
-	if err := callCuirass(http.MethodGet, srv.URL+"/api/v1/containers", nil, nil); err == nil {
+	if err := callCuirass(&Context{Config: DefaultConfig()}, http.MethodGet, srv.URL+"/api/v1/containers", nil, nil); err == nil {
 		t.Error("an AUTH_KEY_FILE that cannot be read must fail the call, not send it anonymously")
 	}
 }
@@ -79,7 +79,7 @@ func TestCallCuirass_NoKeyIsAnonymous(t *testing.T) {
 	old := cliHostKeyFile
 	cliHostKeyFile = filepath.Join(t.TempDir(), "none.key")
 	defer func() { cliHostKeyFile = old }()
-	if err := callCuirass(http.MethodGet, srv.URL+"/api/v1/state", nil, nil); err != nil {
+	if err := callCuirass(&Context{Config: DefaultConfig()}, http.MethodGet, srv.URL+"/api/v1/state", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if authz != "" {

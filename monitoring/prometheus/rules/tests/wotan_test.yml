@@ -250,3 +250,38 @@ tests:
       - eval_time: 40m
         alertname: WotanMessagesLostToReader
         exp_alerts: []
+
+  # Signed topics lose three messages at minute 30: it fires at once and
+  # clears when the window has passed the rise.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_chat_room_buffer_signed_evicted_total{job="wotan",instance="[fd00:dead:beef::1]:18000"}'
+        values: '0x29 3x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: WotanSignedMessagesEvicted
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: WotanSignedMessagesEvicted
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: wotan, instance: "[fd00:dead:beef::1]:18000"}
+            exp_annotations:
+              summary: "Wotan dropped signed messages to stay within its memory budget"
+              description: "The signed topics alone are over --buffer-bytes-total; every other topic is empty. Wotan's log line signed_topics_evicted names the topics"
+              runbook_url: "wiki/Service-Wotan.md#signed-messages-evicted"
+      - eval_time: 50m
+        alertname: WotanSignedMessagesEvicted
+        exp_alerts: []
+
+  # A restart of Wotan sets the count back to zero: no loss.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_chat_room_buffer_signed_evicted_total{job="wotan",instance="[fd00:dead:beef::1]:18000"}'
+        values: '7x29 _x2 0x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: WotanSignedMessagesEvicted
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: WotanSignedMessagesEvicted
+        exp_alerts: []

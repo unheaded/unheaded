@@ -29,6 +29,8 @@
 //	                   Set and unreachable: the controller does not start and
 //	                   revert-all exits 2 (journal.go)
 //	KINGDOM_NODE       this host's name in the Well (default: the hostname)
+//	CHAOS_METRICS_ADDR addresses that serve /metrics and nothing else, comma-
+//	                   separated (default none; the API's port serves it too)
 //	CHAOS_ABORT_FILE   abort file (default /run/unheaded/chaos/ABORT)
 //	CHAOS_DRY_RUN      "false" turns dry run off (a game-day window); anything else keeps it on
 //	CHAOS_REVERT_RETRY, CHAOS_REVERT_RETRY_MAX
@@ -73,17 +75,19 @@ import (
 const serviceName = "chaos-controller"
 
 type config struct {
-	addr       string
-	allowlist  string
-	stateDir   string
-	abortFile  string
-	dryRun     bool
-	cuirassURL string
-	cuirassKey string
-	vmURL      string
-	policy     string
-	wotanHTTP  string
-	wotanGRPC  string
+	addr string
+	// metricsAddr are the addresses that serve /metrics alone (metrics.go).
+	metricsAddr string
+	allowlist   string
+	stateDir    string
+	abortFile   string
+	dryRun      bool
+	cuirassURL  string
+	cuirassKey  string
+	vmURL       string
+	policy      string
+	wotanHTTP   string
+	wotanGRPC   string
 	// wc is the process's one Wotan client (main builds it; ADR-147 Phase 7).
 	wc *wotanClient.Client
 	// crit holds new experiments while a critical alert fires (Phase 8).
@@ -113,20 +117,21 @@ func envOr(getenv func(string) string, k, def string) string {
 
 func loadConfig(getenv func(string) string) config {
 	return config{
-		addr:       envOr(getenv, "HTTP_ADDR", ports.DefaultAddr(ports.Chaos)),
-		allowlist:  envOr(getenv, "CHAOS_ALLOWLIST", "/etc/unheaded/chaos/allowlist.yaml"),
-		stateDir:   envOr(getenv, "CHAOS_STATE_DIR", "/var/lib/unheaded-chaos"),
-		abortFile:  envOr(getenv, "CHAOS_ABORT_FILE", "/run/unheaded/chaos/ABORT"),
-		dryRun:     getenv("CHAOS_DRY_RUN") != "false",
-		cuirassURL: envOr(getenv, "CUIRASS_URL", fmt.Sprintf("http://127.0.0.1:%d", ports.Cuirass)),
-		cuirassKey: getenv("CUIRASS_API_KEY"),
-		vmURL:      getenv("VM_URL"),
-		policy:     envOr(getenv, "CHAOS_SLO_POLICY", "/etc/unheaded/chaos/policy.yaml"),
-		wotanHTTP:  getenv("WOTAN_ADDR"),
-		wotanGRPC:  getenv("WOTAN_GRPC_ADDR"),
-		retry:      getenv("CHAOS_REVERT_RETRY"),
-		retryMax:   getenv("CHAOS_REVERT_RETRY_MAX"),
-		getenv:     getenv,
+		addr:        envOr(getenv, "HTTP_ADDR", ports.DefaultAddr(ports.Chaos)),
+		metricsAddr: getenv("CHAOS_METRICS_ADDR"),
+		allowlist:   envOr(getenv, "CHAOS_ALLOWLIST", "/etc/unheaded/chaos/allowlist.yaml"),
+		stateDir:    envOr(getenv, "CHAOS_STATE_DIR", "/var/lib/unheaded-chaos"),
+		abortFile:   envOr(getenv, "CHAOS_ABORT_FILE", "/run/unheaded/chaos/ABORT"),
+		dryRun:      getenv("CHAOS_DRY_RUN") != "false",
+		cuirassURL:  envOr(getenv, "CUIRASS_URL", fmt.Sprintf("http://127.0.0.1:%d", ports.Cuirass)),
+		cuirassKey:  getenv("CUIRASS_API_KEY"),
+		vmURL:       getenv("VM_URL"),
+		policy:      envOr(getenv, "CHAOS_SLO_POLICY", "/etc/unheaded/chaos/policy.yaml"),
+		wotanHTTP:   getenv("WOTAN_ADDR"),
+		wotanGRPC:   getenv("WOTAN_GRPC_ADDR"),
+		retry:       getenv("CHAOS_REVERT_RETRY"),
+		retryMax:    getenv("CHAOS_REVERT_RETRY_MAX"),
+		getenv:      getenv,
 	}
 }
 
@@ -408,15 +413,22 @@ func (a *api) routes(reg *metrics.Registry) *http.ServeMux {
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": serviceName, "stats": a.s.Stats(), "critical_alerts": a.crit.Health()})
 	})
 	mux.HandleFunc("/ready", httputil.ProbeMethods(a.handleReady))
-	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		_ = metrics.GatherAll(w, reg, metrics.DefaultRegistry)
-	})
+	mux.HandleFunc("/metrics", metricsHandler(reg))
 	return mux
 }
 
+// asCaller is the request's context with its authenticated subject as the
+// caller the audit trail names.
+func asCaller(r *http.Request) context.Context {
+	subject := ""
+	if id := auth.IdentityFromContext(r.Context()); id != nil {
+		subject = id.Subject
+	}
+	return yaldabaoth.WithCaller(r.Context(), subject)
+}
+
 func (a *api) start(w http.ResponseWriter, r *http.Request, exp *yaldabaoth.Experiment) {
-	got, err := a.s.StartExperiment(r.Context(), exp)
+	got, err := a.s.StartExperiment(asCaller(r), exp)
 	if err != nil {
 		writeErr(w, refusalStatus(err), err)
 		return
@@ -468,7 +480,7 @@ func (a *api) handleAbort(w http.ResponseWriter, r *http.Request) {
 	if !a.mustAuth(w) {
 		return
 	}
-	n := a.s.Abort("http", "POST /api/v1/chaos/abort")
+	n := a.s.Abort(asCaller(r), "http", "POST /api/v1/chaos/abort")
 	a.gameday.Stop()
 	httputil.WriteJSON(w, http.StatusOK, map[string]int{"aborted": n})
 }
@@ -520,7 +532,7 @@ func (a *api) handleGameDay(w http.ResponseWriter, r *http.Request) {
 		httputil.HandleRequestError(w, err)
 		return
 	}
-	if err := a.gameday.Schedule(sc); err != nil {
+	if err := a.gameday.Schedule(asCaller(r), sc); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -648,6 +660,9 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("chaos-controller cannot start")
 	}
+	if _, err := serveMetrics(ctx, c.metricsAddr, s.Registry(), log); err != nil {
+		log.Fatal().Err(err).Msg("chaos-controller cannot start")
+	}
 	if err := s.Start(ctx); err != nil {
 		log.Fatal().Err(err).Msg("chaos-controller cannot start")
 	}
@@ -672,22 +687,30 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("chaos-controller cannot start: TLS")
 	}
+	log.Info().Str("addr", c.addr).Bool("dry_run", c.dryRun).Bool("tls", tlsOn).Msg("chaos-controller listening")
+	code := serve(ctx, srv, a, log, func() error { return utls.ListenAndServe(srv) })
+	stop()
+	os.Exit(code)
+}
+
+// serve runs listen until ctx ends or the listener fails, then stops the
+// engine, which reverts whatever runs, and returns the exit code. A listener
+// that ends by itself is 1: without its API the engine cannot be aborted over
+// HTTP, and the unit's Restart=on-failure starts it again.
+func serve(ctx context.Context, srv *http.Server, a *api, log *logger.Logger, listen func() error) (code int) {
 	errc := make(chan error, 1)
-	go func() {
-		log.Info().Str("addr", c.addr).Bool("dry_run", c.dryRun).Bool("tls", tlsOn).Msg("chaos-controller listening")
-		errc <- utls.ListenAndServe(srv)
-	}()
+	go func() { errc <- listen() }()
 	select {
 	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			log.Error().Err(err).Msg("HTTP server")
-		}
+		log.Error().Err(err).Msg("the API listener failed: experiments are reverted and the program ends")
+		code = 1
 	case <-ctx.Done():
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), httpStopTimeout)
 	defer cancel()
 	_ = srv.Shutdown(sctx)
 	a.gameday.Stop()
-	s.Stop() // aborts and reverts whatever runs
+	a.s.Stop() // aborts and reverts whatever runs
 	log.Info().Msg("chaos-controller stopped")
+	return code
 }

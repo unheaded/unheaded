@@ -256,6 +256,8 @@ func runNight(ctx context.Context, w *worker, oc overnightConfig) (rep nightRepo
 		case outcomeNone:
 			if err != nil {
 				infra++
+			} else {
+				infra = 0 // the stores answered: a failure hours ago is not in a row with the next
 			}
 		case outcomeDeferred:
 			rep.Deferred++

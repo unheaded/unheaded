@@ -127,6 +127,7 @@ The sources wait: the Well, the journal and auditd's files keep what the tap has
 A mail holds numbers and hashes, never a line.
 
 - **A silence, a gap and a break** are mailed at once, whatever was mailed before, and again every 24 hours while they last: a silence until lines come, the others until somebody has looked and runs `audit-receiver looked` there. Several of one kind are one mail.
+- **A silence outlives a restart of the receiver.** Once a minute it writes down how long nothing has come (`<stream>.seen.json` in its state directory), so one that is restarted often still reports a stream that went away. The time it was off itself counts too, but only after it has listened for `silent` (5m), so that a sender can come back first. That time is by the wall clock, the rest is not: a clock that went back takes nothing away.
 - **The rest** shares `mails_a_day`; the first of a kind at once, the next ones together after six hours. What was kept back is told once there is room.
 - **A mail the relay refuses** is tried again every hour, or within ten minutes if the relay says that it may take it later (4xx), and holds up no other; the weekly word says how many wait. One address the relay refuses for good, of several in `mail.to`, keeps the mail from no other, and the mail names it.
 - **Once a week "all is well"**, with the newest number and hash of each stream, or what is not well. When it does not come, the receiver is dead or its way to the relay is cut, which nothing else tells.

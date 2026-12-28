@@ -6444,52 +6444,6 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "services/gateway/gateway.go:352:tls-config",
-      "name": "TLS server config",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls",
-          "version": "1.3"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "partial (client decides)"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "pkg/tls ApplyBrowser (ADR-159)"
-        },
-        {
-          "name": "unheaded:kex-groups",
-          "value": "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "hybrid-strict"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "services/gateway/gateway.go:352"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
       "bom-ref": "services/shield/pqc_security.go:14:sig-import",
       "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
       "cryptoProperties": {

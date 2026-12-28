@@ -79,7 +79,7 @@ type Cluster struct {
 	WotanAddr string `yaml:"wotan_addr"`
 	Akira     string `yaml:"akira"`     // health consensus API (cmd/akira)
 	Dashboard string `yaml:"dashboard"` // log viewer API (dashboard-backend)
-	TLSCert   string `yaml:"tls_cert"`
+	TLSCert   string `yaml:"tls_cert"`  // files, full paths; see apiClient
 	TLSKey    string `yaml:"tls_key"`
 	TLSCA     string `yaml:"tls_ca"`
 }
@@ -235,8 +235,11 @@ func (c *Command) Execute(args []string) error {
 	args = globalFlags.Args()
 
 	// Apply global settings to output writer
-	if format, err := output.ParseFormat(ctx.OutputFormat); err == nil {
+	format, err := output.ParseFormat(ctx.OutputFormat)
+	if err == nil {
 		ctx.Output.SetFormat(format)
+	} else if ctx.OutputFormat != config.Defaults.OutputFormat { // the file's own is for config validate to name
+		return &UsageError{fmt.Sprintf("--output: %s\nTry 'unheaded --help' for more information.", err)}
 	}
 	ctx.Output.SetColor(!ctx.NoColor && output.IsTerminal())
 

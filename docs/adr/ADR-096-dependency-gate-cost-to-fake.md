@@ -5,7 +5,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 
 # ADR-096 — Dependency gate: trust only what costs an attacker something
 
-**Status:** Proposed
+**Status:** Proposed. Built of it: the new-module check of §3 (`scripts/check-dependency-baseline.sh`) and the known-vulnerability checks (`scripts/check-python-audit.sh`; govulncheck and `cargo audit` in CI). Missing: the register with a row per dependency, the re-check for archived, renamed or transferred repositories and new maintainers, the thresholds of §6 set.
 **Date:** 2026-09-24
 **Amends:** ADR-004 (its admission gate). ADR-004's aim, its exceptions
 register and its replacement strategy stand.

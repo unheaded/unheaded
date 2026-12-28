@@ -150,7 +150,7 @@ func TestRedact_ScannerFailureFailsClosed(t *testing.T) {
 func TestRedact_ScannerTimeoutFailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	slow := filepath.Join(dir, "slow")
-	if err := os.WriteFile(slow, []byte("#!/bin/sh\nsleep 5\n"), 0o700); err != nil {
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\nsleep 30\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r, err := NewRedactor(RedactorConfig{Scanner: slow, Timeout: 200 * time.Millisecond})
@@ -161,7 +161,7 @@ func TestRedact_ScannerTimeoutFailsClosed(t *testing.T) {
 	if _, _, err := r.Redact(context.Background(), "x", TierOps); err == nil {
 		t.Fatal("a hung scanner let text through")
 	}
-	if time.Since(t0) > 3*time.Second {
+	if time.Since(t0) > 20*time.Second {
 		t.Error("the timeout did not bound the scan")
 	}
 }

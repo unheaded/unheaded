@@ -224,3 +224,56 @@ func TestEveryContainerIsHardened(t *testing.T) {
 		checkHardened(t, block(t, readNix(t, "containers/timeguru.nix"), "systemd.services.timeguru"))
 	})
 }
+
+// notContainers are the files under nix/containers that define no hardened
+// service of their own: a module the containers build on, and one that sets
+// the directives itself (checked above).
+var notContainers = []string{"base.nix", "timeguru.nix"}
+
+// Every definition is read, listed above or not: it imports the hardening
+// module and turns it on, itself or through a definition it imports.
+func TestEveryDefinitionImportsTheHardening(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "containers", "*.nix"))
+	if err != nil || len(files) < len(containers)+len(notContainers) {
+		t.Fatalf("containers: %d files, %v", len(files), err)
+	}
+	var hardened func(name string, depth int) bool
+	hardened = func(name string, depth int) bool {
+		src := readNix(t, "containers/"+name)
+		imports := strings.Fields(strings.Trim(value(src, "imports"), "[] \n"))
+		if slices.Contains(imports, "../modules/hardening.nix") {
+			return value(block(t, src, "unheaded.hardening"), "enable") == "true"
+		}
+		return depth < 3 && slices.ContainsFunc(imports, func(i string) bool {
+			other, sibling := strings.CutPrefix(i, "./")
+			return sibling && !slices.Contains(notContainers, other) && hardened(other, depth+1)
+		})
+	}
+	for _, f := range files {
+		if name := filepath.Base(f); !slices.Contains(notContainers, name) && !hardened(name, 0) {
+			t.Errorf("%s does not import and enable ../modules/hardening.nix", name)
+		}
+	}
+}
+
+// sophia-eye.nix runs two services of ours and shares the host's network.
+func TestSophiaEyeIsHardened(t *testing.T) {
+	src := readNix(t, "containers/sophia-eye.nix")
+	hard := block(t, src, "unheaded.hardening")
+	if got := value(hard, "serviceName"); got != "sophia-gateway" {
+		t.Errorf("the module hardens %q", got)
+	}
+	if got := value(hard, "allowedCapabilities"); got != `[ "" ]` {
+		t.Errorf("allowedCapabilities = %s, want none", got)
+	}
+	gateway := block(t, src, "systemd.services.sophia-gateway")
+	for key := range directives {
+		if got := value(gateway, key); got != "" {
+			t.Errorf("sophia-gateway sets %s = %s over the module", key, got)
+		}
+	}
+	checkHardened(t, block(t, src, "systemd.services.embeddings-bge"))
+	if value(src, "privateNetwork") != "true" && !strings.Contains(src, `networking.firewall.extraCommands = lib.mkForce "";`) {
+		t.Error("the module's DROP rule would reach the host's network")
+	}
+}

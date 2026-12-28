@@ -68,6 +68,10 @@ See [full comparison table](../docs/infrastructure/LOAD_BALANCERS.md#interchange
 
 Each IPv6 address counts alone.
 
+## The Go gateway's TLS
+
+With `UNHEADED_TLS_ENABLED=true`, or `tls.enabled` in its file, the listener is TLS 1.3 as at every service (`UNHEADED_TLS_CERT`, `_KEY_FILE`, `_CA_CERT`, `_PROFILE`), and a client must show a certificate unless `UNHEADED_TLS_MTLS_ENABLED=false`. `GATEWAY_TLS_CERT` and `GATEWAY_TLS_KEY` name another certificate for its listener; then no client certificate is asked for unless `UNHEADED_TLS_MTLS_ENABLED=true`. A setting that is incomplete or cannot be read stops the start; before 2026-12-28 the `UNHEADED_TLS_*` settings were ignored and the listener was plain HTTP. The default routes still name their backends with `http://`: with TLS at the backends, write the routes in the file.
+
 ---
 
 > **Source:** [docs/infrastructure/LOAD_BALANCERS.md](../docs/infrastructure/LOAD_BALANCERS.md) · [docker/haproxy/](../docker/haproxy/) · [docker/nginx/](../docker/nginx/)

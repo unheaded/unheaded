@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -144,7 +145,9 @@ func TestReconcile_ThreeFailedProbesMarkUnhealthyAndPlanRestart(t *testing.T) {
 	}
 	d.stateManager.mu.Lock()
 	_ = d.syncActualStateFromLXD(t.Context())
-	d.probeHealth(t.Context())
+	targets := d.healthTargets()
+	d.probeAll(t.Context(), targets)
+	d.recordHealth(targets)
 	h := d.stateManager.actual["web"].Health
 	actions := d.planReconcile()
 	d.stateManager.mu.Unlock()
@@ -263,8 +266,16 @@ func TestReconcile_ExpiredSyncCountsNoFailures(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	d.stateManager.mu.Lock()
+	if err := d.syncActualStateFromLXD(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	for range 5 {
-		d.probeHealth(ctx)
+		targets := d.healthTargets()
+		if len(targets) != 1 {
+			t.Fatalf("%d probes to make, want 1", len(targets))
+		}
+		d.probeAll(ctx, targets)
+		d.recordHealth(targets)
 	}
 	rec := d.health["web"]
 	d.stateManager.mu.Unlock()
@@ -343,5 +354,156 @@ func TestReconcile_AStoppedInstanceHasNoVerdict(t *testing.T) {
 	d.reconcile()
 	if body := scrape(t, d); !strings.Contains(body, `cuirass_container_health{id="web"} -1`) {
 		t.Errorf("a stopped instance is not -1:\n%s", body)
+	}
+}
+
+// While a probe waits for its instance, the API answers and the desired state
+// can be written: the probes used to run under the state lock.
+func TestReconcile_ProbesHoldNoLock(t *testing.T) {
+	d, _, p := healthDaemon(t, false)
+	began, answer := make(chan struct{}), make(chan struct{})
+	p.err = func(string) error {
+		close(began)
+		<-answer
+		return nil
+	}
+	reconciled := make(chan struct{})
+	go func() { d.reconcile(); close(reconciled) }()
+	<-began
+	read := make(chan struct{})
+	go func() {
+		w := httptest.NewRecorder()
+		d.handleMetrics(w, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+		d.stateManager.mu.Lock()
+		d.stateManager.desired["other"] = &ContainerSpec{ID: "other", Image: "x"}
+		d.stateManager.mu.Unlock()
+		close(read)
+	}()
+	select {
+	case <-read:
+	case <-time.After(5 * time.Second):
+		t.Error("a read and a write waited for the probe")
+	}
+	close(answer)
+	<-reconciled
+	d.stateManager.mu.RLock()
+	defer d.stateManager.mu.RUnlock()
+	if h := d.stateManager.actual["web"].Health; h != "healthy" {
+		t.Errorf("health %q after the answer, want healthy", h)
+	}
+}
+
+// The third failure in a row restarts an instance, unless the instance is no
+// longer the one that was asked.
+func TestReconcile_DropsTheResultOfAChangedInstance(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(d *Daemon, m *MockLXDClient)
+		drop   bool
+	}{
+		{"nothing changed", func(*Daemon, *MockLXDClient) {}, false},
+		{"restarted", func(_ *Daemon, m *MockLXDClient) { _ = m.RestartContainer(context.Background(), "web") }, true},
+		{"another address", func(_ *Daemon, m *MockLXDClient) {
+			m.mu.Lock()
+			m.containers["web"].IP = "10.10.20.8"
+			m.mu.Unlock()
+		}, true},
+		{"another check", func(d *Daemon, _ *MockLXDClient) {
+			d.stateManager.mu.Lock()
+			d.stateManager.desired["web"] = &ContainerSpec{ID: "web", Image: "steel-echo-v1", Health: &HealthSpec{Port: 8081, Path: "/health"}}
+			d.stateManager.mu.Unlock()
+		}, true},
+		{"no longer desired", func(d *Daemon, _ *MockLXDClient) {
+			d.stateManager.mu.Lock()
+			delete(d.stateManager.desired, "web")
+			d.stateManager.mu.Unlock()
+		}, true},
+		{"gone", func(_ *Daemon, m *MockLXDClient) {
+			m.mu.Lock()
+			delete(m.containers, "web")
+			m.mu.Unlock()
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, m, p := healthDaemon(t, true)
+			c := &countingLXD{LXDClient: m}
+			d.lxdClient = c
+			probes := 0
+			p.err = func(string) error {
+				if probes++; probes == 3 {
+					tc.change(d, m)
+				}
+				return errors.New("connection refused")
+			}
+			for range 3 {
+				d.reconcile()
+			}
+			want := int32(1)
+			if tc.drop {
+				want = 0
+			}
+			if got := c.restarts.Load(); got != want {
+				t.Errorf("%d restarts, want %d", got, want)
+			}
+			if rec := d.health["web"]; tc.drop && rec != nil && rec.fails != 0 {
+				t.Errorf("%d failures kept, want a fresh start", rec.fails)
+			}
+		})
+	}
+}
+
+// LXD says which process an instance is; without it a restart that keeps the
+// address could not be told.
+func TestLXDInstance_CarriesItsPid(t *testing.T) {
+	var in lxdInstance
+	if err := json.Unmarshal([]byte(`{"name":"web","status":"Running","state":{"pid":7281}}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	if got := in.toState().pid; got != 7281 {
+		t.Errorf("pid %d, want 7281", got)
+	}
+}
+
+// Instances that do not answer are probed side by side: twelve at 100 ms each
+// need two rounds of eight, not twelve.
+func TestProbeAll_SideBySideAndBounded(t *testing.T) {
+	d, _, p := healthDaemon(t, false)
+	var now, most atomic.Int32
+	p.err = func(string) error {
+		n := now.Add(1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(100 * time.Millisecond)
+		now.Add(-1)
+		return nil
+	}
+	targets := make([]healthTarget, 12)
+	for i := range targets {
+		targets[i] = healthTarget{id: strconv.Itoa(i), ip: "10.10.20.7", check: HealthSpec{Port: 80, Path: "/"}}
+	}
+	d.probeAll(t.Context(), targets)
+	if m := most.Load(); m < 2 || m > healthProbesAtOnce {
+		t.Errorf("%d probes at once, want 2 to %d", m, healthProbesAtOnce)
+	}
+	for _, tg := range targets {
+		if !tg.done || tg.err != nil {
+			t.Errorf("probe %s: done %v, %v", tg.id, tg.done, tg.err)
+		}
+	}
+}
+
+// A probe the sync's deadline cut short is not the instance's failure.
+func TestProbeAll_ACutShortProbeIsNoFailure(t *testing.T) {
+	d, _, p := healthDaemon(t, false)
+	ctx, cancel := context.WithCancel(t.Context())
+	p.err = func(string) error { cancel(); return context.Canceled }
+	if err := d.syncActualStateFromLXD(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	targets := d.healthTargets()
+	d.probeAll(ctx, targets)
+	d.recordHealth(targets)
+	if rec := d.health["web"]; len(p.callList()) != 1 || rec != nil && rec.fails != 0 {
+		t.Errorf("%d probes, record %+v; want one probe and no failure", len(p.callList()), rec)
 	}
 }

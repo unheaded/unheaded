@@ -1,5 +1,5 @@
 # Prometheus alert rules - Wotan's topic permissions (S-WATCH-TRUE Phase 5),
-# and messages lost to a reader (below)
+# messages lost to a reader and signed messages evicted (below)
 # Unheaded Kingdom infrastructure
 # License: GPL-3.0-or-later, Copyright (c) 2024-2026 Stevie Bellis
 #
@@ -75,3 +75,24 @@ groups:
           summary: "Messages on Wotan's topic {{ $labels.room_id }} were gone before a reader read them"
           description: "A reader came back for messages that had left the topic's buffer; no reconnect brings them back. Wotan's log line messages_gone_before_read names the reader and the seq it had read"
           runbook_url: "wiki/Service-Wotan.md#messages-lost-to-a-reader"
+
+  # Signed messages evicted (2026-12-28). Over --buffer-bytes-total Wotan
+  # takes from the unsigned topics first; once they are empty the signed ones
+  # (audit, critical alerts, health verdicts, configuration) lose their
+  # oldest too, so that the budget holds.
+  #
+  # Producer: Wotan's /metrics.
+  #   unheaded_chat_room_buffer_signed_evicted_total
+  # It is there at zero from the start, so the first loss is a rise.
+  - name: wotan-signed-topics
+    interval: 1m
+    rules:
+      - alert: WotanSignedMessagesEvicted
+        expr: increase(unheaded_chat_room_buffer_signed_evicted_total[15m]) > 0
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "Wotan dropped signed messages to stay within its memory budget"
+          description: "The signed topics alone are over --buffer-bytes-total; every other topic is empty. Wotan's log line signed_topics_evicted names the topics"
+          runbook_url: "wiki/Service-Wotan.md#signed-messages-evicted"

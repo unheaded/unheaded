@@ -81,3 +81,21 @@ func TestFilter_OnlyAFileReadIsRepositoryText(t *testing.T) {
 		t.Errorf("a read with no project root = %v, want T1", got)
 	}
 }
+
+// A scanner that says "nothing found" and then fails has not said it.
+func TestRedact_AFailedScannersReportIsNotBelieved(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "scanner")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\ncat >/dev/null\necho '[]'\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRedactor(RedactorConfig{Scanner: p, Timeout: 30 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := r.Redact(t.Context(), "anything", TierRepo); err == nil || out != "" {
+		t.Errorf("%q, %v", out, err)
+	}
+	if _, err := NewRedactor(RedactorConfig{Scanner: t.TempDir()}); err == nil {
+		t.Error("a directory was accepted as the scanner")
+	}
+}

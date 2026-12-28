@@ -149,7 +149,7 @@ func TestMetrics(t *testing.T) {
 	_, _ = fx.s.StartExperiment(context.Background(), delayExp("pihole", time.Second))
 	exp := fx.start(t, delayExp("steel-echo-v2-0", 50*time.Millisecond))
 	fx.wait(t, exp.ID)
-	fx.s.Abort("http", "x")
+	fx.s.Abort(context.Background(), "http", "x")
 	var b bytes.Buffer
 	if err := metrics.GatherAll(&b, fx.s.Registry()); err != nil {
 		t.Fatal(err)

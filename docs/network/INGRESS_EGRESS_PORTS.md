@@ -46,6 +46,7 @@ assigned in the tree and were removed on 2026-10-27.
 | `VersionSvc` | 19017 | Monad CPU Application Services (19010-19019) |  |
 | `Anomaly` | 19018 | Monad CPU Application Services (19010-19019) |  |
 | `TelemetryAgg` | 19019 | Monad CPU Application Services (19010-19019) |  |
+| `ChaosMetrics` | 19021 | Monad CPU Application Services (19010-19019) | chaos-controller /metrics alone, where CHAOS_METRICS_ADDR says (off by default) |
 | `Akira` | 19100 | Kingdom health (19100-19109) | consensus health daemon (ADR-029) |
 | `KEVPoller` | 19120 | Kingdom health (19100-19109) | CISA KEV catalog poller (ADR-055) |
 | `AlertMailer` | 19130 | Alerting (19130-19139) | alert-mailer: Alertmanager webhook to capped email (ADR-100) |

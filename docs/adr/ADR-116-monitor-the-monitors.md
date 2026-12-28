@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-116: Monitor the monitors: an expected signal that goes missing is an alert
 
-**Status:** Proposed; **the plan freeze is lifted for this ADR alone** (Stevie, 2026-12-24) and S-MONITOR-MONITORS is in work. Emphasis: **high**.
+**Status:** Proposed; **the plan freeze is lifted for this ADR alone** (Stevie, 2026-12-24) and S-MONITOR-MONITORS carries it out. Emphasis: **high**. 2026-12-26: built and live on west: the registry and its gate, the rules made from it, the warden, the mailer as a host unit, the beat, the daily line, the canary and its receipt, the findings record. Missing: east's warden and mailer, so no host hears the other fall silent; the alerts still at `urgency: none` until the soak week is read; the daily signed report (built, switched off); the outside check-in service and the phone push (not built); the control `UH-MON-01`; the first game day.
 **Date:** 2026-10-31
 **Grounded on:** `churn/2026-10-30` at `a21593f5`, plus live checks on west and east 2026-10-31
 **Related:**

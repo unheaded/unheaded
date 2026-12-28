@@ -38,6 +38,7 @@ var names = map[int]string{
 	Anomaly:      "anomaly",
 	TelemetryAgg: "telemetry-agg",
 	Auth:         "unheaded-auth",
+	ChaosMetrics: "chaos-metrics",
 
 	Akira:           "akira",
 	HeimdallMetrics: "heimdall-metrics",

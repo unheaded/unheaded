@@ -128,9 +128,9 @@ func EndpointURL(endpoint string, tlsCapable bool) string {
 	return "http://" + s
 }
 
-// serverTLSConfig builds the listener config from cfg, or explains what is
+// ServerTLSConfig builds the listener config from cfg, or explains what is
 // missing. It never returns a nil config without an error.
-func (cfg ServiceTLSConfig) serverTLSConfig() (*tls.Config, error) {
+func (cfg ServiceTLSConfig) ServerTLSConfig() (*tls.Config, error) {
 	if cfg.CertFile == "" {
 		return nil, fmt.Errorf("tls: %s=true but %s is not set", EnvEnabled, EnvCert)
 	}
@@ -194,7 +194,7 @@ func ConfigureServer(srv *http.Server) (bool, error) {
 		}
 		return false, nil
 	}
-	tlsCfg, err := cfg.serverTLSConfig()
+	tlsCfg, err := cfg.ServerTLSConfig()
 	if err != nil {
 		return false, err
 	}

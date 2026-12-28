@@ -30,13 +30,16 @@ import (
 	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/wotansig"
+	"unheaded/services/wotan/internal/api"
 	"unheaded/services/wotan/internal/metrics"
+	"unheaded/services/wotan/internal/room"
 	chatpb "unheaded/services/wotan/proto"
 )
 
 // Every bound a flag names is set on the managers main uses.
 func TestNewManagers_BoundsAreSet(t *testing.T) {
-	rooms, members := newManagers(Config{BufferSize: 5, BufferBytes: 1000, BufferTotal: 1500, MaxRooms: 3, RoomQuota: 2, MaxMembers: 2})
+	rooms, members := newManagers(Config{BufferSize: 5, BufferBytes: 1000, BufferTotal: 1500, MaxRooms: 3, RoomQuota: 2, MaxMembers: 2},
+		func(topic string) bool { return topic == "config.x" })
 	room := func(who, id string) error { _, err := rooms.CreateAs(who, id, id); return err }
 	if err := room("a", "config.x"); err != nil {
 		t.Fatal(err)
@@ -298,6 +301,108 @@ func TestRestart_ASignatureIsUsedOnce(t *testing.T) {
 				t.Errorf("the same message after a restart: %v, want %v", err, c.again)
 			}
 		})
+	}
+}
+
+// Every topic the shipped topic file has signed is evicted from last, and
+// alone over the budget it is held to it, counted.
+func TestSignedTopics_EvictedLastAndBounded(t *testing.T) {
+	cfg, err := api.LoadTopicConfig("../../../../configs/wotan.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := []string{"config.x", "drift.x", "audit.x", "alerts.critical", "system.health.consensus", "system.health.remediate"}
+	const budget = 20000
+	rooms, _ := newManagers(Config{BufferSize: 100, BufferTotal: budget}, cfg.RequiresSignature)
+	send := func(id string, n int) *room.Room {
+		r, err := rooms.Create(id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range n {
+			r.SendMessage(uuid.New(), strings.Repeat("x", 800))
+		}
+		return r
+	}
+	for _, id := range signed {
+		send(id, 3)
+	}
+	send("logs.x", 1)
+	rooms.EnforceTotal()
+	for _, id := range signed {
+		if r := send(id, 0); r.Buffer.Count() != 3 {
+			t.Errorf("%s holds %d messages of 3 while logs.x had one to give", id, r.Buffer.Count())
+		}
+	}
+
+	send("audit.x", 50)
+	m := metrics.Initialize("wotan_test_signed_loss")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go enforceBufferTotal(ctx, m, rooms)
+	for end := time.Now().Add(20 * time.Second); m.RoomBufferSignedLost.Value() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("signed topics alone over the budget: no loss is counted")
+		}
+	}
+	total := 0
+	for _, r := range rooms.List() {
+		total += r.Buffer.Footprint()
+	}
+	if total > budget {
+		t.Errorf("the rooms hold %d bytes, want at most %d", total, budget)
+	}
+	if r := send("alerts.critical", 0); r.Buffer.Count() != 3 {
+		t.Errorf("alerts.critical holds %d messages of 3: the largest topic is the one to give", r.Buffer.Count())
+	}
+}
+
+// main hands the rooms the topic file's list, not the built-in prefixes alone.
+func TestMain_EvictionKnowsTheTopicFilesSignedPrefixes(t *testing.T) {
+	key := wotansig.NewTopicSigner(mlsigtest.NewKey(t))
+	file := topicFile(t, "topics:\n  auto_approve: [service]\n  legacy_display_names: [service]\n  signed_prefixes:\n    - prefix: \"audit.\"\n      keys: [\""+
+		base64.StdEncoding.EncodeToString(key.PublicKey())+"\"]\n")
+	h, g := freePort(t), freePort(t)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$")
+	cmd.Env = append(os.Environ(), "AUTH_ENABLED=false", "WOTAN_TOPIC_CONFIG="+file,
+		fmt.Sprintf("WOTAN_TEST_MAIN_ARGS=-bind 127.0.0.1 -http-port %d -grpc-port %d", h, g))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	conn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", g), grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.WaitForReady(true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	sg, err := key.Sign("audit.x", "service", []byte("v1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chatpb.NewTopicStreamClient(conn).PublishTopic(ctx, &chatpb.TopicPublishRequest{Topic: "audit.x", Payload: []byte("v1"),
+		Signature: sg.Signature, PublicKey: sg.PublicKey, Algorithm: sg.Algorithm, SignedAtUnixMs: sg.SignedAtUnixMs}); err != nil {
+		t.Fatal(err)
+	}
+	held := regexp.MustCompile(`(?m)^\S*room_buffers_signed_footprint_bytes [1-9]`)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/metrics", h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if held.Match(body) {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("audit.x is not among the topics evicted from last")
+		}
 	}
 }
 

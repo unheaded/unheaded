@@ -31,6 +31,9 @@ type Metrics struct {
 	// Every room together, against --buffer-bytes-total.
 	RoomBuffersFootprint prom.Gauge
 	RoomBufferEvicted    prom.Counter
+	// The signed topics' part of it, evicted from last.
+	RoomBuffersSigned    prom.Gauge
+	RoomBufferSignedLost prom.Counter
 
 	// Member metrics
 	MembersTotal       *prom.GaugeVec
@@ -148,6 +151,20 @@ func Initialize(namespace string) *Metrics {
 				Namespace: namespace,
 				Name:      "room_buffer_total_evicted_total",
 				Help:      "Messages dropped, oldest of the largest rooms first, to keep every room together within --buffer-bytes-total",
+			},
+		),
+		RoomBuffersSigned: auto.NewGauge(
+			prom.GaugeOpts{
+				Namespace: namespace,
+				Name:      "room_buffers_signed_footprint_bytes",
+				Help:      "The part of room_buffers_footprint_bytes held by signed topics, which are evicted from last",
+			},
+		),
+		RoomBufferSignedLost: auto.NewCounter(
+			prom.CounterOpts{
+				Namespace: namespace,
+				Name:      "room_buffer_signed_evicted_total",
+				Help:      "Messages dropped from signed topics because those alone were over --buffer-bytes-total (also counted in room_buffer_total_evicted_total)",
 			},
 		),
 		RoomBufferWrapped: auto.NewCounterVec(

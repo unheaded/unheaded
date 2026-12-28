@@ -148,6 +148,7 @@ func (s *sandboxRunner) Run(ctx context.Context, dir string) (int, string, error
 			"PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin",
 			"HOME=" + dir, "TMPDIR=/tmp", "LANG=C.UTF-8",
 			"GOCACHE=" + s.cache, "GOPATH=" + filepath.Join(dir, ".gopath"),
+			"CHECK_JSON=1", // a Go fixture's check.sh then names the tests that passed
 			"GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off",
 		},
 	}, []string{"/bin/bash", "check.sh"})

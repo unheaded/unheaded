@@ -4,6 +4,7 @@
 package scim
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,35 @@ func FuzzPatch(f *testing.F) {
 					t.Fatalf("%q -> member %q", raw, id)
 				}
 			}
+		}
+	})
+}
+
+// Of all paths with a bracket, one is taken, in any ASCII case.
+func FuzzPatchPath(f *testing.F) {
+	for _, s := range []string{`emails[type eq "work"].value`, `EMAILS[Type EQ "Work"].Value`, `emails[type eq "home"].value`, `emails[type eq "work"]`,
+		`emails[type eq "work" or type eq "home"].value`, `emails[type eq "wor\u212a"].value`, "emails[type eq \"wor\u212a\"].value", `emails`, `active[value eq true]`, `[`} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, path string) {
+		op, err := json.Marshal(map[string]any{"schemas": []string{SchemaPatchOp}, "Operations": []any{map[string]any{"op": "replace", "path": path, "value": "jo@acme.example"}}})
+		if err != nil {
+			return
+		}
+		p, err := ParseUserPatch(op)
+		if err != nil || !strings.ContainsAny(path, "[]") {
+			return
+		}
+		if ascii := strings.Map(func(r rune) rune {
+			if r >= 'A' && r <= 'Z' {
+				return r + 'a' - 'A'
+			}
+			return r
+		}, path); ascii != `emails[type eq "work"].value` {
+			t.Fatalf("%q was taken: %+v", path, p)
+		}
+		if p.Email == nil || *p.Email != "jo@acme.example" || p.Active != nil || p.UserName != nil || p.DisplayName != nil {
+			t.Fatalf("%q -> %+v", path, p)
 		}
 	})
 }
