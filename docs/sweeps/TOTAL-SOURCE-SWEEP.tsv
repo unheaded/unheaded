@@ -32,30 +32,33 @@ cmd/alert-mailer/beat.go	SWEPT	CLEAN
 cmd/alert-mailer/beat_fuzz_test.go	SWEPT	TRIMMED	93de99037	mended: held a beat to a host it need not be of; the other host's signal is a seed
 cmd/alert-mailer/beat_review_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/beat_test.go	SWEPT	TRIMMED	93de99037	mended: limits a slow machine would miss
-cmd/alert-mailer/boot.go	SWEPT	CLEAN		
-cmd/alert-mailer/boot_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/boot.go	SWEPT	TRIMMED	045f6f43e	mended: a pipe named host_state.prom held the mailer with its lock taken; a refused file excused a silent alert path
+cmd/alert-mailer/boot_test.go	SWEPT	TRIMMED	045f6f43e	cases follow: a refused file is told in the digest
 cmd/alert-mailer/canary.go	SWEPT	CLEAN		
 cmd/alert-mailer/canary_test.go	SWEPT	TRIMMED	93de99037	mended: a comment on a check that was not there
-cmd/alert-mailer/config.go	SWEPT	CLEAN		
+cmd/alert-mailer/config.go	SWEPT	TRIMMED	045f6f43e	HOST_STATE_UID
 cmd/alert-mailer/critical.go	SWEPT	CLEAN		low: a cut text can end inside a character; the lock is held over a subscribe (5 s)
 cmd/alert-mailer/critical_test.go	SWEPT	TRIMMED	93de99037	mended: the resolved payload was compared with itself; a failed publish never went through the webhook
 cmd/alert-mailer/critical_wire_test.go	SWEPT	TRIMMED	93de99037	mended: a skip hid a listener that did not bind
 cmd/alert-mailer/delivery_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/ended_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/ended_touch_test.go	SWEPT	TRIMMED	b94d2e036	new: the fast test of a touch handed over only as ended
 cmd/alert-mailer/files.go	SWEPT	CLEAN		
 cmd/alert-mailer/gauges_test.go	SWEPT	TRIMMED	2f7916290	mended: limits a slow machine would miss; a wait without an end
 cmd/alert-mailer/hang_test.go	SWEPT	TRIMMED	93de99037	mended: limits a slow machine would miss
 cmd/alert-mailer/heartbeat.go	SWEPT	CLEAN		
 cmd/alert-mailer/heartbeat_fuzz_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/heartbeat_test.go	SWEPT	TRIMMED	93de99037	mended: registering the gauge was not looked at
+cmd/alert-mailer/hostfiles.go	SWEPT	TRIMMED	045f6f43e	new: the host's files, read before the lock; a refused one is told
+cmd/alert-mailer/hostfiles_test.go	SWEPT	TRIMMED	045f6f43e	new: a pipe, a link, another account's, too big; no read under the lock
 cmd/alert-mailer/hostunit_test.go	SWEPT	TRIMMED	2f7916290	mended: limits a slow machine would miss; an unread state directory passed. low: one test skips as root
-cmd/alert-mailer/line.go	SWEPT	CLEAN		
+cmd/alert-mailer/line.go	SWEPT	TRIMMED	045f6f43e	mended: the host's files were read under the lock
 cmd/alert-mailer/line_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/listen.go	SWEPT	CLEAN		
 cmd/alert-mailer/loop_test.go	SWEPT	TRIMMED	2f7916290	mended: new: the main loop, the stop, the built program
-cmd/alert-mailer/mailer.go	SWEPT	TRIMMED	1fed30c81	mended: times written under a clock that ran ahead held a silent pipeline's mail and owed mails; tickets cut by max_alerts were in no digest; a cut hand-over added a line each time
+cmd/alert-mailer/mailer.go	SWEPT	TRIMMED	c88dcb8de	mended: a line break in a text of the state, a subject of any length; mended: times written under a clock that ran ahead held a silent pipeline's mail and owed mails; tickets cut by max_alerts were in no digest; a cut hand-over added a line each time
 cmd/alert-mailer/mailer_test.go	SWEPT	TRIMMED	2f7916290	mended: fixtures used a real domain
-cmd/alert-mailer/main.go	SWEPT	TRIMMED	ebd72a35f	mended: the main loop is a method, so a test can give it its ticks
+cmd/alert-mailer/main.go	SWEPT	TRIMMED	045f6f43e	the header names what is read; mended: the main loop is a method, so a test can give it its ticks
 cmd/alert-mailer/main_test.go	SWEPT	TRIMMED	ebd72a35f	mended: the range of max_per_day and max_per_hour had no test
 cmd/alert-mailer/once_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/owed.go	SWEPT	TRIMMED	1fed30c81	mended: a cut hand-over of pages was told nowhere
@@ -66,14 +69,16 @@ cmd/alert-mailer/rcpt_test.go	SWEPT	CLEAN
 cmd/alert-mailer/ready.go	SWEPT	CLEAN		low: a stall of the ticks is not seen for the step after the clock was set back
 cmd/alert-mailer/review_gaps_test.go	SWEPT	TRIMMED	93de99037	mended: limits a slow machine would miss
 cmd/alert-mailer/review_test.go	SWEPT	TRIMMED	2f7916290	mended: an untrue comment
-cmd/alert-mailer/samples_test.go	SWEPT	CLEAN		
-cmd/alert-mailer/second_review_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/samples_test.go	SWEPT	TRIMMED	045f6f43e	its host_state.prom is the test's own account's
+cmd/alert-mailer/second_review_test.go	SWEPT	TRIMMED	045f6f43e	its host_state.prom is the test's own account's
 cmd/alert-mailer/sim_test.go	SWEPT	CLEAN		
-cmd/alert-mailer/smtp.go	SWEPT	CLEAN		
+cmd/alert-mailer/smtp.go	SWEPT	TRIMMED	c88dcb8de	mended: a subject was cut inside a character; a body line could pass what a relay takes
 cmd/alert-mailer/smtp_tls_test.go	SWEPT	CLEAN		
 cmd/alert-mailer/standby.go	SWEPT	CLEAN		
-cmd/alert-mailer/standby_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/standby_test.go	SWEPT	TRIMMED	045f6f43e	the files are looked at before the lock
 cmd/alert-mailer/sweep_test.go	SWEPT	CLEAN		
+cmd/alert-mailer/text.go	SWEPT	TRIMMED	c88dcb8de	new: an alert's text is one line of bounded length
+cmd/alert-mailer/text_test.go	SWEPT	TRIMMED	c88dcb8de	new: a fuzz test posts any text in every place
 cmd/alert-mailer/third_review_test.go	SWEPT	TRIMMED	1fed30c81	mended: pages cut by max_alerts have a test
 cmd/alert-mailer/webhook_auth_test.go	SWEPT	CLEAN		
 cmd/alert-policy/canary.go	SWEPT	CLEAN		
@@ -443,8 +448,8 @@ cmd/honeypot/state_root_test.go	SWEPT	CLEAN
 cmd/honeypot/sweep_test.go	SWEPT	TRIMMED	9000f0d2a	mended: no test held a persona's counts across its restart
 cmd/huginn/cgroups.go	SWEPT	CLEAN		
 cmd/huginn/cgroups_test.go	SWEPT	CLEAN		
-cmd/huginn/config.go	SWEPT	TRIMMED	83288ef76	mended: an unknown key was passed over
-cmd/huginn/config_test.go	SWEPT	TRIMMED	83288ef76	added: unknown keys, a second document, every example in the repo loads
+cmd/huginn/config.go	SWEPT	TRIMMED	40421884e	textfile_planned_stop_uid; mended: an unknown key was passed over
+cmd/huginn/config_test.go	SWEPT	TRIMMED	40421884e	the new key; added: unknown keys, a second document, every example in the repo loads
 cmd/huginn/cpu_test.go	SWEPT	CLEAN		
 cmd/huginn/db.go	SWEPT	TRIMMED	83fa5103	mended: a failed statistics query was pushed as zeros, a counter reset
 cmd/huginn/db_test.go	SWEPT	CLEAN		
@@ -453,12 +458,12 @@ cmd/huginn/host_test.go	SWEPT	TRIMMED	0dfda1760	new: each host series serves its
 cmd/huginn/listen_test.go	SWEPT	TRIMMED	0dfda1760	mended: waits of 0.5 to 3 s failed on a slow machine
 cmd/huginn/logdirs.go	SWEPT	CLEAN		
 cmd/huginn/logdirs_test.go	SWEPT	CLEAN		
-cmd/huginn/main.go	SWEPT	TRIMMED	0dfda1760	mended: a disk mounted first over a file was not reported. Low: the start line prints the VictoriaMetrics URL with any password in it
+cmd/huginn/main.go	SWEPT	TRIMMED	40421884e	passes the owners of guarded series; mended: a disk mounted first over a file was not reported. Low: the start line prints the VictoriaMetrics URL with any password in it
 cmd/huginn/ready.go	SWEPT	CLEAN		
 cmd/huginn/ready_test.go	SWEPT	TRIMMED	0dfda1760	mended: a wait of 2 s failed on a slow machine
 cmd/huginn/serve_failure_test.go	SWEPT	CLEAN		
-cmd/huginn/textfile.go	SWEPT	TRIMMED	0dfda1760	mended: a file over 64 KiB was cut inside a number; one that cannot be read left no sign; a __name__ label gave a line the warden's name; files past the 64th were left out unsaid
-cmd/huginn/textfile_test.go	SWEPT	TRIMMED	0dfda1760	mended: no test held a second name in a label or the cap on files
+cmd/huginn/textfile.go	SWEPT	TRIMMED	40421884e	mended: any account could mark a planned stop, for either host. Open: every other series but the warden's can be forged from the directory; mended: a file over 64 KiB was cut inside a number; one that cannot be read left no sign; a __name__ label gave a line the warden's name; files past the 64th were left out unsaid
+cmd/huginn/textfile_test.go	SWEPT	TRIMMED	40421884e	added: whose mark, another host's label, a file that is none; mended: no test held a second name in a label or the cap on files
 cmd/kanban-app/agentrun_well_test.go	SWEPT	CLEAN		
 cmd/kanban-app/archive_auth_test.go	SWEPT	CLEAN		
 cmd/kanban-app/auth_bff.go	SWEPT	CLEAN		
@@ -999,11 +1004,12 @@ cmd/waf/src/server.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/waf/src/tls.rs	SWEPT	DELETED	485f1b9a	removed outside the sweep
 cmd/warden/artifacts.go	SWEPT	CLEAN		
 cmd/warden/artifacts_test.go	SWEPT	CLEAN		
-cmd/warden/beat.go	SWEPT	TRIMMED	acc1bb12	mended: a receipts file that hangs held a goroutine for each read; a receipt of a day to come hid the true ones
+cmd/warden/beat.go	SWEPT	TRIMMED	164c83981	mended: a cycle ahead of the clock was fresh; mended: a receipts file that hangs held a goroutine for each read; a receipt of a day to come hid the true ones
 cmd/warden/beat_test.go	SWEPT	CLEAN		
 cmd/warden/check.go	SWEPT	CLEAN		
+cmd/warden/clock_test.go	SWEPT	TRIMMED	164c83981	new: a clock set back
 cmd/warden/eval.go	SWEPT	TRIMMED	acc1bb12	mended: looks counted before a module was switched off were counted on when it was on again
-cmd/warden/eval_file.go	SWEPT	CLEAN		
+cmd/warden/eval_file.go	SWEPT	TRIMMED	045f6f43e	reads through pkg/boundedfile
 cmd/warden/eval_file_test.go	SWEPT	CLEAN		
 cmd/warden/eval_http.go	SWEPT	TRIMMED	acc1bb12	mended: a job's last success ahead of the clock counted as fresh
 cmd/warden/eval_http_test.go	SWEPT	TRIMMED	7f4347e56	mended: the bound on an answer was not measured; limits a slow machine would miss
@@ -1015,16 +1021,16 @@ cmd/warden/main_test.go	SWEPT	CLEAN
 cmd/warden/output.go	SWEPT	CLEAN		
 cmd/warden/output_test.go	SWEPT	TRIMMED	7f4347e56	mended: a stale comment
 cmd/warden/plan.go	SWEPT	CLEAN		
-cmd/warden/promtext.go	SWEPT	CLEAN		
-cmd/warden/promtext_test.go	SWEPT	CLEAN		
+cmd/warden/promtext.go	SWEPT	TRIMMED	045f6f43e	reads through pkg/boundedfile
+cmd/warden/promtext_test.go	SWEPT	TRIMMED	045f6f43e	the errors are wrapped
 cmd/warden/provoke_test.go	SWEPT	TRIMMED	7f4347e56	mended: limits a slow machine would miss
 cmd/warden/report.go	SWEPT	CLEAN		
 cmd/warden/report_test.go	SWEPT	CLEAN		
 cmd/warden/review_test.go	SWEPT	TRIMMED	7f4347e56	mended: limits a slow machine would miss
-cmd/warden/rules.go	SWEPT	CLEAN		low: writes the generated rule file in place, because a single file is mounted
-cmd/warden/rules_test.go	SWEPT	TRIMMED	7f4347e56	mended: a comment on the wrong test
+cmd/warden/rules.go	SWEPT	TRIMMED	0681e53ad	mended: a counter that began again and passed its old value hid its events; low: writes the generated rule file in place, because a single file is mounted
+cmd/warden/rules_test.go	SWEPT	TRIMMED	0681e53ad	the form of the generated expression; mended: a comment on the wrong test
 cmd/warden/ruletest.go	SWEPT	CLEAN		
-cmd/warden/run.go	SWEPT	TRIMMED	67d337b77	mended: a dead health listener left the warden running. low: the last journal line is wrong when only state.json fails
+cmd/warden/run.go	SWEPT	TRIMMED	164c83981	mended: a cycle ahead of the clock was fresh; mended: a dead health listener left the warden running. low: the last journal line is wrong when only state.json fails
 cmd/warden/run_test.go	SWEPT	TRIMMED	67d337b77	mended: a dead health listener had no test. low: TestRunLoop takes a freed port again
 cmd/warden/state.go	SWEPT	CLEAN		
 cmd/warden/state_test.go	SWEPT	TRIMMED	e60abb1e5	mended: a state larger than is read had no test
@@ -2172,6 +2178,8 @@ pkg/bff/testdata/authjs_keys.cjs	SWEPT	CLEAN
 pkg/bff/testdata/authjs_return.cjs	SWEPT	CLEAN		
 pkg/bff/testdata/authjs_unavailable.cjs	SWEPT	CLEAN		
 pkg/bff/tls_test.go	SWEPT	CLEAN		
+pkg/boundedfile/boundedfile.go	SWEPT	TRIMMED	045f6f43e	new: the warden's bounded read, shared
+pkg/boundedfile/boundedfile_test.go	SWEPT	TRIMMED	045f6f43e	new: pipe, link, owner, size, a file replaced between two looks
 pkg/cargotoml/cargotoml.go	SWEPT	TRIMMED	0548b4e6	mended: dependencies written as a key were missed without a warning
 pkg/cargotoml/cargotoml_test.go	SWEPT	TRIMMED	7a83374c0	added: what the parser passes over
 pkg/cartridge/bench_linux_test.go	SWEPT	CLEAN		
@@ -2354,8 +2362,8 @@ pkg/compliance/crosswalk/collect/expectations.go	SWEPT	CLEAN
 pkg/compliance/crosswalk/collect/expectations_test.go	SWEPT	TRIMMED	831f21128	time bounds
 pkg/compliance/crosswalk/collect/journal.go	SWEPT	TRIMMED	3f56a201	mended: a journal emptied or taken away was not compared with The Well
 pkg/compliance/crosswalk/collect/journal_test.go	SWEPT	CLEAN		
-pkg/compliance/crosswalk/collect/plannedstop.go	SWEPT	TRIMMED	3090e9083	mended: a mark far in the future overflowed the bound
-pkg/compliance/crosswalk/collect/plannedstop_test.go	SWEPT	CLEAN		
+pkg/compliance/crosswalk/collect/plannedstop.go	SWEPT	TRIMMED	40421884e	mended: read marks of any account; mended: a mark far in the future overflowed the bound
+pkg/compliance/crosswalk/collect/plannedstop_test.go	SWEPT	TRIMMED	40421884e	added: whose marks
 pkg/compliance/crosswalk/collect/procgroup_other.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/procgroup_unix.go	SWEPT	CLEAN		
 pkg/compliance/crosswalk/collect/service.go	SWEPT	CLEAN		
@@ -2698,7 +2706,7 @@ pkg/expectations/beat_test.go	SWEPT	TRIMMED	6b444e7ca	mended: bounds of counts a
 pkg/expectations/coverage.go	SWEPT	TRIMMED	acc1bb12	one check stood there twice
 pkg/expectations/coverage_test.go	SWEPT	TRIMMED	6b444e7ca	mended: three stale rows had no test; a duplicate gone
 pkg/expectations/evaluators.go	SWEPT	CLEAN		
-pkg/expectations/expectations.go	SWEPT	CLEAN		
+pkg/expectations/expectations.go	SWEPT	TRIMMED	045f6f43e	mended: a pipe for a registry held its reader
 pkg/expectations/expectations_test.go	SWEPT	TRIMMED	6b444e7ca	mended: fourteen refusals, WardenHash, Evaluators and LongestPlannedStop had no test
 pkg/expectations/generators_test.go	SWEPT	CLEAN		
 pkg/expectations/receipt.go	SWEPT	CLEAN		
@@ -3721,7 +3729,7 @@ scripts/check-log-sources.sh	SWEPT	CLEAN
 scripts/check-manifest-yaml.sh	SWEPT	TRIMMED	d4b204c6	mended: no python or PyYAML was a SKIP with exit 0; a git failure passed
 scripts/check-mod-integrity.sh	SWEPT	TRIMMED	d4b204c6	mended: compared with the index, so a staged change passed; now HEAD
 scripts/check-module-binds.sh	SWEPT	CLEAN		
-scripts/check-monitors-can-fail.py	SWEPT	CLEAN		
+scripts/check-monitors-can-fail.py	SWEPT	TRIMMED	832d473ab	mended: a series named with its labels was not seen
 scripts/check-monitors-can-fail.sh	SWEPT	CLEAN		
 scripts/check-netip.sh	SWEPT	CLEAN		
 scripts/check-no-client-golang.sh	SWEPT	TRIMMED	d4b204c6	mended: a search that failed passed
@@ -3878,22 +3886,22 @@ scripts/logstore-measure.sh	SWEPT	CLEAN
 scripts/logstore-reckon.py	SWEPT	CLEAN		
 scripts/modules/module-fragments.sh	SWEPT	CLEAN		
 scripts/monitoring/audit-chain-check.sh	SWEPT	CLEAN		
-scripts/monitoring/boot-event.sh	SWEPT	CLEAN		
+scripts/monitoring/boot-event.sh	SWEPT	TRIMMED	40421884e	mended: read marks of any account
 scripts/monitoring/ci-status-textfile.sh	SWEPT	CLEAN		
 scripts/monitoring/daily-report.sh	SWEPT	CLEAN		
 scripts/monitoring/heartbeat.sh	SWEPT	CLEAN		
 scripts/monitoring/host-state-textfile.sh	SWEPT	TRIMMED	f60d2deb	mended: a systemctl that fails no longer keeps the last-run time fresh; a container removed during the look no longer drops all; installed copy to renew
 scripts/monitoring/maintenance.sh	SWEPT	TRIMMED	f60d2deb	mended: 030m was 24 minutes (octal); an overflowing duration is refused; pages silenced without tickets is said
 scripts/monitoring/module-listener-guard.sh	SWEPT	CLEAN		
-scripts/monitoring/planned-stop.sh	SWEPT	TRIMMED	f60d2deb	mended: marks that cannot be read are no longer written over; no temp file left
-scripts/monitoring/platform-schedule.sh	SWEPT	TRIMMED	f60d2deb	mended: a run whose series was not written fails; installed copy to renew
+scripts/monitoring/planned-stop.sh	SWEPT	TRIMMED	40421884e	mended: read marks of any account; followed a link under its file's name; mended: marks that cannot be read are no longer written over; no temp file left
+scripts/monitoring/platform-schedule.sh	SWEPT	TRIMMED	a64ab5ce9	mended: a pipe or a link under its file's name held the job or was believed; mended: a run whose series was not written fails; installed copy to renew
 scripts/monitoring/test-alert-path.sh	SWEPT	TRIMMED	f60d2deb	mended: an image tag of its own per run; the no-token check fails when the sink says nothing
 scripts/monitoring/test-boot-event.sh	SWEPT	CLEAN		
 scripts/monitoring/test-ci-status-textfile.sh	SWEPT	CLEAN		
 scripts/monitoring/test-daily-report.sh	SWEPT	CLEAN		
 scripts/monitoring/test-expect-report.sh	SWEPT	CLEAN		
 scripts/monitoring/test-host-state-textfile.sh	SWEPT	TRIMMED	f60d2deb	cases added: systemctl down, a container gone during the look
-scripts/monitoring/test-planned-stop.sh	SWEPT	TRIMMED	f60d2deb	cases added: unreadable marks, durations, a half-made silence
+scripts/monitoring/test-planned-stop.sh	SWEPT	TRIMMED	40421884e	cases added: a link, another account's marks; cases added: unreadable marks, durations, a half-made silence
 scripts/monitoring/test-user-units-textfile.sh	SWEPT	CLEAN		
 scripts/monitoring/test-wait-container.sh	SWEPT	CLEAN		
 scripts/monitoring/user-units-textfile.sh	SWEPT	CLEAN		
@@ -3946,7 +3954,7 @@ scripts/test-check-gates-can-fail.sh	SWEPT	TRIMMED	5048c318	mended: run from a g
 scripts/test-check-gitleaks-history.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository; three cases took any failure
 scripts/test-check-host-settings.sh	SWEPT	CLEAN		
 scripts/test-check-http-auth.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository
-scripts/test-check-monitors-can-fail.sh	SWEPT	CLEAN		
+scripts/test-check-monitors-can-fail.sh	SWEPT	TRIMMED	832d473ab	added: a series named with its labels
 scripts/test-check-nosec-ratchet.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository
 scripts/test-check-perf-regression.sh	SWEPT	CLEAN		
 scripts/test-check-test-scripts-run.sh	SWEPT	CLEAN		
@@ -4539,7 +4547,7 @@ tests/scripts/test_import_frameworks_hipaa.py	SWEPT	CLEAN
 tests/scripts/test_import_frameworks_xlsx.py	SWEPT	TRIMMED	a107a9380	mended: a sheet read as empty passed
 tests/scripts/test_install_prerequisites.py	SWEPT	CLEAN		
 tests/scripts/test_install_prerequisites.sh	SWEPT	CLEAN		
-tests/scripts/test_kingdom_scripts.py	SWEPT	TRIMMED	a107a9380	mended: the dry run had nothing to stop or kill
+tests/scripts/test_kingdom_scripts.py	SWEPT	TRIMMED	8f8d9f320	added: the monitoring stack starts from the files its env names; mended: the dry run had nothing to stop or kill
 tests/scripts/test_loader_ci.py	SWEPT	CLEAN		
 tests/scripts/test_logstore_reckon.py	SWEPT	CLEAN		
 tests/scripts/test_module_fragments.py	SWEPT	TRIMMED	a107a9380	mended: loops over lists that could be empty
@@ -4550,7 +4558,7 @@ tests/scripts/test_nix_firewall.py	SWEPT	TRIMMED	a107a9380	mended: a port list t
 tests/scripts/test_nix_packages.py	SWEPT	CLEAN		
 tests/scripts/test_outside_scripts.py	SWEPT	CLEAN		
 tests/scripts/test_person_run_scripts.py	SWEPT	CLEAN		
-tests/scripts/test_platform_schedule.py	SWEPT	TRIMMED	a107a9380	mended: times within 5 s
+tests/scripts/test_platform_schedule.py	SWEPT	TRIMMED	a64ab5ce9	added: a pipe, a link, another account's file; mended: times within 5 s
 tests/scripts/test_pqc_slow_ci.py	SWEPT	CLEAN		
 tests/scripts/test_raft_ci.py	SWEPT	CLEAN		
 tests/scripts/test_repo_scripts.py	SWEPT	TRIMMED	a107a9380	mended: passed when cross-compile did nothing
