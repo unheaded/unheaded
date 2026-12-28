@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -394,8 +395,15 @@ func TestHandleReady_UnreadableDir(t *testing.T) {
 	}
 
 	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "not_ready") {
-		t.Errorf("expected not_ready status in body: %s", body)
+	var got map[string]string
+	if err := json.Unmarshal(body, &got); err != nil || got["status"] != "not_ready" || got["error"] == "" {
+		t.Errorf("not the JSON of a wiki that is not ready: %s", body)
+	}
+	if strings.Contains(string(body), ws.wikiDir) {
+		t.Errorf("the answer names the directory: %s", body)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type %q", ct)
 	}
 }
 
