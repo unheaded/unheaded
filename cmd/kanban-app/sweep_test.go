@@ -11,10 +11,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/database"
 	wotanClient "unheaded/pkg/wotan-client"
+	"unheaded/pkg/wotan-client/mock"
 )
 
 // A null among the phases or milestones used to end the process: the message
@@ -148,4 +151,185 @@ func TestSweepOpeningTheRunsIsLimited(t *testing.T) {
 	if s.agentRunFor(context.Background(), "c") != nil || !asked {
 		t.Error("the open was not asked, or a run came of it")
 	}
+}
+
+// PUT /api/v1/tasks/{id}, the way the page saves, has the limits of a create.
+// A card another writer made longer can still be saved while it does not grow.
+func TestSweepAnEditHasTheLimitsOfACreate(t *testing.T) {
+	long := card("long")
+	long.Title, long.Description = strings.Repeat("t", 300), strings.Repeat("d", 1200)
+	boards(t, []Task{card("a"), long}, func(t *testing.T, s *Server, w *memWell, _ *told) {
+		for _, c := range []struct {
+			id, field string
+			length    int
+			want      int
+		}{
+			{"a", "title", 200, 200}, {"a", "title", 201, 400},
+			{"a", "description", 1000, 200}, {"a", "description", 1001, 400},
+			{"long", "title", 300, 200}, {"long", "title", 301, 400},
+			{"long", "description", 1200, 200}, {"long", "description", 1201, 400},
+			{"long", "description", 1100, 200}, {"long", "description", 1101, 400},
+		} {
+			body := `{"` + c.field + `":"` + strings.Repeat("ü", c.length) + `","updated_at":"` + at(w.row(c.id)) + `"}`
+			if code, m := call(s, http.MethodPut, "/api/v1/tasks/"+c.id, body); code != c.want {
+				t.Errorf("%s: a %s of %d characters: %d %v, want %d", c.id, c.field, c.length, code, m, c.want)
+			}
+		}
+	})
+}
+
+// A card made over the bus has no list's name either.
+func TestSweepABusCardHasNoListsName(t *testing.T) {
+	boards(t, nil, func(t *testing.T, s *Server, w *memWell, _ *told) {
+		if s.taskManager == nil {
+			t.Skip("no bus on the standalone board")
+		}
+		for id, taken := range map[string]bool{"deleted": false, "archived": false, "completed": false, "fine": true} {
+			err := s.taskManager.handleMessage(taskMsg(t, TopicTasksCreated, id))
+			if _, there := w.GetTask(id); (err == nil) != taken || (there == nil) != taken {
+				t.Errorf("%q: %v, in the Well: %v; want taken %v", id, err, there == nil, taken)
+			}
+		}
+	})
+}
+
+// as_of is the last time the Well answered. It must stand still while the
+// Well is away, or old cards are said to be new.
+func TestSweepAsOfStandsStillWhileTheWellIsAway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		y := &wellSync{every: time.Second, tell: func(string, any) {}}
+		y.set(nil)
+		answered := time.Now()
+		for range 3 {
+			time.Sleep(time.Minute)
+			y.set(errors.New("connection refused"))
+		}
+		if st := y.state(); !st.ReadOnly || st.AsOf == nil || !st.AsOf.Equal(answered) {
+			t.Errorf("%+v, want read-only as of %v", st, answered)
+		}
+	})
+}
+
+// hungWell takes a question and never answers it.
+type hungWell struct{ TaskStore }
+
+func (hungWell) Digest(ctx context.Context) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestSweepAWellThatHangsIsAWellThatIsAway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		y := &wellSync{every: time.Second, store: hungWell{}, board: &boardCopy{}, tell: func(string, any) {}}
+		began := time.Now()
+		y.step(ctx)
+		if took := time.Since(began); took != wellPollFloor || !y.state().ReadOnly {
+			t.Errorf("after %v: %+v; want read-only after %v", took, y.state(), wellPollFloor)
+		}
+	})
+}
+
+// The bucket fills again with time, to the burst and no further; a client
+// still asking keeps its bucket, one long gone does not, and the cleaning
+// ends with its context (synctest fails while a goroutine is left).
+func TestSweepRateLimiterOverTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		rl := NewRateLimiter(ctx, 60, 3)
+		taken := func(ip string) (n int) {
+			for rl.Allow(ip) {
+				n++
+			}
+			return n
+		}
+		if n := taken("a"); n != 3 {
+			t.Errorf("a burst of %d, want 3", n)
+		}
+		time.Sleep(2 * time.Second)
+		if n := taken("a"); n != 2 {
+			t.Errorf("%d after two seconds at one a second, want 2", n)
+		}
+		time.Sleep(time.Minute)
+		if n := taken("a"); n != 3 {
+			t.Errorf("%d after a minute, want the burst of 3", n)
+		}
+		held := func() (ips string) {
+			rl.mu.RLock()
+			defer rl.mu.RUnlock()
+			for _, ip := range []string{"a", "b"} {
+				if rl.clients[ip] != nil {
+					ips += ip
+				}
+			}
+			return ips
+		}
+		for minute := range 16 {
+			time.Sleep(time.Minute)
+			rl.Allow("b")
+			if got := held(); minute == 6 && got != "ab" {
+				t.Errorf("after 7 minutes, past a cleaning, buckets of %q are held, want both", got)
+			}
+		}
+		if got := held(); got != "b" {
+			t.Errorf("after 16 minutes without a word from a, buckets of %q are held, want b's", got)
+		}
+		cancel()
+	})
+}
+
+// What stands in front of every route, through the handler main serves.
+func TestSweepTheServedHandlersMiddleware(t *testing.T) {
+	boards(t, nil, func(t *testing.T, s *Server, _ *memWell, _ *told) {
+		h, err := s.buildHandler(auth.ServiceAuthConfig{ServiceName: "kanban-app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ask := func(method, path, body string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(method, path, strings.NewReader(body))
+			r.Header.Set("Origin", allowedOrigins[0])
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		w := ask(http.MethodGet, "/api/v1/tasks", "")
+		if w.Header().Get("X-Request-ID") == "" || w.Header().Get("Access-Control-Allow-Origin") != allowedOrigins[0] {
+			t.Errorf("headers %v, want a request ID and the allowed origin", w.Header())
+		}
+		// Refused for its size: the start of it alone is a card.
+		one := `{"id":"big","title":"t","status":"todo"}`
+		if w := ask(http.MethodPost, "/api/v1/tasks", strings.Repeat(" ", 1<<20)+one); w.Code != http.StatusBadRequest {
+			t.Errorf("a body over 1 MiB: %d, want 400", w.Code)
+		}
+		if w := ask(http.MethodPost, "/api/v1/tasks", strings.Repeat(" ", 1<<19)+one); w.Code != http.StatusCreated {
+			t.Errorf("a body under 1 MiB: %d %s, want 201", w.Code, w.Body)
+		}
+	})
+}
+
+// Close waits for a publish under way, and not for ever.
+func TestSweepCloseDoesNotWaitForEver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bus := &slowBus{MockClient: mock.NewMockClient(mock.WithAutoApprove()), release: make(chan struct{}), ended: make(chan error, 1)}
+		tm, err := NewTaskManager(bus, func(string, any) {}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := time.Now()
+		task := &Task{ID: "late", Title: "Late", Status: "todo"}
+		if err := tm.CreateTask(t.Context(), task); err != nil {
+			t.Fatal(err)
+		}
+		if !task.CreatedAt.Equal(before) {
+			t.Errorf("created at %v, want %v", task.CreatedAt, before)
+		}
+		_ = tm.Close()
+		if took := time.Since(before); took != 5*time.Second {
+			t.Errorf("Close took %v with a publish that hangs, want 5 s", took)
+		}
+		close(bus.release)
+		<-bus.ended
+		tm.inflight.Wait()
+	})
 }

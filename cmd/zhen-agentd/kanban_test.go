@@ -288,6 +288,11 @@ func TestKanban_PG_LiveSmoke(t *testing.T) {
 	if dsn == "" {
 		t.Skip("WELL_DSN not set; skipping live PG kanban smoke")
 	}
+	// The daemon's own setting has the same name: a shell that has it must
+	// not send this card, and its delete, to the real board.
+	if strings.Contains(dsn, ":5432") || !strings.Contains(dsn, "@127.0.0.1:") {
+		t.Fatal("WELL_DSN is not a throwaway Well on a port of its own: refusing")
+	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatalf("open: %v", err)

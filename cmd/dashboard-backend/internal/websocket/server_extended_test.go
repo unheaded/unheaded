@@ -6,13 +6,13 @@ package websocket
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -67,13 +67,17 @@ func dialWS(t *testing.T, url string) *gorillaWS.Conn {
 
 // waitForCount polls ConnectionCount until it equals want or times out.
 func waitForCount(srv *Server, want int) bool {
-	for range 100 {
-		if srv.ConnectionCount() == want {
-			return true
+	return eventually(func() bool { return srv.ConnectionCount() == want })
+}
+
+// eventually polls ok, for as long as a slow machine may need.
+func eventually(ok func() bool) bool {
+	for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return false
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	return false
+	return true
 }
 
 // ---------- Config.Validate ----------
@@ -113,45 +117,19 @@ func TestOnConnect_OnDisconnect_Callbacks(t *testing.T) {
 	srv, hs, cleanup := startTestServer(t, nil)
 	defer cleanup()
 
-	var connectMu sync.Mutex
-	connectIDs := []string{}
-	disconnectIDs := []string{}
-
-	srv.OnConnect(func(c *Client) {
-		connectMu.Lock()
-		connectIDs = append(connectIDs, c.ID())
-		connectMu.Unlock()
-	})
-	srv.OnDisconnect(func(c *Client) {
-		connectMu.Lock()
-		disconnectIDs = append(disconnectIDs, c.ID())
-		connectMu.Unlock()
-	})
+	connected, disconnected := make(chan string, 4), make(chan string, 4)
+	srv.OnConnect(func(c *Client) { connected <- c.ID() })
+	srv.OnDisconnect(func(c *Client) { disconnected <- c.ID() })
 
 	conn := dialWS(t, wsURL(hs))
-	if !waitForCount(srv, 1) {
-		t.Fatal("client did not register")
-	}
-	// Allow callback goroutine to run
-	time.Sleep(50 * time.Millisecond)
-
-	connectMu.Lock()
-	if len(connectIDs) != 1 {
-		t.Errorf("onConnect called %d times, want 1", len(connectIDs))
-	}
-	connectMu.Unlock()
-
+	id := <-connected
 	conn.Close()
-	if !waitForCount(srv, 0) {
-		t.Fatal("client did not unregister")
+	if got := <-disconnected; got != id {
+		t.Errorf("connected as %q, disconnected as %q", id, got)
 	}
-	time.Sleep(50 * time.Millisecond)
-
-	connectMu.Lock()
-	if len(disconnectIDs) != 1 {
-		t.Errorf("onDisconnect called %d times, want 1", len(disconnectIDs))
+	if len(connected)+len(disconnected) != 0 {
+		t.Error("a callback ran twice")
 	}
-	connectMu.Unlock()
 }
 
 func TestOnMessage_Callback(t *testing.T) {
@@ -181,7 +159,7 @@ func TestOnMessage_Callback(t *testing.T) {
 		if string(got) != string(msg) {
 			t.Errorf("got %q, want %q", got, msg)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Error("onMessage not called within timeout")
 	}
 }
@@ -337,6 +315,9 @@ func TestUpgrade_InvalidConnectionHeader(t *testing.T) {
 	_, err := srv.upgradeConnection(w, req)
 	if err == nil {
 		t.Error("expected error for invalid Connection header")
+	}
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("got status %d, want %d", w.Code, http.StatusBadRequest)
 	}
 }
 
@@ -523,7 +504,7 @@ func TestReadFrame_And_WriteFrame_TextMessage(t *testing.T) {
 	msg := []byte(`{"hello":"world"}`)
 	srv.Broadcast(msg)
 
-	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 	_, data, err := conn.ReadMessage()
 	if err != nil {
 		t.Fatalf("ReadMessage: %v", err)
@@ -549,7 +530,7 @@ func TestWriteFrame_LargePayload(t *testing.T) {
 	bigMsg := []byte(`{"data":"` + strings.Repeat("A", 200) + `"}`)
 	srv.Broadcast(bigMsg)
 
-	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 	_, data, err := conn.ReadMessage()
 	if err != nil {
 		t.Fatalf("ReadMessage: %v", err)
@@ -562,65 +543,39 @@ func TestWriteFrame_LargePayload(t *testing.T) {
 // ---------- clientReadPump: oversized and malformed JSON ----------
 
 func TestReadPump_OversizedMessage(t *testing.T) {
+	big := `"` + strings.Repeat("x", 2000) + `"` // valid JSON: refused for its size alone
+	if got := firstTaken(t, big, `{"ok":true}`); got != `{"ok":true}` {
+		t.Errorf("a message of %d bytes was taken", len(got))
+	}
+}
+
+// firstTaken sends both texts on one connection and returns the first the
+// server hands on.
+func firstTaken(t *testing.T, texts ...string) string {
+	t.Helper()
 	srv, hs, cleanup := startTestServer(t, nil)
 	defer cleanup()
-
-	// Set up onMessage to detect if the oversized message leaks through.
-	leaked := make(chan struct{}, 1)
-	srv.OnMessage(func(_ *Client, _ []byte) {
-		leaked <- struct{}{}
-	})
-
+	taken := make(chan string, len(texts))
+	srv.OnMessage(func(_ *Client, data []byte) { taken <- string(data) })
 	conn := dialWS(t, wsURL(hs))
 	defer conn.Close()
-
-	if !waitForCount(srv, 1) {
-		t.Fatal("client did not register")
+	for _, text := range texts {
+		if err := conn.WriteMessage(gorillaWS.TextMessage, []byte(text)); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	// Send > 1024 bytes text message — should be rejected (continue in readPump)
-	big := []byte(strings.Repeat("x", 2000))
-	conn.WriteMessage(gorillaWS.TextMessage, big)
-
-	// Send a valid follow-up to prove the connection is still alive
-	valid := []byte(`{"ok":true}`)
-	conn.WriteMessage(gorillaWS.TextMessage, valid)
-
 	select {
-	case <-leaked:
-		// onMessage was called — this is expected for the valid follow-up
-	case <-time.After(3 * time.Second):
-		t.Error("onMessage not called for valid follow-up after oversized rejection")
+	case got := <-taken:
+		return got
+	case <-time.After(20 * time.Second):
+		t.Fatal("no message was taken: the connection did not outlive the refusal")
+		return ""
 	}
 }
 
 func TestReadPump_MalformedJSON(t *testing.T) {
-	srv, hs, cleanup := startTestServer(t, nil)
-	defer cleanup()
-
-	leaked := make(chan struct{}, 1)
-	srv.OnMessage(func(_ *Client, _ []byte) {
-		leaked <- struct{}{}
-	})
-
-	conn := dialWS(t, wsURL(hs))
-	defer conn.Close()
-
-	if !waitForCount(srv, 1) {
-		t.Fatal("client did not register")
-	}
-
-	// Send invalid JSON — should be rejected
-	conn.WriteMessage(gorillaWS.TextMessage, []byte(`{bad json`))
-
-	// Send valid follow-up
-	conn.WriteMessage(gorillaWS.TextMessage, []byte(`{"valid":true}`))
-
-	select {
-	case <-leaked:
-		// good, valid message was processed
-	case <-time.After(3 * time.Second):
-		t.Error("onMessage not called for valid follow-up after malformed rejection")
+	if got := firstTaken(t, `{bad json`, `{"valid":true}`); got != `{"valid":true}` {
+		t.Errorf("malformed text was taken: %q", got)
 	}
 }
 
@@ -649,7 +604,7 @@ func TestReadPump_BinaryMessage(t *testing.T) {
 		if len(got) != len(binData) {
 			t.Errorf("binary payload len = %d, want %d", len(got), len(binData))
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Error("onMessage not called for binary message")
 	}
 }
@@ -657,30 +612,75 @@ func TestReadPump_BinaryMessage(t *testing.T) {
 // ---------- Ping / Pong ----------
 
 func TestPingPong(t *testing.T) {
-	cfg := &Config{
-		MaxConnections: 10,
-		ReadTimeout:    5 * time.Second,
-		WriteTimeout:   5 * time.Second,
-		PingInterval:   200 * time.Millisecond, // very short for test
-		BufferSize:     256,
-	}
+	cfg := DefaultConfig()
+	cfg.PingInterval = 20 * time.Millisecond
 	srv, hs, cleanup := startTestServer(t, cfg)
 	defer cleanup()
 
 	conn := dialWS(t, wsURL(hs))
 	defer conn.Close()
-
-	if !waitForCount(srv, 1) {
-		t.Fatal("client did not register")
+	pings, pongs := make(chan struct{}, 100), make(chan string, 1)
+	conn.SetPingHandler(func(string) error { pings <- struct{}{}; return nil })
+	conn.SetPongHandler(func(data string) error { pongs <- data; return nil })
+	if err := conn.WriteControl(gorillaWS.PingMessage, []byte("are you there"), time.Now().Add(20*time.Second)); err != nil {
+		t.Fatal(err)
 	}
-
-	// The server sends pings on PingInterval. gorilla/websocket handles
-	// pong automatically. Wait long enough for at least one ping cycle
-	// and verify the connection is still alive afterward.
-	time.Sleep(500 * time.Millisecond)
-
+	go func() { _, _, _ = conn.ReadMessage() }() // runs the handlers
+	for range 2 {
+		select {
+		case <-pings:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the server does not ping")
+		}
+	}
+	select {
+	case got := <-pongs:
+		if got != "are you there" {
+			t.Errorf("the pong carries %q", got)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("a client's ping is not answered")
+	}
 	if srv.ConnectionCount() != 1 {
 		t.Error("connection dropped after ping cycle, expected it alive")
+	}
+}
+
+// A client that is gone without a word sends nothing, no pong either: its
+// place is free once ReadTimeout is over.
+func TestASilentClientIsLetGo(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ReadTimeout = 50 * time.Millisecond
+	srv, hs, cleanup := startTestServer(t, cfg)
+	defer cleanup()
+	gone := make(chan struct{})
+	srv.OnDisconnect(func(*Client) { close(gone) })
+	conn := dialWS(t, wsURL(hs))
+	defer conn.Close() // never read: gorilla answers no ping
+	select {
+	case <-gone:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("a silent client is still held; %d connections", srv.ConnectionCount())
+	}
+}
+
+// With no list of origins, the page's own is the only one let in.
+func TestOriginPermitted_SameOriginOnly(t *testing.T) {
+	srv, err := NewServer(DefaultConfig(), discardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for origin, want := range map[string]bool{
+		"https://dash.example": true, "http://DASH.example": true,
+		"https://evil.example": false, "https://dash.example.evil": false, "https://dash.example:8443": false, "null": false, "": false,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://dash.example/ws", nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		if got := srv.OriginPermitted(r); got != want {
+			t.Errorf("origin %q: %v, want %v", origin, got, want)
+		}
 	}
 }
 
@@ -720,35 +720,20 @@ func TestComputeAcceptKey(t *testing.T) {
 // ---------- Shutdown with context timeout ----------
 
 func TestShutdown_ContextTimeout(t *testing.T) {
-	cfg := DefaultConfig()
-	srv, err := NewServer(cfg, discardLogger())
+	srv, err := NewServer(DefaultConfig(), discardLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	srv.Start(ctx)
-
-	// Create a raw TCP connection that won't close cleanly, keeping the
-	// server's wg from completing.
-	hs := httptest.NewServer(http.HandlerFunc(srv.HandleWebSocket))
-	defer hs.Close()
-
-	conn := dialWS(t, wsURL(hs))
-	defer conn.Close()
-	if !waitForCount(srv, 1) {
-		t.Fatal("client did not register")
+	if err := srv.Start(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-
-	// Shutdown with already-expired context
-	expiredCtx, expiredCancel := context.WithTimeout(context.Background(), 1*time.Millisecond)
-	defer expiredCancel()
-	time.Sleep(5 * time.Millisecond) // let it expire
-
-	// The shutdown should close all clients (which lets wg complete), so
-	// this may or may not hit the timeout depending on goroutine scheduling.
-	// Either way it must not panic.
-	_ = srv.Shutdown(expiredCtx)
+	srv.wg.Add(1) // a pump that does not end
+	defer srv.wg.Done()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if err := srv.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Shutdown = %v, want the context's end", err)
+	}
 }
 
 // ---------- Context cancellation stops run loop ----------
@@ -773,9 +758,16 @@ func TestContextCancelStopsRunLoop(t *testing.T) {
 
 	cancel() // cancel the context
 
-	// Wait for clients to be cleaned up. Not fatal if it returns false —
-	// context cancel races with connection cleanup.
-	_ = waitForCount(srv, 0)
+	if !waitForCount(srv, 0) {
+		t.Error("the end of the context left a client connected")
+	}
+	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Error("the connection still delivers")
+	}
+	if err := srv.Shutdown(context.Background()); err != nil {
+		t.Error(err)
+	}
 }
 
 // ---------- NewServer with nil logger ----------
@@ -1003,106 +995,24 @@ func TestReadFrame_EmptyPayload(t *testing.T) {
 
 // ---------- writeFrame length branches ----------
 
-func TestWriteFrame_SmallPayload(t *testing.T) {
+func TestWriteFrame_LengthForms(t *testing.T) {
 	cfg := DefaultConfig()
+	cfg.MaxMessageSize = 100000
 	srv, _ := NewServer(cfg, discardLogger())
-
-	server, client := net.Pipe()
-	defer server.Close()
-	defer client.Close()
-
-	c := &Client{id: "test", conn: server, send: make(chan []byte, 1)}
-
-	go func() {
-		buf := make([]byte, 1024)
-		for {
-			_, err := client.Read(buf)
-			if err != nil {
-				return
-			}
+	for _, n := range []int{0, 1, 125, 126, 200, 65535, 65536, 70000} {
+		server, client := net.Pipe()
+		c := &Client{id: "test", conn: server}
+		want := strings.Repeat("L", n)
+		sent := make(chan error, 1)
+		go func() { sent <- srv.writeFrame(c, opcodeText, []byte(want)); server.Close() }()
+		opcode, got, err := srv.readFrame(newBufioReader(client))
+		if err != nil || opcode != opcodeText || string(got) != want {
+			t.Errorf("%d bytes: read back %d, opcode %d, %v", n, len(got), opcode, err)
 		}
-	}()
-
-	err := srv.writeFrame(c, opcodeText, []byte("hi"))
-	if err != nil {
-		t.Errorf("writeFrame small: %v", err)
-	}
-}
-
-func TestWriteFrame_MediumPayload(t *testing.T) {
-	cfg := DefaultConfig()
-	srv, _ := NewServer(cfg, discardLogger())
-
-	server, client := net.Pipe()
-	defer server.Close()
-	defer client.Close()
-
-	c := &Client{id: "test", conn: server, send: make(chan []byte, 1)}
-
-	go func() {
-		buf := make([]byte, 65536)
-		for {
-			_, err := client.Read(buf)
-			if err != nil {
-				return
-			}
+		client.Close()
+		if err := <-sent; err != nil {
+			t.Errorf("%d bytes: %v", n, err)
 		}
-	}()
-
-	// 200 bytes = 16-bit extended length
-	payload := []byte(strings.Repeat("M", 200))
-	err := srv.writeFrame(c, opcodeText, payload)
-	if err != nil {
-		t.Errorf("writeFrame medium: %v", err)
-	}
-}
-
-func TestWriteFrame_HugePayload(t *testing.T) {
-	cfg := DefaultConfig()
-	srv, _ := NewServer(cfg, discardLogger())
-
-	server, client := net.Pipe()
-	defer server.Close()
-	defer client.Close()
-
-	c := &Client{id: "test", conn: server, send: make(chan []byte, 1)}
-
-	go func() {
-		buf := make([]byte, 131072)
-		for {
-			_, err := client.Read(buf)
-			if err != nil {
-				return
-			}
-		}
-	}()
-
-	// > 65535 bytes = 64-bit extended length
-	payload := []byte(strings.Repeat("L", 70000))
-	err := srv.writeFrame(c, opcodeText, payload)
-	if err != nil {
-		t.Errorf("writeFrame large: %v", err)
-	}
-}
-
-func TestWriteFrame_EmptyPayload(t *testing.T) {
-	cfg := DefaultConfig()
-	srv, _ := NewServer(cfg, discardLogger())
-
-	server, client := net.Pipe()
-	defer server.Close()
-	defer client.Close()
-
-	c := &Client{id: "test", conn: server, send: make(chan []byte, 1)}
-
-	go func() {
-		buf := make([]byte, 1024)
-		client.Read(buf)
-	}()
-
-	err := srv.writeFrame(c, opcodePong, nil)
-	if err != nil {
-		t.Errorf("writeFrame empty: %v", err)
 	}
 }
 

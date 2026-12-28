@@ -159,6 +159,18 @@ type NewUser struct {
 	ExternalID  string
 	UserName    string
 	Roles       []string
+	// Disabled makes the account disabled from the start: a person the
+	// provider names who is not active there. No "disabled" event is
+	// written, and none is counted: nobody lost an access they had.
+	Disabled bool
+}
+
+// status is the status a new user starts with.
+func (u NewUser) status() string {
+	if u.Disabled {
+		return StatusDisabled
+	}
+	return StatusActive
 }
 
 // Event is one line of identity.events.
@@ -421,7 +433,7 @@ func (m *MemStore) Create(_ context.Context, nu NewUser, reason, source string) 
 	m.next++
 	now := m.now()
 	u := &User{ID: m.next, Provider: nu.Provider, Subject: nu.Subject, Issuer: nu.Issuer, Name: Name(nu.Provider, nu.Subject), DisplayName: nu.DisplayName,
-		Email: nu.Email, Status: StatusActive, Assurance: nu.Assurance, Public: nu.Public, ExternalID: nu.ExternalID, UserName: nu.UserName, Roles: nu.Roles, CreatedAt: now}
+		Email: nu.Email, Status: nu.status(), Assurance: nu.Assurance, Public: nu.Public, ExternalID: nu.ExternalID, UserName: nu.UserName, Roles: nu.Roles, CreatedAt: now}
 	m.users[u.ID] = u
 	m.events = append(m.events, memEvent{Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source}, now})
 	return cloneUser(u), nil

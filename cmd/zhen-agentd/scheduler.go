@@ -860,6 +860,22 @@ func (s *scheduler) UpdateSchedule(ctx context.Context, op string, args map[stri
 	str := func(k string) string { v, _ := args[k].(string); return strings.TrimSpace(v) }
 	switch op {
 	case "add":
+		// A value of another type is refused, not left out: "enabled": "false"
+		// would otherwise schedule the job that was to stay off.
+		for _, k := range []string{"name", "runbook", "every"} {
+			if v := args[k]; v != nil {
+				if _, ok := v.(string); !ok {
+					return nil, fmt.Errorf("add: %q must be text", k)
+				}
+			}
+		}
+		for _, k := range []string{"enabled", "catch_up"} {
+			if v := args[k]; v != nil {
+				if _, ok := v.(bool); !ok {
+					return nil, fmt.Errorf("add: %q must be true or false", k)
+				}
+			}
+		}
 		j := scheduleJob{Name: str("name"), Runbook: str("runbook"), Every: str("every")}
 		if v, ok := args["enabled"].(bool); ok {
 			j.Enabled = &v

@@ -57,7 +57,7 @@ zhen-claude -route auto -family repo-task -worktree ~/.cache/unheaded/zhen-workt
 
 - `-worktree` must be an agent worktree (under `-agent-root`, default `~/.cache/unheaded/zhen-worktrees`) on a `zhen/<name>` branch: drafts are written there in branch-sandbox mode (ADR-019 Level 2 amendment: Proposed, live in code, Stevie's accept/reject pending as S-CHAMPION-HARDENING E3), never in the main checkout.
 - `-run-check` names an allowlisted check from `configs/zhen-checks.yaml`; it runs in the sandbox (no network, home hidden, only the worktree and build caches writable). A draft may not change `check.sh`, `TASK.md` or `solution.patch`, and a check does not count if one of them changed.
-- `-route local` is the same loop with Claude switched off.
+- `-route local` is the same loop with Claude switched off. `-local-only` (or `local_only = true` in the config file) with `-family` is that too, whatever the routing file says.
 - Output: one JSON line `{route, route_reason, local_attempts, escalated, check, cost_usd, stop}`. `stop` is `escalation_budget` (the per-task cap or the daily cap ran out), `not_escalated` (the failure kind is not in `escalate_on`) or `local_only`.
 
 `scripts/two-brains/run-fixture.sh --route auto --family repo-task --split holdout --limit 3` runs eval fixtures this way.

@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1044,6 +1046,13 @@ func TestGetServiceHealth(t *testing.T) {
 			t.Errorf("RecentResults len = %d, want 10", len(sh.RecentResults))
 		}
 
+		// When it was last asked is in the answer: a reader can tell an old one.
+		at := time.Now().Add(-time.Minute)
+		m.processResult(target, CheckResult{Service: "svc", Status: StatusHealthy, Timestamp: at})
+		if again, err := m.GetServiceHealth("svc"); err != nil || !again.LastCheck.Equal(at) {
+			t.Errorf("last check %v, %v; want %v", again.LastCheck, err, at)
+		}
+
 		// Verify it returns a copy (modifying returned value should not affect internal state).
 		sh.Status = StatusUnhealthy
 		if m.health["svc"].Status == StatusUnhealthy {
@@ -1240,17 +1249,12 @@ func TestStartStop(t *testing.T) {
 
 func TestStartStop_ContextCancellation(t *testing.T) {
 	m := newTestMonitor(t)
-
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := m.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-
-	// Cancel the context -- the poll and cleanup loops should exit.
 	cancel()
-
-	// Give goroutines time to exit, then stop to clean up.
-	time.Sleep(100 * time.Millisecond)
+	m.wg.Wait() // the loops end with the context, without a Stop
 	if err := m.Stop(); err != nil {
 		t.Fatalf("Stop after cancel: %v", err)
 	}
@@ -1281,17 +1285,55 @@ func TestStartPolls(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Wait for initial poll + at least 2 ticker polls.
-	time.Sleep(120 * time.Millisecond)
+	// The first round and two of the ticker's.
+	eventually(t, "a third poll", func() bool { return atomic.LoadInt64(&requestCount) >= 3 })
 
 	if err := m.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
+}
 
-	count := atomic.LoadInt64(&requestCount)
-	// At minimum: 1 initial poll + some ticker polls.
-	if count < 2 {
-		t.Errorf("expected at least 2 polls, got %d", count)
+// eventually waits for ok, for as long as a slow machine may need.
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not come within 20 s", what)
+		}
+	}
+}
+
+// A result past the retention period leaves by itself.
+func TestStartForgetsOldResults(t *testing.T) {
+	cfg := testConfig()
+	cfg.PollInterval = time.Hour
+	cfg.RetentionPeriod = 50 * time.Millisecond
+	m, err := NewMonitor(cfg, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RegisterTarget(&ServiceTarget{Name: "svc", HealthURL: "http://127.0.0.1:1/health"}); err != nil {
+		t.Fatal(err)
+	}
+	m.history["svc"].Add(CheckResult{Service: "svc", Message: "old", Timestamp: time.Now().Add(-time.Hour)})
+	if err := m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	eventually(t, "the end of the old result", func() bool {
+		got, err := m.GetHistory("svc", time.Time{})
+		return err == nil && !slices.ContainsFunc(got, func(r CheckResult) bool { return r.Message == "old" })
+	})
+}
+
+// A service that answers 200 and says it is degraded is not healthy.
+func TestPollTarget_SaysItIsDegraded(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"status":"DEGRADED"}`)
+	}))
+	defer srv.Close()
+	if got := pollOnce(t, srv.URL); got != StatusDegraded {
+		t.Errorf("status = %v, want degraded", got)
 	}
 }
 
@@ -1389,16 +1431,35 @@ func TestAverageLatencyCalculation(t *testing.T) {
 // 16. Concurrent access safety
 // ---------------------------------------------------------------------------
 
+// Two results of one service at the same time are both counted, and read
+// nothing outside the lock (the poll rounds do not overlap today).
+func TestOneServiceCheckedTwiceAtOnce(t *testing.T) {
+	m := newTestMonitor(t)
+	target := &ServiceTarget{Name: "svc", HealthURL: "http://127.0.0.1:1/"}
+	if err := m.RegisterTarget(target); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			for n := range 200 {
+				status := StatusHealthy
+				if (n/5+i)%2 == 0 {
+					status = StatusUnhealthy
+				}
+				m.processResult(target, CheckResult{Service: "svc", Status: status, Timestamp: time.Now()})
+			}
+		})
+	}
+	wg.Wait()
+	if h, err := m.GetServiceHealth("svc"); err != nil || h.TotalChecks != 1600 {
+		t.Errorf("%+v, %v; want 1600 checks", h, err)
+	}
+}
+
 func TestConcurrentAccess(t *testing.T) {
 	srv := healthyServer()
 	defer srv.Close()
-
-	// Note: processResult in the source has a known race where health.Status is
-	// read after healthMu.Unlock when two goroutines poll the SAME service
-	// concurrently. To test safe concurrent patterns without triggering the
-	// source-level race, we use separate monitors and exercise the read APIs
-	// concurrently against a single monitor's pollAll (which fans out per-service,
-	// each unique, so no two goroutines process the same ServiceHealth).
 
 	m := newTestMonitor(t)
 	for i := 0; i < 20; i++ {
@@ -1448,7 +1509,14 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 
 	wg.Wait()
-	// No panics or data races means success.
+	for i := range 20 {
+		if h, err := m.GetServiceHealth(fmt.Sprintf("svc-%d", i)); err != nil || h.TotalChecks != 1 {
+			t.Errorf("svc-%d: %+v %v, want one check", i, h, err)
+		}
+	}
+	if n := len(m.GetTargets()); n != 20 {
+		t.Errorf("%d targets left, want 20", n)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1489,7 +1557,9 @@ func TestHealthHistory_ConcurrentSafety(t *testing.T) {
 	}
 
 	wg.Wait()
-	// No panics or data races means success.
+	if n := len(h.GetRecent(1000)); n != 50 {
+		t.Errorf("%d results kept, want the 50 of MaxSize", n)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1584,60 +1654,41 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Let it poll healthy for a while to reach healthy status.
-	time.Sleep(100 * time.Millisecond)
-
-	sh, err := m.GetServiceHealth("svc")
-	if err != nil {
-		t.Fatalf("GetServiceHealth: %v", err)
+	reaches := func(want Status) {
+		t.Helper()
+		eventually(t, string(want), func() bool {
+			sh, err := m.GetServiceHealth("svc")
+			return err == nil && sh.Status == want
+		})
 	}
-	if sh.Status != StatusHealthy {
-		t.Errorf("expected healthy after initial polls, got %v", sh.Status)
-	}
+	reaches(StatusHealthy)
 
 	// Switch to unhealthy.
 	mu.Lock()
 	healthy = false
 	mu.Unlock()
 
-	// Wait for failure threshold to be reached.
-	time.Sleep(150 * time.Millisecond)
-
-	sh, err = m.GetServiceHealth("svc")
-	if err != nil {
-		t.Fatalf("GetServiceHealth: %v", err)
-	}
-	if sh.Status != StatusUnhealthy {
-		t.Errorf("expected unhealthy after failures, got %v", sh.Status)
-	}
+	reaches(StatusUnhealthy)
 
 	// Switch back to healthy.
 	mu.Lock()
 	healthy = true
 	mu.Unlock()
 
-	// Wait for recovery threshold.
-	time.Sleep(100 * time.Millisecond)
-
-	sh, err = m.GetServiceHealth("svc")
-	if err != nil {
-		t.Fatalf("GetServiceHealth: %v", err)
-	}
-	if sh.Status != StatusHealthy {
-		t.Errorf("expected healthy after recovery, got %v", sh.Status)
-	}
+	reaches(StatusHealthy)
 
 	if err := m.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 
-	// Verify events were fired.
 	eventsMu.Lock()
-	eventCount := len(events)
-	eventsMu.Unlock()
-
-	if eventCount == 0 {
-		t.Error("expected status change events to have been emitted")
+	defer eventsMu.Unlock()
+	var steps []string
+	for _, e := range events {
+		steps = append(steps, string(e.OldStatus)+">"+string(e.NewStatus))
+	}
+	if got := strings.Join(steps, " "); got != "healthy>degraded degraded>unhealthy unhealthy>healthy" {
+		t.Errorf("status changes: %s", got)
 	}
 }
 

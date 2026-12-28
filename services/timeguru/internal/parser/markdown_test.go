@@ -69,7 +69,7 @@ The Kingdom rises.
 
 	// Verify phases
 	if len(tl.Phases) != 1 {
-		t.Errorf("expected 1 phase, got %d", len(tl.Phases))
+		t.Fatalf("expected 1 phase, got %d", len(tl.Phases))
 	}
 
 	if tl.Phases[0].Name != "The Alpha Ascension" {
@@ -78,7 +78,7 @@ The Kingdom rises.
 
 	// Verify milestones
 	if len(tl.Milestones) != 2 {
-		t.Errorf("expected 2 milestones, got %d", len(tl.Milestones))
+		t.Fatalf("expected 2 milestones, got %d", len(tl.Milestones))
 	}
 
 	// Check first milestone
@@ -94,6 +94,9 @@ The Kingdom rises.
 	}
 	if len(m1.Tasks) != 3 {
 		t.Errorf("expected 3 tasks, got %d", len(m1.Tasks))
+	}
+	if want := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC); m1.ETA == nil || !m1.ETA.Equal(want) {
+		t.Errorf("ETA %v, want %v", m1.ETA, want)
 	}
 }
 

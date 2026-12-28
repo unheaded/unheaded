@@ -209,7 +209,7 @@ func TestConfirmStore_GCTicker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s.StartGC(ctx, 5*time.Millisecond)
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		s.mu.Lock()
 		n := len(s.entries)
@@ -218,7 +218,7 @@ func TestConfirmStore_GCTicker(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d expired entries still held after 2 s", n)
+			t.Fatalf("%d expired entries still held", n)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -233,7 +233,7 @@ func TestChampion_StartConfirmGC(t *testing.T) {
 	if _, err := c.IssuePendingConfirmation(untrustedWrite(t, c)); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		s := c.confirms()
 		s.mu.Lock()

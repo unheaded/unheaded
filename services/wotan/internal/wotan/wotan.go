@@ -34,6 +34,7 @@
 package wotan
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -82,12 +83,41 @@ type MessageEvent struct {
 //   - MemberID: The member who owns this subscription
 //   - Channel: Buffered channel that receives MessageEvent instances
 //   - cancel: Internal channel used to signal subscription cancellation
+//
+// The first event that finds Channel full ends the subscription's intake:
+// Full is closed and Channel takes nothing more, so what it still holds has
+// no hole in it. The reader drains it and tells its client to come back.
 type Subscription struct {
 	ID       uuid.UUID          // Unique subscription ID
 	RoomID   string             // Room being subscribed to
 	MemberID uuid.UUID          // Member who owns this subscription
 	Channel  chan *MessageEvent // Channel receiving message events (buffered)
+	Full     chan struct{}      // Closed when an event found Channel full
 	cancel   chan struct{}      // Internal cancellation signal (closed on unsubscribe)
+
+	rooms  []string // RoomID and what Join added; under Wotan.mu
+	closed bool     // Channel is closed; under Wotan.mu
+
+	mu   sync.Mutex // orders the publishers of several rooms
+	full bool
+}
+
+// offer puts event in the buffer. It reports true for the one event that
+// found it full; events after that are not taken and not reported.
+func (s *Subscription) offer(event *MessageEvent) (overflowed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.full {
+		return false
+	}
+	select {
+	case s.Channel <- event:
+		return false
+	default:
+		s.full = true
+		close(s.Full)
+		return true
+	}
 }
 
 // Wotan handles pub/sub for room messages, enabling real-time message distribution.
@@ -145,7 +175,7 @@ func NewWotan() *Wotan {
 //   - bufferSize: Size of the event channel buffer (recommended: 100-1000)
 //
 // Buffer Size Considerations:
-//   - Too small: Risk of dropped events if client reads slowly
+//   - Too small: a client that reads slowly is sent away to reconnect often
 //   - Too large: Higher memory usage per subscription
 //   - Recommended: 100 for typical chat, 1000 for high-frequency rooms
 //
@@ -174,7 +204,9 @@ func (b *Wotan) Subscribe(roomID string, memberID uuid.UUID, bufferSize int) *Su
 		RoomID:   roomID,
 		MemberID: memberID,
 		Channel:  make(chan *MessageEvent, bufferSize),
+		Full:     make(chan struct{}),
 		cancel:   make(chan struct{}),
+		rooms:    []string{roomID},
 	}
 
 	// Add to room's subscription list
@@ -183,10 +215,23 @@ func (b *Wotan) Subscribe(roomID string, memberID uuid.UUID, bufferSize int) *Su
 	return sub
 }
 
+// Join adds a room to a subscription: its events come through the same
+// Channel, in the order they are published. A no-op for a room it has already
+// and for a subscription that has ended.
+func (b *Wotan) Join(sub *Subscription, roomID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if sub.closed || slices.Contains(sub.rooms, roomID) {
+		return
+	}
+	sub.rooms = append(sub.rooms, roomID)
+	b.subscriptions[roomID] = append(b.subscriptions[roomID], sub)
+}
+
 // Unsubscribe removes a subscription and cleans up its resources.
 //
 // This method:
-//  1. Removes the subscription from the room's subscriber list
+//  1. Removes the subscription from the subscriber list of each of its rooms
 //  2. Closes the cancel channel to signal cancellation
 //  3. Closes the event channel (no more events will be sent)
 //  4. Cleans up the room's subscription list if it becomes empty
@@ -212,27 +257,28 @@ func (b *Wotan) Unsubscribe(sub *Subscription) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	subs, exists := b.subscriptions[sub.RoomID]
-	if !exists {
+	if sub.closed {
 		return
 	}
-
-	// Find and remove subscription from the list
-	for i, s := range subs {
-		if s.ID == sub.ID {
-			// Signal cancellation and close channels
-			close(s.cancel)
-			close(s.Channel)
-
-			// Remove from slice
-			b.subscriptions[sub.RoomID] = append(subs[:i], subs[i+1:]...)
-			break
+	sub.close()
+	for _, roomID := range sub.rooms {
+		subs := b.subscriptions[roomID]
+		i := slices.Index(subs, sub)
+		// An empty room's list goes, or the map would keep every room name.
+		if len(subs) == 1 {
+			delete(b.subscriptions, roomID)
+		} else {
+			b.subscriptions[roomID] = slices.Delete(subs, i, i+1)
 		}
 	}
+}
 
-	// Clean up empty room subscription lists to prevent memory leaks
-	if len(b.subscriptions[sub.RoomID]) == 0 {
-		delete(b.subscriptions, sub.RoomID)
+// close closes the subscription's channels once; the caller holds Wotan.mu.
+func (s *Subscription) close() {
+	if !s.closed {
+		s.closed = true
+		close(s.cancel)
+		close(s.Channel)
 	}
 }
 
@@ -241,8 +287,9 @@ func (b *Wotan) Unsubscribe(sub *Subscription) {
 // This is the core distribution mechanism. When called, the event is sent to the
 // Channel of every active subscription for the room. Sends are non-blocking:
 //   - If a subscription's channel has space, the event is delivered immediately
-//   - If a subscription's channel is full, the event is dropped for that subscriber
-//   - If a subscription is cancelled, it's skipped
+//   - If a subscription's channel is full, that subscription takes nothing more
+//     (Subscription.Full); its reader ends the client's stream, and the client
+//     reads what it missed from the room when it comes back
 //
 // This non-blocking behavior ensures that slow or disconnected clients cannot
 // block message publishing for other clients.
@@ -275,17 +322,10 @@ func (b *Wotan) Publish(roomID string, event *MessageEvent) {
 		return
 	}
 
-	// Broadcast to all subscribers (non-blocking)
+	// Broadcast to all subscribers (non-blocking), so that a slow client
+	// never holds up the publisher or another client.
 	for _, sub := range subs {
-		select {
-		case sub.Channel <- event:
-			// Event sent successfully to subscriber
-		case <-sub.cancel:
-			// Subscription was cancelled, skip this subscriber
-		default:
-			// Channel buffer is full, drop event for this subscriber
-			// This prevents slow clients from blocking the publisher.
-			// Counted: a drop was invisible before.
+		if sub.offer(event) {
 			if m := metrics.Get(); m != nil {
 				m.StreamErrors.WithLabelValues(roomID, "subscriber_buffer_full").Inc()
 			}
@@ -379,7 +419,8 @@ func (b *Wotan) GetSubscriptionCount(roomID string) int {
 	return len(b.subscriptions[roomID])
 }
 
-// GetTotalSubscriptions returns the total number of active subscriptions across all rooms.
+// GetTotalSubscriptions returns the total number of active subscriptions across all rooms;
+// one that joined several rooms counts in each.
 //
 // This is useful for metrics and monitoring to track overall system load.
 //
@@ -432,11 +473,10 @@ func (b *Wotan) Close() {
 	defer b.mu.Unlock()
 
 	// Close all subscriptions and clean up
-	for roomID, subs := range b.subscriptions {
+	for _, subs := range b.subscriptions {
 		for _, sub := range subs {
-			close(sub.cancel)
-			close(sub.Channel)
+			sub.close()
 		}
-		delete(b.subscriptions, roomID)
 	}
+	clear(b.subscriptions)
 }

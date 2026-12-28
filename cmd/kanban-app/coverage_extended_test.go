@@ -8,10 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -349,16 +351,6 @@ func TestRateLimiter_Cleanup(t *testing.T) {
 	if exists {
 		t.Error("expected stale client to be cleaned up")
 	}
-}
-
-func TestRateLimiter_CleanupLoop_CancelsOnContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	rl := NewRateLimiter(ctx, 60, 10)
-	_ = rl
-
-	// Cancel should stop the cleanup goroutine
-	cancel()
-	// Just verifying no goroutine leak; the test passing without timeout is enough.
 }
 
 func TestRateLimitMiddleware_AllowsRequest(t *testing.T) {
@@ -931,29 +923,6 @@ func TestHandleTimelineCards_MethodNotAllowed(t *testing.T) {
 
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("expected 405, got %d", w.Code)
-	}
-}
-
-func TestHandleTimelineCards_FallbackToTasks(t *testing.T) {
-	server := NewServer(Config{Port: "0"})
-	t.Cleanup(func() {
-		if server.store != nil {
-			server.store.Close()
-		}
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/timeline/cards", nil)
-	w := httptest.NewRecorder()
-	server.handleTimelineCards(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", w.Code)
-	}
-
-	var resp map[string]interface{}
-	json.NewDecoder(w.Body).Decode(&resp)
-	if resp["source"] == nil {
-		t.Error("expected source field in response")
 	}
 }
 
@@ -1781,6 +1750,23 @@ func TestHandleTimelineMessage_ValidPayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handleTimelineMessage failed: %v", err)
 	}
+	if got := timelineCard(t, tm.timelineManager, "tl-phase-p1"); got.Title == "" {
+		t.Errorf("the phase's card: %+v", got)
+	}
+}
+
+// timelineCard is the card of that ID; the test ends without one.
+func timelineCard(t *testing.T, tm *TimelineManager, id string) *Task {
+	t.Helper()
+	var ids []string
+	for _, task := range tm.GetTimelineTasks() {
+		if task.ID == id {
+			return task
+		}
+		ids = append(ids, task.ID)
+	}
+	t.Fatalf("no card %s among %v", id, ids)
+	return nil
 }
 
 func TestHandleTimelineMessage_NilTimelineManager(t *testing.T) {
@@ -1915,13 +1901,8 @@ func TestConvertMilestones_WithRisk(t *testing.T) {
 		t.Fatalf("UpdateTimeline: %v", err)
 	}
 
-	tasks := tm.GetTimelineTasks()
-	for _, task := range tasks {
-		if task.ID == "tl-ms-risk" {
-			if !strings.Contains(task.Description, "Risk: High") {
-				t.Error("expected Risk in task description")
-			}
-		}
+	if got := timelineCard(t, tm, "tl-ms-risk").Description; !strings.Contains(got, "Risk: High") {
+		t.Errorf("no risk in %q", got)
 	}
 }
 
@@ -1946,12 +1927,9 @@ func TestConvertMilestones_SubTasksCompletedParent(t *testing.T) {
 		t.Fatalf("UpdateTimeline: %v", err)
 	}
 
-	tasks := tm.GetTimelineTasks()
-	for _, task := range tasks {
-		if strings.HasPrefix(task.ID, "tl-ms-done-task-") {
-			if task.Status != "done" || task.Progress != 100 {
-				t.Errorf("sub-task %s: expected done/100, got %s/%d", task.ID, task.Status, task.Progress)
-			}
+	for _, id := range []string{"tl-ms-done-task-0", "tl-ms-done-task-1"} {
+		if task := timelineCard(t, tm, id); task.Status != "done" || task.Progress != 100 {
+			t.Errorf("sub-task %s: expected done/100, got %s/%d", id, task.Status, task.Progress)
 		}
 	}
 }
@@ -1974,13 +1952,8 @@ func TestConvertMilestones_PhaseParent(t *testing.T) {
 		t.Fatalf("UpdateTimeline: %v", err)
 	}
 
-	tasks := tm.GetTimelineTasks()
-	for _, task := range tasks {
-		if task.ID == "tl-ms-child" {
-			if !strings.Contains(task.Description, "Phase: Alpha Phase") {
-				t.Errorf("expected phase info in description, got: %s", task.Description)
-			}
-		}
+	if got := timelineCard(t, tm, "tl-ms-child").Description; got != "Phase: Alpha Phase" {
+		t.Errorf("description %q", got)
 	}
 }
 
@@ -2002,16 +1975,8 @@ func TestConvertMilestones_PhaseParent_WithDescription(t *testing.T) {
 		t.Fatalf("UpdateTimeline: %v", err)
 	}
 
-	tasks := tm.GetTimelineTasks()
-	for _, task := range tasks {
-		if task.ID == "tl-ms-desc" {
-			if !strings.Contains(task.Description, "Phase: Beta Phase") {
-				t.Errorf("expected phase prefix in description, got: %s", task.Description)
-			}
-			if !strings.Contains(task.Description, "Existing description") {
-				t.Errorf("expected original description preserved, got: %s", task.Description)
-			}
-		}
+	if got := timelineCard(t, tm, "tl-ms-desc").Description; got != "Phase: Beta Phase\nExisting description" {
+		t.Errorf("description %q", got)
 	}
 }
 
@@ -2282,9 +2247,8 @@ func TestHandleUpdateTask_InvalidStatus(t *testing.T) {
 
 	server.handleUpdateTask(w, req)
 
-	// Should get 404 since the task doesn't exist, or 400 if validation fails first
-	if w.Code == http.StatusOK {
-		t.Error("expected non-200 status for invalid task")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status %d, want 400", w.Code)
 	}
 }
 
@@ -2370,6 +2334,26 @@ func TestHandleDeleteTask_EmptyQueryParam_Returns400(t *testing.T) {
 // HANDLER TESTS — handleSSE with real flusher (SSE streaming)
 // ============================================================================
 
+// eventually waits for ok, for as long as a slow machine may need.
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not come within 20 s", what)
+		}
+	}
+}
+
+// streaming waits until a page's stream is open.
+func streaming(t *testing.T, s *Server) {
+	t.Helper()
+	eventually(t, "the stream", func() bool {
+		s.sseMu.RLock()
+		defer s.sseMu.RUnlock()
+		return len(s.sseClients) > 0
+	})
+}
+
 func TestHandleSSE_SendsInitialData_AndPing(t *testing.T) {
 	server := NewServer(Config{Port: "0"})
 	t.Cleanup(func() {
@@ -2389,9 +2373,8 @@ func TestHandleSSE_SendsInitialData_AndPing(t *testing.T) {
 		done <- true
 	}()
 
-	// Give SSE handler time to write initial data
-	time.Sleep(50 * time.Millisecond)
-	cancel() // Cancel to stop SSE loop
+	streaming(t, server) // the first data is written before it listens
+	cancel()             // Cancel to stop SSE loop
 	<-done
 
 	body := w.Body.String()
@@ -2425,7 +2408,7 @@ func TestHandleSSE_WithTaskManager(t *testing.T) {
 		done <- true
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	streaming(t, server)
 	reqCancel()
 	<-done
 
@@ -2453,14 +2436,21 @@ func TestHandleSSE_ReceivesBroadcast(t *testing.T) {
 		done <- true
 	}()
 
-	// Wait for SSE handler to register client
-	time.Sleep(50 * time.Millisecond)
+	streaming(t, server)
 
 	// Broadcast an update
 	server.broadcastUpdate("test.event", map[string]string{"key": "value"})
 
-	// Give time for message delivery
-	time.Sleep(50 * time.Millisecond)
+	eventually(t, "the stream's taking of the event", func() bool {
+		server.sseMu.RLock()
+		defer server.sseMu.RUnlock()
+		for ch := range server.sseClients {
+			if len(ch) > 0 {
+				return false
+			}
+		}
+		return true
+	})
 	reqCancel()
 	<-done
 
@@ -2489,8 +2479,7 @@ func TestHandleSSE_ChannelClosed(t *testing.T) {
 		done <- true
 	}()
 
-	// Wait for handler to register
-	time.Sleep(50 * time.Millisecond)
+	streaming(t, server)
 
 	// Find and close the client channel
 	server.sseMu.Lock()
@@ -2504,7 +2493,7 @@ func TestHandleSSE_ChannelClosed(t *testing.T) {
 	select {
 	case <-done:
 		// Good - handler exited
-	case <-time.After(1 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Error("SSE handler did not exit after channel closed")
 		reqCancel()
 	}
@@ -2877,21 +2866,20 @@ func TestPollTimeguru_InitialFetch_Success(t *testing.T) {
 		done <- true
 	}()
 
-	// Give time for initial fetch
-	time.Sleep(100 * time.Millisecond)
+	eventually(t, "the timeline", func() bool { return server.timelineManager.GetTimeline() != nil })
 	cancel()
 	<-done
-
-	tl := server.timelineManager.GetTimeline()
-	if tl == nil {
-		t.Error("expected timeline to be set after initial poll")
-	}
 }
 
 func TestPollTimeguru_InitialFetch_Failure(t *testing.T) {
-	// Server that always fails
+	// A server that fails at first: the poll goes on and has the timeline then.
+	var asked atomic.Int64
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "down", http.StatusInternalServerError)
+		if asked.Add(1) < 3 {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, `{"timeline":{"version":"1.0.0","phases":[{"id":"p","name":"P"}]}}`)
 	}))
 	defer ts.Close()
 
@@ -2907,14 +2895,13 @@ func TestPollTimeguru_InitialFetch_Failure(t *testing.T) {
 
 	done := make(chan bool)
 	go func() {
-		server.pollTimeguru(ctx, 1*time.Hour)
+		server.pollTimeguru(ctx, 5*time.Millisecond)
 		done <- true
 	}()
 
-	time.Sleep(100 * time.Millisecond)
+	eventually(t, "the timeline", func() bool { return server.timelineManager.GetTimeline() != nil })
 	cancel()
 	<-done
-	// Just verify it doesn't panic
 }
 
 // ============================================================================

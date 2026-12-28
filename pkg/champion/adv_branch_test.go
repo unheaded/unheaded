@@ -26,8 +26,8 @@ func TestAdv_BranchSandboxOutsideTheWorktree(t *testing.T) {
 		d, err := c.AcceptToolCall(context.Background(), ToolCall{Name: "write_file",
 			Args: map[string]any{"path": p, "content": "x"}, EmittedBy: "zhen-agent"})
 		t.Logf("allow=%-5v pending=%-5v %s  (%v)", d.Allow, d.PendingConfirmation, p, err)
-		if d.Allow && p != wt+"/inside.go" {
-			t.Errorf("no confirmation needed for %s", p)
+		if d.Allow != (p == wt+"/inside.go") {
+			t.Errorf("%s: allow = %v", p, d.Allow)
 		}
 	}
 }

@@ -108,6 +108,10 @@ func (s *Server) updateCard(w http.ResponseWriter, r *http.Request, taskID strin
 		http.Error(w, "no field to change", http.StatusBadRequest)
 		return
 	}
+	if err := tooLong(c.Title, c.Description, s.boardCopy().get(taskID)); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if !s.saysWhatItSaw(w, taskID, f.seen()) {
 		return
 	}

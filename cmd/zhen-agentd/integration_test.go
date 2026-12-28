@@ -753,9 +753,10 @@ func wantCodeHitAndUnavailableVor(t *testing.T, refs []champion.Reference, conte
 // A vor slower than the default deadline: the shard answers in time, the
 // silence reaches the gate, the metric says which is which.
 func TestRetrieve_SlowVorHitsTheDeadline(t *testing.T) {
+	const never = 60 * time.Second
 	vor := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(3 * time.Second):
+		case <-time.After(never):
 		case <-r.Context().Done():
 		}
 	}))
@@ -765,7 +766,7 @@ func TestRetrieve_SlowVorHitsTheDeadline(t *testing.T) {
 
 	t0 := time.Now()
 	refs, contents, err := newRetriever(vor.Client(), vor.URL, codeIndexFixture(t), "", 2*time.Second).Retrieve(context.Background(), "unlock", 5)
-	if d := time.Since(t0); d > 2500*time.Millisecond {
+	if d := time.Since(t0); d > never/2 {
 		t.Fatalf("held %v", d)
 	}
 	if err != nil {

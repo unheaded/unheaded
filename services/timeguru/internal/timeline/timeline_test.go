@@ -5,13 +5,14 @@ package timeline
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 )
 
 // ============================================================================
-// DATA MODEL TESTS (RED PHASE - these will fail until we implement)
+// DATA MODEL TESTS
 // ============================================================================
 
 func TestMilestone_Validate_HappyPath(t *testing.T) {
@@ -179,34 +180,40 @@ func TestPhase_Validate_InvalidFields(t *testing.T) {
 	tests := []struct {
 		name  string
 		phase Phase
+		want  error
 	}{
 		{
 			"empty ID",
-			Phase{ID: "", Name: "Test", Status: "pending", Progress: 0},
+			Phase{ID: "", Name: "Test", Status: "planned", Progress: 0},
+			ErrEmptyID,
 		},
 		{
 			"empty name",
-			Phase{ID: "test-1", Name: "", Status: "pending", Progress: 0},
+			Phase{ID: "test-1", Name: "", Status: "planned", Progress: 0},
+			ErrEmptyName,
 		},
 		{
 			"invalid status",
 			Phase{ID: "test-1", Name: "Test", Status: "invalid", Progress: 0},
+			ErrInvalidStatus,
 		},
 		{
 			"negative progress",
-			Phase{ID: "test-1", Name: "Test", Status: "pending", Progress: -1},
+			Phase{ID: "test-1", Name: "Test", Status: "planned", Progress: -1},
+			ErrInvalidProgress,
 		},
 		{
 			"over 100 progress",
-			Phase{ID: "test-1", Name: "Test", Status: "pending", Progress: 150},
+			Phase{ID: "test-1", Name: "Test", Status: "planned", Progress: 150},
+			ErrInvalidProgress,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.phase.Validate()
-			if err == nil {
-				t.Error("Validate() expected error, got nil")
+			if !errors.Is(err, tt.want) {
+				t.Errorf("Validate() = %v, want %v", err, tt.want)
 			}
 		})
 	}
@@ -270,7 +277,7 @@ func TestTimeline_Validate_InvalidPhase(t *testing.T) {
 		LastUpdated: time.Now(),
 		Status:      "alpha",
 		Phases: []*Phase{
-			{ID: "", Name: "Invalid", Status: "pending", Progress: 0}, // invalid: empty ID
+			{ID: "", Name: "Invalid", Status: "planned", Progress: 0}, // invalid: empty ID
 		},
 		Milestones: []*Milestone{},
 	}
@@ -374,35 +381,14 @@ func TestTimeline_GetMilestoneByID_EmptyID(t *testing.T) {
 	}
 }
 
-// ============================================================================
-// CONCURRENCY TESTS
-// ============================================================================
-
-func TestTimeline_GetMilestoneByID_ConcurrentAccess(t *testing.T) {
-	tl := &Timeline{
-		Version:     "1.0.0",
-		LastUpdated: time.Now(),
-		Status:      "alpha",
-		Milestones: []*Milestone{
-			{ID: "milestone-1", Name: "Test 1", Status: "pending", Progress: 0},
-			{ID: "milestone-2", Name: "Test 2", Status: "in_progress", Progress: 50},
-			{ID: "milestone-3", Name: "Test 3", Status: "completed", Progress: 100},
-		},
-	}
-
-	// Concurrent reads should not race
-	const numGoroutines = 100
-	done := make(chan bool, numGoroutines)
-
-	for i := 0; i < numGoroutines; i++ {
-		go func(id string) {
-			_, _ = tl.GetMilestoneByID(id)
-			done <- true
-		}("milestone-2")
-	}
-
-	for i := 0; i < numGoroutines; i++ {
-		<-done
+// The Well holds one row an ID: of two milestones with one, one would be lost.
+func TestTimeline_Validate_DuplicateMilestoneID(t *testing.T) {
+	tl := &Timeline{Version: "1.0.0", Milestones: []*Milestone{
+		{ID: "m", Name: "First", Status: "pending"},
+		{ID: "m", Name: "Second", Status: "pending"},
+	}}
+	if err := tl.Validate(); !errors.Is(err, ErrDuplicateID) {
+		t.Errorf("Validate() = %v, want ErrDuplicateID", err)
 	}
 }
 

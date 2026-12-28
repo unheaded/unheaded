@@ -197,6 +197,9 @@ func parseFlags(args []string, stdout, stderr io.Writer) (*options, error) {
 			return nil, errors.New("-local-only works on one prompt, not -repl (the local model keeps no conversation)")
 		}
 		o.route = routeAuto
+		if o.family != "" {
+			o.route = routeLocal // the routed loop, Claude off
+		}
 	}
 	if fs.NArg() > 0 {
 		return nil, fmt.Errorf("unexpected arguments %q; pass the prompt with -p", fs.Args())

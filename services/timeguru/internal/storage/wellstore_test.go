@@ -36,10 +36,10 @@ const fixture = `# Timeline
 
 // fakeWell is timeline_milestones in memory, with an updated_at per row.
 type fakeWell struct {
-	mu       sync.Mutex
-	rows     map[string]database.MilestoneRow
-	replaced int
-	now      time.Time
+	mu     sync.Mutex
+	rows   map[string]database.MilestoneRow
+	refuse error // every write's answer, when set
+	now    time.Time
 }
 
 func newFakeWell() *fakeWell {
@@ -49,7 +49,9 @@ func newFakeWell() *fakeWell {
 func (f *fakeWell) ReplaceMilestones(_ context.Context, rows []database.MilestoneRow) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.replaced++
+	if f.refuse != nil {
+		return f.refuse
+	}
 	keep := map[string]database.MilestoneRow{}
 	for _, r := range rows {
 		r.UpdatedAt = f.now
@@ -62,6 +64,9 @@ func (f *fakeWell) ReplaceMilestones(_ context.Context, rows []database.Mileston
 func (f *fakeWell) UpdateMilestone(_ context.Context, key string, progress int, status string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuse != nil {
+		return f.refuse
+	}
 	r, ok := f.rows[key]
 	if !ok {
 		return database.ErrMilestoneNotFound
@@ -166,8 +171,13 @@ func TestWellDownServesReadOnly(t *testing.T) {
 	if err := s.UpdateMilestone(context.Background(), tl.Milestones[0].ID, 10, "in_progress"); !errors.Is(err, ErrWellUnavailable) {
 		t.Errorf("update without the Well: %v, want ErrWellUnavailable", err)
 	}
-	if err := s.SaveTimeline(context.Background(), tl); !errors.Is(err, ErrWellUnavailable) {
+	other := parseFixture(t)
+	other.Vision = "imported"
+	if err := s.SaveTimeline(context.Background(), other); !errors.Is(err, ErrWellUnavailable) {
 		t.Errorf("import without the Well: %v, want ErrWellUnavailable", err)
+	}
+	if got, _ := s.GetTimeline(context.Background()); got.Vision == "imported" {
+		t.Error("a refused import is served")
 	}
 	if st := s.WellState(); st != "waiting" {
 		t.Errorf("WellState = %q, want waiting", st)
@@ -185,7 +195,7 @@ func TestWellDownServesReadOnly(t *testing.T) {
 		}
 		return w, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	s.Connect(ctx, connect, time.Millisecond, 4*time.Millisecond)
 	if st := s.WellState(); st != "connected" {
@@ -202,10 +212,95 @@ func TestWellDownServesReadOnly(t *testing.T) {
 	}
 }
 
+// A change the Well refuses is not served: a restart would lose it. A file is
+// served either way, and the refusal is said.
+func TestAWriteTheWellRefusesIsNotServed(t *testing.T) {
+	ctx := context.Background()
+	w := newFakeWell()
+	s := New()
+	if err := s.Attach(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	tl := parseFixture(t)
+	if err := s.Load(ctx, tl, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.refuse = errors.New("read-only transaction")
+	id := tl.Milestones[0].ID
+	if err := s.UpdateMilestone(ctx, id, 77, "blocked"); !errors.Is(err, w.refuse) {
+		t.Errorf("update: %v", err)
+	}
+	other := parseFixture(t)
+	other.Vision = "imported"
+	if err := s.SaveTimeline(ctx, other); !errors.Is(err, w.refuse) {
+		t.Errorf("import: %v", err)
+	}
+	got, err := s.GetTimeline(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := got.GetMilestoneByID(id); m.Progress == 77 || got.Vision == "imported" {
+		t.Errorf("served what the Well refused: %+v, vision %q", m, got.Vision)
+	}
+	other.Vision = "from the file"
+	if err := s.Load(ctx, other, w.now); !errors.Is(err, w.refuse) || errors.Is(err, ErrRefused) {
+		t.Errorf("load: %v", err)
+	}
+	if got, _ := s.GetTimeline(ctx); got.Vision != "from the file" {
+		t.Errorf("vision %q, want the file's", got.Vision)
+	}
+}
+
+// What the API changed is in the Well and served, and a bad value is neither.
+func TestUpdateReachesTheWell(t *testing.T) {
+	ctx := context.Background()
+	w := newFakeWell()
+	s := New()
+	if err := s.Attach(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	tl := parseFixture(t)
+	if err := s.Load(ctx, tl, w.now); err != nil {
+		t.Fatal(err)
+	}
+	id := tl.Milestones[0].ID
+	if err := s.UpdateMilestone(ctx, id, 77, "blocked"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		id       string
+		progress int
+		status   string
+		want     error
+	}{
+		{"", 1, "pending", ErrEmptyMilestoneID}, {id, -1, "pending", ErrInvalidProgress},
+		{id, 101, "pending", ErrInvalidProgress}, {id, 1, "planned", ErrInvalidStatus},
+	} {
+		if err := s.UpdateMilestone(ctx, c.id, c.progress, c.status); !errors.Is(err, c.want) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	got, err := s.GetTimeline(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := got.GetMilestoneByID(id); m.Progress != 77 || m.Status != "blocked" {
+		t.Errorf("served %+v", m)
+	}
+	if r := w.rows[id]; r.ProgressPct != 77 || r.Status != "blocked" {
+		t.Errorf("the Well holds %+v", r)
+	}
+	got.Milestones[0].Progress = 1 // a caller's copy is its own
+	if again, _ := s.GetTimeline(ctx); again.Milestones[0].Progress == 1 {
+		t.Error("a caller changed the timeline that is served")
+	}
+}
+
 // Policy: timeguru has one home. No non-test file under services/timeguru
 // imports the SQLite driver.
 func TestNoSQLite(t *testing.T) {
 	root := filepath.Join("..", "..")
+	read := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
@@ -214,6 +309,7 @@ func TestNoSQLite(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		read++
 		for _, imp := range f.Imports {
 			if p, _ := strconv.Unquote(imp.Path.Value); p == "modernc.org/sqlite" {
 				t.Errorf("%s imports modernc.org/sqlite", path)
@@ -221,8 +317,8 @@ func TestNoSQLite(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || read < 5 {
+		t.Fatalf("read %d files: %v", read, err)
 	}
 }
 
@@ -354,7 +450,7 @@ func TestAttachHasADeadline(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Attach to a hung Well: %v, want a deadline", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("Attach to a hung Well did not return")
 	}
 	if _, err := s.GetTimeline(context.Background()); err != nil {

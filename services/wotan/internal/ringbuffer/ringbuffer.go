@@ -64,6 +64,7 @@ type RingBuffer struct {
 	lastSeq  int64 // Seq of the most recent Push
 	maxBytes int   // budget for the sum of msgBytes; 0 means none
 	bytes    int   // sum of msgBytes over the messages held
+	gone     int64 // Seq of the newest message pushed out by later ones
 	// counter, when set, is shared with other buffers (NewShared): seqs are
 	// then unique and ordered across all of them, not just within this one.
 	counter *atomic.Int64
@@ -131,6 +132,7 @@ func (rb *RingBuffer) Push(msg *Message) (uuid.UUID, bool) {
 		overwritten = true
 		rb.wrapping = true
 		rb.bytes -= msgBytes(rb.buffer[rb.head])
+		rb.gone = rb.buffer[rb.head].Seq
 	}
 
 	// Assigned and stored under rb.mu: a reader that sees a shared counter
@@ -155,6 +157,7 @@ func (rb *RingBuffer) Push(msg *Message) (uuid.UUID, bool) {
 	for rb.maxBytes > 0 && rb.bytes > rb.maxBytes && rb.count > 1 {
 		i := rb.oldest()
 		rb.bytes -= msgBytes(rb.buffer[i])
+		rb.gone = rb.buffer[i].Seq
 		rb.buffer[i] = nil
 		rb.count--
 		overwritten = true
@@ -186,6 +189,14 @@ func (rb *RingBuffer) Get() []*Message {
 // than the buffer holds gets the oldest retained message next: the gap is
 // visible to it as a jump in Seq.
 func (rb *RingBuffer) GetAfter(after int64, limit int) []*Message {
+	msgs, _ := rb.ReadAfter(after, limit)
+	return msgs
+}
+
+// ReadAfter is GetAfter, and whether messages above after have left the
+// buffer to make room: the reader will never get those. A deleted message
+// does not count.
+func (rb *RingBuffer) ReadAfter(after int64, limit int) (msgs []*Message, gone bool) {
 	rb.mu.RLock()
 	defer rb.mu.RUnlock()
 
@@ -201,7 +212,7 @@ func (rb *RingBuffer) GetAfter(after int64, limit int) []*Message {
 			break
 		}
 	}
-	return result
+	return result, rb.gone > after
 }
 
 // GetSince retrieves messages since a specific timestamp
@@ -345,6 +356,7 @@ func (rb *RingBuffer) EvictOldest() int {
 	i := rb.oldest()
 	n := msgBytes(rb.buffer[i])
 	rb.bytes -= n
+	rb.gone = rb.buffer[i].Seq
 	rb.buffer[i] = nil
 	rb.count--
 	return n + MessageOverhead

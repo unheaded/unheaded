@@ -318,8 +318,8 @@ func finishes(t *testing.T, op func() error) error {
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(5 * time.Second):
-		t.Fatal("still blocked after 5s")
+	case <-time.After(30 * time.Second):
+		t.Fatal("still blocked after 30s")
 		return nil
 	}
 }

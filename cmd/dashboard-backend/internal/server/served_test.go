@@ -14,7 +14,7 @@ import (
 // What the dashboard serves beside its API (ADR-165 H1, H6): the pages' own
 // files, no listing of them, and not the older pages of dashboard/.
 func TestOnlyThePagesFilesAreServed(t *testing.T) {
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.WotanAddr = "localhost:19999"
 	cfg.StaticFS = fstest.MapFS{"index.html": {Data: []byte("home")}, "js/app.js": {Data: []byte("script")}, "js/NOTES.md": {Data: []byte("notes")}}
 	s, err := NewServer(cfg, testLogger())

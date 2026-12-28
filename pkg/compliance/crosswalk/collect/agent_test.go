@@ -62,6 +62,7 @@ func TestJudgeAgentReport(t *testing.T) {
 		{"future", agentOut(t, func(m map[string]any) { m["observed_at"] = "2026-10-13T13:00:00Z" }), centralRecs(crosswalk.VerdictPass), false, "agent silent"},
 		{"other baseline", agentOut(t, func(m map[string]any) { m["baseline_sha256"] = "def456" }), centralRecs(crosswalk.VerdictPass), false, "ran baseline def456"},
 		{"enforcing asked", agentOut(t, func(m map[string]any) { m["mode_config"] = "enforcing" }), centralRecs(crosswalk.VerdictPass), false, "config=enforcing effective=audit"},
+		{"mode not readable", agentOut(t, func(m map[string]any) { m["config_error"] = "mode: unknown" }), centralRecs(crosswalk.VerdictPass), false, "mode: unknown"},
 		{"nothing compared", agentOut(t, nil), nil, false, "no check evaluated by both"},
 		// The agent skipped a check the central pull judged: not agreement.
 		{"agent unevaluated", agentOut(t, nil), append(centralRecs(crosswalk.VerdictPass),

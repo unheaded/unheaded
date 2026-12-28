@@ -4,11 +4,9 @@
 package database
 
 import (
-	"context"
 	"database/sql"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestMaxOpenConns(t *testing.T) {
@@ -35,9 +33,7 @@ func TestMaxOpenConns(t *testing.T) {
 // size nobody chose.
 func TestConnectRefusesABadPoolSize(t *testing.T) {
 	t.Setenv(EnvMaxOpenConns, "lots")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	_, err := Connect(ctx, Config{Host: "127.0.0.1", Port: "1", User: "u", Password: "p", DBName: "d", SSLMode: "require"})
+	_, err := Connect(t.Context(), Config{Host: "127.0.0.1", Port: "1", User: "u", Password: "p", DBName: "d", SSLMode: "require"})
 	if err == nil || !strings.Contains(err.Error(), EnvMaxOpenConns) {
 		t.Fatalf("Connect: %v, want an error naming %s", err, EnvMaxOpenConns)
 	}

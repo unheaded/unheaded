@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +43,9 @@ const (
 	defaultFailuresPerSource = 30
 	// maxTrackedKeys bounds memory under a flood of distinct addresses.
 	maxTrackedKeys = 10000
+	// evictBatch is the room made each time the table is full: under a flood
+	// the table is gone through once in fifty attempts at most, not at each.
+	evictBatch = 100
 
 	// DefaultLockoutFile is where a host sets the limits (AUTH_LOCKOUT_FILE).
 	DefaultLockoutFile = "/etc/unheaded/auth/lockout.conf"
@@ -212,11 +216,12 @@ func (l *lockout) begin(user, src string) (bool, time.Duration) {
 	if wait > 0 {
 		return true, wait
 	}
-	if len(l.fail) >= maxTrackedKeys {
-		l.evict(now)
-	}
 	for _, k := range limits {
 		l.fail[k.key] = append(l.recent(k.key, now), now)
+	}
+	// After the charge, so that this attempt's own two counts are the newest.
+	if len(l.fail) > maxTrackedKeys {
+		l.evict(now)
 	}
 	return false, 0
 }
@@ -250,21 +255,50 @@ func (l *lockout) abandon(user, src string) {
 	l.dropNewest(sourceKey(src))
 }
 
-// evict drops expired entries, then, if still full, half of the rest.
+// limitOf is the failures that lock key.
+func (l *lockout) limitOf(key string) int {
+	if strings.HasPrefix(key, sourceKey("")) {
+		return l.limits.PerSource
+	}
+	return l.limits.PerPair
+}
+
+// evict drops expired entries, then, if the table is still over its bound,
+// makes room for evictBatch more: counts under their limit first, the ones
+// whose last failure is longest ago before the others, and only when there
+// are none left the lockouts, the ones that end first before the others.
 // Caller holds mu.
 func (l *lockout) evict(now time.Time) {
-	for k := range l.fail {
-		l.recent(k, now)
+	type entry struct {
+		key    string
+		locked bool
+		at     time.Time
 	}
-	if len(l.fail) < maxTrackedKeys {
+	all := make([]entry, 0, len(l.fail))
+	for k := range l.fail {
+		ts := l.recent(k, now)
+		if len(ts) == 0 {
+			continue
+		}
+		e := entry{key: k, at: ts[len(ts)-1]}
+		if limit := l.limitOf(k); len(ts) >= limit {
+			e.locked, e.at = true, ts[len(ts)-limit]
+		}
+		all = append(all, e)
+	}
+	if len(all) <= maxTrackedKeys {
 		return
 	}
-	n := len(l.fail) / 2
-	for k := range l.fail {
-		if n == 0 {
-			break
+	slices.SortFunc(all, func(a, b entry) int {
+		if a.locked != b.locked {
+			if a.locked {
+				return 1
+			}
+			return -1
 		}
-		delete(l.fail, k)
-		n--
+		return a.at.Compare(b.at)
+	})
+	for _, e := range all[:len(all)-maxTrackedKeys+evictBatch] {
+		delete(l.fail, e.key)
 	}
 }

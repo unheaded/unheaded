@@ -51,7 +51,7 @@ func (s *syncBuf) lines(t *testing.T) []map[string]any {
 
 // absentConfig is the configuration of a host that says it has no bus.
 func absentConfig() *Config {
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.ListenAddr = "127.0.0.1:0"
 	cfg.WotanAddr = ""
 	cfg.WotanAbsent = true
@@ -120,7 +120,7 @@ func TestWotanAbsentFromEnv(t *testing.T) {
 // An empty address never means "no bus": that takes the setting. And the
 // setting beside an address or a client is a contradiction, not a choice.
 func TestOnlyTheSettingMakesTheBusAbsent(t *testing.T) {
-	empty := DefaultConfig()
+	empty := testConfig()
 	empty.WotanAddr = ""
 	if err := empty.Validate(); err == nil {
 		t.Fatal("an empty Wotan address was accepted without the setting")
@@ -142,7 +142,7 @@ func TestOnlyTheSettingMakesTheBusAbsent(t *testing.T) {
 		t.Fatal("absent with a client was accepted")
 	}
 	// The events part follows the server's when it is left out.
-	bare := DefaultConfig()
+	bare := testConfig()
 	bare.WotanAddr, bare.WotanAbsent = "", true
 	if err := bare.Validate(); err != nil || !bare.EventsConfig.Absent {
 		t.Fatalf("defaults under the setting: err %v, events absent %v", err, bare.EventsConfig != nil && bare.EventsConfig.Absent)
@@ -198,7 +198,7 @@ func TestAnAbsentBusIsSaidOnceAndNothingRetries(t *testing.T) {
 // Without the setting the start says nothing about absence.
 func TestAPresentBusIsNotCalledAbsent(t *testing.T) {
 	var out syncBuf
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.ListenAddr, cfg.WotanAddr = "127.0.0.1:0", "localhost:19999"
 	srv, err := NewServer(cfg, logger.New(&out))
 	if err != nil {
@@ -242,7 +242,7 @@ func TestReadyFailsForABusThatIsConfiguredAndDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = wc.Close() })
-	cfg := DefaultConfig()
+	cfg := testConfig()
 	cfg.WotanAddr, cfg.WotanClient = "http://127.0.0.1:1", wc
 	srv, err := NewServer(cfg, testLogger())
 	if err != nil {

@@ -296,16 +296,16 @@ tm.Initialize(ctx)
 All task inputs are validated:
 
 - **ID:** Alphanumeric + `-`, `_` only (prevents injection)
-- **Title:** Required, max 200 chars
-- **Description:** Optional, max 1000 chars
-- **Status:** Enum (`todo`, `in-progress`, `done`)
+- **Title:** Required, max 200 characters (a longer one from another writer may stay, not grow)
+- **Description:** Optional, max 1000 characters (likewise)
+- **Status:** Enum (`todo`, `in-progress`, `review`, `done`)
 - **Progress:** 0-100 range
 
 ### Rate Limiting
 
 Token bucket algorithm:
-- 60 requests/minute per IP
-- Burst capacity: 10 requests
+- 120 requests/minute per IP
+- Burst capacity: 30 requests
 - Auto-cleanup of stale clients (10min idle)
 
 ### Headers

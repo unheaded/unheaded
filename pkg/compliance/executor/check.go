@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -169,6 +170,7 @@ func (e *Executor) checkOwner(p string, fi fs.FileInfo, user, group string, add 
 // package, which is an answer, not a failure.
 func query(ctx context.Context, argv ...string) string {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- fixed status queries on model-validated names
+	stopWithChildren(ctx, cmd)
 	out, _ := cmd.Output()
 	return strings.TrimSpace(string(out))
 }
@@ -228,6 +230,9 @@ const maxAppliedBy = 30 // the operator field holds at most 100 characters
 func (e *Executor) RecordExisting(ctx context.Context, fix remediation.Fix, appliedBy string) error {
 	if appliedBy == "" || len(appliedBy) > maxAppliedBy || strings.ContainsFunc(appliedBy, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return fmt.Errorf("%w: -applied-by must be 1-%d printable characters", ErrRefused, maxAppliedBy)
+	}
+	if !slices.ContainsFunc(fix.Actions, func(a remediation.Action) bool { return a.Run == "" }) {
+		return fmt.Errorf("%w: %s only runs commands, which leave nothing to check it by", ErrRefused, fix.ID)
 	}
 	devs, err := e.Check(ctx, fix)
 	if err != nil {

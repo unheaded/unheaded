@@ -51,7 +51,7 @@ func serveTwice(t *testing.T, p, first, second string) func() {
 			if err != nil {
 				t.Errorf("serving %s: %v", p, err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			_, _ = os.ReadFile(p)
 			<-done
 			t.Errorf("%s was never read", p)

@@ -33,6 +33,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog"
 
@@ -892,21 +893,52 @@ func validateTaskInput(task *Task) error {
 		}
 	}
 
-	switch task.ID {
-	case "deleted", "archived", "completed": // lists under /api/v1/tasks/ (handleTaskByID)
-		return fmt.Errorf("task.id %q is the name of a list", task.ID)
+	if err := listName(task.ID); err != nil {
+		return err
 	}
+	return tooLong(&task.Title, &task.Description, nil)
+}
 
-	// Validate title length
-	if len(task.Title) > 200 {
-		return errors.New("task.title too long (max 200 characters)")
+// listName refuses the ID of a card that could not be asked for: the lists
+// under /api/v1/tasks/ (handleTaskByID) have it.
+func listName(id string) error {
+	switch id {
+	case "deleted", "archived", "completed":
+		return fmt.Errorf("task.id %q is the name of a list", id)
 	}
+	return nil
+}
 
-	// Validate description length
-	if len(task.Description) > 1000 {
-		return errors.New("task.description too long (max 1000 characters)")
+// Limits on what is typed into a card, in characters.
+const (
+	maxTitle       = 200
+	maxDescription = 1000
+)
+
+// tooLong refuses a title or description over its limit; nil is a field not
+// given. The Well holds longer ones, from its other writers: such a card
+// (now, nil for none) can still be saved while its text does not grow.
+func tooLong(title, description *string, now *Task) error {
+	for _, f := range []struct {
+		name string
+		text *string
+		max  int
+		now  func(*Task) string
+	}{
+		{"title", title, maxTitle, func(t *Task) string { return t.Title }},
+		{"description", description, maxDescription, func(t *Task) string { return t.Description }},
+	} {
+		if f.text == nil {
+			continue
+		}
+		most := f.max
+		if now != nil {
+			most = max(most, utf8.RuneCountInString(f.now(now)))
+		}
+		if utf8.RuneCountInString(*f.text) > most {
+			return fmt.Errorf("task.%s too long (max %d characters)", f.name, f.max)
+		}
 	}
-
 	return nil
 }
 

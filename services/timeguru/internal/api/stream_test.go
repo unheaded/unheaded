@@ -162,3 +162,48 @@ func TestAutoSync_WritesWhatIsServed(t *testing.T) {
 	h.syncMu.Lock() // the YAML one too, before the directory goes
 	defer h.syncMu.Unlock()
 }
+
+// A change through the API, and a sync that is asked for, reach the mirrors.
+func TestTheMirrorsFollowTheAPI(t *testing.T) {
+	const update, imported = `{"progress":77,"status":"blocked"}`, `{"version":"9","milestones":[{"id":"x","name":"X","status":"pending"}]}`
+	for name, c := range map[string]struct {
+		call func(*Handler, http.ResponseWriter)
+		want string
+	}{
+		"update": {func(h *Handler, w http.ResponseWriter) {
+			h.HandleUpdateMilestone(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(update)), "milestone-1")
+		}, `"progress": 77`},
+		"import": {func(h *Handler, w http.ResponseWriter) {
+			h.HandleImport(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(imported)))
+		}, `"version": "9"`},
+		"sync": {func(h *Handler, w http.ResponseWriter) {
+			h.HandleSync(w, httptest.NewRequest(http.MethodPost, "/", nil))
+		}, `"version": "1.0.0"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			syncer, err := tsync.NewSyncer(dir, tsync.FormatJSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := NewHandler(&mockStore{timeline: createMockTimeline()})
+			h.SetSyncer(syncer)
+			w := httptest.NewRecorder()
+			if c.call(h, w); w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			var got []byte
+			for end := time.Now().Add(30 * time.Second); len(got) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+				got, _ = os.ReadFile(filepath.Join(dir, "timeline.json"))
+			}
+			if !strings.Contains(string(got), c.want) {
+				t.Errorf("the mirror lacks %s: %.300s", c.want, got)
+			}
+		})
+	}
+	w := httptest.NewRecorder()
+	NewHandler(&mockStore{}).HandleSync(w, httptest.NewRequest(http.MethodPost, "/", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("sync with nowhere to write: %d, want 503", w.Code)
+	}
+}

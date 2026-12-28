@@ -168,7 +168,16 @@ func main() {
 	// the default; wal is an explicit opt-in, so a wal store that cannot
 	// open, or an unknown store type, refuses to start rather than running
 	// memory-only behind a warning.
-	msgStore, err := openMessageStore(config.StoreType, config.StoreDataDir, config.BufferSize)
+	//
+	// The signed messages in it that are still inside the clock window are
+	// kept for the signing policy below: they were accepted, and a restart
+	// must not let one in again.
+	var accepted []*store.Message
+	msgStore, err := openMessageStore(config.StoreType, config.StoreDataDir, config.BufferSize, func(m *store.Message) {
+		if m.Signed != nil && time.Since(time.UnixMilli(m.Signed.SignedAtUnixMs)) <= signing.MaxSkew {
+			accepted = append(accepted, m)
+		}
+	})
 	if err != nil {
 		log.Fatal().Err(err).Str("type", config.StoreType).Str("data_dir", config.StoreDataDir).
 			Msg("persistent store failed to open; refusing to start")
@@ -327,6 +336,12 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Str("path", topicConfigPath).Msg("topic_config_signed_prefixes_invalid")
 	}
+	for _, m := range accepted {
+		signingPolicy.Remember(m.RoomID, signing.Signed{Signature: m.Signed.Signature, SignedAtUnixMs: m.Signed.SignedAtUnixMs})
+	}
+	if msgStore != nil {
+		log.Info().Int("signatures", len(accepted)).Msg("accepted signatures read back from the message log")
+	}
 	topicService.SetSigningPolicy(signingPolicy)
 	log.Info().Int("signed_prefixes", len(topicCfg.Topics.SignedPrefixes)).Msg("config.* and drift.* take only signed publishes")
 	// Same allowlist the HTTP path applies, so a publisher cannot dodge the
@@ -466,8 +481,9 @@ func newManagers(config Config) (*room.Manager, *member.Manager) {
 // type goes through store.New, and its error is returned for main to refuse
 // startup: persistence is an explicit opt-in (ADR-005), so a failure must
 // not degrade to memory silently, and an unknown type (postgres and hybrid
-// were removed 2026-11-09) is a configuration mistake.
-func openMessageStore(storeType, dataDir string, capacity int) (store.MessageStore, error) {
+// were removed 2026-11-09) is a configuration mistake. readBack gets every
+// message the store holds already.
+func openMessageStore(storeType, dataDir string, capacity int, readBack func(*store.Message)) (store.MessageStore, error) {
 	if storeType == "" || storeType == string(store.MemoryStoreType) {
 		return nil, nil
 	}
@@ -476,6 +492,7 @@ func openMessageStore(storeType, dataDir string, capacity int) (store.MessageSto
 		Capacity: capacity,
 		DataDir:  dataDir,
 		SyncMode: "batch",
+		ReadBack: readBack,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open %s store: %w", storeType, err)

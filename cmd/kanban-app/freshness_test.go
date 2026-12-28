@@ -178,17 +178,17 @@ func TestBoardFreshnessLoop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { s.freshness.run(ctx); close(done) }()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for w.newestAsked() < 3 && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	if n := w.newestAsked(); n < 3 {
-		t.Fatalf("asked %d times in 2s at a 10ms interval", n)
+		t.Fatalf("asked %d times in 20s at a 10ms interval", n)
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("the loop did not stop with its context")
 	}
 	// At once, not when the read has grown old: at 5m that is a quarter of an hour.

@@ -56,7 +56,7 @@ func TestTracePipelineE2E(t *testing.T) {
 	log := testPipelineLogger()
 
 	// Create server config
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999" // No real Wotan needed
 
 	srv, err := NewServer(config, log)
@@ -98,7 +98,7 @@ func TestTracePipelineE2E(t *testing.T) {
 	defer conn.Close()
 
 	// Wait for the client to be registered
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for wsServer.ConnectionCount() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -180,7 +180,7 @@ func TestTracePipelineE2E(t *testing.T) {
 func TestTracePipelineRESTAPI(t *testing.T) {
 	log := testPipelineLogger()
 
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 
 	srv, err := NewServer(config, log)
@@ -217,19 +217,10 @@ func TestTracePipelineRESTAPI(t *testing.T) {
 	}
 
 	// Query the /api/v1/traces endpoint via the HTTP test server
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		traces := srv.GetTraceBuffer().Recent(100)
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"traces":   traces,
-			"total":    srv.GetTraceBuffer().Count(),
-			"has_more": false,
-			"source":   "pipeline_buffer",
-		})
-	}))
+	httpServer := httptest.NewServer(srv.mux)
 	defer httpServer.Close()
 
-	resp, err := http.Get(httpServer.URL)
+	resp, err := http.Get(httpServer.URL + "/api/v1/traces")
 	if err != nil {
 		t.Fatalf("GET failed: %v", err)
 	}
@@ -272,7 +263,7 @@ func TestTracePipelineRESTAPI(t *testing.T) {
 func TestTracePipelineMultipleWebSocketClients(t *testing.T) {
 	log := testPipelineLogger()
 
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 
 	srv, err := NewServer(config, log)
@@ -314,7 +305,7 @@ func TestTracePipelineMultipleWebSocketClients(t *testing.T) {
 	}
 
 	// Wait for all clients to register
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for wsServer.ConnectionCount() < numClients && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -398,13 +389,25 @@ func TestTraceBufferCapacity(t *testing.T) {
 	}
 }
 
+// publishUntilTraced publishes the event until the trace buffer has it: the
+// broadcaster registers its listener some time after Start.
+func publishUntilTraced(t *testing.T, srv *Server, event events.Event) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); srv.GetTraceBuffer().Count() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no trace came of a %s event", event.Topic)
+		}
+		srv.GetEventStreamer().PublishEvent(event)
+	}
+}
+
 // TestTracePipelineEventStreamerIntegration verifies that trace events published
 // through the event streamer (simulating Wotan delivery) are captured by the
 // dashboard-backend's trace pipeline.
 func TestTracePipelineEventStreamerIntegration(t *testing.T) {
 	log := testPipelineLogger()
 
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 
 	srv, err := NewServer(config, log)
@@ -424,14 +427,8 @@ func TestTracePipelineEventStreamerIntegration(t *testing.T) {
 		t.Fatalf("Start failed: %v", err)
 	}
 
-	// Allow broadcast goroutines to register their listeners
-	time.Sleep(50 * time.Millisecond)
-
 	// Simulate a trace event coming through the event streamer (as if from Wotan).
-	// The event streamer's PublishEvent will call processEvent, which notifies
-	// all listeners including the broadcastTraceEvents listener.
-	streamer := srv.GetEventStreamer()
-	streamer.PublishEvent(events.Event{
+	event := events.Event{
 		Type:  events.EventTypeSystem,
 		Topic: "traces.packet",
 		Title: "Packet trace from eBPF",
@@ -445,10 +442,8 @@ func TestTracePipelineEventStreamerIntegration(t *testing.T) {
 		},
 		Timestamp: time.Now(),
 		Source:    "trace-collector",
-	})
-
-	// Give the async listener time to process
-	time.Sleep(200 * time.Millisecond)
+	}
+	publishUntilTraced(t, srv, event)
 
 	// Verify the trace buffer captured the event
 	buf := srv.GetTraceBuffer()
@@ -490,7 +485,7 @@ func TestTracePipelineEventStreamerIntegration(t *testing.T) {
 func TestTracePipelineCorrelatedFlow(t *testing.T) {
 	log := testPipelineLogger()
 
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 
 	srv, err := NewServer(config, log)
@@ -510,11 +505,7 @@ func TestTracePipelineCorrelatedFlow(t *testing.T) {
 		t.Fatalf("Start failed: %v", err)
 	}
 
-	// Allow broadcast goroutines to register their listeners
-	time.Sleep(50 * time.Millisecond)
-
-	streamer := srv.GetEventStreamer()
-	streamer.PublishEvent(events.Event{
+	event := events.Event{
 		Type:  events.EventTypeSystem,
 		Topic: "traces.correlated",
 		Title: "Correlated flow",
@@ -532,9 +523,8 @@ func TestTracePipelineCorrelatedFlow(t *testing.T) {
 		},
 		Timestamp: time.Now(),
 		Source:    "trace-collector",
-	})
-
-	time.Sleep(200 * time.Millisecond)
+	}
+	publishUntilTraced(t, srv, event)
 
 	buf := srv.GetTraceBuffer()
 	if buf.Count() < 1 {
@@ -571,7 +561,7 @@ func TestTracePipelineCorrelatedFlow(t *testing.T) {
 // health, event and eBPF message arrived twice, the second copy without
 // the seq the page dedupes by, so feed rows and counts doubled.
 func TestTracePipeline_OneWebSocketMessagePerEvent(t *testing.T) {
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 	srv, err := NewServer(config, testPipelineLogger())
 	if err != nil {
@@ -598,7 +588,7 @@ func TestTracePipeline_OneWebSocketMessagePerEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	for deadline := time.Now().Add(2 * time.Second); wsServer.ConnectionCount() == 0 && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(20 * time.Second); wsServer.ConnectionCount() == 0 && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
 	}
 
@@ -627,7 +617,7 @@ func TestTracePipeline_OneWebSocketMessagePerEvent(t *testing.T) {
 // sent to a viewer came back as a traced packet and another frame, and one
 // open browser drove the stream to the collector's 10,000 events/s cap.
 func TestViewerOwnPacketsLeftOut(t *testing.T) {
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 	srv, err := NewServer(config, testPipelineLogger())
 	if err != nil {
@@ -654,7 +644,7 @@ func TestViewerOwnPacketsLeftOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for wsServer.ConnectionCount() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}

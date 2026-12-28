@@ -38,7 +38,7 @@ func (c *chanWotan) Close() error { return nil }
 
 func (c *chanWotan) send(t *testing.T, topic, payload string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		c.mu.Lock()
 		ch := c.chs[topic]
@@ -92,7 +92,7 @@ func TestHandleEBPFEvents_AfterSeqPages(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		wc.send(t, "traces.packet", pkt)
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for ing.Stats().PacketsIngested < 3 {
 		if time.Now().After(deadline) {
 			t.Fatalf("ingested %d of 3", ing.Stats().PacketsIngested)

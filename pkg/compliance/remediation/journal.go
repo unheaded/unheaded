@@ -186,6 +186,9 @@ func ReadJournal(r io.Reader) ([]JournalEntry, error) {
 		if err := dec.Decode(&e); err != nil {
 			return nil, invalid("journal line %d: %v", n, err)
 		}
+		if _, err := dec.Token(); err != io.EOF {
+			return nil, invalid("journal line %d: more than one entry", n)
+		}
 		out = append(out, e)
 	}
 	if err := sc.Err(); err != nil {

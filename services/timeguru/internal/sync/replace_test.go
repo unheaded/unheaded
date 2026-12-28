@@ -33,7 +33,7 @@ func TestSyncReplacesTheMirror(t *testing.T) {
 		t.Errorf("the old mirror was written over: %.40q", b)
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o640 {
-		t.Errorf("%v, %v", fi.Mode(), err)
+		t.Errorf("%v, %v; want mode 0640", fi, err)
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".timeline*")); len(left) != 0 {
 		t.Errorf("temporaries left: %v", left)

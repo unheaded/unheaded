@@ -185,6 +185,18 @@ func (s *ChatService) StreamMessages(
 				Msg("stream_closed_by_client")
 			return status.Error(codes.Canceled, "client disconnected")
 
+		case <-subscription.Full:
+			// Nothing enters the buffer any more: send what it holds, then
+			// end the stream. The client asks again with since.
+			if len(subscription.Channel) > 0 {
+				continue
+			}
+			logger.FromContext(ctx).Warn().
+				Str("member_id", memberID.String()).
+				Str("room_id", req.RoomId).
+				Msg("stream_reader_too_slow")
+			return errReaderTooSlow
+
 		case event, ok := <-subscription.Channel:
 			if !ok {
 				logger.FromContext(ctx).Info().

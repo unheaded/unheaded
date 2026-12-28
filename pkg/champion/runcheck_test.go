@@ -142,6 +142,15 @@ func TestRunCheck_FailAndFailOnOutput(t *testing.T) {
 	if res, _ := c.RunCheck(context.Background(), "gofmt-l", "./pkg/x", ""); res.Pass {
 		t.Error("gofmt -l listing a file passed")
 	}
+	if want := c.runCheck.Checks.Specs["gofmt-l"].Timeout; want >= MaxCheckRuntime || fs.cfg.RuntimeMax != want {
+		t.Errorf("gofmt-l ran with the limit %s, its own is %s", fs.cfg.RuntimeMax, want)
+	}
+	for _, code := range []int{2, 137, -1} {
+		fs.res = sandbox.Result{Exit: code}
+		if res, err := c.RunCheck(context.Background(), "go-test", ".", ""); err != nil || res.Pass || res.Exit != code {
+			t.Errorf("exit %d: %+v %v", code, res, err)
+		}
+	}
 }
 
 func TestRunCheck_Refusals(t *testing.T) {
@@ -190,7 +199,7 @@ func TestRunCheck_SymlinkedRootRefused(t *testing.T) {
 	_ = os.MkdirAll(real, 0o700)
 	link := filepath.Join(agent, "link-wt")
 	if err := os.Symlink(real, link); err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 	c, _ := New(Config{ProjectRoot: link}, &mockStore{})
 	checks, _ := LoadChecks("../../configs/zhen-checks.yaml")

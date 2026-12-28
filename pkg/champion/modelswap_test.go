@@ -14,10 +14,7 @@ import (
 )
 
 // writeFakeSwitchScript drops a minimal switch-model.sh into the temp
-// project root so allowlist-parsing tests have something to read.
-// The script is non-executable and exits 0 if invoked — we want the
-// allowlist tests to NEVER reach the subprocess; the bench tests below
-// install an executable script for the happy-path test.
+// project root: it lists the keys and accepts any swap.
 func writeFakeSwitchScript(t *testing.T, root string, keys ...string) string {
 	t.Helper()
 	scriptsDir := filepath.Join(root, "scripts")
@@ -139,11 +136,12 @@ func TestConcurrentSwapBlocked(t *testing.T) {
 	resetSwapState()
 	c, _ := newTestChampion(t)
 
-	// Build a script that sleeps so we can race against an in-flight call.
+	// A script that waits for the test, so the first call is in flight for
+	// as long as the second needs.
 	scriptsDir := filepath.Join(c.config.ProjectRoot, "scripts")
 	_ = os.MkdirAll(scriptsDir, 0755)
 	scriptPath := filepath.Join(scriptsDir, "switch-model.sh")
-	body := "#!/bin/bash\nMODEL_FILE[qwen-7b]=\"qwen-7b.gguf\"\nsleep 2\nexit 0\n"
+	body := "#!/bin/bash\nMODEL_FILE[qwen-7b]=\"qwen-7b.gguf\"\nwhile [ ! -e \"${0%/*}/go\" ]; do sleep 0.05; done\nexit 0\n"
 	if err := os.WriteFile(scriptPath, []byte(body), 0755); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -156,15 +154,13 @@ func TestConcurrentSwapBlocked(t *testing.T) {
 		done <- err
 	}()
 
-	// Give the first call time to acquire the lock + start the sleep.
-	// 200 ms is enough; the script's sleep is 2 s.
-	deadline := waitForInflight(t, 200)
-	if !deadline {
+	release := func() { _ = os.WriteFile(filepath.Join(scriptsDir, "go"), nil, 0o600) }
+	if !waitForInflight(t, 30000) {
+		release()
 		t.Fatal("first swap never set inflight — racing the wrong way")
 	}
-
-	// Concurrent call — must return ErrSwapInProgress *immediately*.
 	_, err := c.ModelSwap(context.Background(), "qwen-7b")
+	release()
 	if !errors.Is(err, ErrSwapInProgress) {
 		t.Fatalf("concurrent call: expected ErrSwapInProgress, got %v", err)
 	}
@@ -195,12 +191,9 @@ func waitForInflight(t *testing.T, milliseconds int) bool {
 
 // ───────────────────────── EUID==0 refusal ─────────────────────────
 
-// TestSwapRefusesIfRunningAsRoot — we can't actually run the test as root in
-// CI, but we can exercise the inverse: when EUID != 0, the gate doesn't
-// fire on this code path. The positive case (EUID==0 → refuse) is verified
-// by reading the source: the os.Geteuid()==0 branch is the first early
-// return. Documented + skipped here as a placeholder so the table count
-// matches the ADR's pre-registered list.
+// Skipped for any user but root: scripts/test-go-root.sh runs this one test as
+// root (not the package: as root every other swap test meets this refusal
+// first).
 func TestSwapRefusesIfRunningAsRoot(t *testing.T) {
 	resetSwapState()
 	if os.Geteuid() == 0 {
@@ -212,9 +205,7 @@ func TestSwapRefusesIfRunningAsRoot(t *testing.T) {
 		}
 		return
 	}
-	// scripts/test-go-root.sh runs this one test as root (not the package:
-	// as root every other swap test meets this refusal first).
-	t.Skip("needs EUID 0: run as root to exercise the refuse path; non-root run verifies inverse implicitly")
+	t.Skip("needs EUID 0 (scripts/test-go-root.sh)")
 }
 
 // ───────────────────────── audit-row emission ─────────────────────────

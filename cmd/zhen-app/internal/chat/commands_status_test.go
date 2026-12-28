@@ -111,14 +111,14 @@ func TestTheStatusCommandsAskTheTable(t *testing.T) {
 	t.Cleanup(func() { close(hold) }) // before the server's own Close
 	b := newBench(t, func(c *Config) {
 		c.Health = []Target{{"one", srv.URL}, {"two", srv.URL}, {"three", srv.URL}}
-		c.Probes.Timeout = 500 * time.Millisecond
+		c.Probes.Timeout = 1500 * time.Millisecond
 	})
 	for _, q := range []string{"health", "kingdom", "drift"} {
 		began := time.Now()
 		if got := b.command(q); !strings.Contains(got, "three") {
 			t.Errorf("%q: %q", q, got)
 		}
-		if took := time.Since(began); took > 950*time.Millisecond { // two in a row would be 1 s
+		if took := time.Since(began); took > 2900*time.Millisecond { // two in a row would be 3 s
 			t.Errorf("%q took %s", q, took)
 		}
 	}

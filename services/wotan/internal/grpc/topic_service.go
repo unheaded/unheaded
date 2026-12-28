@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -96,6 +95,11 @@ const eventOverhead = 2048
 // persistTimeout bounds one background store write for a published
 // message (the HTTP path uses the same bound).
 const persistTimeout = 10 * time.Second
+
+// signedPersistWait is how long a signed publish waits for that write. It is
+// under the 5 s its publishers give the call: past those, the publisher
+// would send again what has been taken.
+const signedPersistWait = 2 * time.Second
 
 // defaultPublisherDisplayName matches the HTTP path's default for a caller
 // that supplies no name (services/wotan/internal/api/topics.go).
@@ -188,24 +192,19 @@ func (s *TopicService) StreamTopics(
 	req *chatpb.TopicStreamRequest,
 	stream chatpb.TopicStream_StreamTopicsServer,
 ) error {
-	streamCtx := stream.Context()
+	ctx := stream.Context()
 
 	// Validate request
 	if req.TopicPattern == "" {
-		logger.FromContext(streamCtx).Warn().Msg("topic_pattern_required")
+		logger.FromContext(ctx).Warn().Msg("topic_pattern_required")
 		return status.Error(codes.InvalidArgument, "topic_pattern is required")
 	}
 	if !topicpattern.ValidPattern(req.TopicPattern) {
-		logger.FromContext(streamCtx).Warn().Msg("topic_pattern_invalid")
+		logger.FromContext(ctx).Warn().Msg("topic_pattern_invalid")
 		return status.Error(codes.InvalidArgument, "invalid topic_pattern")
 	}
 
-	// Wrap the stream context in a cancellable context so that all spawned
-	// goroutines exit when StreamTopics returns (e.g. on historical send error).
-	ctx, cancel := context.WithCancel(streamCtx)
-	defer cancel()
-
-	identity, err := s.callerIdentity(streamCtx)
+	identity, err := s.callerIdentity(ctx)
 	if err != nil {
 		return err
 	}
@@ -275,9 +274,12 @@ func (s *TopicService) StreamTopics(
 
 	// Replay what is held above the client's cursor (since_seq < 0: nothing).
 	// Until the client is nearly level no subscription is open: a live event
-	// waits in a buffer of 100, so what arrived during a long replay was
-	// dropped there, and the client's cursor then stood above it.
+	// waits in a buffer of streamBuffer, which a long replay would overrun.
 	since := req.SinceSeq
+	loss := &lossCount{pattern: req.TopicPattern, member: memberName}
+	for _, topicName := range s.matchingTopics(req.TopicPattern) {
+		loss.watch(topicName)
+	}
 	if since >= 0 {
 		for {
 			upper := s.roomManager.LastSeq()
@@ -288,7 +290,7 @@ func (s *TopicService) StreamTopics(
 			if since > upper {
 				since = 0
 			}
-			sent, err := s.replay(ctx, stream, s.matchingTopics(req.TopicPattern), since, upper)
+			sent, err := s.replay(ctx, stream, s.matchingTopics(req.TopicPattern), since, upper, loss)
 			if err != nil {
 				return err
 			}
@@ -299,112 +301,268 @@ func (s *TopicService) StreamTopics(
 		}
 	}
 
-	// Every message from here on has a higher seq. A topic the watcher finds
-	// later replays its messages above this, which it took before the
-	// watcher subscribed (see watchTopicsForPattern).
+	// Every message from here on has a higher seq. A topic found later
+	// replays its messages above this, which came before it was joined.
 	startSeq := s.roomManager.LastSeq()
 	matchingTopics := s.matchingTopics(req.TopicPattern)
 
-	// Track active subscriptions per topic. The watcher adds to the map, so
-	// teardown first stops it and every forwarder (cancel, then wait), and
-	// only then unsubscribes. Cleaning up while they ran raced on the map and
-	// left any subscription the watcher made meanwhile in Wotan for good.
-	subscriptions := make(map[string]*wotan.Subscription)
-	var workers sync.WaitGroup
-	defer func() {
-		cancel()
-		workers.Wait()
-		for _, sub := range subscriptions {
-			s.wotan.Unsubscribe(sub)
-		}
-	}()
-
-	// Subscribe to initial matching topics
+	// One buffer for every topic, so that events go out in the order they
+	// were published and a full buffer cuts all topics at the same place.
+	// It starts on the stream's own room, which nobody publishes to.
+	sub := s.wotan.Subscribe(subscriptionTopic, memberID, streamBuffer)
+	defer s.wotan.Unsubscribe(sub)
+	live := liveStream{TopicService: s, stream: stream, sub: sub, loss: loss, pattern: req.TopicPattern, startSeq: startSeq, through: make(map[string]int64)}
 	for _, topicName := range matchingTopics {
-		sub := s.wotan.Subscribe(topicName, memberID, 100)
-		subscriptions[topicName] = sub
-		logger.FromContext(ctx).Debug().
-			Str("topic", topicName).
-			Msg("subscribed_to_topic")
+		s.wotan.Join(sub, topicName)
 	}
 
-	// What came between the replay above and the subscriptions. The
-	// forwarders skip these: such a message is in the ring and in the
-	// subscription, and went out twice.
+	// What came between the replay above and the subscription. Such a
+	// message is in the ring and in the subscription: the live part skips it.
+	live.from = s.roomManager.LastSeq()
 	var through int64
 	if since >= 0 {
-		through = s.roomManager.LastSeq()
-		if _, err := s.replay(ctx, stream, matchingTopics, since, through); err != nil {
+		through = live.from
+		if _, err := s.replay(ctx, stream, matchingTopics, since, through, loss); err != nil {
 			return err
 		}
 	}
-
-	// Create a shared channel for fanning in events from all subscriptions.
-	// It is never closed: closing it here (the last defer, so the first to
-	// run, before cancel) let a forwarder still holding an event send on a
-	// closed channel, a panic that took all of Wotan down.
-	eventChan := make(chan *topicEvent, 100)
-
-	// Start a goroutine for each subscription to forward events to the shared channel
-	for topicName, sub := range subscriptions {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			s.forwardTopicEventsAfter(ctx, topicName, sub, eventChan, through)
-		}()
+	for _, topicName := range matchingTopics {
+		live.through[topicName] = through
 	}
 
-	// Start dynamic watcher goroutine to discover new topics matching the pattern
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
-		s.watchTopicsForPattern(ctx, memberID, req.TopicPattern, startSeq, subscriptions, eventChan, &workers)
-	}()
+	err = live.run(ctx)
+	switch status.Code(err) {
+	case codes.Canceled:
+		logger.FromContext(ctx).Info().
+			Str("member_id", memberID.String()).
+			Str("topic_pattern", req.TopicPattern).
+			Msg("stream_closed_by_client")
+	case codes.Unavailable:
+		logger.FromContext(ctx).Warn().
+			Str("member_id", memberID.String()).
+			Str("topic_pattern", req.TopicPattern).
+			Str("member", memberName).
+			Str("reason", status.Convert(err).Message()).
+			Msg("stream_closed_by_server")
+	}
+	return err
+}
 
-	// Stream live messages
+// streamBuffer is how many live events wait for one topic stream's client,
+// over all its topics. The event that finds it full ends the stream.
+const streamBuffer = 256
+
+// errReaderTooSlow ends the stream of a client whose buffer is full. The
+// clients of pkg/wotan-client take Unavailable as "connect again after the
+// backoff and replay from the cursor", which gives them what they missed for
+// as long as the rooms hold it; what they no longer hold is counted then
+// (replay). It was dropped here instead, and the client's cursor moved past
+// it with the next event, so no reconnect fetched it.
+var errReaderTooSlow = status.Error(codes.Unavailable, "reader too slow: reconnect and replay from the last seq received")
+
+// liveStream is the live part of one StreamTopics call.
+type liveStream struct {
+	*TopicService
+	stream   chatpb.TopicStream_StreamTopicsServer
+	sub      *wotan.Subscription
+	loss     *lossCount
+	pattern  string
+	startSeq int64            // a topic found later is replayed from here
+	from     int64            // what a joined topic has at or below it is not the live part's to send
+	through  map[string]int64 // topics joined -> replayed through this seq
+
+	top  int64             // highest seq sent
+	sent [sentWindow]int64 // the seqs sent among the last sentWindow, each at seq % sentWindow
+}
+
+// sentWindow is how far a message may arrive behind a later one and still be
+// told apart from those already sent. A message is numbered and published in
+// two steps, so with several publishers one can overtake another.
+const sentWindow = 1024
+
+func (l *liveStream) run(ctx context.Context) error {
+	discover := time.NewTicker(1 * time.Second)
+	defer discover.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			logger.FromContext(ctx).Info().
-				Str("member_id", memberID.String()).
-				Str("topic_pattern", req.TopicPattern).
-				Msg("stream_closed_by_client")
 			return status.Error(codes.Canceled, "client disconnected")
 
-		case event, ok := <-eventChan:
+		case event, ok := <-l.sub.Channel:
 			if !ok {
-				logger.FromContext(ctx).Info().
-					Str("member_id", memberID.String()).
-					Str("topic_pattern", req.TopicPattern).
-					Msg("stream_closed_by_server")
 				return status.Error(codes.Unavailable, "stream closed by server")
 			}
-
-			// Send to client
-			if err := stream.Send(event.pbEvent); err != nil {
-				logger.FromContext(ctx).Error().
-					Err(err).
-					Str("member_id", memberID.String()).
-					Str("topic", event.topic).
-					Msg("stream_send_error")
-				metrics.StreamErrors.WithLabelValues(event.topic, "send_error").Inc()
-				return status.Error(codes.Aborted, "failed to send message")
+			if err := l.forward(ctx, event); err != nil {
+				return err
 			}
 
-			logger.FromContext(ctx).Debug().
-				Str("member_id", memberID.String()).
-				Str("topic", event.topic).
-				Str("message_id", event.pbEvent.MessageId).
-				Msg("stream_message_sent")
+		case <-l.sub.Full:
+			// Nothing enters the buffer any more. What it holds came before
+			// the event that did not fit.
+			for len(l.sub.Channel) > 0 {
+				if err := l.forward(ctx, <-l.sub.Channel); err != nil {
+					return err
+				}
+			}
+			if err := l.sendOvertaken(ctx); err != nil {
+				return err
+			}
+			return errReaderTooSlow
 
-			metrics.StreamMessagesSent.WithLabelValues(event.topic, "MESSAGE_PUBLISHED").Inc()
+		case <-discover.C:
+			if err := l.joinNewTopics(ctx, false); err != nil {
+				return err
+			}
 		}
 	}
 }
 
+// forward sends one event from the subscription, unless the replay has.
+func (l *liveStream) forward(ctx context.Context, event *wotan.MessageEvent) error {
+	topic := event.Message.RoomID
+	// A deletion carries only the message ID; it was sent as a PUBLISHED
+	// event, a phantom empty message with seq 0.
+	eventType := chatpb.TopicEventType_TOPIC_MESSAGE_PUBLISHED
+	if event.Type == wotan.EventMessageDeleted {
+		eventType = chatpb.TopicEventType_TOPIC_MESSAGE_DELETED
+	} else if through := l.through[topic]; through > 0 && event.Message.Seq <= through {
+		return nil
+	}
+	return l.send(ctx, l.messageEvent(topic, event.Message, event.Timestamp, eventType))
+}
+
+func (l *liveStream) send(ctx context.Context, ev *chatpb.TopicEvent) error {
+	if err := l.stream.Send(ev); err != nil {
+		logger.FromContext(ctx).Error().
+			Err(err).
+			Str("topic", ev.Topic).
+			Msg("stream_send_error")
+		metrics.StreamErrors.WithLabelValues(ev.Topic, "send_error").Inc()
+		return status.Error(codes.Aborted, "failed to send message")
+	}
+	if ev.Seq > 0 {
+		l.top = max(l.top, ev.Seq)
+		l.sent[ev.Seq%sentWindow] = max(l.sent[ev.Seq%sentWindow], ev.Seq)
+	}
+	metrics.StreamMessagesSent.WithLabelValues(ev.Topic, "MESSAGE_PUBLISHED").Inc()
+	return nil
+}
+
+// joinNewTopics joins topics matching the pattern that came to exist since
+// the last look, and tells the client (TOPIC_SUBSCRIPTION_ADDED).
+//
+// A topic's room is created by its first publish, and found here up to a
+// tick later, so what it took before that (its first message at least) had
+// no subscriber to reach. Every such message above startSeq is replayed from
+// the ring; one that is in the subscription as well is skipped there.
+//
+// ending is the last look before a full stream ends: only what is below the
+// highest seq sent goes out, since the client comes back for the rest.
+func (l *liveStream) joinNewTopics(ctx context.Context, ending bool) error {
+	for _, topic := range l.matchingTopics(l.pattern) {
+		if _, joined := l.through[topic]; joined {
+			continue
+		}
+		l.wotan.Join(l.sub, topic)
+		l.loss.watch(topic)
+		upper := l.top
+		if !ending {
+			upper = l.roomManager.LastSeq()
+			select {
+			case <-l.sub.Full: // upper is above what the subscription missed
+				return nil
+			default:
+			}
+		}
+		logger.FromContext(ctx).Info().
+			Str("topic", topic).
+			Str("pattern", l.pattern).
+			Msg("discovered_new_topic")
+		if err := l.send(ctx, &chatpb.TopicEvent{
+			Topic:     topic,
+			Type:      chatpb.TopicEventType_TOPIC_SUBSCRIPTION_ADDED,
+			CreatedAt: timestamppb.Now(),
+		}); err != nil {
+			return err
+		}
+		if err := l.sendHeld(ctx, topic, l.startSeq, upper, true); err != nil {
+			return err
+		}
+		l.through[topic] = max(upper, l.startSeq)
+	}
+	return nil
+}
+
+// sendOvertaken sends, before a full stream ends, the held messages it was
+// not sent below the highest seq it was: the client comes back for what is
+// above that seq only.
+func (l *liveStream) sendOvertaken(ctx context.Context) error {
+	if err := l.joinNewTopics(ctx, true); err != nil {
+		return err
+	}
+	for topic := range l.through {
+		if err := l.sendHeld(ctx, topic, max(l.from, l.top-sentWindow), l.top, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sendHeld sends what topic holds with after < seq <= upper and was not sent
+// before. first is the first read of a topic: what has left it by now is
+// counted as gone.
+func (l *liveStream) sendHeld(ctx context.Context, topic string, after, upper int64, first bool) error {
+	rm, err := l.roomManager.Get(topic)
+	if err != nil {
+		return nil // deleted meanwhile
+	}
+	held, gone := rm.Buffer.ReadAfter(after, 0)
+	if first && gone {
+		l.loss.count(ctx, topic, after)
+	}
+	for _, msg := range held {
+		if msg.Seq > upper {
+			break
+		}
+		if l.sent[msg.Seq%sentWindow] == msg.Seq {
+			continue
+		}
+		if err := l.send(ctx, l.messageEvent(topic, msg, msg.Timestamp, chatpb.TopicEventType_TOPIC_MESSAGE_PUBLISHED)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lossCount counts, for one stream, that messages left their room before the
+// client read them: no reconnect brings them back.
+type lossCount struct {
+	pattern, member string
+	said            bool
+}
+
+// watch puts topic's series at zero: one that first shows at 1 is no
+// increase to Prometheus.
+func (c *lossCount) watch(topic string) {
+	metrics.StreamErrors.WithLabelValues(topic, "gone_before_read").Add(0)
+}
+
+func (c *lossCount) count(ctx context.Context, topic string, after int64) {
+	metrics.StreamErrors.WithLabelValues(topic, "gone_before_read").Inc()
+	if !c.said { // once a stream: a reader that stays behind loses in every round
+		c.said = true
+		logger.FromContext(ctx).Warn().
+			Str("topic", topic).
+			Str("topic_pattern", c.pattern).
+			Str("member", c.member).
+			Int64("after_seq", after).
+			Msg("messages_gone_before_read")
+	}
+}
+
 // replayNearlyLevel is the most messages a replay round may have sent for
-// StreamTopics to call the client level and open its live subscriptions;
-// it is well under their buffer of 100.
+// StreamTopics to call the client level and open its live subscription;
+// it is well under streamBuffer.
 const replayNearlyLevel = 50
 
 // matchingTopics lists the topics that exist now and match pattern.
@@ -420,8 +578,10 @@ func (s *TopicService) matchingTopics(pattern string) []string {
 
 // replay sends the held messages of topics with since < seq <= upper, merged
 // in seq order, so a replay cut short never leaves a lower seq unsent behind
-// the client's cursor. It returns how many it sent.
-func (s *TopicService) replay(ctx context.Context, stream chatpb.TopicStream_StreamTopicsServer, topics []string, since, upper int64) (int, error) {
+// the client's cursor. It returns how many it sent. A client that has read
+// up to since (> 0) has lost what a topic pushed out above it: counted in
+// loss, once per topic and replay.
+func (s *TopicService) replay(ctx context.Context, stream chatpb.TopicStream_StreamTopicsServer, topics []string, since, upper int64, loss *lossCount) (int, error) {
 	type held struct {
 		topic string
 		msg   *ringbuffer.Message
@@ -432,7 +592,11 @@ func (s *TopicService) replay(ctx context.Context, stream chatpb.TopicStream_Str
 		if err != nil {
 			continue
 		}
-		for _, msg := range rm.Buffer.GetAfter(since, 0) {
+		buffered, gone := rm.Buffer.ReadAfter(since, 0)
+		if gone && since > 0 {
+			loss.count(ctx, topic, since)
+		}
+		for _, msg := range buffered {
 			if msg.Seq > upper {
 				break
 			}
@@ -454,161 +618,6 @@ func (s *TopicService) replay(ctx context.Context, stream chatpb.TopicStream_Str
 		metrics.StreamMessagesSent.WithLabelValues(h.topic, "MESSAGE_PUBLISHED").Inc()
 	}
 	return len(msgs), nil
-}
-
-// topicEvent is a helper struct for fan-in of events from multiple subscriptions
-type topicEvent struct {
-	topic   string
-	pbEvent *chatpb.TopicEvent
-}
-
-// forwardTopicEventsAfter forwards events from a subscription to a shared
-// channel, skipping created messages with seq <= skipThrough: ones already
-// replayed from the ring.
-func (s *TopicService) forwardTopicEventsAfter(
-	ctx context.Context,
-	topic string,
-	sub *wotan.Subscription,
-	eventChan chan<- *topicEvent,
-	skipThrough int64,
-) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-
-		case event, ok := <-sub.Channel:
-			if !ok {
-				return
-			}
-			if skipThrough > 0 && event.Type == wotan.EventMessageCreated && event.Message.Seq <= skipThrough {
-				continue
-			}
-
-			// The seq the ring buffer assigned. A counter bumped here, once
-			// per forwarding subscriber, gave each subscriber different seqs.
-			seq := event.Message.Seq
-
-			// A deletion carries only the message ID; it was sent as a
-			// PUBLISHED event, a phantom empty message with seq 0.
-			eventType := chatpb.TopicEventType_TOPIC_MESSAGE_PUBLISHED
-			if event.Type == wotan.EventMessageDeleted {
-				eventType = chatpb.TopicEventType_TOPIC_MESSAGE_DELETED
-			}
-
-			pbEvent := s.messageEvent(topic, event.Message, event.Timestamp, eventType)
-			pbEvent.Seq = seq
-
-			// Non-blocking send to event channel
-			select {
-			case eventChan <- &topicEvent{
-				topic:   topic,
-				pbEvent: pbEvent,
-			}:
-				// Event sent successfully
-			case <-ctx.Done():
-				return
-			default:
-				// Event channel buffer full (the client is slower than the
-				// topic), drop event. Acceptable for streaming pub/sub, but
-				// counted: a drop was invisible before.
-				if m := metrics.Get(); m != nil {
-					m.StreamErrors.WithLabelValues(topic, "stream_buffer_full").Inc()
-				}
-			}
-		}
-	}
-}
-
-// watchTopicsForPattern periodically checks for new topics matching the pattern
-// and subscribes to them, sending TOPIC_SUBSCRIPTION_ADDED events. Each
-// forwarder it starts is counted in workers, so StreamTopics can wait for
-// all of them before tearing the subscriptions down.
-//
-// A topic's room is created by its first publish, and found here up to a
-// tick later, so what it took before the subscription (its first message
-// at least) had no subscriber to reach. Those messages, every one above
-// startSeq, are replayed from the ring before its forwarder starts; the
-// forwarder skips them if they also arrive live.
-func (s *TopicService) watchTopicsForPattern(
-	ctx context.Context,
-	memberID uuid.UUID,
-	pattern string,
-	startSeq int64,
-	subscriptions map[string]*wotan.Subscription,
-	eventChan chan<- *topicEvent,
-	workers *sync.WaitGroup,
-) {
-	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-
-		case <-ticker.C:
-			// Get current list of all topics
-			allRooms := s.roomManager.List()
-
-			// Check for new topics matching the pattern
-			for _, rm := range allRooms {
-				if MatchTopic(pattern, rm.ID) {
-					// Check if we're already subscribed
-					if _, exists := subscriptions[rm.ID]; !exists {
-						// Subscribe to this new topic
-						sub := s.wotan.Subscribe(rm.ID, memberID, 100)
-						subscriptions[rm.ID] = sub
-
-						logger.FromContext(ctx).Info().
-							Str("topic", rm.ID).
-							Str("pattern", pattern).
-							Msg("discovered_new_topic")
-
-						// Send TOPIC_SUBSCRIPTION_ADDED event
-						event := &chatpb.TopicEvent{
-							Topic:     rm.ID,
-							Type:      chatpb.TopicEventType_TOPIC_SUBSCRIPTION_ADDED,
-							CreatedAt: timestamppb.Now(),
-						}
-
-						// Non-blocking send
-						select {
-						case eventChan <- &topicEvent{
-							topic:   rm.ID,
-							pbEvent: event,
-						}:
-							// Event sent successfully
-						case <-ctx.Done():
-							return
-						default:
-							// Event channel buffer full, skip notification
-						}
-
-						// Replay after subscribing: a message pushed before the
-						// subscription is in the ring; one pushed after it
-						// arrives live (and is skipped if both).
-						var through int64
-						for _, msg := range rm.Buffer.GetAfter(startSeq, 0) {
-							select {
-							case eventChan <- &topicEvent{topic: rm.ID, pbEvent: s.messageEvent(rm.ID, msg, msg.Timestamp, chatpb.TopicEventType_TOPIC_MESSAGE_PUBLISHED)}:
-							case <-ctx.Done():
-								return
-							}
-							through = msg.Seq
-						}
-
-						// Start forwarding events from this subscription
-						workers.Add(1)
-						go func(topic string) {
-							defer workers.Done()
-							s.forwardTopicEventsAfter(ctx, topic, sub, eventChan, through)
-						}(rm.ID)
-					}
-				}
-			}
-		}
-	}
 }
 
 // codedError returns a gRPC status error and puts the wotan-memory-03
@@ -831,6 +840,10 @@ func (s *TopicService) PublishTopic(
 	// and on a context of its own, because the RPC's is cancelled when this
 	// returns, before the write lands. A store error is logged, not returned:
 	// the message is already in the ring buffer and on its way out.
+	//
+	// A signed message is waited for, up to signedPersistWait: until it is in
+	// the log, a crash would forget that its signature was used, and from
+	// here on every subscriber has it.
 	if s.Store != nil {
 		// The signature is persisted with the message: replication sends
 		// the WAL, and a standby must receive it signed (FND-020).
@@ -838,12 +851,21 @@ func (s *TopicService) PublishTopic(
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), persistTimeout)
 		log := logger.FromContext(ctx)
 		topic := req.Topic
+		written := make(chan struct{})
 		go func() {
+			defer close(written)
 			defer cancel()
 			if _, _, err := s.Store.Push(pctx, storeMsg); err != nil {
 				log.Warn().Err(err).Str("topic", topic).Msg("failed to persist message to store")
 			}
 		}()
+		if signed != nil {
+			select {
+			case <-written:
+			case <-time.After(signedPersistWait):
+				log.Warn().Str("topic", topic).Msg("signed message not in the store yet, going on")
+			}
+		}
 	}
 
 	// Publish event through wotan pub/sub

@@ -20,24 +20,22 @@ import (
 // room, and topics are rooms) reached gRPC topic streams as a
 // TOPIC_MESSAGE_PUBLISHED event with an empty payload and seq 0: a phantom
 // new message, while TOPIC_MESSAGE_DELETED went unused.
-func TestForwardTopicEvents_DeletionIsADeletedEvent(t *testing.T) {
+func TestStreamTopics_DeletionIsADeletedEvent(t *testing.T) {
 	svc := NewTopicService(room.NewManager(100), member.NewManager(), wotan.NewWotan())
-	ctx, cancel := context.WithCancel(context.Background())
+	publishN(t, svc, "del.topic", 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	sub := svc.wotan.Subscribe("del.topic", uuid.New(), 10)
-	defer svc.wotan.Unsubscribe(sub)
-	out := make(chan *topicEvent, 10)
-	go svc.forwardTopicEventsAfter(ctx, "del.topic", sub, out, 0)
-
+	stream := newMockTopicStream(ctx)
+	var got *chatpb.TopicEvent
+	stream.sendFunc = func(ev *chatpb.TopicEvent) error { got = ev; cancel(); return nil }
 	id := uuid.New()
-	svc.wotan.PublishMessageDeleted("del.topic", id)
-	select {
-	case ev := <-out:
-		if ev.pbEvent.Type != chatpb.TopicEventType_TOPIC_MESSAGE_DELETED || ev.pbEvent.MessageId != id.String() {
-			t.Fatalf("got %v for message %s, want TOPIC_MESSAGE_DELETED for %s", ev.pbEvent.Type, ev.pbEvent.MessageId, id)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("no event forwarded")
+	go func() {
+		waitSubs(t, svc, 1)
+		svc.wotan.PublishMessageDeleted("del.topic", id)
+	}()
+	_ = svc.StreamTopics(&chatpb.TopicStreamRequest{TopicPattern: "del.topic", SinceSeq: -1}, stream)
+	if got.GetType() != chatpb.TopicEventType_TOPIC_MESSAGE_DELETED || got.GetMessageId() != id.String() {
+		t.Fatalf("got %v, want TOPIC_MESSAGE_DELETED for %s", got, id)
 	}
 }
 

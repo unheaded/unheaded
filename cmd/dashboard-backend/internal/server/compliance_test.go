@@ -205,8 +205,10 @@ func TestComplianceFrameworkCSV(t *testing.T) {
 }
 
 func TestComplianceFrameworkCSV_NeutralisesFormulas(t *testing.T) {
-	if got := csvCell("=HYPERLINK(\"x\")"); !strings.HasPrefix(got, "'") {
-		t.Errorf("csvCell = %q: a leading = must not reach a spreadsheet as a formula", got)
+	for _, cell := range []string{"=HYPERLINK(\"x\")", "+1", "-1", "@SUM(A1)", "\t=1", "\r=1"} {
+		if got := csvCell(cell); got != "'"+cell {
+			t.Errorf("csvCell(%q) = %q: it must not reach a spreadsheet as a formula", cell, got)
+		}
 	}
 	if got := csvCell("RA-5"); got != "RA-5" {
 		t.Errorf("csvCell(RA-5) = %q", got)

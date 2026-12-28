@@ -82,21 +82,9 @@ ETA: March 15, 2026
 			t.Error("Metadata should never be nil")
 		}
 
-		// Invariant: each phase should have an ID.
-		for i, phase := range tl.Phases {
-			if phase.ID == "" {
-				t.Errorf("Phase[%d] has empty ID", i)
-			}
-			// Note: Name can be empty for edge-case inputs like "### Age 0  "
-			// where the regex matches but produces an empty name after trimming.
-		}
-
-		// Invariant: each milestone should have an ID.
-		for i, ms := range tl.Milestones {
-			if ms.ID == "" {
-				t.Errorf("Milestone[%d] has empty ID", i)
-			}
-			// Note: Name can be empty for similar edge-case regex matches.
+		// No line may make the timeline one the store refuses.
+		if err := tl.Validate(); err != nil {
+			t.Error(err)
 		}
 	})
 }

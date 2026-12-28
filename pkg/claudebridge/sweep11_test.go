@@ -120,6 +120,18 @@ func TestRouter_RedactsBeforeItCuts(t *testing.T) {
 	}
 }
 
+// The filter failing withholds the output, whatever it returned beside the error.
+func TestRouter_WithholdsWhenTheFilterFails(t *testing.T) {
+	r := &ThresholdRouter{Redact: func(_ context.Context, s string) (string, error) { return s, errors.New("no scanner") }}
+	if got := r.redact(context.Background(), "raw output"); strings.Contains(got, "raw") || !strings.Contains(got, "withheld") {
+		t.Errorf("went on: %q", got)
+	}
+	r.Redact = nil
+	if got := r.redact(context.Background(), strings.Repeat("x", 3*maxCheckOutputInPrompt)); len(got) > maxCheckOutputInPrompt+20 {
+		t.Errorf("%d bytes of check output go into a prompt", len(got))
+	}
+}
+
 // confirmRecorder is an auditor that keeps the confirmation steps.
 type confirmRecorder struct {
 	recAuditor

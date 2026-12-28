@@ -45,10 +45,12 @@ const (
 	defaultWotanAddr    = "localhost:18000" // HTTP control plane
 	defaultTimelinePath = "./references/timeline.md"
 	shutdownTimeout     = 30 * time.Second
-	fileWatchInterval   = 5 * time.Second
 	wotanTopic          = "timeline.updates"
 	wotanDisplayName    = "timeguru" // must match configs/wotan.yaml topics.auto_approve; "timeguru-service" sat pending forever
 )
+
+// fileWatchInterval is how often timeline.md is looked at.
+var fileWatchInterval = 5 * time.Second
 
 // traceIDCounter avoids collision risk of UnixNano()-only IDs under high throughput
 var traceIDCounter int64
@@ -93,9 +95,12 @@ func main() {
 	store := storage.New()
 	defer store.Close()
 
-	// Try to load timeline from markdown file on startup
+	// Try to load timeline from markdown file on startup. The watcher comes
+	// first, so a change made while the rest starts is seen; nil with no file.
 	timelineLoaded := false
+	var watcher *parser.FileWatcher
 	if config.TimelinePath != "" {
+		watcher, _ = parser.NewFileWatcher(config.TimelinePath)
 		if err := loadTimelineFromFile(context.Background(), config.TimelinePath, store); err != nil {
 			log.Warn().Err(err).Str("path", config.TimelinePath).Msg("could not load timeline.md, starting with empty timeline")
 		} else {
@@ -288,7 +293,7 @@ func main() {
 
 	// Start file watcher for timeline.md auto-reload + sync
 	if config.TimelinePath != "" {
-		go watchTimelineFile(ctx, config.TimelinePath, store, wotan, handler)
+		go watchTimelineFile(ctx, config.TimelinePath, watcher, store, wotan, handler)
 	}
 
 	// Wait for shutdown signal
@@ -437,14 +442,15 @@ func fileModTime(path string) time.Time {
 	return fi.ModTime()
 }
 
-// watchTimelineFile watches for changes to timeline.md and reloads + syncs
-func watchTimelineFile(ctx context.Context, filePath string, store *storage.Store, wotan *wotanClient.Client, handler *api.Handler) {
+// watchTimelineFile watches for changes to timeline.md and reloads + syncs.
+// watcher is nil when there was no file yet.
+func watchTimelineFile(ctx context.Context, filePath string, watcher *parser.FileWatcher, store *storage.Store, wotan *wotanClient.Client, handler *api.Handler) {
 	log.Info().Str("file", filePath).Dur("interval", fileWatchInterval).Msg("watching for changes")
 
 	ticker := time.NewTicker(fileWatchInterval)
 	defer ticker.Stop()
 
-	watcher, err := parser.NewFileWatcher(filePath)
+	var err error
 	for {
 		select {
 		case <-ctx.Done():

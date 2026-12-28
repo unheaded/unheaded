@@ -141,6 +141,23 @@ func TestConfirmCall_RefusesExpired(t *testing.T) {
 	}
 }
 
+// A stored row that names another tool, its hash right, is not run: the
+// refusal when a call is queued is not the only one.
+func TestConfirmCall_RefusesOtherTools(t *testing.T) {
+	c, _ := newTestChampion(t)
+	for _, tool := range []string{"runbook_execute", "model_swap", "read_file", "no_such_tool", ""} {
+		args := map[string]any{"name": "infra/safe", "key": "fast", "path": "x"}
+		_, sum, err := CanonicalCall(tool, args, c.config.ProjectRoot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := PendingCall{Tool: tool, Args: args, ProjectRoot: c.config.ProjectRoot, SHA256: sum, ExpiresAt: time.Now().Add(time.Hour)}
+		if _, err := c.ConfirmCall(context.Background(), p, sum, QueuePrincipal); err == nil || !strings.Contains(err.Error(), "cannot be confirmed") {
+			t.Errorf("%q: %v", tool, err)
+		}
+	}
+}
+
 func TestConfirmCall_GatesStillHold(t *testing.T) {
 	c, _ := newTestChampion(t)
 	destructive, _ := c.PendingCallFor(writeCall(c, "x.sh", "rm -rf /"), time.Minute)
@@ -165,7 +182,7 @@ func TestConfirmCall_RefusesSymlinkOutOfSandbox(t *testing.T) {
 	outside := t.TempDir()
 	link := filepath.Join(c.config.ProjectRoot, "escape")
 	if err := os.Symlink(outside, link); err != nil {
-		t.Skip("symlinks unavailable:", err)
+		t.Fatal(err)
 	}
 	p, _ := c.PendingCallFor(writeCall(c, "escape/pwned.txt", "x"), time.Minute)
 	if _, err := c.ConfirmCall(context.Background(), p, p.SHA256, "tty:stevie@west"); err == nil {

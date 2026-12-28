@@ -26,7 +26,7 @@ func gitWorktree(t *testing.T, dir, branch string) {
 		{"commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "base"},
 	} {
 		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Skipf("git %v: %v %s", args, err, out)
+			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
 }
@@ -136,7 +136,7 @@ func TestBranchSandbox_FallsBackToConfirmation(t *testing.T) {
 	gitWorktree(t, real, "zhen/card-3")
 	link := filepath.Join(agent3, "link")
 	if err := os.Symlink(real, link); err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 	c3, _ := New(Config{ProjectRoot: link}, &mockStore{})
 	if err := c3.WithBranchSandbox(agent3); err == nil {

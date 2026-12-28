@@ -353,7 +353,7 @@ func TestAllowedLinksAreFollowed(t *testing.T) {
 
 func TestEveryOtherDestinationIsTextNotALink(t *testing.T) {
 	for _, dest := range []string{
-		"javascript:alert(1)", "JaVaScRiPt:alert(1)", "java\tscript:alert(1)", "vbscript:x",
+		"javascript:alert(1)", "JaVaScRiPt:alert(1)", "java\tscript:alert(1)", "vbscript:x", "javascript:alert(1)//a@b.example",
 		"data:text/html,<script>x</script>", "data:image/png;base64,AAAA", "file:///etc/passwd", "//evil.example/x",
 		`\\evil.example\x`, "https:evil.example", "https:/evil.example", `https:\\evil.example`, "http://", "ftp://x.example",
 		"../other.md", "/etc/passwd", "x.md#frag", "&#106;avascript:alert(1)", "javascript&colon;alert(1)",
@@ -506,12 +506,12 @@ func TestEntitiesCannotSpellATag(t *testing.T) {
 }
 
 func TestControlAndBidiCharactersAreRemovedAndCounted(t *testing.T) {
-	p, res := look(t, "a\u202eb\x07c\u2066d \u200fe\u061cf \U000e0041g &#8238;h\r\ni\tj\ufeff")
+	p, res := look(t, "a\u202eb\x07c\u2066d\u200e \u200fe\u061cf \U000e0041g &#8238;h\r\ni\tj\ufeff")
 	if got := strings.TrimSpace(p.text); got != "abcd ef g h\ni\tj" {
 		t.Errorf("%q", got)
 	}
 	if !slices.ContainsFunc(res.Notes, func(n string) bool {
-		return strings.HasPrefix(n, "8 control or text-direction character(s) were removed")
+		return strings.HasPrefix(n, "9 control or text-direction character(s) were removed")
 	}) {
 		t.Errorf("notes %q", res.Notes)
 	}

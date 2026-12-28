@@ -45,3 +45,14 @@ func TestFetchURL_ReturnsTheBody(t *testing.T) {
 		t.Fatalf("fetchURL = %q, %v", body, err)
 	}
 }
+
+// A peer that sends without end is read up to the bound.
+func TestFetchURL_IsBounded(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, 1<<20+1))
+	}))
+	defer origin.Close()
+	if body, err := fetchURL(context.Background(), origin.URL); err != nil || len(body) != 1<<20 {
+		t.Fatalf("read %d bytes, %v; want %d", len(body), err, 1<<20)
+	}
+}

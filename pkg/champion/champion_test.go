@@ -206,8 +206,6 @@ func TestReadFile_NilStore(t *testing.T) {
 	}
 }
 
-// L7: read_file reads a regular file of at most MaxReadBytes, and refuses
-// anything else before it reads a byte past the cap.
 // countingZeros never ends, and counts what was taken from it.
 type countingZeros struct{ n int64 }
 
@@ -347,6 +345,8 @@ func TestReadFile_RootBehindALink(t *testing.T) {
 	}
 }
 
+// L7: read_file reads a regular file of at most MaxReadBytes, and refuses
+// anything else before it reads a byte past the cap.
 func TestReadFile_Limits(t *testing.T) {
 	root := t.TempDir()
 	c, err := New(Config{ProjectRoot: root}, &mockStore{})
@@ -392,7 +392,7 @@ func TestReadFile_Limits(t *testing.T) {
 		if err == nil {
 			t.Fatal("read a fifo")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("a fifo blocked the read")
 	}
 }

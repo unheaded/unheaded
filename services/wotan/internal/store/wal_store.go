@@ -32,8 +32,9 @@ type WALStore struct {
 }
 
 // NewWALStore creates a WAL-backed message store in walDir, replaying any
-// existing segments to rebuild the index and hot cache.
-func NewWALStore(walDir string, capacity int) (*WALStore, error) {
+// existing segments to rebuild the index and hot cache. readBack, unless
+// nil, gets each message on the way.
+func NewWALStore(walDir string, capacity int, readBack func(*Message)) (*WALStore, error) {
 	cfg := wal.DefaultConfig()
 	cfg.Path = walDir
 
@@ -51,7 +52,7 @@ func NewWALStore(walDir string, capacity int) (*WALStore, error) {
 	}
 
 	// Recover state from WAL
-	if err := s.recover(); err != nil {
+	if err := s.recover(readBack); err != nil {
 		_ = w.Close()
 		return nil, fmt.Errorf("wal_store: recovery: %w", err)
 	}
@@ -60,7 +61,7 @@ func NewWALStore(walDir string, capacity int) (*WALStore, error) {
 }
 
 // recover replays WAL entries to rebuild the in-memory index and hot cache.
-func (s *WALStore) recover() error {
+func (s *WALStore) recover(readBack func(*Message)) error {
 	ctx := context.Background()
 	skipped := 0
 	err := s.wal.Scan(ctx, 0, func(seq uint64, data []byte) error {
@@ -71,6 +72,9 @@ func (s *WALStore) recover() error {
 		}
 		s.index[msg.ID] = seq
 		s.addToHot(msg)
+		if readBack != nil {
+			readBack(msg)
+		}
 		return nil
 	})
 	if skipped > 0 {

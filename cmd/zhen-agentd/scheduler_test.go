@@ -776,6 +776,13 @@ func TestScheduler_UpdateAndPersist(t *testing.T) {
 	if _, err := s.UpdateSchedule(ctx, "add", map[string]any{"name": "y", "runbook": "observe/approved-one", "every": "1s"}); err == nil {
 		t.Error("bad interval added")
 	}
+	// A value of the wrong type is refused, never left out: this job was to stay off.
+	for k, v := range map[string]any{"enabled": "false", "catch_up": 1.0, "every": 5.0, "runbook": true, "name": 7.0} {
+		args := map[string]any{"name": "z", "runbook": "observe/approved-one", "every": "1h", k: v}
+		if out, err := s.UpdateSchedule(ctx, "add", args); err == nil || !strings.Contains(err.Error(), `add: "`+k+`" must be`) {
+			t.Errorf("add with %s %v: %+v, %v", k, v, out, err)
+		}
+	}
 	if _, err := s.UpdateSchedule(ctx, "remove", map[string]any{"name": "service-health-sweep"}); err != nil {
 		t.Fatalf("remove: %v", err)
 	}

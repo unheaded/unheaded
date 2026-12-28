@@ -48,6 +48,7 @@ func TestReadEvidence_Rejects(t *testing.T) {
 		"wrong version": `{"version": 2, "records": []}`,
 		"oversized":     `{"version":1,"records":[` + strings.Repeat(" ", MaxEvidenceBytes) + `]}`,
 		"unknown field": `{"version":1,"records":[],"extra":1}`,
+		"two documents": `{"version":1,"records":[]} {"version":1,"records":[]}`,
 	} {
 		if _, err := ReadEvidence(strings.NewReader(in)); !errors.Is(err, ErrInvalidEvidence) {
 			t.Errorf("%s: err = %v, want ErrInvalidEvidence", name, err)

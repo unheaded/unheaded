@@ -9,11 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"unheaded/cmd/dashboard-backend/internal/events"
+	"unheaded/cmd/dashboard-backend/internal/health"
 	"unheaded/pkg/logger"
 )
 
@@ -25,7 +28,7 @@ func testLogger() *logger.Logger {
 // newTestServer creates a Server with default config for testing.
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 	log := testLogger()
 	srv, err := NewServer(config, log)
@@ -125,7 +128,7 @@ func TestConfigValidate_DefaultsFilled(t *testing.T) {
 // ---- NewServer Tests ----
 
 func TestNewServer_NilLogger(t *testing.T) {
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 	srv, err := NewServer(config, nil)
 	if err != nil {
@@ -248,27 +251,60 @@ func TestHandleMetricsQuery_InvalidJSON(t *testing.T) {
 	}
 }
 
-func TestHandleMetricsQuery_WithDuration(t *testing.T) {
-	srv := newVMServer(t, &fakeVM{}) // VictoriaMetrics answers, with no data
-	body := `{"name":"test_metric","since_duration":"5m"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/metrics/query", strings.NewReader(body))
-	w := httptest.NewRecorder()
-	srv.handleMetricsQuery(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
+// The span asked for is the span VictoriaMetrics is asked for: the last hour
+// when none is named, seven days at the most, none in the future.
+func TestHandleMetricsQuery_Span(t *testing.T) {
+	var asked url.Values
+	vm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Query()
+		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+	}))
+	defer vm.Close()
+	cfg := testConfig()
+	cfg.WotanAddr, cfg.VMUrl = "localhost:19999", vm.URL
+	srv, err := NewServer(cfg, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ago := func(d time.Duration) string { return time.Now().Add(-d).Format(time.RFC3339) }
+	for _, c := range []struct {
+		body string
+		want time.Duration // 0: refused
+	}{
+		{`{"name":"m","since_duration":"5m"}`, 5 * time.Minute},
+		{`{"name":"m","since":"` + ago(2*time.Hour) + `"}`, 2 * time.Hour},
+		{`{"name":"m"}`, time.Hour},
+		{`{"name":"m","since_duration":"167h"}`, 167 * time.Hour},
+		{`{"name":"m","since_duration":"169h"}`, 0},
+		{`{"name":"m","since":"` + ago(169*time.Hour) + `"}`, 0},
+		{`{"name":"m","since":"` + ago(-time.Hour) + `"}`, 0},
+		{`{"name":"m","since_duration":"-5m"}`, 0},
+		{`{"name":"m","labels":{"x":"` + strings.Repeat("a", 1<<20) + `"}}`, 0},
+	} {
+		asked = nil
+		w := httptest.NewRecorder()
+		srv.handleMetricsQuery(w, httptest.NewRequest(http.MethodPost, "/api/v1/metrics/query", strings.NewReader(c.body)))
+		if len(c.body) > 100 {
+			c.body = c.body[:100]
+		}
+		if c.want == 0 {
+			if w.Code != http.StatusBadRequest || asked != nil {
+				t.Errorf("%s: %d, VictoriaMetrics asked %v; want 400 and no question", c.body, w.Code, asked)
+			}
+			continue
+		}
+		start, _ := strconv.ParseInt(asked.Get("start"), 10, 64)
+		end, _ := strconv.ParseInt(asked.Get("end"), 10, 64)
+		if got := time.Duration(end-start) * time.Second; w.Code != http.StatusOK || (got-c.want).Abs() > 2*time.Second {
+			t.Errorf("%s: %d, asked for %v, want %v", c.body, w.Code, got, c.want)
+		}
+		if step, _ := strconv.Atoi(asked.Get("step")); step < 15 || (c.want > time.Hour && step != int(got240(c.want))) {
+			t.Errorf("%s: step %d s", c.body, step)
+		}
 	}
 }
 
-func TestHandleMetricsQuery_WithSince(t *testing.T) {
-	srv := newVMServer(t, &fakeVM{}) // VictoriaMetrics answers, with no data
-	body := `{"name":"test_metric","since":"` + time.Now().Add(-1*time.Hour).Format(time.RFC3339) + `"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/metrics/query", strings.NewReader(body))
-	w := httptest.NewRecorder()
-	srv.handleMetricsQuery(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
+func got240(span time.Duration) float64 { return (span / 240).Seconds() }
 
 func TestHandleMetricsQuery_InvalidDuration(t *testing.T) {
 	srv := newTestServer(t)
@@ -292,17 +328,6 @@ func TestHandleMetricsQuery_InvalidSinceTime(t *testing.T) {
 	}
 }
 
-func TestHandleMetricsQuery_DefaultSince(t *testing.T) {
-	srv := newVMServer(t, &fakeVM{}) // VictoriaMetrics answers, with no data
-	body := `{"name":"test"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/metrics/query", strings.NewReader(body))
-	w := httptest.NewRecorder()
-	srv.handleMetricsQuery(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
 // ---- Events Endpoints ----
 
 func TestHandleEvents_MethodNotAllowed(t *testing.T) {
@@ -316,19 +341,21 @@ func TestHandleEvents_MethodNotAllowed(t *testing.T) {
 }
 
 func TestHandleEvents_GET(t *testing.T) {
-	srv := newStartedTestServer(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/events?limit=10&type=system&severity=info&source=test", nil)
-	w := httptest.NewRecorder()
-	srv.handleEvents(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
+	srv := newTestServer(t)
+	for i := range 150 {
+		srv.eventStreamer.PublishEvent(events.Event{ID: strconv.Itoa(i), Type: events.EventTypeSystem, Severity: events.SeverityInfo, Source: "bulk"})
 	}
-	var resp map[string]interface{}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if _, ok := resp["events"]; !ok {
-		t.Error("expected 'events' key in response")
+	srv.eventStreamer.PublishEvent(events.Event{ID: "a", Type: events.EventTypeAlert, Severity: events.SeverityInfo, Source: "one"})
+	srv.eventStreamer.PublishEvent(events.Event{ID: "b", Type: events.EventTypeSystem, Severity: events.SeverityCritical, Source: "two"})
+	for query, want := range map[string]int{
+		"": 100, "?limit=10": 10, "?limit=1000": 152, "?limit=1001": 100, "?limit=0": 100, "?limit=x": 100,
+		"?type=alert": 1, "?severity=critical": 1, "?source=two": 1, "?source=two&type=alert": 0,
+	} {
+		code, resp := getJSON(t, srv.handleEvents, "/api/v1/events"+query)
+		list, _ := resp["events"].([]any)
+		if code != http.StatusOK || len(list) != want || resp["count"] != float64(want) {
+			t.Errorf("%q: %d, %d events, count %v; want %d", query, code, len(list), resp["count"], want)
+		}
 	}
 }
 
@@ -512,17 +539,17 @@ func TestHandleTraces_WithLimit(t *testing.T) {
 	}
 }
 
-func TestHandleTraces_WithQueryParams(t *testing.T) {
+// More than 1000 is not given: the default is.
+func TestHandleTraces_LimitIsBounded(t *testing.T) {
 	srv := newTestServer(t)
-	now := time.Now()
-	url := "/api/v1/traces?service=test&start_time=" + now.Add(-1*time.Hour).Format(time.RFC3339) +
-		"&end_time=" + now.Format(time.RFC3339) +
-		"&min_duration=100ms&has_error=true"
-	req := httptest.NewRequest(http.MethodGet, url, nil)
-	w := httptest.NewRecorder()
-	srv.handleTraces(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
+	for range 150 {
+		srv.traceBuffer.Add(TraceEvent{TraceID: "t"})
+	}
+	for query, want := range map[string]int{"": 100, "?limit=150": 150, "?limit=1001": 100, "?limit=-1": 100} {
+		code, resp := getJSON(t, srv.handleTraces, "/api/v1/traces"+query)
+		if list, _ := resp["traces"].([]any); code != http.StatusOK || len(list) != want {
+			t.Errorf("%q: %d, %d traces, want %d", query, code, len(list), want)
+		}
 	}
 }
 
@@ -602,27 +629,6 @@ func TestHandleAggregatedMetrics_MethodNotAllowed(t *testing.T) {
 	}
 }
 
-func TestHandleAggregatedMetrics_WithDuration(t *testing.T) {
-	srv := newVMServer(t, &fakeVM{}) // VictoriaMetrics answers, with no data
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/aggregated/metrics?since=5m", nil)
-	w := httptest.NewRecorder()
-	srv.handleAggregatedMetrics(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleAggregatedMetrics_WithRFC3339(t *testing.T) {
-	srv := newVMServer(t, &fakeVM{}) // VictoriaMetrics answers, with no data
-	since := time.Now().Add(-1 * time.Hour).Format(time.RFC3339)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/aggregated/metrics?since="+since, nil)
-	w := httptest.NewRecorder()
-	srv.handleAggregatedMetrics(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
 func TestHandleAggregatedMetrics_DefaultSince(t *testing.T) {
 	srv := newVMServer(t, &fakeVM{}) // VictoriaMetrics answers, with no data
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/aggregated/metrics", nil)
@@ -643,21 +649,36 @@ func TestHandleAggregatedHealth_MethodNotAllowed(t *testing.T) {
 	}
 }
 
+// The one word for the whole says what the services say.
 func TestHandleAggregatedHealth_GET(t *testing.T) {
-	srv := newStartedTestServer(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/aggregated/health", nil)
-	w := httptest.NewRecorder()
-	srv.handleAggregatedHealth(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	var resp map[string]interface{}
-	json.Unmarshal(w.Body.Bytes(), &resp)
-	if _, ok := resp["overall"]; !ok {
-		t.Error("expected 'overall' key")
-	}
-	if _, ok := resp["internal"]; !ok {
-		t.Error("expected 'internal' key")
+	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"status":"healthy"}`)
+	}))
+	defer ok.Close()
+	up := strings.TrimPrefix(ok.URL, "http://")
+	for want, endpoints := range map[string]map[string]string{
+		"healthy":   {"wotan": up, "timeguru": up},
+		"unhealthy": {"wotan": up, "timeguru": "127.0.0.1:1"},
+	} {
+		cfg := testConfig()
+		cfg.WotanAddr, cfg.ServiceEndpoints = "localhost:19999", endpoints
+		cfg.HealthConfig = health.DefaultConfig()
+		cfg.HealthConfig.FailureThreshold, cfg.HealthConfig.RecoveryThreshold = 1, 1
+		srv, err := NewServer(cfg, testLogger())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, resp := getJSON(t, srv.handleAggregatedHealth, "/api/v1/aggregated/health"); code != http.StatusOK || resp["overall"] != "unknown" {
+			t.Errorf("before any check: %d %v, want unknown", code, resp["overall"])
+		}
+		startServer(t, srv)
+		var overall any
+		for deadline := time.Now().Add(20 * time.Second); overall != want; time.Sleep(5 * time.Millisecond) {
+			_, resp := getJSON(t, srv.handleAggregatedHealth, "/api/v1/aggregated/health")
+			if overall = resp["overall"]; time.Now().After(deadline) {
+				t.Fatalf("overall %v, want %s", overall, want)
+			}
+		}
 	}
 }
 
@@ -689,6 +710,60 @@ func TestHandleServices_GET(t *testing.T) {
 }
 
 // ---- ServiceByName Endpoints ----
+
+// A configuration is made once, changed only under its own name, listed with
+// a status nobody has measured, and gone when deleted.
+func TestServiceConfigsLife(t *testing.T) {
+	srv := newTestServer(t)
+	ask := func(method, path, body string, want int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		srv.mux.ServeHTTP(w, httptest.NewRequest(method, "/api/v1/services"+path, strings.NewReader(body)))
+		if w.Code != want {
+			t.Errorf("%s %s: %d %s, want %d", method, path, w.Code, w.Body, want)
+		}
+		return w.Body.String()
+	}
+	config := func(name, about string) string {
+		return `{"service":{"name":"` + name + `","description":"` + about + `"},"network":{"port":20900},"deployment":{"tier":"application","replicas":1},"runtime":{"binary":"x"}}`
+	}
+	ask(http.MethodPost, "", config("new-svc", "first"), http.StatusCreated)
+	ask(http.MethodPost, "", config("new-svc", "second"), http.StatusConflict)
+	if got := ask(http.MethodGet, "/new-svc", "", http.StatusOK); !strings.Contains(got, `"first"`) {
+		t.Errorf("a refused create changed the configuration: %s", got)
+	}
+	ask(http.MethodPut, "/new-svc", config("other", "third"), http.StatusBadRequest)
+	ask(http.MethodGet, "/other", "", http.StatusNotFound)
+	ask(http.MethodPut, "/new-svc", config("new-svc", "fourth"), http.StatusOK)
+	list := ask(http.MethodGet, "", "", http.StatusOK)
+	if !strings.Contains(list, `"fourth"`) || !strings.Contains(list, `"unknown"`) || !strings.Contains(list, `"total":1`) {
+		t.Errorf("list: %s", list)
+	}
+	ask(http.MethodDelete, "/new-svc", "", http.StatusOK)
+	ask(http.MethodGet, "/new-svc", "", http.StatusNotFound)
+}
+
+// Without the Well there is no history, and the answer says so.
+func TestHealthHistoryWithoutTheWell(t *testing.T) {
+	code, resp := getJSON(t, newTestServer(t).handleHealthHistory, "/api/v1/health/history?service=wotan")
+	if said, _ := resp["error"].(string); code != http.StatusServiceUnavailable || !strings.Contains(said, "unavailable") {
+		t.Errorf("%d %v, want 503 and the reason", code, resp)
+	}
+}
+
+// Every answer of the served handler carries them, a refusal too.
+func TestSecurityHeadersAreServed(t *testing.T) {
+	h := newTestServer(t).httpServer.Handler
+	for _, path := range []string{"/health", "/api/v1/services", "/nothing-here"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		for name, want := range map[string]string{"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"} {
+			if got := w.Header().Get(name); got != want {
+				t.Errorf("%s: %s = %q, want %q", path, name, got, want)
+			}
+		}
+	}
+}
 
 func TestHandleServiceByName_EmptyName(t *testing.T) {
 	srv := newTestServer(t)
@@ -844,7 +919,7 @@ func TestHandleHosts_RemoteHostOffline(t *testing.T) {
 	srv := newTestServer(t)
 	// Point to a non-existent server to test offline path
 	srv.hosts = []KingdomHost{
-		{ID: "remote", Addr: "192.168.99.99", Type: "bare-metal", MetricsURL: "http://192.168.99.99:99999/metrics"},
+		{ID: "remote", Addr: "192.0.2.1", Type: "bare-metal", MetricsURL: "http://127.0.0.1:1/metrics"},
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts", nil)
 	w := httptest.NewRecorder()
@@ -857,7 +932,7 @@ func TestHandleHosts_RemoteHostOffline(t *testing.T) {
 	hosts := resp["hosts"].([]interface{})
 	host := hosts[0].(map[string]interface{})
 	if host["online"] != false {
-		t.Errorf("expected offline=false for unreachable host")
+		t.Errorf("online = %v for a host that does not answer", host["online"])
 	}
 }
 
@@ -1038,8 +1113,6 @@ func TestBroadcastToStream(t *testing.T) {
 	delete(srv.streamSubs, ch)
 	srv.streamSubsMu.Unlock()
 }
-
-// ---- ResolveServiceName ----
 
 // ---- TraceBuffer Additional Tests ----
 
@@ -1316,7 +1389,7 @@ func TestServerStartTwice(t *testing.T) {
 }
 
 func TestServerShutdown(t *testing.T) {
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 	srv, err := NewServer(config, testLogger())
 	if err != nil {

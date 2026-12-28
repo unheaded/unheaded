@@ -65,9 +65,17 @@ func TestMarkdownParser_StatusKeywordsAreWordBounded(t *testing.T) {
 	}
 }
 
-// parseStatus is also reachable from body-text status lines, so it needs
-// the same word-boundary rule independently of the header regex.
+// parseStatus reads a header's marker and extractStatus a body line: both
+// need the word-boundary rule of the header regex.
 func TestParseStatus_WordBounded(t *testing.T) {
+	for in, want := range map[string]string{
+		"this is incomplete": "", "now unblocked": "", "unplanned work": "",
+		"it is completed.": "completed", "(in-progress)": "in_progress", "blocked by X": "blocked",
+	} {
+		if got := extractStatus(in); got != want {
+			t.Errorf("extractStatus(%q) = %q, want %q", in, got, want)
+		}
+	}
 	cases := map[string]string{
 		"COMPLETE": "completed", "completed": "completed", "INCOMPLETE": "planned",
 		"IN PROGRESS": "in_progress", "IN_PROGRESS": "in_progress",

@@ -1324,3 +1324,40 @@ func TestSignedMessageBytesIncludeSignature(t *testing.T) {
 		t.Fatalf("after delete Bytes = %d, want %d", w.Bytes(), one)
 	}
 }
+
+// ReadAfter says when messages above the reader's cursor were pushed out,
+// by the count, the byte budget or EvictOldest; a deleted one is not such.
+func TestReadAfter_SaysWhatIsGone(t *testing.T) {
+	push := func(rb *RingBuffer, n int) {
+		for range n {
+			rb.Push(&Message{ID: uuid.New(), Content: "xxxxxxxxxx"})
+		}
+	}
+	gone := func(rb *RingBuffer, after int64) bool { _, g := rb.ReadAfter(after, 0); return g }
+
+	byCount := New(3)
+	push(byCount, 3)
+	if gone(byCount, 0) {
+		t.Error("nothing was pushed out")
+	}
+	push(byCount, 2) // 1 and 2 go
+	byBytes := New(10)
+	byBytes.SetMaxBytes(30)
+	push(byBytes, 5)
+	evicted := New(10)
+	push(evicted, 5)
+	evicted.EvictOldest()
+	evicted.EvictOldest()
+	for name, rb := range map[string]*RingBuffer{"count": byCount, "bytes": byBytes, "evicted": evicted} {
+		if !gone(rb, 1) || gone(rb, 2) {
+			t.Errorf("%s: 1 and 2 are gone; ReadAfter(1) said %v, ReadAfter(2) %v", name, gone(rb, 1), gone(rb, 2))
+		}
+	}
+
+	deleted := New(10)
+	m := &Message{ID: uuid.New(), Content: "x"}
+	deleted.Push(m)
+	if !deleted.Delete(m.ID, m.CreatorID, m.Content) || gone(deleted, 0) {
+		t.Error("a deleted message counts as gone")
+	}
+}

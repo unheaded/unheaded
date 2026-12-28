@@ -143,7 +143,7 @@ func TestReadyWithNobodyAdmitted(t *testing.T) {
 // The real log on disk behind the watcher: a write it takes is a yes, a
 // closed one a no.
 func TestWatchedStoreOverTheWAL(t *testing.T) {
-	inner, err := openMessageStore("wal", t.TempDir(), 10)
+	inner, err := openMessageStore("wal", t.TempDir(), 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

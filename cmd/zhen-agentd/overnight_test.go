@@ -260,3 +260,46 @@ func TestOvernightFlags_ForceStrictPrivacy(t *testing.T) {
 		t.Error("the overnight run may share the interactive ledger")
 	}
 }
+
+// A check that cannot be made stops or holds the night: no card runs on a
+// spend or a memory figure that could not be read.
+func TestNight_NoCardWithoutItsChecks(t *testing.T) {
+	rig := newNightRig(t, 3)
+	path := filepath.Join(t.TempDir(), "spend.json")
+	ledger, err := claudebridge.NewLedger(path, 3_000_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rig.oc.Ledger = ledger
+	if rep := runNight(context.Background(), rig.w, rig.oc); rep.Stop != stopSpendCap || len(rig.r.tasks) != 0 {
+		t.Errorf("unreadable ledger: %d cards, %+v", len(rig.r.tasks), rep)
+	}
+	rig = newNightRig(t, 3)
+	rig.oc.MemInfo = filepath.Join(t.TempDir(), "absent")
+	if rep := runNight(context.Background(), rig.w, rig.oc); rep.Stop != stopWindowEnd || rep.Deferrals[deferMemFloor] == 0 || len(rig.r.tasks) != 0 {
+		t.Errorf("unreadable meminfo: %d cards, %+v", len(rig.r.tasks), rep)
+	}
+}
+
+func TestMemFloorFromEnv_OnlyRaises(t *testing.T) {
+	above := int64(defaultMemFloor) + 1
+	for v, want := range map[string]int64{"": defaultMemFloor, itoa(defaultMemFloor): defaultMemFloor, itoa(above): above,
+		itoa(defaultMemFloor - 1): 0, "0": 0, "-1": 0, "4G": 0} {
+		t.Setenv("ZHEN_MEM_FLOOR_BYTES", v)
+		if got, err := memFloorFromEnv(); got != want || (err == nil) != (want != 0) {
+			t.Errorf("%q: %d, %v", v, got, err)
+		}
+	}
+}
+
+func TestOvernightFlags_CapHasARange(t *testing.T) {
+	for _, bad := range []float64{0, -1, claudebridge.MaxRouteClaudeUSD*4 + 0.01} {
+		wf := workerFlags{overnight: true, dailyCapUSD: bad}
+		if err := applyOvernightDefaults(&wf, map[string]bool{"daily-cap-usd": true}, "/state"); err == nil {
+			t.Errorf("a night's cap of %v is accepted", bad)
+		}
+	}
+}

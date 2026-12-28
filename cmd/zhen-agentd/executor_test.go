@@ -413,6 +413,33 @@ func TestExecutorToolsAndRoots(t *testing.T) {
 	}
 }
 
+// A genuine approval for another root or another service is not this daemon's,
+// whatever the store hands it; and a daemon told to stop starts no other call.
+func TestExecutorTakesOnlyItsOwnRows(t *testing.T) {
+	for name, edit := range map[string]func(*claudebridge.SignedCall){
+		"another root":    func(c *claudebridge.SignedCall) { c.ProjectRoot = "/somewhere/else" },
+		"another service": func(c *claudebridge.SignedCall) { c.SourceService = "zhen-claude" },
+	} {
+		r := newExecRig(t)
+		r.queue(idA, filepath.Join(r.root, "a"), "x", r.sign, func(c *claudebridge.SignedCall) {
+			edit(c)
+			c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c, testDeployment))
+			c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
+		})
+		if _, err := r.x.verify(*r.store.rows[idA]); err == nil || !strings.Contains(err.Error(), "not this daemon's row") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	r := newExecRig(t)
+	r.queue(idA, filepath.Join(r.root, "a"), "x", r.sign, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.x.tick(ctx)
+	if r.store.rows[idA].Status != "approved" || r.audit.actions() != "" {
+		t.Errorf("a stopped daemon went on: %s %s", r.store.rows[idA].Status, r.audit.actions())
+	}
+}
+
 // At most once: no claim, no run; a claim that fails leaves the file alone.
 func TestExecutorClaimFirst(t *testing.T) {
 	r := newExecRig(t)
@@ -471,7 +498,7 @@ func TestExecutorRootChecks(t *testing.T) {
 	if checkExecRoot(dir, os.Getuid()+1) == nil {
 		t.Error("another account's root")
 	}
-	if checkExecRoot("relative", os.Getuid()) == nil || checkExecRoot(filepath.Join(dir, "absent"), os.Getuid()) == nil || checkExecRoot("/", os.Getuid()) == nil {
+	if checkExecRoot("relative", os.Getuid()) == nil || checkExecRoot(filepath.Join(dir, "absent"), os.Getuid()) == nil || checkExecRoot("/", 0) == nil || checkExecRoot(dir+"/.", os.Getuid()) == nil {
 		t.Error("a bad root")
 	}
 	_ = os.Symlink(dir, dir+"-link")
@@ -519,6 +546,11 @@ func TestExecutorConfig(t *testing.T) {
 			o.maxAge = 0
 			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
+		"poll slow": func() (*executor, error) {
+			o := on
+			o.poll = time.Hour
+			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
+		},
 		"bad root": func() (*executor, error) {
 			return buildExecutor(on, q, "/", nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
@@ -536,19 +568,13 @@ func TestExecutorConfig(t *testing.T) {
 			return buildExecutor(on, q, dir, nil, nil, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 	} {
-		if x, err := f(); err == nil || x != nil {
-			t.Errorf("%s: accepted", name)
+		// Its own reason: with no key file here, everything is refused in the end.
+		why := map[string]string{"no queue": "WELL_ZHEN_EXEC_DSN", "no key": "approver key", "poll": "-confirm-execute-poll", "poll slow": "-confirm-execute-poll",
+			"age": "-confirm-max-age", "age zero": "-confirm-max-age", "bad root": "not a clean absolute path", "stderr actions": "action-store=pg",
+			"no trail, though Wotan is there": "audit trail is not there", "no auditor": "-audit-well or -audit-wotan", "no snapshots": "snapshot store"}[name]
+		if x, err := f(); err == nil || x != nil || why == "" || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v, want %q", name, err, why)
 		}
-	}
-	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "stderr", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log); err == nil || !strings.Contains(err.Error(), "action-store=pg") {
-		t.Errorf("stderr actions: %v", err)
-	}
-	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{}, log); err == nil || !strings.Contains(err.Error(), "-audit-well") {
-		t.Errorf("no auditor: %v", err)
-	}
-	// Wotan keeps nothing: with -audit-well the Well's trail has to be there.
-	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{wantWell: true, auditor: claudebridge.SlogAuditor{Log: log}}, log); err == nil || !strings.Contains(err.Error(), "audit trail is not there") {
-		t.Errorf("no trail: %v", err)
 	}
 }
 
@@ -708,6 +734,9 @@ func TestExecutorLapses(t *testing.T) {
 			}
 			if _, err := os.Stat(f); err == nil {
 				t.Fatal("a lapsed call ran")
+			}
+			if a := r.audit.actions(); a != "exec_lapsed" {
+				t.Fatalf("audit %q, want exec_lapsed alone", a)
 			}
 		})
 	}

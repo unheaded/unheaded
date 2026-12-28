@@ -517,7 +517,7 @@
           return postJSON('/auth/keys/touch', { assertions: as, password: pw });
         }).then(function (r) {
           if (!r.ok) {
-            throw new Error('That key was not recognised.');
+            throw new Error(r.status >= 500 ? 'Login is unavailable. Try again later.' : 'That key was not recognised.');
           }
           return r.json();
         });

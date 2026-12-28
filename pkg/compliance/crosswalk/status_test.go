@@ -29,6 +29,7 @@ func TestControlStatus(t *testing.T) {
 		{"one source missing", []Record{rec(a, VerdictPass, day)}, StatusNotAssessed},
 		{"all fresh pass", []Record{rec(a, VerdictPass, day), rec(b, VerdictPass, day)}, StatusPass},
 		{"one stale", []Record{rec(a, VerdictPass, day), rec(b, VerdictPass, 8*day)}, StatusStale},
+		{"a second past the window is stale", []Record{rec(a, VerdictPass, 7*day+time.Second), rec(b, VerdictPass, 0)}, StatusStale},
 		{"exactly at the window is fresh", []Record{rec(a, VerdictPass, 7*day), rec(b, VerdictPass, 0)}, StatusPass},
 		{"a fail wins over pass", []Record{rec(a, VerdictFail, day), rec(b, VerdictPass, day)}, StatusFail},
 		{"a fail wins over missing", []Record{rec(a, VerdictFail, day)}, StatusFail},

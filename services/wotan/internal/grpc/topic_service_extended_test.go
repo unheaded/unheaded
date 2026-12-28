@@ -81,7 +81,23 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 // waitSubs waits until n topic subscriptions are open.
 func waitSubs(t *testing.T, svc *TopicService, n int) {
 	t.Helper()
-	waitUntil(t, fmt.Sprintf("%d subscriptions", n), func() bool { return svc.wotan.GetTotalSubscriptions() == n })
+	waitUntil(t, fmt.Sprintf("%d subscriptions", n), func() bool { return topicSubs(svc) == n })
+}
+
+// topicSubs counts the topics streams are subscribed to, without the one room
+// each stream has to itself.
+func topicSubs(svc *TopicService) int {
+	n := 0
+	for _, rm := range svc.roomManager.List() {
+		n += svc.wotan.GetSubscriptionCount(rm.ID)
+	}
+	return n
+}
+
+// waitTopicSubs waits until topic has n subscribers.
+func waitTopicSubs(t *testing.T, svc *TopicService, topic string, n int) {
+	t.Helper()
+	waitUntil(t, fmt.Sprintf("%d subscribers of %s", n, topic), func() bool { return svc.wotan.GetSubscriptionCount(topic) == n })
 }
 
 // setupTopicService creates a TopicService with all dependencies
@@ -763,101 +779,6 @@ func TestStreamTopics_MultipleMatchingTopics(t *testing.T) {
 	}
 }
 
-// --- forwardTopicEvents tests ---
-
-func TestForwardTopicEvents_ContextCancel(t *testing.T) {
-	svc := setupTopicService()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	eventChan := make(chan *topicEvent, 10)
-
-	memberID := uuid.New()
-	sub := svc.wotan.Subscribe("test-topic", memberID, 100)
-
-	done := make(chan struct{})
-	go func() {
-		svc.forwardTopicEventsAfter(ctx, "test-topic", sub, eventChan, 0)
-		close(done)
-	}()
-
-	cancel()
-
-	select {
-	case <-done:
-		// OK - goroutine exited
-	case <-time.After(20 * time.Second):
-		t.Fatal("forwardTopicEvents did not exit after context cancel")
-	}
-}
-
-func TestForwardTopicEvents_ChannelClosed(t *testing.T) {
-	svc := setupTopicService()
-
-	ctx := context.Background()
-	eventChan := make(chan *topicEvent, 10)
-
-	memberID := uuid.New()
-	sub := svc.wotan.Subscribe("test-topic", memberID, 100)
-
-	done := make(chan struct{})
-	go func() {
-		svc.forwardTopicEventsAfter(ctx, "test-topic", sub, eventChan, 0)
-		close(done)
-	}()
-
-	// Close the wotan to close subscription channels
-	svc.wotan.Close()
-
-	select {
-	case <-done:
-		// OK
-	case <-time.After(20 * time.Second):
-		t.Fatal("forwardTopicEvents did not exit after channel close")
-	}
-}
-
-func TestForwardTopicEvents_ForwardsMessages(t *testing.T) {
-	svc := setupTopicService()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	eventChan := make(chan *topicEvent, 10)
-
-	memberID := uuid.New()
-	sub := svc.wotan.Subscribe("fwd-topic", memberID, 100)
-
-	go svc.forwardTopicEventsAfter(ctx, "fwd-topic", sub, eventChan, 0)
-
-	// Publish a message
-	svc.wotan.PublishMessageCreated(&ringbuffer.Message{
-		ID:        uuid.New(),
-		CreatorID: memberID,
-		RoomID:    "fwd-topic",
-		Content:   "forwarded",
-		Timestamp: time.Now(),
-		Seq:       7, // as the room's ring buffer assigned it
-	})
-
-	select {
-	case evt := <-eventChan:
-		if evt.topic != "fwd-topic" {
-			t.Errorf("topic = %q, want %q", evt.topic, "fwd-topic")
-		}
-		if evt.pbEvent == nil {
-			t.Fatal("pbEvent is nil")
-		}
-		if evt.pbEvent.Seq != 7 {
-			t.Errorf("Seq = %d, want the buffer's 7", evt.pbEvent.Seq)
-		}
-		if string(evt.pbEvent.Payload) != "forwarded" {
-			t.Errorf("Payload = %q, want %q", string(evt.pbEvent.Payload), "forwarded")
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("timeout waiting for forwarded event")
-	}
-}
-
 // --- Integration-style tests ---
 
 func TestPublishThenStream(t *testing.T) {
@@ -958,31 +879,26 @@ func TestPublishAndReceiveLive(t *testing.T) {
 }
 
 // One message, two subscribers: both must see the seq the buffer assigned.
-// A counter bumped per forwarder numbered it 1 for one and 2 for the other.
-func TestForwardTopicEvents_SubscribersAgreeOnSeq(t *testing.T) {
+// A counter bumped per subscriber numbered it 1 for one and 2 for the other.
+func TestStreamTopics_SubscribersAgreeOnSeq(t *testing.T) {
 	svc := setupTopicService()
+	publishN(t, svc, "agree", 1) // seq 1, before either stream
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-
-	rm, _ := svc.roomManager.GetOrCreate("agree", "agree")
-	var chans []chan *topicEvent
-	for i := 0; i < 2; i++ {
-		ch := make(chan *topicEvent, 10)
-		go svc.forwardTopicEventsAfter(ctx, "agree", svc.wotan.Subscribe("agree", uuid.New(), 100), ch, 0)
-		chans = append(chans, ch)
+	var streams []*mockTopicStream
+	for i := range 2 {
+		stream := newMockTopicStream(ctx)
+		streams = append(streams, stream)
+		go func() {
+			_ = svc.StreamTopics(&chatpb.TopicStreamRequest{TopicPattern: "agree", SinceSeq: -1}, stream)
+		}()
+		waitTopicSubs(t, svc, "agree", i+1)
 	}
-	rm.SendMessage(uuid.New(), "warm-up") // seq 1, published to no one
-	msg, _ := rm.SendMessage(uuid.New(), "x")
-	svc.wotan.PublishMessageCreated(msg)
-
-	for i, ch := range chans {
-		select {
-		case evt := <-ch:
-			if evt.pbEvent.Seq != msg.Seq || msg.Seq != 2 {
-				t.Errorf("subscriber %d saw seq %d, buffer assigned %d", i, evt.pbEvent.Seq, msg.Seq)
-			}
-		case <-time.After(20 * time.Second):
-			t.Fatalf("subscriber %d got nothing", i)
+	publishN(t, svc, "agree", 1)
+	for i, stream := range streams {
+		waitUntil(t, "the message", func() bool { return len(stream.getEvents()) > 0 })
+		if evs := stream.getEvents(); len(evs) != 1 || evs[0].Seq != 2 {
+			t.Errorf("subscriber %d got %v, want seq 2", i, evs)
 		}
 	}
 }

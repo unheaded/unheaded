@@ -100,8 +100,8 @@ func TestExportRefusesTheFallbackItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Export(context.Background(), y, t.TempDir()); err == nil {
-		t.Fatal("exported the fallback onto itself")
+	if _, err := Export(context.Background(), y, copyCompliance(t)); err == nil || !strings.Contains(err.Error(), "fallback itself") {
+		t.Fatalf("exported the fallback onto itself: %v", err)
 	}
 }
 

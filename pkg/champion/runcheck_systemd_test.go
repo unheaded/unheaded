@@ -83,24 +83,26 @@ func TestRunCheckSystemd_NoNetwork(t *testing.T) {
 func TestRunCheckSystemd_HomeIsNotTheRealHome(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	marker := filepath.Join(home, "zhen-runcheck-probe")
-	r := probe(t, "echo x > "+marker+" 2>/dev/null; ls -A /home | wc -l\n")
+	r := probe(t, "(echo x > "+marker+") 2>/dev/null; echo tried\n")
 	if _, err := os.Stat(marker); err == nil {
 		_ = os.Remove(marker)
 		t.Fatal("a check wrote into the real home")
 	}
-	_ = r
+	if !strings.Contains(r.Output, "tried") {
+		t.Fatalf("the probe did not run: %+v", r)
+	}
 }
 
 func TestRunCheckSystemd_MemoryKilled(t *testing.T) {
-	r := probe(t, "python3 -c 'b = bytearray(3 << 30); print(\"ALLOCATED\")'\n")
-	if r.Pass || strings.Contains(r.Output, "ALLOCATED") {
+	r := probe(t, "python3 -c 'print(\"begun\", flush=True); b = bytearray(3 << 30); print(\"ALLOCATED\")'\n")
+	if r.Pass || !strings.Contains(r.Output, "begun") || strings.Contains(r.Output, "ALLOCATED") {
 		t.Errorf("3 GiB allocation survived: %+v", r)
 	}
 }
 
 func TestRunCheckSystemd_LongSleepKilled(t *testing.T) {
-	r := probe(t, "sleep 700; echo WOKE\n") // the probe check's timeout is 3 s
-	if r.Pass || strings.Contains(r.Output, "WOKE") {
+	r := probe(t, "echo begun; sleep 700; echo WOKE\n") // the probe check's timeout is 3 s
+	if r.Pass || !strings.Contains(r.Output, "begun") || strings.Contains(r.Output, "WOKE") {
 		t.Errorf("sleep survived: %+v", r)
 	}
 }

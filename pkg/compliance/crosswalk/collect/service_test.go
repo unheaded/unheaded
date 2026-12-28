@@ -172,6 +172,22 @@ func TestHostServices_Fails(t *testing.T) {
 	}
 }
 
+// A redirect to a page that asks for a login is not the 401 of the route.
+func TestHostServices_ARedirectIsNotA401(t *testing.T) {
+	f := newServiceFixture(t)
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusFound)
+	})
+	recs, err := f.collect("@@api\n"+goodContainer, "west:api")
+	if r := one(t, recs, err); r.Verdict != crosswalk.VerdictFail || !strings.Contains(r.Detail, "answers 302") {
+		t.Errorf("verdict %s: %s", r.Verdict, r.Detail)
+	}
+}
+
 // The token-table service passes on its own variable, reached at the
 // container's address and checked against the certificate's name.
 func TestHostServices_TokenServiceAtTheContainerAddress(t *testing.T) {
@@ -207,6 +223,7 @@ func TestHostServices_NotAssessed(t *testing.T) {
 		"docker unreachable":    "@@api\nunreachable\n",
 		"environ unreadable":    "@@deb\nkind=unit\nrunning=active\nimage=1\nenviron=unreadable\n",
 		"no section":            "",
+		"a unit, not the image": "@@api\n" + strings.Replace(goodContainer, "kind=container", "kind=unit", 1),
 		"section printed twice": "@@api\n" + goodContainer + "@@api\n" + goodContainer,
 	} {
 		ref := "west:api"

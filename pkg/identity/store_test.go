@@ -239,6 +239,25 @@ func runStoreSuite(t *testing.T, s Store) {
 		t.Fatalf("List() = %d users %v", len(l), err)
 	}
 
+	// A person made disabled is so from the start, counts as created and not
+	// as a disable, and can be enabled as any other.
+	off, err := s.CreateCapped(ctx, NewUser{Provider: "off", Subject: "left", Disabled: true}, "scim", "", 1, 10, now)
+	if err != nil || off.Status != StatusDisabled {
+		t.Fatalf("made disabled: %q %v", off.Status, err)
+	}
+	if n, err := s.CountEvents(ctx, "off", EventDisabled, "scim", now.Add(-time.Hour)); err != nil || n != 0 {
+		t.Fatalf("%d disables counted, %v; want none", n, err)
+	}
+	if _, err := s.CreateCapped(ctx, NewUser{Provider: "off", Subject: "more", Disabled: true}, "scim", "", 1, 10, now); !errors.Is(err, ErrCapHour) {
+		t.Fatalf("a second one past the hour's new accounts: %v", err)
+	}
+	if err := s.Enable(ctx, off.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Lookup(ctx, "off", "left"); err != nil || got.Status != StatusActive {
+		t.Fatalf("enabled: %q %v", got.Status, err)
+	}
+
 	// Adopt gives a person made at first login the externalId SCIM names
 	// them by, once: never a second value, never another person's.
 	// (Its own provider, so the counts below stay acme's.)

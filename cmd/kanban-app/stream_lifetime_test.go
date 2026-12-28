@@ -31,7 +31,7 @@ func TestStreams_OutliveInitializeContext_StopOnClose(t *testing.T) {
 	// A notification after the init ctx is gone must still be delivered.
 	// The mock drops a message injected before the stream goroutine has
 	// registered its channel (real Wotan retains), so inject until one lands.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for refetches.Load() == 0 && time.Now().Before(deadline) {
 		mockClient.InjectMessage(TopicTimelineUpdates, `{"event":"timeline_reloaded","source":"timeguru"}`)
 		time.Sleep(20 * time.Millisecond)
@@ -46,7 +46,7 @@ func TestStreams_OutliveInitializeContext_StopOnClose(t *testing.T) {
 	}
 	select {
 	case <-tm.streamCtx.Done():
-	case <-time.After(time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("Close did not cancel the stream context")
 	}
 }

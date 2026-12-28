@@ -41,7 +41,7 @@ func newBFFEnv(t *testing.T, mod func(*Config)) *bffEnv {
 	t.Setenv("AUTH_KEY_FILE", filepath.Join(f.Keys, "dashboard-backend.key"))
 	t.Setenv("AUTH_ALLOW_CALLERS", "unheaded-cli")
 	t.Setenv("AUTH_ISSUER_URL", is.URL)
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 	config.ComplianceRoot = t.TempDir()
 	if mod != nil {
@@ -235,7 +235,7 @@ func TestBFF_RefusesToStartMisconfigured(t *testing.T) {
 	t.Setenv("AUTH_ENABLED", "true")
 	t.Setenv("AUTH_TRUST_DIR", f.Trust)
 	t.Setenv("AUTH_KEY_FILE", filepath.Join(f.Keys, "dashboard-backend.key"))
-	config := DefaultConfig()
+	config := testConfig()
 	config.WotanAddr = "localhost:19999"
 
 	t.Setenv("AUTH_ISSUER_URL", "http://auth:19020")

@@ -4,6 +4,7 @@ package signing
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestRequiresSignature_BuiltinPrefixes(t *testing.T) {
@@ -148,4 +149,36 @@ func TestPolicy_PrefixFor(t *testing.T) {
 			t.Errorf("PrefixFor(%q) = %q, want %q", topic, got, want)
 		}
 	}
+}
+
+// What an earlier process accepted is refused, on its topic's own prefix and
+// only while its window is open.
+func TestPolicy_Remember(t *testing.T) {
+	ts := generateTestSigner(t)
+	p, err := NewPolicy([][]byte{ts.pubKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, other := sign(t, ts, "config.x", "admin", "used"), sign(t, ts, "config.x", "admin", "other")
+	p.Remember("config.x", used)
+	p.Remember("config.x", used)
+	p.Remember("logs.x", other) // not a signed topic
+	old, err := ts.SignAt("config.x", "admin", []byte("old"), time.Now().Add(-MaxSkew-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Remember("config.x", old)
+
+	v, _ := p.VerifierFor("config.x")
+	if err := v.Verify("config.x", "admin", []byte("used"), used); !errors.Is(err, ErrReplay) {
+		t.Errorf("a remembered signature: %v, want ErrReplay", err)
+	}
+	if err := v.Verify("config.x", "admin", []byte("other"), other); err != nil {
+		t.Errorf("another message: %v", err)
+	}
+	if n := len(v.seen); n != 1 {
+		t.Errorf("%d signatures kept, want the one inside its window", n)
+	}
+	var none *Policy
+	none.Remember("config.x", used) // no panic
 }

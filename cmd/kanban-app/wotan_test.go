@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -792,14 +793,19 @@ func TestTaskManager_ConcurrentWrites(t *testing.T) {
 
 	for i := 0; i < numWriters; i++ {
 		go func(n int) {
-			task := createTestTask(time.Now().Format("20060102150405") + string(rune('a'+n%26)))
-			_ = tm.CreateTask(ctx, task)
+			task := createTestTask(fmt.Sprintf("card-%d", n))
+			if err := tm.CreateTask(ctx, task); err != nil {
+				t.Errorf("%s: %v", task.ID, err)
+			}
 			done <- true
 		}(i)
 	}
 
 	for i := 0; i < numWriters; i++ {
 		<-done
+	}
+	if n := len(tm.GetAllTasks()); n != numWriters {
+		t.Errorf("%d cards on the board, want %d", n, numWriters)
 	}
 }
 
@@ -824,14 +830,19 @@ func TestTaskManager_ConcurrentReadWrite(t *testing.T) {
 	// Concurrent writers
 	for i := 0; i < numOps; i++ {
 		go func(n int) {
-			task := createTestTask(time.Now().Format("20060102150405") + string(rune('a'+n%26)))
-			_ = tm.CreateTask(ctx, task)
+			task := createTestTask(fmt.Sprintf("card-%d", n))
+			if err := tm.CreateTask(ctx, task); err != nil {
+				t.Errorf("%s: %v", task.ID, err)
+			}
 			done <- true
 		}(i)
 	}
 
 	for i := 0; i < numOps*2; i++ {
 		<-done
+	}
+	if n := len(tm.GetAllTasks()); n != numOps {
+		t.Errorf("%d cards on the board, want %d", n, numOps)
 	}
 }
 

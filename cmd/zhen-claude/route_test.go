@@ -560,7 +560,7 @@ func TestAutoStillAnswersARedactionMatchLocally(t *testing.T) {
 }
 
 func TestTaskBudgetStaysOff(t *testing.T) {
-	o, err := parseFlags([]string{"-p", "x"}, io.Discard, io.Discard)
+	o, err := parseFlags(append(baseArgs(t), "-p", "x"), io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}

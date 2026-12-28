@@ -20,9 +20,9 @@ func TestMilestoneRoutes_APIPrefix(t *testing.T) {
 	h := handleMilestoneRoutes(api.NewHandler(st))
 	for _, path := range []string{"/milestones/m1/update", "/api/v1/milestones/m1/update"} {
 		w := httptest.NewRecorder()
-		h(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"status":"done"}`)))
-		if w.Code == http.StatusBadRequest && strings.Contains(w.Body.String(), "milestone ID required") {
-			t.Errorf("%s: %d %q, want the update handler to see milestone m1", path, w.Code, w.Body.String())
+		h(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"status":"completed"}`)))
+		if w.Code != http.StatusServiceUnavailable { // the update handler's word for "no Well"
+			t.Errorf("%s: %d %q, want 503 from the update of m1", path, w.Code, w.Body.String())
 		}
 	}
 	w := httptest.NewRecorder()

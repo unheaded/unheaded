@@ -157,7 +157,7 @@ func TestParseFlags_NoStoreConnStr(t *testing.T) {
 // are the store (nil = memory-only).
 func TestOpenMessageStore_MemoryIsNil(t *testing.T) {
 	for _, typ := range []string{"", "memory"} {
-		s, err := openMessageStore(typ, "", 100)
+		s, err := openMessageStore(typ, "", 100, nil)
 		if err != nil || s != nil {
 			t.Errorf("openMessageStore(%q) = (%v, %v); want (nil, nil)", typ, s, err)
 		}
@@ -165,7 +165,7 @@ func TestOpenMessageStore_MemoryIsNil(t *testing.T) {
 }
 
 func TestOpenMessageStore_WAL(t *testing.T) {
-	s, err := openMessageStore("wal", t.TempDir(), 100)
+	s, err := openMessageStore("wal", t.TempDir(), 100, nil)
 	if err != nil {
 		t.Fatalf("wal store: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestOpenMessageStore_FailingWALIsAnError(t *testing.T) {
 	if err := os.WriteFile(notADir, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := openMessageStore("wal", filepath.Join(notADir, "wal"), 100)
+	s, err := openMessageStore("wal", filepath.Join(notADir, "wal"), 100, nil)
 	if err == nil {
 		_ = s.Close()
 		t.Fatal("openMessageStore(wal) under a regular file succeeded; want an error")
@@ -195,7 +195,7 @@ func TestOpenMessageStore_FailingWALIsAnError(t *testing.T) {
 // An unknown or removed store type refuses to start.
 func TestOpenMessageStore_UnknownTypeIsAnError(t *testing.T) {
 	for _, typ := range []string{"postgres", "hybrid", "sqlite", "bogus"} {
-		s, err := openMessageStore(typ, t.TempDir(), 100)
+		s, err := openMessageStore(typ, t.TempDir(), 100, nil)
 		if err == nil {
 			if s != nil {
 				_ = s.Close()

@@ -22,6 +22,7 @@ type recordingStore struct {
 	pushed []*store.Message
 	got    chan struct{}
 	err    error
+	hold   chan struct{} // when set, a push waits for it
 }
 
 func newRecordingStore() *recordingStore { return &recordingStore{got: make(chan struct{}, 16)} }
@@ -29,6 +30,9 @@ func newRecordingStore() *recordingStore { return &recordingStore{got: make(chan
 func (r *recordingStore) Push(ctx context.Context, m *store.Message) (uuid.UUID, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return uuid.Nil, false, err // a cancelled context must not reach the store
+	}
+	if r.hold != nil {
+		<-r.hold
 	}
 	r.mu.Lock()
 	r.pushed = append(r.pushed, m)
@@ -143,5 +147,51 @@ func TestPublishTopic_PersistsTheSignature(t *testing.T) {
 	got := wotansig.Signed{Signature: sg.Signature, PublicKey: sg.PublicKey, Algorithm: sg.Algorithm, SignedAtUnixMs: sg.SignedAtUnixMs}
 	if err := wotansig.VerifyEvent("drift.host1", sg.Sender, []byte(rs.pushed[0].Content), got, [][]byte{f.driftKey.PublicKey()}); err != nil {
 		t.Fatalf("stored signature does not verify: %v", err)
+	}
+}
+
+// A signed message is in the store before a subscriber has it: were it lost
+// in a crash, its signature could be used again. An unsigned one waits for
+// nothing, and a store that hangs holds a signed one up for a while only.
+func TestPublishTopic_ASignedMessageIsStoredBeforeItIsSent(t *testing.T) {
+	f := newDriftFixture(t)
+	rs := newRecordingStore()
+	rs.hold = make(chan struct{})
+	f.svc.Store = fullStore{recordingStore: rs}
+	const topic = "drift.host1"
+	sub := f.svc.wotan.Subscribe(topic, uuid.New(), 10)
+
+	if _, err := f.svc.PublishTopic(context.Background(), &chatpb.TopicPublishRequest{Topic: "logs.x", Payload: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.PublishTopic(context.Background(), signedReq(t, f.driftKey, topic, "heimdall-n1", "one"))
+		done <- err
+	}()
+	rm := func() int {
+		if r, err := f.rooms.Get(topic); err == nil {
+			return r.Buffer.Count()
+		}
+		return 0
+	}
+	waitUntil(t, "the signed message", func() bool { return rm() == 1 })
+	if n := len(sub.Channel); n != 0 {
+		t.Error("a subscriber has a signed message that is not in the store")
+	}
+	close(rs.hold)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := len(sub.Channel); n != 1 {
+		t.Errorf("%d events after the write, want 1", n)
+	}
+
+	rs = newRecordingStore()
+	rs.hold = make(chan struct{})
+	defer close(rs.hold)
+	f.svc.Store = fullStore{recordingStore: rs}
+	if _, err := f.svc.PublishTopic(context.Background(), signedReq(t, f.driftKey, topic, "heimdall-n1", "two")); err != nil {
+		t.Errorf("with a store that hangs: %v", err)
 	}
 }

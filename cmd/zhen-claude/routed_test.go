@@ -298,3 +298,33 @@ func TestRouted_TestFileEditDoesNotCount(t *testing.T) {
 		t.Error("the draft rewrote the test")
 	}
 }
+
+// A prompt that is to stay on this host stays here in the routed loop too,
+// whether the flag or the operator's configuration says so, and whatever
+// -route asks for.
+func TestRouted_LocalOnlyNeverCallsClaude(t *testing.T) {
+	for name, c := range map[string]struct {
+		route string
+		args  []string
+	}{
+		"flag":                       {"auto", []string{"-local-only"}},
+		"configuration":              {"auto", []string{"-config", writeConf(t, "local_only = true\n")}},
+		"configuration, route local": {"local", []string{"-config", writeConf(t, "local_only = true\n")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent, wt := agentFixture(t)
+			llama, _ := fakeLlamaSeq(t, "```file:lib.py\n"+brokenLib+"```")
+			claude := newFakeClaudeTools(t, filepath.Join(wt, "lib.py"))
+			noCredentials(t)
+			t.Setenv("ANTHROPIC_BASE_URL", claude.srv.URL)
+			t.Setenv("ANTHROPIC_API_KEY", "test-not-a-key")
+			var out, errb bytes.Buffer
+			if code := run(routedAs(routedArgs(t, agent, wt, llama.URL, c.args...), c.route), strings.NewReader(""), &out, &errb); code != 1 {
+				t.Errorf("exit %d: %s", code, errb.String())
+			}
+			if m := outcome(t, out.String()); m["escalated"] != false || m["stop"] != "local_only" || claude.hits != 0 {
+				t.Errorf("outcome = %v, requests to Claude %d", m, claude.hits)
+			}
+		})
+	}
+}

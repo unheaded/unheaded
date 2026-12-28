@@ -108,7 +108,7 @@ func tlsOnlyPostgres(t *testing.T, cert tls.Certificate) (port string, finished 
 			return
 		}
 		defer c.Close()
-		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 		if _, err := io.ReadFull(c, make([]byte, 8)); err != nil {
 			done <- err
 			return
@@ -158,7 +158,7 @@ func TestConnect_VerifiesTheServer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			port, finished := tlsOnlyPostgres(t, tc.cert)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			_, err := Connect(ctx, wellConfig(port, tc.mode, tc.ca))
 			if err == nil {
@@ -167,7 +167,7 @@ func TestConnect_VerifiesTheServer(t *testing.T) {
 			var got error
 			select {
 			case got = <-finished:
-			case <-time.After(5 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("server never saw the handshake end")
 			}
 			if accepted := got == nil; accepted != tc.accepted {
