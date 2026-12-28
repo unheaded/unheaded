@@ -920,7 +920,7 @@ cmd/unheaded-watch/main.go	SWEPT	CLEAN
 cmd/unheaded-watch/render.go	SWEPT	CLEAN		
 cmd/unheaded-watch/render_test.go	SWEPT	CLEAN		
 cmd/unheaded-watch/sample.go	SWEPT	CLEAN		
-cmd/unheaded-watch/sample_test.go	SWEPT	CLEAN		
+cmd/unheaded-watch/sample_test.go	SWEPT	TRIMMED	02a66a2b2	added: the table of another family or name
 cmd/unheaded-watch/window.go	SWEPT	CLEAN		
 cmd/unheaded/main.go	SWEPT	CLEAN		
 cmd/upc-bootctl/src/bootparams.rs	SWEPT	CLEAN		
@@ -2278,8 +2278,8 @@ pkg/claudebridge/privacy/classify.go	SWEPT	TRIMMED	fcb740b2	mended: a file name 
 pkg/claudebridge/privacy/filter.go	SWEPT	TRIMMED	fcb740b2	mended: an unknown privacy mode was treated as standard
 pkg/claudebridge/privacy/filter_test.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/privacy.go	SWEPT	TRIMMED	3e7b960a	mended: a secret named in JSON, in quotes or at the end of a longer name was left. Open: an IPv4-mapped IPv6 address keeps its last three octets; a MAC with dashes is kept
-pkg/claudebridge/privacy/privacy_test.go	SWEPT	CLEAN		
-pkg/claudebridge/privacy/scanner_test.go	SWEPT	CLEAN		
+pkg/claudebridge/privacy/privacy_test.go	SWEPT	TRIMMED	c5d94c81c	a wider time bound
+pkg/claudebridge/privacy/scanner_test.go	SWEPT	TRIMMED	c5d94c81c	added: a scanner that reports nothing and then fails is not believed
 pkg/claudebridge/privacy/sweep11_test.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/sweep_test.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy_bridge_test.go	SWEPT	CLEAN		
@@ -2299,7 +2299,7 @@ pkg/cmdline/man_test.go	SWEPT	CLEAN
 pkg/cmdline/policy_test.go	SWEPT	TRIMMED	3d8581f4a	mended: an empty walk passed
 pkg/codeindex/chunk.go	SWEPT	CLEAN		
 pkg/codeindex/codeindex.go	SWEPT	CLEAN		low: Save takes no lock itself; the callers do
-pkg/codeindex/codeindex_test.go	SWEPT	CLEAN		
+pkg/codeindex/codeindex_test.go	SWEPT	TRIMMED	b06c3009b	added: an index that could not be written is an error
 pkg/codeindex/corpus.go	SWEPT	CLEAN		
 pkg/codeindex/corpus_test.go	SWEPT	CLEAN		
 pkg/codeindex/refresh.go	SWEPT	CLEAN		
@@ -3006,9 +3006,9 @@ pkg/metrics/prom/prom.go	SWEPT	CLEAN
 pkg/metrics/runtime_golden_test.go	PENDING			
 pkg/metrics/validation_test.go	PENDING			
 pkg/modules/bind.go	SWEPT	CLEAN		
-pkg/modules/bind_test.go	SWEPT	CLEAN		
+pkg/modules/bind_test.go	SWEPT	TRIMMED	2e060786e	added: the most prefixes, a private address outside the allowlist
 pkg/modules/modules.go	SWEPT	CLEAN		
-pkg/modules/modules_test.go	SWEPT	CLEAN		
+pkg/modules/modules_test.go	SWEPT	TRIMMED	2e060786e	the path cases named files that were not there; added: ones that are
 pkg/monad/flags.go	PENDING			
 pkg/monad/pqc_value.go	PENDING			
 pkg/monad/pqc_value_test.go	SWEPT	CLEAN		
@@ -3351,7 +3351,7 @@ pkg/transport/wotan_test.go	SWEPT	TRIMMED	7d306357b	added: health follows publis
 pkg/uids/compose_test.go	SWEPT	CLEAN		
 pkg/uids/helm_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 pkg/uids/uids.go	SWEPT	CLEAN		
-pkg/uids/uids_test.go	SWEPT	CLEAN		
+pkg/uids/uids_test.go	SWEPT	TRIMMED	0c7baf9d4	the shared-UID case used a UID out of range, so nothing held the sharing rule
 pkg/upc/bflt.go	SWEPT	TRIMMED	268936eab	mended: sizes from the header wrapped in 32 bits: a panic (then 81c0f3bc1)
 pkg/upc/bflt_test.go	SWEPT	CLEAN		
 pkg/upc/boot.go	SWEPT	CLEAN		
@@ -3367,11 +3367,11 @@ pkg/validation/bounds_check_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1,
 pkg/validation/syscall_validator.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/validation/syscall_validator_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/vmquery/vmquery.go	SWEPT	CLEAN		
-pkg/vmquery/vmquery_test.go	SWEPT	TRIMMED	2ffcbd571	a wider time bound
+pkg/vmquery/vmquery_test.go	SWEPT	TRIMMED	0c7baf9d4	the size and status cases passed without their check; added: malformed samples; a wider time bound
 pkg/vorclient/vorclient.go	SWEPT	CLEAN		
 pkg/vorclient/vorclient_test.go	SWEPT	CLEAN		
 pkg/vorquery/vorquery.go	SWEPT	CLEAN		low: the lock is held over the topic listing (5 s), and waiters do not see their own context end
-pkg/vorquery/vorquery_test.go	SWEPT	CLEAN		
+pkg/vorquery/vorquery_test.go	SWEPT	TRIMMED	0c7baf9d4	added: the second pass is bounded in what it reads and answers
 pkg/waf/detection/bot.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/detection/bot_test.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
 pkg/waf/detection/path.go	SWEPT	DELETED	485f1b9a	removed outside the sweep
@@ -3522,12 +3522,12 @@ pkg/zhenagent/store_test.go	SWEPT	TRIMMED	03e9a1b1d	added: candidates of the mem
 pkg/zhenagent/store_well_test.go	SWEPT	TRIMMED	03e9a1b1d	mended: without its DSN the wellint test skipped, now it fails; not run
 pkg/zhenagent/text_test.go	SWEPT	CLEAN		
 pkg/zhenapproval/approval.go	SWEPT	CLEAN		
-pkg/zhenapproval/approval_test.go	SWEPT	CLEAN		
+pkg/zhenapproval/approval_test.go	SWEPT	TRIMMED	05ee34428	added: a signed approval of a call no daemon runs, every directory above the key, bad deployment names
 pkg/zhenapproval/approvaltest/device.go	SWEPT	CLEAN		
 pkg/zhenapproval/device.go	SWEPT	CLEAN		
-pkg/zhenapproval/device_test.go	SWEPT	CLEAN		
+pkg/zhenapproval/device_test.go	SWEPT	TRIMMED	05ee34428	the oversize case passed without the limit
 pkg/zhencapture/capture.go	SWEPT	TRIMMED	25513afa	mended: a secret in a tool's input known only by its key was kept. Open: a short write leaves half a line that spoils the next record
-pkg/zhencapture/capture_test.go	SWEPT	CLEAN		
+pkg/zhencapture/capture_test.go	SWEPT	TRIMMED	02a66a2b2	added: a directory some levels down in a work tree
 pkg/zhencapture/keyed_test.go	SWEPT	CLEAN		
 pkg/zhencapture/redact.go	SWEPT	CLEAN		
 pkg/zhenmemory/zhenmemory.go	SWEPT	CLEAN		
@@ -3544,7 +3544,7 @@ pkg/zhenrag/strip_test.go	SWEPT	CLEAN
 pkg/zhenrag/verbs.go	SWEPT	TRIMMED	82425afd6	mended: Rule 3 missed a destructive command in other spellings. low: poweroff, halt and git clean pass
 pkg/zhenrag/zhenrag_test.go	SWEPT	TRIMMED	20795d1cd	added: the long and mixed forms of rm, push and reset
 pkg/zhenroute/zhenroute.go	SWEPT	TRIMMED	22f26780	mended: a cost past the day's cap was not recorded; Claude was told the wrong check path
-pkg/zhenroute/zhenroute_test.go	SWEPT	CLEAN		
+pkg/zhenroute/zhenroute_test.go	SWEPT	TRIMMED	02a66a2b2	added: limits for an unlisted family, what the model reads, the protected files
 pkg/zhentools/zhentools.go	SWEPT	CLEAN		
 proto/ebpf_telemetry.proto	SWEPT	FLAGGED		no code is made from it and nothing serves it. Proposal: remove
 proto/unheaded/v1/doc.go	SWEPT	CLEAN		
