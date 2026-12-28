@@ -95,6 +95,7 @@ func TestParseDiscoveryRefusals(t *testing.T) {
 		"no jwks":        enc(func(m map[string]any) { delete(m, "jwks_uri") }),
 		"issuer slash":   enc(func(m map[string]any) { m["issuer"] = iss + "/" }),
 		"duplicate":      []byte(`{"issuer":"https://idp.example","issuer":"https://idp.example"}`),
+		"in capitals":    enc(func(m map[string]any) { m["Token_Endpoint"] = "https://other.example/t" }),
 		"too large":      append(enc(func(map[string]any) {}), strings.Repeat(" ", 65<<10)...),
 		"not an object":  []byte(`[]`),
 		"jwks with user": enc(func(m map[string]any) { m["jwks_uri"] = "https://u:p@idp.example/j" }),

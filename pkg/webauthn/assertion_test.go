@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math/big"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -118,6 +119,10 @@ func TestAssertionRefuses(t *testing.T) {
 		}, ErrClientData},
 		{"client data with a duplicate key", wt.ES256, false, func(t *testing.T, p *parts) {
 			p.cd = append(p.cd[:len(p.cd)-1], []byte(`,"origin":"https://evil.example"}`)...)
+			resign(p)
+		}, ErrClientData},
+		{"client data with a field in capitals", wt.ES256, false, func(t *testing.T, p *parts) {
+			p.cd = append([]byte(`{"ORIGIN":"https://evil.example",`), p.cd[1:]...)
 			resign(p)
 		}, ErrClientData},
 		{"short authData", wt.ES256, false, func(t *testing.T, p *parts) {
@@ -300,6 +305,21 @@ func TestRegistrationRecords(t *testing.T) {
 		a, cred := enrolled(t, wt.EdDSA, uv)
 		if cred.UVRequired != uv || !bytes.Equal(cred.ID, a.CredID) || cred.Alg != AlgEdDSA {
 			t.Fatalf("uv=%v: %+v", uv, cred)
+		}
+	}
+}
+
+// Every field of the client data is refused in other letters; a browser's own
+// field is not looked at.
+func TestClientDataFieldsInOtherLetters(t *testing.T) {
+	ct := reflect.TypeFor[clientData]()
+	for i := range ct.NumField() {
+		name := ct.Field(i).Tag.Get("json")
+		if noDuplicateKeys([]byte(`{"`+strings.ToUpper(name)+`":1}`)) == nil {
+			t.Errorf("%s in capitals is taken", name)
+		}
+		if err := noDuplicateKeys([]byte(`{"` + name + `":1,"Other":{"TYPE":1},"other":2}`)); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

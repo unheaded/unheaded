@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -120,8 +121,11 @@ type Verified struct {
 }
 
 // noDuplicateKeys refuses a JSON object that names a member twice at its
-// top level: two parsers may otherwise read two different tokens.
-func noDuplicateKeys(raw []byte) error {
+// top level: two parsers may otherwise read two different tokens. So may they
+// with a field of into, the struct it is read into next, written in other
+// letters ("SUB"): encoding/json takes it for the field, so it is refused too.
+// into is nil for an object read by its exact names.
+func noDuplicateKeys(raw []byte, into any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	t, err := dec.Token()
 	if err != nil || t != json.Delim('{') {
@@ -137,6 +141,9 @@ func noDuplicateKeys(raw []byte) error {
 		if !ok || seen[k] {
 			return fmt.Errorf("%w: member %q twice", ErrMalformed, k)
 		}
+		if otherLetters(k, into) {
+			return fmt.Errorf("%w: member %q is a field's name in other letters", ErrMalformed, k)
+		}
 		seen[k] = true
 		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
@@ -149,6 +156,21 @@ func noDuplicateKeys(raw []byte) error {
 	// Text after the object is refused by json.Unmarshal, which every
 	// caller runs next; a check of its own here was dead (review F13).
 	return nil
+}
+
+// otherLetters reports whether k is the JSON name of a field of the struct v
+// in all but its letters' case, as encoding/json compares them.
+func otherLetters(k string, v any) bool {
+	if v == nil {
+		return false
+	}
+	for t, i := reflect.TypeOf(v), 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name != "" && k != name && strings.EqualFold(k, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func b64(s string) ([]byte, error) { return base64.RawURLEncoding.Strict().DecodeString(s) }
@@ -168,7 +190,7 @@ func Verify(token string, keys KeyFunc) (*Verified, error) {
 	if err != nil {
 		return nil, ErrMalformed
 	}
-	if err := noDuplicateKeys(hraw); err != nil {
+	if err := noDuplicateKeys(hraw, Header{}); err != nil {
 		return nil, err
 	}
 	var h Header
@@ -194,7 +216,7 @@ func Verify(token string, keys KeyFunc) (*Verified, error) {
 	if err != nil {
 		return nil, ErrMalformed
 	}
-	if err := noDuplicateKeys(craw); err != nil {
+	if err := noDuplicateKeys(craw, Claims{}); err != nil {
 		return nil, err
 	}
 	var c Claims

@@ -38,7 +38,7 @@ func ParseDiscovery(raw []byte, issuer string) (*Metadata, error) {
 	if len(raw) > maxDiscoveryBytes {
 		return nil, fmt.Errorf("oidcrp: discovery larger than %d bytes", maxDiscoveryBytes)
 	}
-	if err := noDuplicateKeys(raw); err != nil {
+	if err := noDuplicateKeys(raw, Metadata{}); err != nil {
 		return nil, fmt.Errorf("oidcrp: discovery: %w", err)
 	}
 	var m Metadata

@@ -71,12 +71,20 @@ func TestJWSShapeChecksEachHold(t *testing.T) {
 		"an empty signature":    h64 + "." + c64 + ".",
 		"a header member twice": signRaw(priv, enc([]byte(`{"alg":"EdDSA","alg":"EdDSA","kid":"k"}`)), c64),
 		"a claim twice":         signRaw(priv, h64, enc([]byte(`{"sub":"s","sub":"admin"}`))),
+		"a header in capitals":  signRaw(priv, enc([]byte(`{"alg":"EdDSA","kid":"k","KID":"other"}`)), c64),
+		"a claim in capitals":   signRaw(priv, h64, enc([]byte(`{"sub":"s","SUB":"admin"}`))),
+		"in capitals alone":     signRaw(priv, h64, enc([]byte(`{"Email":"a"}`))),
+		"a letter Go folds":     signRaw(priv, h64, enc([]byte(`{"sub":"s","\u017fub":"admin"}`))),
 		"text after the header": signRaw(priv, enc([]byte(`{"alg":"EdDSA","kid":"k"} {}`)), c64),
 	}
 	for name, tok := range cases {
 		if _, err := Verify(tok, keys); !errors.Is(err, ErrMalformed) {
 			t.Errorf("%s: %v, want ErrMalformed", name, err)
 		}
+	}
+	// Claims this package does not read may be spelled as the provider likes.
+	if _, err := Verify(signRaw(priv, h64, enc([]byte(`{"sub":"s","Dept":"a","dept":"b"}`))), keys); err != nil {
+		t.Errorf("a provider's own claims: %v", err)
 	}
 	// Non-canonical base64: the same bytes with the unused low bits of the
 	// last character set. Signed as written, so only Strict() refuses it.
