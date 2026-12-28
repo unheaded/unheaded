@@ -517,49 +517,14 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # Every package with a Fuzz function, each target for FUZZ_TIME. This
-      # was `go list ./... | head -50`: 3 of the 12 packages with fuzz
-      # targets were in the first 50 of 298, so the rest were never fuzzed
-      # here (their seed corpora still ran as plain tests). 99 targets at
-      # 10 s took about 19 minutes on west.
+      # Every package with a Fuzz function, each target for 10 s. This was
+      # `go list ./... | head -50`: 3 of the 12 packages with fuzz targets were
+      # in the first 50 of 298, so the rest were never fuzzed here (their seed
+      # corpora still ran as plain tests). Targets behind a build tag are run
+      # by the script that has what they need (a database, a kernel); the
+      # script names them, and fails when nothing runs one.
       - name: Run Go fuzz tests (short)
-        run: |
-          FUZZ_TIME=10s
-          failed=0
-          n=0
-          for dir in $(git ls-files '*_test.go' | xargs grep -l '^func Fuzz' | xargs -n1 dirname | sort -u); do
-            pkg="./$dir"
-            # A package that fails to build lists nothing: without these
-            # checks its targets would drop out of the job silently.
-            if ! list=$(go test -list '^Fuzz' "$pkg"); then
-              echo "::error::go test -list failed for $pkg"
-              failed=1
-              continue
-            fi
-            targets=$(printf '%s\n' "$list" | grep '^Fuzz' || true)
-            if [ -z "$targets" ]; then
-              echo "::error::$pkg has func Fuzz* in its tests but go test -list found none"
-              failed=1
-              continue
-            fi
-            for target in $targets; do
-              n=$((n + 1))
-              echo "Fuzzing $pkg :: $target (${FUZZ_TIME})"
-              if ! go test -run '^$' -fuzz="^${target}\$" -fuzztime="${FUZZ_TIME}" -timeout 120s "$pkg"; then
-                echo "::error::Fuzz failure in $pkg :: $target"
-                failed=1
-              fi
-            done
-          done
-          if [ "$n" -eq 0 ]; then
-            echo "::error::no fuzz targets found; refusing to pass vacuously"
-            exit 1
-          fi
-          if [ "$failed" -eq 1 ]; then
-            echo "::error::One or more fuzz targets found issues"
-            exit 1
-          fi
-          echo "All $n fuzz targets passed"
+        run: ./scripts/fuzz-go-targets.sh
 
   doom-security:
     name: Doom Range Port Security

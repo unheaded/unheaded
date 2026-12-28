@@ -2093,6 +2093,7 @@ rolling-previous|records what rolling-upgrade moves and puts it back; no verdict
 apt-repo|keeps the signed apt repo on west (runbooks/deploy/apt-repo-publish.yaml); its refusals and signatures are proven by tests/apt/apt_repo_test.sh (security.yml)
 well/set-role-passwords|sets role passwords from the environment (runbooks); no verdict of its own
 well/set-role-limits|sets role connection limits from the environment; no verdict of its own, proven by tests/scripts/test_set_role_limits.py
+fuzz-go-targets|fuzzes every Go target for a few seconds; the verdict on a target is go's, and that none is lost is proven by tests/scripts/test_fuzz_go_targets.py
 ci-annotate|runs a command and shows why it failed as an annotation; the verdict is the command's (tests/scripts/test_ci_annotate.py)
 lib/fetch-tool|library sourced by ci-install-tools and the check-* scripts (download once, sha256 on every use); no verdict of its own
 lib/tool-pins|version, sha256 and digest pins sourced by lib/fetch-tool, the check-* scripts and security.yml's trivy step; no verdict of its own (check-tool-freshness is the gate on it)
