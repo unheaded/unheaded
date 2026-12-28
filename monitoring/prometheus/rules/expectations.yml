@@ -292,6 +292,42 @@ groups:
           runbook_url: "wiki/Expectations.md#scrape"
       - alert: ExpectedScrapeDown
         expr: |
+          max_over_time(up{job="chaos-controller"}[5m]) == 0
+          and present_over_time(up{job="chaos-controller"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/chaos-controller"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job chaos-controller on west has answered no scrape for 5m: a chaos fault that could not be taken back raises no alert"
+          description: "west/scrape/chaos-controller: every sample of up{job=\"chaos-controller\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="chaos-controller"}[5m])
+          and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/chaos-controller"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job chaos-controller on west is not among the targets: a chaos fault that could not be taken back raises no alert"
+          description: "west/scrape/chaos-controller: no sample of up{job=\"chaos-controller\"} for 5m while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
           max_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m]) == 0
           and present_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[1m] offset 4m)
           unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-dashboard"} <= time() + 2592000) > time())
