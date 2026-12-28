@@ -51,6 +51,7 @@ const (
 	Anomaly      = 19018
 	TelemetryAgg = 19019
 	Auth         = 19020 // unheaded-auth issuer (ADR-103): login, JWKS, discovery
+	ChaosMetrics = 19021 // chaos-controller /metrics alone, where CHAOS_METRICS_ADDR says (off by default)
 
 	// Kingdom health (19100-19109)
 	Akira           = 19100 // consensus health daemon (ADR-029)

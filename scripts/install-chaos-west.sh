@@ -48,6 +48,7 @@ ALLOWLIST_SRC="$REPO_ROOT/configs/chaos/allowlist.yaml"
 POLICY_SRC="$REPO_ROOT/observability/alerting/policy.yaml"
 UNIT_SRC="$REPO_ROOT/deploy/systemd/unheaded-chaos-controller.service"
 DROPIN_SRC="$REPO_ROOT/deploy/systemd/unheaded-chaos-controller.service.d/west-packet-lab.conf"
+METRICS_SRC="$REPO_ROOT/deploy/systemd/unheaded-chaos-controller.service.d/west-metrics.conf"
 SYSUSERS_SRC="$REPO_ROOT/deploy/sysusers.d/unheaded.conf"
 
 run() {
@@ -63,7 +64,7 @@ if [ "$APPLY" -eq 1 ] && [ "$(id -u)" -ne 0 ]; then
 	exit 1
 fi
 
-for f in "$ALLOWLIST_SRC" "$POLICY_SRC" "$UNIT_SRC" "$DROPIN_SRC" "$SYSUSERS_SRC"; do
+for f in "$ALLOWLIST_SRC" "$POLICY_SRC" "$UNIT_SRC" "$DROPIN_SRC" "$METRICS_SRC" "$SYSUSERS_SRC"; do
 	if [ ! -f "$f" ]; then
 		echo "missing source file: $f" >&2
 		exit 1
@@ -86,10 +87,11 @@ run install -d -m 0750 -o root -g unheaded-chaos "$ETC_DIR"
 run install -m 0640 -o root -g unheaded-chaos "$ALLOWLIST_SRC" "$ETC_DIR/allowlist.yaml"
 run install -m 0640 -o root -g unheaded-chaos "$POLICY_SRC" "$ETC_DIR/policy.yaml"
 
-echo "== systemd unit and west packet-lab drop-in (CAP_NET_ADMIN + CAP_BPF) =="
+echo "== systemd unit and west packet-lab drop-in (CAP_NET_ADMIN + CAP_BPF), metrics drop-in =="
 run install -m 0644 "$UNIT_SRC" "$UNIT_DST"
 run install -d -m 0755 "$DROPIN_DIR"
 run install -m 0644 "$DROPIN_SRC" "$DROPIN_DIR/west-packet-lab.conf"
+run install -m 0644 "$METRICS_SRC" "$DROPIN_DIR/west-metrics.conf"
 
 cat <<EOF
 

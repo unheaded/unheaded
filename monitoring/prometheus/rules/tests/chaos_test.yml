@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool unit tests for rules/chaos.yml. Run from this directory:
+#   promtool test rules *_test.yml
+rule_files:
+  - ../chaos.yml
+
+evaluation_interval: 15s
+
+tests:
+  # A fault whose revert fails from minute 10 to minute 40: it fires at once,
+  # stays while the fault is in place, and goes a quarter of an hour after the
+  # last failed try.
+  - interval: 1m
+    input_series:
+      - series: 'chaos_reverts_failing{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '0x9 1x29 0x40'
+      - series: 'chaos_revert_failures_total{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '0x9 1x9 2x9 3x9 3x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ChaosRevertFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ChaosRevertFailing
+        exp_alerts: &fires
+          - exp_labels: {severity: warning, urgency: none, job: chaos-controller, instance: "[fd00:dead:beef::1]:19021", host: west}
+            exp_annotations:
+              summary: "A chaos fault on west could not be reverted"
+              description: "The controller tries again by itself, at most 15 min apart. Its log line \"revert not verified\" names the experiment and the cause; chaos_reverts_failing says whether a fault is still in place"
+              runbook_url: "wiki/Chaos-Engineering.md#a-revert-that-fails"
+      - eval_time: 39m
+        alertname: ChaosRevertFailing
+        exp_alerts: *fires
+      - eval_time: 60m
+        alertname: ChaosRevertFailing
+        exp_alerts: []
+
+  # A fault left by the controller before, whose revert fails at the start:
+  # both series are born at 1, and no rise is seen.
+  - interval: 1m
+    input_series:
+      - series: 'chaos_reverts_failing{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '_x5 1x20'
+      - series: 'chaos_revert_failures_total{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '_x5 1x20'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: ChaosRevertFailing
+        exp_alerts: *fires
+
+  # One try failed and the next went well between two looks at the gauge.
+  - interval: 1m
+    input_series:
+      - series: 'chaos_reverts_failing{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '0x40'
+      - series: 'chaos_revert_failures_total{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '0x9 1x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: ChaosRevertFailing
+        exp_alerts: *fires
+      - eval_time: 30m
+        alertname: ChaosRevertFailing
+        exp_alerts: []
+
+  # A restart of the controller sets the count back to zero: no failure.
+  - interval: 1m
+    input_series:
+      - series: 'chaos_reverts_failing{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '0x60'
+      - series: 'chaos_revert_failures_total{job="chaos-controller",instance="[fd00:dead:beef::1]:19021",host="west"}'
+        values: '7x29 _x2 0x28'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ChaosRevertFailing
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: ChaosRevertFailing
+        exp_alerts: []

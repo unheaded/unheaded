@@ -1203,7 +1203,7 @@ All Unheaded services use high ports to avoid conflicts with standard dev tools 
 | cuirass | 19006 | HTTP | Control Plane Service |
 | unheaded-auth | 19020 | HTTP(S) | Built-in OIDC issuer (ADR-103): login, JWKS, discovery; uid 16735 |
 | sword | 19011 | HTTP | Deploy service through Cuirass (was Canary's port; Canary folded into Sword), uid 16746 |
-| chaos-controller | 19012 | HTTP | Yaldabaoth chaos engine (ADR-107), host unit as `unheaded-chaos` uid 16763, west and east; reachable only from loopback and the peer host (`unheaded-chaos-guard.service`, `deploy/nftables/chaos-guard-*.nft`) |
+| chaos-controller | 19012 | HTTP | Yaldabaoth chaos engine (ADR-107), host unit as `unheaded-chaos` uid 16763, west and east; reachable only from loopback and the peer host (`unheaded-chaos-guard.service`, `deploy/nftables/chaos-guard-*.nft`); on west `/metrics` alone also on 19021 of the overlay address (`CHAOS_METRICS_ADDR`), for the scrape |
 | apt repo | 18888 | HTTP | Apt repo (reprepro, nginx), signed once FND-026's move is done: `deploy/nginx/unheaded-apt.conf` listens on 127.0.0.1, 192.168.13.2 and the LAN address (Stevie 2026-11-03); on west the move to it is FND-026 |
 | heimdall-daemon /metrics | 19101 | HTTP | Drift detection metrics (loopback default, `-metrics-addr`) |
 | kev-poller | 19120 | HTTP | CISA KEV feed poller (ADR-055) |

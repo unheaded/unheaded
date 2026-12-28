@@ -151,6 +151,8 @@ zhen_audit_dropped_total
 zhen_audit_errors_total
 zhen_audit_trail_up
 zhen_scheduler_heartbeat_timestamp_seconds
+chaos_revert_failures_total  # only in job chaos-controller
+chaos_reverts_failing  # only in job chaos-controller
 node_boot_time_seconds  # only in job node_exporter
 syslog_relay_dropped_total  # only in job syslog-relay
 syslog_relay_unknown_sender_total  # only in job syslog-relay

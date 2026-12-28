@@ -13,7 +13,7 @@ From `pkg/ports/ports.go`:
 | Infrastructure | 16666-16999 | doom-bridge 16666, doom-go-injector 16667, trace-collector 16670 (HTTP) / 16671 (metrics) |
 | Control Plane | 17000-17999 | unheaded-daemon 17000 / 17001 (gRPC), CLI server 17010, protocol-api 17100 / 17101 (gRPC) |
 | Wotan | 18000-18099 | wotan 18000 (HTTP) / 18001 (gRPC) |
-| Core Services | 19000-19099 | timeguru 19000, 19001-19005 retired (architect, captain, micromanager and the monad and sophia services were removed in 2026-11 (ADR-147) and archived in `unheaded-role-services`; not reused), cuirass 19006, key-mgmt 19007, pqc-verifier 19008 (reserved, ADR-119), shield 19009, firewall 19010, sword 19011 (was canary), chaos 19012, QoS 19013, backup-mgr 19014, compliance 19015, NFV 19016, version 19017, anomaly 19018, telemetry-agg 19019, unheaded-auth 19020 ([[Service-Auth]]) |
+| Core Services | 19000-19099 | timeguru 19000, 19001-19005 retired (architect, captain, micromanager and the monad and sophia services were removed in 2026-11 (ADR-147) and archived in `unheaded-role-services`; not reused), cuirass 19006, key-mgmt 19007, pqc-verifier 19008 (reserved, ADR-119), shield 19009, firewall 19010, sword 19011 (was canary), chaos 19012, QoS 19013, backup-mgr 19014, compliance 19015, NFV 19016, version 19017, anomaly 19018, telemetry-agg 19019, unheaded-auth 19020 ([[Service-Auth]]), chaos-controller's `/metrics` alone 19021 (`CHAOS_METRICS_ADDR`, off by default; on west the overlay address) |
 | Health | 19100 | akira |
 | Health | 19101 | heimdall-daemon `/metrics` (`-metrics-addr`, default `127.0.0.1`; empty disables) |
 | Threat feeds | 19120 | kev-poller (ADR-055); 19110 is the loadbalancer's xdpsync (loopback only) |
@@ -81,7 +81,7 @@ The victoria Ansible role sets the first two for its own `up`.
 |------|------|-----|
 | Cuirass (compose / deb) | 19006 / 17000 | 16740 |
 | Sword ([[Service-Sword]]) | 19011 (was Canary; Canary folded into Sword) | 16746 (`uids.Sword`); host unit `unheaded-sword` |
-| chaos-controller ([[Chaos-Engineering]]) | 19012 (west and east) | `unheaded-chaos`, 16763 (`uids.Yaldabaoth`) |
+| chaos-controller ([[Chaos-Engineering]]) | 19012 (west and east); `/metrics` alone on 19021, west's overlay address | `unheaded-chaos`, 16763 (`uids.Yaldabaoth`) |
 | steel-echo inside an instance ([[Steel-Echo]]) | 8080 | n/a (LXD container, user `steel`) |
 | steel-echo stable endpoint (Cuirass proxy device) | `127.0.0.1:26601` (user-apps band) | n/a |
 

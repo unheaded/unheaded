@@ -306,6 +306,11 @@ of a Wotan topic came back for messages that had left the buffer
 On 2026-12-28 `WotanSignedMessagesEvicted` joined them, urgency `none`: the
 signed topics alone were over Wotan's memory budget and lost their oldest
 messages ([[Wotan|Service-Wotan]], "Signed messages evicted").
+`ChaosRevertFailing` joined them the same day, urgency `none`: a chaos fault on
+west could not be taken back, or its revert could not be verified
+([[Chaos Engineering|Chaos-Engineering]], "A revert that fails"). It reads the
+new scrape job `chaos-controller`, and has no data until the controller on west
+serves it.
 
 ## Dead-man's switch
 

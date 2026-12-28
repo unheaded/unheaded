@@ -78,7 +78,7 @@ ORDER BY j.created_at DESC LIMIT 20;
 
 **Network reach (2026-10-30):** port 19012 answers only loopback and the peer host (west ↔ east over the P2P link or `wg0`). The `inet unheaded_chaos_guard` table (`deploy/nftables/chaos-guard-{west,east}.nft`) drops everything else, and on west its forward chain also drops LAN and LXD container traffic bound for east's 19012. `unheaded-chaos-guard.service` loads it at boot, before the controller. Stopgap until the default-deny host rulesets land ([[Security]]).
 
-Environment: `HTTP_ADDR` (default `:19012`), `CHAOS_ALLOWLIST`, `CHAOS_STATE_DIR`, `CHAOS_ABORT_FILE`, `CHAOS_SLO_POLICY`, `CUIRASS_URL`, `CUIRASS_API_KEY`, `VM_URL`, `WOTAN_ADDR`, `WOTAN_GRPC_ADDR`, `CHAOS_DRY_RUN`, `CHAOS_REVERT_RETRY`, `CHAOS_REVERT_RETRY_MAX`, `YALD_OBJ`, `YALD_ALLOW_UNTRUSTED_OBJ`. Routes: `POST/GET /api/v1/chaos/experiments[/{id}]`, `POST /api/v1/chaos/abort`, legacy `POST /api/v1/chaos/inject` and `/api/v1/chaos/gameday[/status]`, `/health` (lists the registered injector types), `/ready` (503 while no experiment could be started or taken back: auth off, no `VM_URL`, or a revert journal that cannot be used), `/metrics` (`chaos_experiments_total{type,result}`, `chaos_active_injections`, `chaos_reverts_failing`, `chaos_revert_failures_total`, `chaos_aborts_total{path}`, `chaos_refusals_total{reason}`). Mutating routes are 403 unless `AUTH_ENABLED=true`.
+Environment: `HTTP_ADDR` (default `:19012`), `CHAOS_ALLOWLIST`, `CHAOS_STATE_DIR`, `CHAOS_ABORT_FILE`, `CHAOS_SLO_POLICY`, `CUIRASS_URL`, `CUIRASS_API_KEY`, `VM_URL`, `WOTAN_ADDR`, `WOTAN_GRPC_ADDR`, `CHAOS_DRY_RUN`, `CHAOS_REVERT_RETRY`, `CHAOS_REVERT_RETRY_MAX`, `CHAOS_METRICS_ADDR` ([A revert that fails](#a-revert-that-fails)), `YALD_OBJ`, `YALD_ALLOW_UNTRUSTED_OBJ`. Routes: `POST/GET /api/v1/chaos/experiments[/{id}]`, `POST /api/v1/chaos/abort`, legacy `POST /api/v1/chaos/inject` and `/api/v1/chaos/gameday[/status]`, `/health` (lists the registered injector types), `/ready` (503 while no experiment could be started or taken back: auth off, no `VM_URL`, or a revert journal that cannot be used), `/metrics` (`chaos_experiments_total{type,result}`, `chaos_active_injections`, `chaos_reverts_failing`, `chaos_revert_failures_total`, `chaos_aborts_total{path}`, `chaos_refusals_total{reason}`). Mutating routes are 403 unless `AUTH_ENABLED=true`.
 
 **A window** (west): Cuirass with `CUIRASS_ENFORCE=true CUIRASS_PRUNE=true CUIRASS_CHAOS=true` (see [[Containers]]), the monitoring compose stack up so `slo:error_ratio:5m` exists, then experiments. `max_concurrent: 1` means a `container_kill` holds the slot for its revert window (up to 120 s) and the next injection is refused meanwhile (game day A2).
 
@@ -93,6 +93,16 @@ sudo systemctl stop unheaded-chaos-controller # ExecStopPost runs revert-all
 ```
 
 Residue check: `tc qdisc show | grep -c c4a0` (0), `bpftool net show | grep -i yald` (nothing), `ls /sys/fs/bpf/unheaded/chaos/` (empty), `GET /api/v1/chaos/experiments` journal `entries: null`; on east `systemctl list-units "unheaded-*"` equals the baseline. By hand if anything remains: `tc qdisc del dev <if> root handle c4a0:`, `bpftool net detach tcx_egress dev <if>` then `rm -rf /sys/fs/bpf/unheaded/chaos/<id>`, `systemctl start <unit>` on east.
+
+## A revert that fails
+
+`ChaosRevertFailing` (`monitoring/prometheus/rules/chaos.yml`, urgency `none`; west only): a fault could not be reverted, or the revert could not be verified. The controller tries again by itself after `CHAOS_REVERT_RETRY` (30 s), doubling to `CHAOS_REVERT_RETRY_MAX` (15 min), without end, and starts no other experiment meanwhile when the limit is one. The alert stays while the fault is in place and goes 15 minutes after the last failed try.
+
+1. What and why: `journalctl -u unheaded-chaos-controller | grep "revert not verified"` names the experiment and the cause; `/health` has `failing_reverts`; the open entries are in the journal ([Querying the journal](#querying-the-journal)).
+2. Mend the cause (Cuirass or systemd not answering, an interface gone) and wait for the next try, or restart the controller: it reverts what is left at its start.
+3. If it still fails, take the fault out by hand with the residue commands under [Running it](#running-it), then restart the controller so that it finds the fault gone.
+
+The figures come from a listener that has `/metrics` and no API: `CHAOS_METRICS_ADDR`, a comma-separated list, off by default. On west the drop-in `west-metrics.conf` sets `[fd00:dead:beef::1]:19021`, which VictoriaMetrics scrapes from its container; 19012 stays closed to containers. An address that is not up yet is tried every 5 s; a taken port stops the start. The log's `metrics listening` line says it serves. East has no such listener, so a failed revert there shows in its log, on Wotan and in `/health` only.
 
 ## Known gaps
 

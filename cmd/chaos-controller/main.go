@@ -29,6 +29,8 @@
 //	                   Set and unreachable: the controller does not start and
 //	                   revert-all exits 2 (journal.go)
 //	KINGDOM_NODE       this host's name in the Well (default: the hostname)
+//	CHAOS_METRICS_ADDR addresses that serve /metrics and nothing else, comma-
+//	                   separated (default none; the API's port serves it too)
 //	CHAOS_ABORT_FILE   abort file (default /run/unheaded/chaos/ABORT)
 //	CHAOS_DRY_RUN      "false" turns dry run off (a game-day window); anything else keeps it on
 //	CHAOS_REVERT_RETRY, CHAOS_REVERT_RETRY_MAX
@@ -73,17 +75,19 @@ import (
 const serviceName = "chaos-controller"
 
 type config struct {
-	addr       string
-	allowlist  string
-	stateDir   string
-	abortFile  string
-	dryRun     bool
-	cuirassURL string
-	cuirassKey string
-	vmURL      string
-	policy     string
-	wotanHTTP  string
-	wotanGRPC  string
+	addr string
+	// metricsAddr are the addresses that serve /metrics alone (metrics.go).
+	metricsAddr string
+	allowlist   string
+	stateDir    string
+	abortFile   string
+	dryRun      bool
+	cuirassURL  string
+	cuirassKey  string
+	vmURL       string
+	policy      string
+	wotanHTTP   string
+	wotanGRPC   string
 	// wc is the process's one Wotan client (main builds it; ADR-147 Phase 7).
 	wc *wotanClient.Client
 	// crit holds new experiments while a critical alert fires (Phase 8).
@@ -113,20 +117,21 @@ func envOr(getenv func(string) string, k, def string) string {
 
 func loadConfig(getenv func(string) string) config {
 	return config{
-		addr:       envOr(getenv, "HTTP_ADDR", ports.DefaultAddr(ports.Chaos)),
-		allowlist:  envOr(getenv, "CHAOS_ALLOWLIST", "/etc/unheaded/chaos/allowlist.yaml"),
-		stateDir:   envOr(getenv, "CHAOS_STATE_DIR", "/var/lib/unheaded-chaos"),
-		abortFile:  envOr(getenv, "CHAOS_ABORT_FILE", "/run/unheaded/chaos/ABORT"),
-		dryRun:     getenv("CHAOS_DRY_RUN") != "false",
-		cuirassURL: envOr(getenv, "CUIRASS_URL", fmt.Sprintf("http://127.0.0.1:%d", ports.Cuirass)),
-		cuirassKey: getenv("CUIRASS_API_KEY"),
-		vmURL:      getenv("VM_URL"),
-		policy:     envOr(getenv, "CHAOS_SLO_POLICY", "/etc/unheaded/chaos/policy.yaml"),
-		wotanHTTP:  getenv("WOTAN_ADDR"),
-		wotanGRPC:  getenv("WOTAN_GRPC_ADDR"),
-		retry:      getenv("CHAOS_REVERT_RETRY"),
-		retryMax:   getenv("CHAOS_REVERT_RETRY_MAX"),
-		getenv:     getenv,
+		addr:        envOr(getenv, "HTTP_ADDR", ports.DefaultAddr(ports.Chaos)),
+		metricsAddr: getenv("CHAOS_METRICS_ADDR"),
+		allowlist:   envOr(getenv, "CHAOS_ALLOWLIST", "/etc/unheaded/chaos/allowlist.yaml"),
+		stateDir:    envOr(getenv, "CHAOS_STATE_DIR", "/var/lib/unheaded-chaos"),
+		abortFile:   envOr(getenv, "CHAOS_ABORT_FILE", "/run/unheaded/chaos/ABORT"),
+		dryRun:      getenv("CHAOS_DRY_RUN") != "false",
+		cuirassURL:  envOr(getenv, "CUIRASS_URL", fmt.Sprintf("http://127.0.0.1:%d", ports.Cuirass)),
+		cuirassKey:  getenv("CUIRASS_API_KEY"),
+		vmURL:       getenv("VM_URL"),
+		policy:      envOr(getenv, "CHAOS_SLO_POLICY", "/etc/unheaded/chaos/policy.yaml"),
+		wotanHTTP:   getenv("WOTAN_ADDR"),
+		wotanGRPC:   getenv("WOTAN_GRPC_ADDR"),
+		retry:       getenv("CHAOS_REVERT_RETRY"),
+		retryMax:    getenv("CHAOS_REVERT_RETRY_MAX"),
+		getenv:      getenv,
 	}
 }
 
@@ -408,10 +413,7 @@ func (a *api) routes(reg *metrics.Registry) *http.ServeMux {
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": serviceName, "stats": a.s.Stats(), "critical_alerts": a.crit.Health()})
 	})
 	mux.HandleFunc("/ready", httputil.ProbeMethods(a.handleReady))
-	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		_ = metrics.GatherAll(w, reg, metrics.DefaultRegistry)
-	})
+	mux.HandleFunc("/metrics", metricsHandler(reg))
 	return mux
 }
 
@@ -656,6 +658,9 @@ func main() {
 	c.crit = critalert.Attach(ctx, c.wc, serviceName) // no experiment starts while one fires
 	s, err := build(c, log)
 	if err != nil {
+		log.Fatal().Err(err).Msg("chaos-controller cannot start")
+	}
+	if _, err := serveMetrics(ctx, c.metricsAddr, s.Registry(), log); err != nil {
 		log.Fatal().Err(err).Msg("chaos-controller cannot start")
 	}
 	if err := s.Start(ctx); err != nil {
