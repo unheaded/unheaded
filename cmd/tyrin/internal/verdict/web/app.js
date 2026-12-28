@@ -111,7 +111,7 @@ async function post(id, body) {
   const headers = { "Content-Type": "application/json" };
   const res = await fetch(`/api/v1/verdicts/${encodeURIComponent(id)}`, { method: "POST", headers, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || res.statusText); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(data.error || res.statusText); e.status = res.status; e.unsure = data.unsure === true; throw e; }
   return data;
 }
 async function save(id, patch) {
@@ -132,6 +132,7 @@ async function save(id, patch) {
     state[id] = prev;
     if (e.status === 401) setStatus("Log in to record verdicts.", true);
     else if (e.status === 403) { writable = false; setStatus(`Not recorded: ${e.message}.`, true); }
+    else if (e.unsure) setStatus(`${it.name}: it is not known whether the verdict was kept. Click again to give it once more.`, true);
     else setStatus(`Could not save ${it.name}: ${e.message}. Click again to retry.`, true);
   }
   if (pending.get(id) === mine) pending.delete(id);
@@ -205,6 +206,7 @@ function showOpened() {
 window.addEventListener("hashchange", openItem);
 
 let sectionsBuilt = false, trouble = false;
+const ago = s => s < 120 ? `${s} seconds` : s < 7200 ? `${Math.floor(s / 60)} minutes` : s < 172800 ? `${Math.floor(s / 3600)} hours` : `${Math.floor(s / 86400)} days`;
 const sayLive = () => setStatus(writable ? "Verdicts are live and saved to the log." : "Read-only view: recording a verdict needs an operator or admin login.");
 async function load() {
   const headers = etag ? { "If-None-Match": etag } : {};
@@ -233,7 +235,9 @@ async function load() {
   }
   render();
   openItem();
-  sayLive();
+  trouble = d.stale === true;
+  if (trouble) setStatus(`Tyrin cannot read its verdicts. The ones below are ${ago(d.age_seconds || 0)} old (${new Date(d.verdicts_read_at).toLocaleString()}).`, true);
+  else sayLive();
 }
 load();
 setInterval(load, 10000);   // cheap: 304 unless the log changed

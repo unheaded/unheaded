@@ -338,6 +338,20 @@ func TestRefused(t *testing.T) {
 		"rule held, no rule":      {with(row("unit", "b", "match: b.service\nboot: enabled\nrule_held: its series is not on the host yet\nrule_held_since: \"2026-12-25\"")), "no rule could judge"},
 		"rule held, not expected": {with(row("series", "b", held+"\nstatus: \"planned: comes with the next phase\"\nrule_held: its series is not on the host yet\nrule_held_since: \"2026-12-25\"")), "is not expected"},
 		"held since, not held":    {with(row("series", "b", held+"\nrule_held_since: \"2026-12-25\"")), "rule_held_since means nothing"},
+		"url, a query":            {with(row("page", "b", "match: cmd/app\nurl: https://127.0.0.1:1/?a=b")), "path only"},
+		"url, no path":            {with(row("page", "b", "match: cmd/app\nurl: https://127.0.0.1:1")), "path only"},
+		"url, no port":            {with(row("page", "b", "match: cmd/app\nurl: https://127.0.0.1/")), "an IP address and a port"},
+		"url, not http":           {with(row("page", "b", "match: cmd/app\nurl: ftp://127.0.0.1:1/")), "not http or https"},
+		"url, of every address":   {with(row("page", "b", "match: cmd/app\nurl: https://0.0.0.0:1/")), "not an address a host listens on"},
+		"url, multicast":          {with(row("page", "b", "match: cmd/app\nurl: http://224.0.0.1:1/")), "not an address a host listens on"},
+		"101 as presence":         {with(row("page", "b", page+"\nexpect_status: [101]")), "expect_status"},
+		"no hosts":                {sub("  west: {warden: planned}\n  east: {warden: planned}\n  pihole: {warden: none, watched_by: west}\n  lan: {warden: none, watched_by: west}\n", ""), "hosts: is empty"},
+		"own warden and watched":  {sub("east: {warden: planned}", "east: {warden: planned, watched_by: west}"), "takes no watched_by"},
+		"watched by a blind one":  {sub("lan: {warden: none, watched_by: west}", "lan: {warden: none, watched_by: pihole}"), "a host that has a warden"},
+		"a long owner":            {sub("owner: stevie", "owner: "+strings.Repeat("s", 400)), "owner is longer than"},
+		"a module by path":        {with(row("unit", "b", "match: b.service\nboot: enabled\nmodule: ../zhen")), "not a module's name"},
+		"volume, a floor of none": {with(row("volume", "b", "match: b\nform: gauge\nmax_silence: 1h\nproduced_by: x\nmin_volume: .nan")), "min_volume"},
+		"a file past its bound":   {goodHead + unitRow + "# " + strings.Repeat("x", maxFile), "larger than"},
 		"boot grace of a day":     {sub("timer_factor: 2", "timer_factor: 2\n  boot_grace: 1d"), "defaults.boot_grace"},
 		"boot grace, no window":   {sub("timer_factor: 2", "timer_factor: 2\n  boot_grace: soon"), "defaults.boot_grace"},
 	} {
@@ -456,6 +470,74 @@ func TestHostsAndWatchers(t *testing.T) {
 	}
 	if got := f.ForHost("east"); len(got) != 1 {
 		t.Errorf("ForHost(east) = %+v", got)
+	}
+}
+
+// The name of a warden's rows is of what it looks for, in any order: a mailer
+// with another copy of the registry knows it by that.
+func TestWardenHash(t *testing.T) {
+	two := row("unit", "b", "match: b.service\nboot: enabled")
+	hash := func(rows string) string { return mustLoad(t, goodHead+rows).WardenHash("west") }
+	base := hash(unitRow + two)
+	if hash(two+unitRow) != base {
+		t.Error("another order is another name")
+	}
+	if hash(unitRow+two+row("unit", "w", "match: w.service\nstatus: \"waived: an example, never started\"")) != base {
+		t.Error("a waived row, which no warden looks at, is in the name")
+	}
+	for what, text := range map[string]string{
+		"a row less":     unitRow,
+		"another match":  unitRow + strings.Replace(two, "match: b.service", "match: c.service", 1),
+		"another window": unitRow + two + "    max_silence: 17m\n",
+		"another boot":   unitRow + strings.Replace(two, "boot: enabled", "boot: manual", 1),
+		"another module": unitRow + two + "    module: zhen\n",
+		"another signal": unitRow + strings.Replace(two, "west/unit/b", "west/unit/c", 1),
+	} {
+		if hash(text) == base {
+			t.Errorf("%s has the same name", what)
+		}
+	}
+}
+
+// Only a warden that runs judges, and it judges the rows of the hosts it
+// watches too; what is not built judges nothing.
+func TestWhoJudges(t *testing.T) {
+	was, beat := evaluators[KindLogSource], evaluators[KindHeartbeat]
+	t.Cleanup(func() { evaluators[KindLogSource], evaluators[KindHeartbeat] = was, beat })
+	text := goodHead + unitRow + row("heartbeat", "beat", "match: beat_seconds")
+	for state, want := range map[string]int{"planned": 0, "live": 1} {
+		f := mustLoad(t, strings.Replace(text, "west: {warden: planned}", "west: {warden: "+state+"}", 1))
+		evaluators[KindLogSource] = []Evaluator{{InWarden, "x", 4, true}}
+		evaluators[KindHeartbeat] = []Evaluator{{InStack, "x", 4, false}}
+		dns, ok := f.Row("pihole/log-source/dns")
+		if !ok {
+			t.Fatal("the fixture has no such source")
+		}
+		if n := len(f.Evaluators(dns)); n != want {
+			t.Errorf("west's warden is %s: %d judges for the Pi-hole's source, want %d", state, n, want)
+		}
+		if r, _ := f.Row("west/heartbeat/beat"); len(f.Evaluators(r)) != 0 {
+			t.Error("an evaluator that is not built judges")
+		}
+		evaluators[KindLogSource], evaluators[KindHeartbeat] = was, beat // the next file is loaded with the true ones
+	}
+}
+
+func TestLongestPlannedStop(t *testing.T) {
+	if d := mustLoad(t, goodHead+unitRow).Defaults.LongestPlannedStop(); d != 30*24*time.Hour {
+		t.Errorf("not set: %v, want 30 days", d)
+	}
+	f := mustLoad(t, strings.Replace(goodHead, "  gap_max_age: 30d\n", "  gap_max_age: 30d\n  planned_stop_max: 5d\n", 1)+unitRow)
+	if d := f.Defaults.LongestPlannedStop(); d != 5*24*time.Hour {
+		t.Errorf("set to 5d: %v", d)
+	}
+}
+
+func TestOneLineIsText(t *testing.T) {
+	for s, want := range map[string]bool{"a b": true, "a\nb": false, "a\xffb": false} {
+		if OneLine(s) != want {
+			t.Errorf("%q: %v", s, !want)
+		}
 	}
 }
 

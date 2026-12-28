@@ -141,6 +141,9 @@ func (m *Mailer) Page(w Webhook) error {
 // page is Page's work. Called with m.mu held.
 func (m *Mailer) page(w Webhook) error {
 	w.Alerts = m.takeCanary(w.Alerts)
+	if w.Truncated > 0 {
+		m.cut("pages", w.Truncated)
+	}
 	if m.cfg.digestOnly() {
 		// Only the alerts on the immediate list are mailed now; the rest
 		// are kept, as tickets are, and lead the digest.
@@ -163,9 +166,6 @@ func (m *Mailer) page(w Webhook) error {
 			return m.save()
 		}
 		w.Alerts = now
-	}
-	if w.Truncated > 0 {
-		m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("Alertmanager cut %d alert(s) from a hand-over at %s (max_alerts): they are in its own list and in no mail", w.Truncated, m.now().In(m.cfg.Loc).Format("Jan 2 15:04")))
 	}
 	firing, resolved := split(w.Alerts)
 	if len(firing)+len(resolved) == 0 {

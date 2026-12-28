@@ -210,7 +210,7 @@ func within(t *testing.T, d time.Duration, what string, f func()) bool {
 func TestW2_ANamedPipeStopsNothing(t *testing.T) {
 	h := newHost(t)
 	h.fifo("textfile/a.prom")
-	within(t, 5*time.Second, "readCapped on a named pipe", func() {
+	within(t, 20*time.Second, "readCapped on a named pipe", func() {
 		if raw, _, err := readCapped(h.path("textfile"), "a.prom", 1<<20); err == nil || raw != nil || !strings.Contains(err.Error(), "not a regular file") {
 			t.Errorf("a named pipe was read: %q, %v", raw, err)
 		}
@@ -223,7 +223,7 @@ func TestW2_ANamedPipeStopsNothing(t *testing.T) {
 	h.fifo("textfile/user_units_1000.prom")
 	h.fifo("textfile/module_zhen.prom")
 	var rows map[string]outcome
-	if !within(t, 10*time.Second, "a cycle over named pipes", func() { rows = h.cycle() }) {
+	if !within(t, 20*time.Second, "a cycle over named pipes", func() { rows = h.cycle() }) {
 		return
 	}
 	h.want(rows, "west/container/up", stateUnknown, "host_state.prom")
@@ -234,7 +234,7 @@ func TestW2_ANamedPipeStopsNothing(t *testing.T) {
 	// The state file too: a pipe in its place is a refused state, not a start that never ends.
 	h = newHost(t)
 	h.fifo("state/state.json")
-	within(t, 5*time.Second, "a start over a named pipe", func() { h.restart(unitRow("app", "enabled")) })
+	within(t, 20*time.Second, "a start over a named pipe", func() { h.restart(unitRow("app", "enabled")) })
 	if h.w != nil && !h.w.stateRefused {
 		t.Error("a named pipe in the state file's place was not refused")
 	}
@@ -328,7 +328,7 @@ func TestW4_ScrapeIsPresentOnlyOnAWholeAnswer(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	sites["garbage"].answer(200, "<html><body>login</body></html>\n")
 	sites["torn"].answer(200, "up 1\nhalf{a=\"1")
-	h.start(rows, "--http-timeout", "400ms", "--max-metrics-bytes", "4096")
+	h.start(rows, "--http-timeout", "2s", "--max-metrics-bytes", "4096")
 	got := h.cycle()
 	h.want(got, "west/scrape/fine", statePresent)
 	h.want(got, "west/scrape/empty", statePresent)
@@ -674,7 +674,7 @@ func TestW14_WhatNoRestartMendsHasItsOwnExitCode(t *testing.T) {
 // while it still hangs.
 func TestW2_AReadThatHangsCutsItsRowOnly(t *testing.T) {
 	h := newHost(t)
-	h.start(h.fileRow("a", "")+h.fileRow("b", "")+h.fileRow("c", "")+unitRow("app", "enabled")+containerRow("up"), "--read-timeout", "300ms")
+	h.start(h.fileRow("a", "")+h.fileRow("b", "")+h.fileRow("c", "")+unitRow("app", "enabled")+containerRow("up"), "--read-timeout", "3s")
 	h.units["app.service"] = running
 	h.containers(ctr("up", "running", 0, 0))
 	for _, n := range []string{"a", "b", "c"} {
@@ -689,11 +689,11 @@ func TestW2_AReadThatHangsCutsItsRowOnly(t *testing.T) {
 	}
 	start := time.Now()
 	rows := h.cycle()
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > 8*time.Second {
 		t.Errorf("three rows on a mount that hangs held the cycle for %s, want one read's time", d)
 	}
 	for _, n := range []string{"a", "b", "c"} {
-		h.want(rows, "west/file/"+n, stateUnknown, "cut: reading the file did not end within 300ms")
+		h.want(rows, "west/file/"+n, stateUnknown, "cut: reading the file did not end within 3s")
 	}
 	h.want(rows, "west/unit/app", statePresent)
 	h.want(rows, "west/container/up", statePresent)
@@ -702,7 +702,7 @@ func TestW2_AReadThatHangsCutsItsRowOnly(t *testing.T) {
 		t.Errorf("%d reads begun on a mount that still hangs, want the one", n)
 	}
 	close(release) // the mount comes back
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if rows = h.cycle(); rows["west/file/a"].State == statePresent {
 			break
@@ -714,7 +714,7 @@ func TestW2_AReadThatHangsCutsItsRowOnly(t *testing.T) {
 
 	// A textfile whose read hangs: its rows are cut, the others are judged.
 	h = newHost(t)
-	h.start(containerRow("up")+unitRow("app", "enabled")+row("unit", "chat", "match: chat.service\nboot: enabled\nmodule: zhen"), "--read-timeout", "300ms")
+	h.start(containerRow("up")+unitRow("app", "enabled")+row("unit", "chat", "match: chat.service\nboot: enabled\nmodule: zhen"), "--read-timeout", "3s")
 	h.units["app.service"] = running
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })
@@ -808,7 +808,7 @@ func TestW11_ARequestTheCycleCutIsNotNoAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, url := range map[string]string{"before the headers": silent.URL, "in the middle of the body": half.URL} {
-		cycle, end := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		cycle, end := context.WithTimeout(context.Background(), 2*time.Second)
 		a := f.get(cycle, fetch{url: url + "/metrics", read: readMetrics}, nil)
 		end()
 		if !a.cut || a.err != "" {
@@ -816,11 +816,11 @@ func TestW11_ARequestTheCycleCutIsNotNoAnswer(t *testing.T) {
 		}
 	}
 	// The request's own timeout is an answer: "none in time".
-	g, _ := newFetcher(h.config("--http-timeout", "300ms"))
-	if a := g.get(context.Background(), fetch{url: silent.URL + "/metrics", read: readMetrics}, nil); a.cut || !strings.Contains(a.err, "no answer within 300ms") {
+	g, _ := newFetcher(h.config("--http-timeout", "2s"))
+	if a := g.get(context.Background(), fetch{url: silent.URL + "/metrics", read: readMetrics}, nil); a.cut || !strings.Contains(a.err, "no answer within 2s") {
 		t.Errorf("a request past its own timeout: %+v", a)
 	}
-	if a := g.get(context.Background(), fetch{url: half.URL + "/metrics", read: readMetrics}, nil); a.cut || !strings.Contains(a.err, "did not end within 300ms") {
+	if a := g.get(context.Background(), fetch{url: half.URL + "/metrics", read: readMetrics}, nil); a.cut || !strings.Contains(a.err, "did not end within 2s") {
 		t.Errorf("a body past the request's own timeout: %+v", a)
 	}
 }

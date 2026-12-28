@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/expectations"
 )
 
 // restart is what a restart of the unit does: a new warden over the same
@@ -341,5 +343,21 @@ func TestStoppedInTheMiddleOfACycleNothingIsWritten(t *testing.T) {
 	h.w.systemctl = fake
 	if snap := h.w.cycle(slow); snap.aborted || len(snap.Rows) == 0 {
 		t.Error("a cycle past its budget was thrown away")
+	}
+}
+
+// A state larger than the next start would read is not written: the file
+// that can be read stays.
+func TestAStateNobodyCouldReadIsNotWritten(t *testing.T) {
+	dir := t.TempDir()
+	if err := saveState(dir, "west", t0, map[string]*record{"west/unit/app": {Since: t0}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveState(dir, "west", t0, map[string]*record{strings.Repeat("x", maxState): {}}); err == nil {
+		t.Error("written")
+	}
+	plan := []item{{row: expectations.Row{Signal: "west/unit/app"}, via: viaUnit}}
+	if records, _, why := loadState(dir, "west", t0, time.Minute, plan); why != "" || records["west/unit/app"] == nil {
+		t.Errorf("the state that was there: %q %+v", why, records)
 	}
 }

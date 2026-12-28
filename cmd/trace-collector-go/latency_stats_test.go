@@ -9,6 +9,9 @@ import (
 	"bytes"
 	"errors"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -104,22 +107,33 @@ func TestLatencyStatsCollector_ReadError(t *testing.T) {
 	}
 }
 
-// The names are the probe's keys in order (ebpf/latency-probe/src).
+// The names are the probe's own STAT_* keys, read from its source: a counter
+// renumbered or added there fails here.
 func TestLatencyStatNamesMatchTheProbe(t *testing.T) {
-	want := []string{"send_enter", "send_exit", "recv_enter", "recv_exit", "connect_enter", "connect_exit",
-		"events_sent", "events_dropped", "map_updates", "map_insert_failed", "accept_enter", "accept_exit", "accept_skipped", "inflight_failed"}
-	if len(latencyStatNames) != len(want) {
-		t.Fatalf("%d names, want %d", len(latencyStatNames), len(want))
-	}
-	for i, n := range want {
-		if latencyStatNames[i] != n {
-			t.Fatalf("key %d is %q, want %q", i, latencyStatNames[i], n)
+	keys := 0
+	for _, file := range []string{"main.rs", "common.rs"} {
+		src, err := os.ReadFile("../../ebpf/latency-probe/src/" + file)
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, c := range regexp.MustCompile(`(?m)^(?:pub )?const STAT_([A-Z_]+): u32 = (\d+);`).FindAllStringSubmatch(string(src), -1) {
+			keys++
+			key, err := strconv.Atoi(c[2])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if key >= len(latencyStatNames) || latencyStatNames[key] != strings.ToLower(c[1]) {
+				t.Errorf("STAT_%s is key %d of the probe and not of latencyStatNames", c[1], key)
+			}
+		}
+	}
+	if keys != len(latencyStatNames) {
+		t.Errorf("the probe has %d keys, latencyStatNames %d", keys, len(latencyStatNames))
 	}
 }
 
 // Through a registry the family is well-formed text: one HELP, one TYPE
-// counter, ten samples, nothing the format forbids.
+// counter, nothing the format forbids.
 func TestLatencyStatsCollector_Exposition(t *testing.T) {
 	reg := prom.NewRegistry()
 	reg.MustRegister(newLatencyStatsCollector(&fakeLatencyStats{vals: map[uint32]uint64{9: 4}}))

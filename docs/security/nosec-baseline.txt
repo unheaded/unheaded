@@ -57,8 +57,8 @@ cmd/kanban-app/runbooks.go 2
 cmd/kanban-app/sqlite_store_test.go 6
 cmd/kanban-app/well_wait_test.go 1
 cmd/lich-security/campaigns/d1_auth_bypass.go 2
-cmd/lich-security/campaigns/d3_transport_security.go 6
-cmd/lich-security/campaigns/d4_secrets.go 3
+cmd/lich-security/campaigns/d3_transport_security.go 1
+cmd/lich-security/campaigns/d4_secrets.go 2
 cmd/lich-security/campaigns/d6_denial_of_service.go 2
 cmd/lich-security/main.go 1
 cmd/perf-benchmark/http3.go 2
@@ -76,8 +76,6 @@ cmd/syslog-relay/main_test.go 2
 cmd/trace-collector-go/correlator.go 2
 cmd/trace-collector-go/ktime.go 1
 cmd/trace-collector-go/latency_kprobe.go 2
-cmd/trace-collector-go/latency_reader.go 3
-cmd/trace-collector-go/main.go 1
 cmd/trace-collector-go/packet_event.go 1
 cmd/trace-collector-go/self_filter.go 1
 cmd/unheaded-aide/main.go 1

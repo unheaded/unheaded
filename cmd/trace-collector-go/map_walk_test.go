@@ -458,10 +458,3 @@ func TestSweepEntriesCostNoAllocation(t *testing.T) {
 		t.Fatalf("a sweep of 10,000 entries: %v allocations, want at most 4", allocs)
 	}
 }
-
-// An entry with no sample since the last sweep is passed over on its stamp:
-// no decode, no tracker entry, no allocation of its own.
-// The stamp only rules entries out. Every new sample is still published
-// exactly once, wherever it lands relative to a sweep.
-// A sweep that failed part way does not move the mark: a sample older than
-// the failed sweep and newer than the last complete one is still published.

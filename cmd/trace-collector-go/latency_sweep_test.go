@@ -68,9 +68,11 @@ func latencyEntries(n, keySize int, samples uint64) (keys, values [][]byte) {
 		k := make([]byte, keySize)
 		binary.LittleEndian.PutUint32(k[16:20], 1000)        // pid
 		binary.LittleEndian.PutUint32(k[20:24], uint32(i+1)) // tid
-		e := LatencyEntry{RTTNS: 1500, MinRTTNS: 1000, MaxRTTNS: 2000, Samples: samples, LastUpdateNS: uint64(i)}
-		v := e.Encode()
-		keys[i], values[i] = k, v[:]
+		v := make([]byte, 0, LatencyEntrySize)
+		for _, n := range []uint64{1500, 1000, 2000, samples, uint64(i)} { // latest, least, greatest, count, when
+			v = binary.LittleEndian.AppendUint64(v, n)
+		}
+		keys[i], values[i] = k, v
 	}
 	return keys, values
 }
@@ -146,8 +148,28 @@ func TestSweepCountsDecodeErrors(t *testing.T) {
 	}
 }
 
-// A sweep that failed part way did not see every entry, so it must not
-// forget the ones it missed: they would all look new on the next sweep.
+// A sweep that failed part way did not count every entry: the gauge keeps the
+// last complete count, and the failure is counted.
+func TestSweepPartialLeavesTheGauge(t *testing.T) {
+	keys, values := latencyEntries(300, LatencyTraceKeySize, 1)
+	m := &fakeBatchedMap{keys: keys, values: values, batchSize: 100}
+	s := newLatencySweeper(m)
+	if err := s.sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	failed := latencyReaderErrors.WithLabelValues("sweep").Value()
+	m.batchCalls, m.failAtCall = 0, 2
+	if err := s.sweep(context.Background()); !errors.Is(err, errMidSweep) {
+		t.Fatalf("err = %v, want the read's", err)
+	}
+	if got := latencyMapEntries.Value(); got != 300 {
+		t.Errorf("entries gauge = %v after a partial sweep, want the last complete 300", got)
+	}
+	if got := latencyReaderErrors.WithLabelValues("sweep").Value() - failed; got != 1 {
+		t.Errorf("latency_reader_errors_total rose by %v, want 1", got)
+	}
+}
+
 // A cancelled sweep is a partial sweep.
 func TestSweepStopsOnCancel(t *testing.T) {
 	keys, values := latencyEntries(10_000, LatencyTraceKeySize, 1)
@@ -163,11 +185,8 @@ func TestSweepStopsOnCancel(t *testing.T) {
 	}
 }
 
-// Only entries with a new sample since the last sweep go out: re-sending
-// every thread's latest RTT each sweep weighted the dashboard's percentiles
-// by threads x sweeps.
 func TestSweepSetsEntriesGauge(t *testing.T) {
-	keys, values := latencyEntries(321, LatencyTraceKeySize, 0) // no samples: nothing is published
+	keys, values := latencyEntries(321, LatencyTraceKeySize, 0)
 	m := &fakeBatchedMap{keys: keys, values: values, batchSize: 100}
 	s := newLatencySweeper(m)
 	if err := s.sweep(context.Background()); err != nil {

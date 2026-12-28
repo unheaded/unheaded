@@ -3,6 +3,10 @@
 
 // LICH-014: Cross-Service Attack Chains
 //
+// ⚠ SIMULATION, NOT COVERAGE of the services: the dictionary entry and its
+// validation are written in this file. Of the product only the exponent codec
+// and the checksum run (pkg/protocol/encoding).
+//
 // Target: Service boundaries where data crosses from one domain to another.
 // Goal: Find panics, data corruption, or undefined behavior at service
 //       handoff points where one service's output becomes another's input.

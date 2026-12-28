@@ -17,36 +17,19 @@ func (d *D5PrivilegeEscalation) Name() string        { return "d5" }
 func (d *D5PrivilegeEscalation) Description() string { return "Privilege Escalation" }
 
 func (d *D5PrivilegeEscalation) Run(ctx context.Context, cfg Config) CampaignResult {
-	start := time.Now()
 	result := CampaignResult{
 		Campaign:    "d5",
 		Description: "Privilege Escalation",
-		StartTime:   start,
+		StartTime:   time.Now(),
 	}
 
-	tests := []struct {
-		name string
-		fn   func(ctx context.Context, cfg Config) *Finding
-	}{
+	tests := []check{
 		{"guest_admin_access", d.testGuestAdminAccess},
 		{"observer_operator_access", d.testObserverOperatorAccess},
-		{"role_claim_modification", d.testRoleClaimModification},
 		{"missing_rbac_check", d.testMissingRBACCheck},
-		{"horizontal_escalation", d.testHorizontalEscalation},
 	}
 
-	for _, test := range tests {
-		result.TestsRun++
-		finding := test.fn(ctx, cfg)
-		if finding != nil {
-			finding.ID = fmt.Sprintf("D5-%03d", result.TestsRun)
-			result.Findings = append(result.Findings, *finding)
-		} else {
-			result.TestsPassed++
-		}
-	}
-
-	result.Duration = time.Since(start)
+	runTests(ctx, cfg, &result, tests)
 	return result
 }
 
@@ -103,13 +86,6 @@ func (d *D5PrivilegeEscalation) testObserverOperatorAccess(ctx context.Context, 
 	return nil
 }
 
-func (d *D5PrivilegeEscalation) testRoleClaimModification(_ context.Context, _ Config) *Finding {
-	// This test would require modifying JWT claims and verifying they're rejected.
-	// The HMAC-SHA256 signature prevents claim modification.
-	// Code-level verification: JWT claims are always re-verified from signature.
-	return nil
-}
-
 func (d *D5PrivilegeEscalation) testMissingRBACCheck(ctx context.Context, cfg Config) *Finding {
 	// Check that all API endpoints return 401/403 without auth.
 	apiEndpoints := []string{
@@ -137,13 +113,3 @@ func (d *D5PrivilegeEscalation) testMissingRBACCheck(ctx context.Context, cfg Co
 	}
 	return nil
 }
-
-func (d *D5PrivilegeEscalation) testHorizontalEscalation(_ context.Context, _ Config) *Finding {
-	// Horizontal privilege escalation: user A accessing user B's resources.
-	// Unheaded doesn't store per-user data (zero user data access policy),
-	// so horizontal escalation is not applicable.
-	return nil
-}
-
-// Exported for testing.
-var _ = fmt.Sprintf

@@ -16,6 +16,8 @@ Tyrin keeps the verdict on every outside thing the Kingdom uses: Go modules, Rus
 
 `scan` and `check` read the checkout through `os.Root`: symlinks are skipped, file and line sizes are bounded, nothing is run.
 
+What they read: `go.mod`, `Cargo.toml`, `requirements*.txt|.in`, Dockerfiles (`FROM`, `COPY --from`, `RUN --mount=...,from=`, `# syntax=`), compose files (`docker-compose*`, `compose.*`: `image`, image volumes, `docker-image://` build contexts) and the files in `.github/workflows` (`uses`, a job's `container` and `services`). Something that names a dependency and cannot be read (an image from a variable with no default, a list or compose file under a name the scan does not know, a build context from a URL, YAML that does not parse) is printed on stderr with its file and line, and `check` then exits 1: what was not read was not judged. The steps of a local action (`uses: ./dir`) are not read, and nothing says so.
+
 ## What the gate reads
 
 `tyrin check` takes its verdicts from the first of these that applies, and says which on stderr (`tyrin check: verdicts from ...`); stdout stays the violations.
@@ -90,6 +92,10 @@ Who changed which verdict, and when: table `tyrin.verdict_audit` in `unheaded_co
 In the Well, database `unheaded_config`, schema `tyrin` (migrations 065 for the roles, 066 for the schema, 075 for the audit table): `component`, `recommendation`, `verdict` (append-only, a trigger refuses UPDATE, DELETE and TRUNCATE), `verdict_audit` ([The audit rows](#the-audit-rows)) and the view `current_verdict`. The schema and tables belong to the NOLOGIN role `tyrin_owner`; the only login is `tyrin_svc`, which may upsert the catalog it ships with and append verdicts, nothing else. No other role is granted anything in the schema: everything else goes through the service. At start the service upserts the catalog and, into an empty table only, the seed verdicts. It does not start on a Well without 075: apply the migration first, then install the binary. A binary from before 075 keeps working after the migration (its verdicts are audited with `auth_method` `unknown`).
 
 `TYRIN_STORE=jsonl` keeps the verdicts in an append-only JSON-lines file (`TYRIN_LOG`) instead, for a host without the Well.
+
+- **A write that failed half-way** (a full disk, a power cut) leaves part of a line at the end of that file. The next write, or the next start, cuts it off; the start says so in the journal with the number of bytes. No verdict that was answered with "saved" ends that way. A line that does not read anywhere else is damage, and the service does not start on it.
+- **"It is not known whether the verdict was kept"** is the answer when the disk did not confirm the line, or the Well's answer to the commit was lost. Give the verdict again: one that is there already is not written twice.
+- **While the Well is down** Tyrin shows the verdicts it read last. The page says how old they are; `GET /api/v1/state` has `stale`, `verdicts_read_at` and `age_seconds`, the markdown export begins with a line about it, and every such answer has the header `Tyrin-Verdicts-Read-At`. A signed export made then has that time as its `generated_at`.
 
 ## Configuration
 

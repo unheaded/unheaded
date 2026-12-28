@@ -3,6 +3,9 @@
 
 // LICH-011: Sophia Dictionary Hot-Swap Race Fuzzer
 //
+// ⚠ SIMULATION, NOT COVERAGE. The dictionary is written in this file; the real
+// delta path is fuzzed by lich_011_real_sophiasync_test.go.
+//
 // Target: Concurrent dictionary access patterns in Sophia's knowledge layer.
 // Goal: Find data races, panics, or garbage reads during dictionary hot-swap,
 //       epoch rollover, and concurrent lookup operations.

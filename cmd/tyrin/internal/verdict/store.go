@@ -9,6 +9,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -120,6 +121,17 @@ type VerdictStore interface {
 	Close() error
 }
 
+// ErrUnsure is a write whose end is not known: the verdict may be kept, and
+// may not. Giving it again is safe, as every verdict is.
+var ErrUnsure = errors.New("it is not known whether the verdict was kept")
+
+// AgedReader is a store that shows what it read last while it cannot read
+// anew. readAt is when that was; the zero time says that the verdicts are
+// the present ones.
+type AgedReader interface {
+	SnapshotAged() (snap map[string]State, seq uint64, readAt time.Time)
+}
+
 // AuditReader is a store that keeps an audit table (the Well store).
 type AuditReader interface {
 	// Audit returns at most limit rows, newest first; before > 0 returns
@@ -170,12 +182,42 @@ type Store struct {
 	mu      sync.RWMutex
 	state   map[string]*State
 	seq     uint64 // bumps on every accepted event; used as the ETag
-	logFile *os.File
+	logFile logFile
+	size    int64 // of the whole lines in logFile
+	torn    bool  // logFile may hold part of a line after them
+	tail    Tail
 }
 
+// logFile is what the store does with its open log.
+type logFile interface {
+	io.Writer
+	Sync() error
+	Truncate(size int64) error
+	Close() error
+}
+
+// Tail says what a log held after its last newline when it was opened: the
+// end of a write that was never acknowledged.
+type Tail struct {
+	Bytes int64 // 0: the log ended with a whole line
+	Kept  bool  // it was a whole event without its newline, and counts
+}
+
+// Tail is what the log ended with when it was opened.
+func (s *Store) Tail() Tail { return s.tail }
+
 // Open loads the seed events, then replays the log at path (created if
-// missing). An empty path keeps everything in memory.
-func Open(cat *Catalog, path string) (*Store, error) {
+// missing). An empty path keeps everything in memory. A write that failed
+// half-way leaves part of a line at the end: that part is cut off, and Tail
+// says so. Any other line that does not read is an error.
+func Open(cat *Catalog, path string) (*Store, error) { return open(cat, path, true) }
+
+// OpenRead is Open for a command that only reads: it neither makes nor
+// changes the file, which a running service may be writing, and Record is
+// refused.
+func OpenRead(cat *Catalog, path string) (*Store, error) { return open(cat, path, false) }
+
+func open(cat *Catalog, path string, write bool) (*Store, error) {
 	s := &Store{cat: cat, path: path, state: map[string]*State{}}
 	for _, e := range cat.seed {
 		s.apply(e)
@@ -190,7 +232,11 @@ func Open(cat *Catalog, path string) (*Store, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	f, err := dir.OpenFile(filepath.Base(path), os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
+	flags := os.O_RDONLY
+	if write {
+		flags = os.O_RDWR | os.O_CREATE | os.O_APPEND
+	}
+	f, err := dir.OpenFile(filepath.Base(path), flags, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -198,8 +244,43 @@ func Open(cat *Catalog, path string) (*Store, error) {
 		_ = f.Close()
 		return nil, err
 	}
+	if !write {
+		return s, f.Close()
+	}
 	s.logFile = f
+	if err := s.mendTail(); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s ends with %d bytes of a line, and they stay: %w", path, s.tail.Bytes, err)
+	}
 	return s, nil
+}
+
+// mendTail makes the log end with a whole line again.
+func (s *Store) mendTail() error {
+	switch {
+	case s.tail.Bytes == 0:
+		return nil
+	case s.tail.Kept:
+		if _, err := s.logFile.Write([]byte{'\n'}); err != nil {
+			return err
+		}
+		s.size += s.tail.Bytes + 1
+	default:
+		if err := s.cut(); err != nil {
+			return err
+		}
+	}
+	return s.logFile.Sync()
+}
+
+// cut takes off whatever stands after the last whole line.
+func (s *Store) cut() error {
+	s.torn = true
+	if err := s.logFile.Truncate(s.size); err != nil {
+		return err
+	}
+	s.torn = false
+	return nil
 }
 
 // Close flushes and closes the log.
@@ -217,14 +298,27 @@ func (s *Store) Close() error {
 	return err
 }
 
+// replay applies every line of r. What stands after the last newline counts
+// when it is a whole JSON value; else it is part of one and goes to tail.
 func (s *Store) replay(r io.Reader, name string) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	n := 0
-	for sc.Scan() {
-		n++
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
+	br := bufio.NewReaderSize(r, maxLogLine)
+	for n := 1; ; n++ {
+		line, err := br.ReadSlice('\n')
+		switch {
+		case errors.Is(err, io.EOF):
+			if len(line) == 0 {
+				return nil
+			}
+			s.tail = Tail{Bytes: int64(len(line)), Kept: json.Valid(line)}
+			if !s.tail.Kept {
+				return nil
+			}
+		case err != nil:
+			return fmt.Errorf("%s:%d: %w", name, n, err)
+		default:
+			s.size += int64(len(line))
+		}
+		if line = bytes.TrimSpace(line); len(line) == 0 {
 			continue
 		}
 		var e Event
@@ -236,8 +330,10 @@ func (s *Store) replay(r io.Reader, name string) error {
 		}
 		s.apply(e)
 	}
-	return sc.Err()
 }
+
+// maxLogLine bounds one line of the log.
+const maxLogLine = 1 << 20
 
 func (s *Store) apply(e Event) {
 	st := s.state[e.ID]
@@ -276,17 +372,29 @@ func (s *Store) Record(e Event) (st State, changed bool, err error) {
 	if cur := s.state[e.ID]; cur == nil && e.V == VerdictNone && e.Note == "" {
 		return State{}, false, nil
 	}
+	if s.logFile == nil && s.path != "" {
+		return State{}, false, errors.New("the log is closed, or open for reading only")
+	}
 	if s.logFile != nil {
+		if s.torn { // or this line would be joined to the part that is there
+			if err := s.cut(); err != nil {
+				return State{}, false, fmt.Errorf("cut the log back to its last whole line: %w", err)
+			}
+		}
 		b, err := json.Marshal(e)
 		if err != nil {
 			return State{}, false, err
 		}
 		b = append(b, '\n')
 		if _, err := s.logFile.Write(b); err != nil {
+			if cerr := s.cut(); cerr != nil {
+				return State{}, false, fmt.Errorf("%w: append log: %w; cut it back: %w", ErrUnsure, err, cerr)
+			}
 			return State{}, false, fmt.Errorf("append log: %w", err)
 		}
+		s.size += int64(len(b))
 		if err := s.logFile.Sync(); err != nil {
-			return State{}, false, fmt.Errorf("sync log: %w", err)
+			return State{}, false, fmt.Errorf("%w: sync log: %w", ErrUnsure, err)
 		}
 	}
 	s.apply(e)

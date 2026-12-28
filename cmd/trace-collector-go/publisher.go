@@ -29,7 +29,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"unheaded/pkg/ebpf"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 )
@@ -192,19 +191,6 @@ func (tp *TracePublisher) PublishPacketEvent(entry *TraceEntry) error {
 	return nil
 }
 
-// PublishAnamnesisEvent queues an Anamnesis event for publishing to the
-// correct topic based on event type.
-func (tp *TracePublisher) PublishAnamnesisEvent(ev *ebpf.AnamnesisEvent) error {
-	payload, err := json.Marshal(ev)
-	if err != nil {
-		return fmt.Errorf("marshal anamnesis event: %w", err)
-	}
-
-	topic := anamnesisTopicForEvent(ev.EventType)
-	tp.enqueue(topic, payload)
-	return nil
-}
-
 // PublishFlowEvent queues a flow tracker event for publishing.
 func (tp *TracePublisher) PublishFlowEvent(payload json.RawMessage) {
 	tp.enqueue(TopicTracesFlow, payload)
@@ -268,7 +254,8 @@ func (tp *TracePublisher) Flush(ctx context.Context) {
 	}
 }
 
-// Run starts the periodic flush loop. Blocks until ctx is cancelled.
+// Run flushes at each interval until ctx ends, and once more after that, for
+// at most lastFlush: a Wotan that does not answer must not hold up the stop.
 func (tp *TracePublisher) Run(ctx context.Context) {
 	ticker := time.NewTicker(tp.config.FlushInterval)
 	defer ticker.Stop()
@@ -282,8 +269,9 @@ func (tp *TracePublisher) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			// Final flush on shutdown
-			tp.Flush(context.Background())
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastFlush)
+			tp.Flush(last)
+			cancel()
 			log.Info().Msg("trace publisher stopped")
 			return
 		case <-ticker.C:
@@ -368,22 +356,4 @@ func (tp *TracePublisher) sendBatch(ctx context.Context, topic string, messages 
 
 	tp.connected.Store(true)
 	return nil
-}
-
-// anamnesisTopicForEvent maps an Anamnesis event type to its Wotan topic.
-func anamnesisTopicForEvent(et ebpf.EventType) string {
-	switch et {
-	case ebpf.EventBirth:
-		return TopicBirth
-	case ebpf.EventHop:
-		return TopicHop
-	case ebpf.EventDeath:
-		return TopicDeath
-	case ebpf.EventAnomaly:
-		return TopicAnomaly
-	case ebpf.EventChaos:
-		return TopicChaos
-	default:
-		return "anamnesis.unknown"
-	}
 }

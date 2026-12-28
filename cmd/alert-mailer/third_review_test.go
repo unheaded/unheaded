@@ -251,12 +251,25 @@ func TestAFloodsSubjectNamesEveryKind(t *testing.T) {
 func TestAlertsThatWereCutAreSaid(t *testing.T) {
 	x := newStory(t)
 	x.m.st.LastDigest = ""
-	if err := x.m.Page(Webhook{Alerts: []Alert{x.alert("firing", "web", x.c.t)}, Truncated: 20}); err != nil {
-		t.Fatal(err)
+	// Handed over again and again, the last time with nothing in it that goes
+	// at once.
+	for _, a := range []Alert{x.alert("firing", "web", x.c.t), x.alert("firing", "web", x.c.t), promoted("firing", "HostDown")} {
+		if err := x.m.Page(Webhook{Alerts: []Alert{a}, Truncated: 20}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	x.to(onDay(25, 12, 1))
-	if last := x.f.sent[len(x.f.sent)-1]; !strings.Contains(last.Body, "cut 20 alert(s)") {
-		t.Errorf("%q does not say that twenty were cut", last.Subject)
+	if last := x.f.sent[len(x.f.sent)-1]; strings.Count(last.Body, "Alertmanager cut pages: 20 left out") != 1 {
+		t.Errorf("%q does not say once that twenty were cut:\n%s", last.Subject, last.Body)
+	}
+	y := newStory(t)
+	y.m.st.LastDigest = ""
+	if err := y.m.Page(Webhook{Alerts: []Alert{promoted("firing", "HostDown")}, Truncated: 7}); err != nil {
+		t.Fatal(err)
+	}
+	y.to(onDay(25, 12, 1))
+	if last := y.f.sent[len(y.f.sent)-1]; !strings.Contains(last.Body, "Alertmanager cut pages: 7 left out") {
+		t.Errorf("a hand-over with no intrusion in it was cut, and %q does not say so:\n%s", last.Subject, last.Body)
 	}
 }
 

@@ -6,9 +6,11 @@ package campaigns
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -20,17 +22,13 @@ func (d *D4Secrets) Name() string        { return "d4" }
 func (d *D4Secrets) Description() string { return "Secrets Management" }
 
 func (d *D4Secrets) Run(ctx context.Context, cfg Config) CampaignResult {
-	start := time.Now()
 	result := CampaignResult{
 		Campaign:    "d4",
 		Description: "Secrets Management",
-		StartTime:   start,
+		StartTime:   time.Now(),
 	}
 
-	tests := []struct {
-		name string
-		fn   func(ctx context.Context, cfg Config) *Finding
-	}{
+	tests := []check{
 		{"hardcoded_secrets_code", d.testHardcodedSecretsInCode},
 		{"secrets_in_env", d.testSecretsInEnv},
 		{"secret_file_permissions", d.testSecretFilePermissions},
@@ -39,63 +37,65 @@ func (d *D4Secrets) Run(ctx context.Context, cfg Config) CampaignResult {
 		{"git_history_secrets", d.testGitHistorySecrets},
 	}
 
-	for _, test := range tests {
-		result.TestsRun++
-		finding := test.fn(ctx, cfg)
-		if finding != nil {
-			finding.ID = fmt.Sprintf("D4-%03d", result.TestsRun)
-			result.Findings = append(result.Findings, *finding)
-		} else {
-			result.TestsPassed++
-		}
-	}
-
-	result.Duration = time.Since(start)
+	runTests(ctx, cfg, &result, tests)
 	return result
 }
 
 func (d *D4Secrets) testHardcodedSecretsInCode(_ context.Context, _ Config) *Finding {
-	// Scan Go source for potential hardcoded secrets.
-	patterns := []string{
-		"password",
-		"secret",
-		"api_key",
-		"private_key",
-	}
-
 	repoRoot := findRepoRoot()
 	if repoRoot == "" {
-		return nil
+		return notTested
 	}
-
-	for _, pattern := range patterns {
-		matches := grepSourceFiles(repoRoot, pattern)
-		for _, match := range matches {
-			// Filter out test files, docs, and known-safe patterns.
-			if strings.Contains(match, "_test.go") ||
-				strings.Contains(match, "CLAUDE.md") ||
-				strings.Contains(match, "docs/") ||
-				strings.Contains(match, "README") ||
-				strings.Contains(match, "// ") ||
-				strings.Contains(match, "battle-plans/") ||
-				strings.Contains(match, ".md:") ||
-				strings.Contains(match, "sessions/") {
-				continue
-			}
-			// Check for actual assignment of literal values (not variable names).
-			if strings.Contains(match, `= "`) && !strings.Contains(match, `= ""`) &&
-				!strings.Contains(match, "os.Getenv") &&
-				!strings.Contains(match, "config.") {
-				return &Finding{
-					Severity:    "high",
-					Title:       "Possible hardcoded secret in source",
-					Description: fmt.Sprintf("Pattern '%s' found: %s", pattern, truncate(match, 200)),
-					Remediation: "Use environment variables or secret store for all credentials",
-				}
-			}
+	files, match, err := findLiteralSecret(repoRoot)
+	if err != nil || files == 0 {
+		return notTested
+	}
+	if match != "" {
+		return &Finding{
+			Severity:    "high",
+			Title:       "Possible hardcoded secret in source",
+			Description: "A name that says secret is given a literal value: " + match,
+			Remediation: "Use environment variables or secret store for all credentials",
 		}
 	}
 	return nil
+}
+
+// literalSecret is a name that says secret with a literal behind it. The
+// names of variables, headers and files have no digit or start with a slash.
+var literalSecret = regexp.MustCompile(`(?i)(?:password|secret|api_?key|private_?key)\w*\s*(?::?=|:)\s*"([^"/\s][^"\s]{7,})"`)
+
+// findLiteralSecret reads the Go sources under root, tests left out, and
+// returns how many it read and the place of the first literal, never its value.
+func findLiteralSecret(root string) (files int, match string, err error) {
+	tree := os.DirFS(root)
+	err = fs.WalkDir(tree, ".", func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			if n := e.Name(); path != "." && (n[0] == '.' || n == "testdata" || n == "vendor" || n == "node_modules") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !e.Type().IsRegular() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := fs.ReadFile(tree, path)
+		if err != nil {
+			return err
+		}
+		files++
+		for i, line := range strings.Split(string(src), "\n") {
+			if m := literalSecret.FindStringSubmatch(line); m != nil && strings.ContainsAny(m[1], "0123456789") {
+				match = fmt.Sprintf("%s:%d", path, i+1)
+				return fs.SkipAll
+			}
+		}
+		return nil
+	})
+	return files, match, err
 }
 
 func (d *D4Secrets) testSecretsInEnv(_ context.Context, _ Config) *Finding {
@@ -175,11 +175,13 @@ func secretPattern(content string) string {
 func (d *D4Secrets) testSecretsInDebug(ctx context.Context, cfg Config) *Finding {
 	// Check debug endpoints for exposed secrets.
 	debugEndpoints := []string{"/debug/vars", "/debug/pprof/", "/debug/env"}
+	answered := false
 	for _, ep := range debugEndpoints {
 		resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+ep, "GET", nil, nil)
 		if err != nil {
 			continue
 		}
+		answered = true
 		status := resp.StatusCode
 		_ = resp.Body.Close()
 		if status == 200 {
@@ -192,19 +194,22 @@ func (d *D4Secrets) testSecretsInDebug(ctx context.Context, cfg Config) *Finding
 			}
 		}
 	}
+	if !answered {
+		return notTested
+	}
 	return nil
 }
 
 func (d *D4Secrets) testGitHistorySecrets(_ context.Context, _ Config) *Finding {
 	repoRoot := findRepoRoot()
 	if repoRoot == "" {
-		return nil
+		return notTested
 	}
 	// Quick check: search recent git log for obvious secret patterns.
 	cmd := exec.Command("git", "-C", repoRoot, "log", "--oneline", "-100", "--diff-filter=A", "--name-only") // #nosec G204 -- Lich audit campaign; fixed git/grep binary, argv separate
 	out, err := cmd.Output()
 	if err != nil {
-		return nil
+		return notTested
 	}
 	suspicious := []string{".env", "credentials", "private.key", ".pem", "apikey"}
 	for _, line := range strings.Split(string(out), "\n") {
@@ -240,18 +245,6 @@ func findRepoRoot() string {
 		}
 		dir = parent
 	}
-}
-
-func grepSourceFiles(root, pattern string) []string {
-	cmd := exec.Command("grep", "-r", "-l", "-i", pattern, "--include=*.go", root) // #nosec G204 -- Lich audit campaign; fixed git/grep binary, argv separate
-	out, _ := cmd.Output()
-	var results []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			results = append(results, line)
-		}
-	}
-	return results
 }
 
 func truncate(s string, maxLen int) string {

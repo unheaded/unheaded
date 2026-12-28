@@ -242,14 +242,59 @@ func (s *PendingStore) Approve(id string) (*PendingTicket, error) {
 	return t, nil
 }
 
-// MarkUsed consumes an approved ticket so it cannot be replayed.
+// MarkUsed consumes an approved ticket so it cannot be replayed. Two callers,
+// in one process or in two (the server and `drive` share the directory), can
+// both have found the approval: only the one that takes the file away goes on.
+// A stop in between loses the approval, which then has to be given again.
 func (s *PendingStore) MarkUsed(id string) error {
 	t, err := s.Get(id)
 	if err != nil {
 		return err
 	}
-	t.Status = StatusUsed
-	return s.write(t)
+	if t.Status != StatusApproved {
+		return fmt.Errorf("lichtools: ticket %s is %s, not approved", id, t.Status)
+	}
+	return s.take(id)
+}
+
+// take is MarkUsed after its look at the ticket, which another caller may
+// have used since.
+func (s *PendingStore) take(id string) error {
+	own, err := freshID()
+	if err != nil {
+		return err
+	}
+	taken := filepath.Join(s.dir, "."+id+"."+own+".taken")
+	if err := os.Rename(s.path(id), taken); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrNoSuchTicket
+		}
+		return fmt.Errorf("lichtools: take ticket: %w", err)
+	}
+	defer func() { _ = os.Remove(taken) }()
+	// What was taken may be what another caller has just written back as used.
+	root, err := os.OpenRoot(s.dir)
+	if err != nil {
+		return fmt.Errorf("lichtools: take ticket: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	b, err := root.ReadFile(filepath.Base(taken))
+	if err != nil {
+		return fmt.Errorf("lichtools: take ticket: %w", err)
+	}
+	var now PendingTicket
+	if err := json.Unmarshal(b, &now); err != nil {
+		return fmt.Errorf("lichtools: parse ticket %s: %w", id, err)
+	}
+	used := now.Status != StatusApproved
+	now.Status = StatusUsed
+	if err := s.write(&now); err != nil {
+		return err
+	}
+	if used {
+		return fmt.Errorf("lichtools: ticket %s is already used", id)
+	}
+	return nil
 }
 
 // Get loads one ticket by id.

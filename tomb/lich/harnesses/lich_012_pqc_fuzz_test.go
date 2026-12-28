@@ -82,9 +82,7 @@ func FuzzPQCSignatureValidation(f *testing.F) {
 
 		// If no error, signature should not be valid (we fuzzed it)
 		if verifyErr == nil && valid {
-			// A fuzzed signature verified — this would be a catastrophic
-			// break of ML-DSA. Log it for manual review.
-			t.Logf("LICH-012 ALERT: fuzzed signature verified as valid (sig len=%d, msg len=%d)",
+			t.Errorf("LICH-012 ALERT: fuzzed signature verified as valid (sig len=%d, msg len=%d)",
 				len(signature), len(message))
 		}
 
@@ -165,16 +163,17 @@ func FuzzPQCKeyDerivation(f *testing.F) {
 
 		valid, verifyErr := verifier44.Verify(message, sig, publicKey)
 
-		// If the fuzzed key happens to be the real key, verification should pass
-		if verifyErr == nil && valid && len(publicKey) == len(kp.PublicKey) {
-			// Could be a coincidental match — acceptable
-			_ = valid
+		// The signing key is new for each input: no fuzzed key is its own.
+		if valid {
+			t.Errorf("LICH-012: a signature verified under a key that did not make it (%d bytes)", len(publicKey))
+		}
+		if ok, err := verifier44.Verify(message, sig, kp.PublicKey); err != nil || !ok {
+			t.Errorf("LICH-012: a good signature is refused: %v, %v", ok, err)
 		}
 
 		// If wrong size, must get an error (not a panic)
 		if len(publicKey) != len(kp.PublicKey) && verifyErr == nil {
-			// Size mismatch should have been caught
-			t.Logf("LICH-012 NOTE: no error for wrong-sized key (got %d, expected %d)",
+			t.Errorf("LICH-012: no error for wrong-sized key (got %d, expected %d)",
 				len(publicKey), len(kp.PublicKey))
 		}
 

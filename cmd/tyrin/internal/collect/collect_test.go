@@ -61,6 +61,7 @@ func TestScanFixture(t *testing.T) {
 		{"Python_pytest_raft-requirements.txt", "raft/requirements.txt", 11, "==9.0.3", "", false},
 		{"Python_certifi_.github-ci-python-requirements.in", ".github/ci-python/requirements.in", 1, ">=2026.10.19", "", false},
 		{"Python_pytest_.github-ci-python-requirements.in", ".github/ci-python/requirements.in", 2, "==9.1.1", "", false},
+		{"Container_docker-dockerfile", "docker/app/Dockerfile", 1, "1", "syntax", false},
 		{"Container_golang", "docker/app/Dockerfile", 4, "${GO_VERSION}-bookworm", "from", false},
 		{"Container_alpine", "docker/app/Dockerfile", 7, "3.24", "from", false},
 		{"Container_alpine", ".github/workflows/ci.yml", 11, "3.24", "uses", false},
@@ -123,6 +124,7 @@ func TestScanFixture(t *testing.T) {
 	}
 	wantWarn := []Warning{
 		{Path: "docker/app/Dockerfile", Line: 16, Msg: "image name with unresolved variable skipped"},
+		{Path: "raft/requirements.txt", Line: 4, Msg: `"other.txt" is not read: its name is not that of a requirements file`},
 		{Path: "raft/requirements.txt", Line: 9, Msg: "bare URL requirement skipped"},
 		{Path: "raft/requirements.txt", Line: 12, Msg: "unparsed requirement"},
 	}
@@ -249,6 +251,8 @@ func TestParsers(t *testing.T) {
 	}{
 		{"go single", "go.mod", "require a.io/b v1.0.0\n", []string{"Go_a.io-b@v1.0.0:1"}},
 		{"go indirect block", "go.mod", "require (\n a.io/b v1 // indirect\n c.io/d v2\n)\n", []string{"Go_c.io-d@v2:3"}},
+		{"go block without a space", "go.mod", "require(\n a.io/b v1\n)\nreplace(\n c.io/d => e.io/f v2\n)\n", []string{"Go_a.io-b@v1:2", "Go_e.io-f@v2:5"}},
+		{"go tabs", "go.mod", "require\t(\n\ta.io/b\tv1\n)\nrequire\tc.io/d\tv2\n", []string{"Go_a.io-b@v1:2", "Go_c.io-d@v2:4"}},
 		{"go malformed", "go.mod", "require a.io/b\n", []string{}},
 		{"go unsafe name", "go.mod", "require a.io/$(x) v1\n", []string{}},
 		{"go other blocks", "go.mod", "exclude (\n a.io/b v1\n)\nretract v1.0.0\ntool a.io/c\n", []string{}},

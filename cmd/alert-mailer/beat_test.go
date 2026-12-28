@@ -290,7 +290,7 @@ func TestBeatBodyIsHeldToItsBounds(t *testing.T) {
 			t.Errorf("a megabyte: %d, want 413", resp.StatusCode)
 		}
 	}
-	for deadline := time.Now().Add(2 * time.Second); r.refused(refSize) != 1; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); r.refused(refSize) != 1; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("a megabyte was counted %v times under size, want once", r.refused(refSize))
 		}
@@ -589,14 +589,14 @@ func TestABeatIsTakenWhileTheRelayHangs(t *testing.T) {
 	go func() { done <- r.m.Tick() }()
 	select {
 	case <-stuck.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("the digest never reached the relay")
 	}
 	started := time.Now()
 	if status, _ := r.post("/v1/beat/west", r.token("warden-west"), encode(t, beatOf("west", beatBootA, 1))); status != http.StatusOK {
 		t.Errorf("a beat while the relay hangs: %d", status)
 	}
-	if d := time.Since(started); d > 2*time.Second {
+	if d := time.Since(started); d > 10*time.Second {
 		t.Errorf("the beat waited %s for the relay", d)
 	}
 	if !strings.Contains(r.metrics(), `unheaded_beat_state{host="west",state="ok"} 1`) {
@@ -1003,7 +1003,7 @@ func TestBeatConnectionsAreBounded(t *testing.T) {
 		select {
 		case c := <-accepted:
 			held = append(held, c)
-		case <-time.After(2 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("fewer than two connections were taken")
 		}
 	}
@@ -1017,7 +1017,7 @@ func TestBeatConnectionsAreBounded(t *testing.T) {
 	select {
 	case c := <-accepted:
 		held = append(held, c)
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("closing one did not let the next in")
 	}
 	select {

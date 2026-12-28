@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -90,6 +91,54 @@ func TestPipelineBackMailsOnce(t *testing.T) {
 	got := subjects(f)
 	if len(got) != 2 || !strings.Contains(got[1], "alert pipeline back") {
 		t.Fatalf("want silent then back, got %q", got)
+	}
+}
+
+// The mail that says the pipeline is back is owed until the relay takes it.
+func TestPipelineBackRefusedIsTriedAgain(t *testing.T) {
+	c := &clock{t0}
+	m, f := pipelineTest(t, t.TempDir(), 6, c)
+	c.t = t0.Add(time.Minute)
+	if err := m.PipelineSeen(); err != nil {
+		t.Fatal(err)
+	}
+	tickTo(t, m, c, t0.Add(60*time.Minute))
+	f.err = errors.New("452 try later")
+	if err := m.PipelineSeen(); err == nil {
+		t.Error("a refused mail was called sent: Alertmanager would not hand the receipt over again")
+	}
+	f.err = nil
+	for range 2 {
+		c.t = c.t.Add(5 * time.Minute)
+		if err := m.PipelineSeen(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := subjects(f); len(got) != 2 || !strings.Contains(got[1], "alert pipeline back") {
+		t.Fatalf("want silent, then back once, got %q", got)
+	}
+}
+
+// So is the one that says a page is over.
+func TestAllClearRefusedIsTriedAgain(t *testing.T) {
+	m, f, c, _ := newTest(t, "send", 6)
+	if err := page(m, alert("firing", "web", "fast")); err != nil {
+		t.Fatal(err)
+	}
+	c.t = c.t.Add(10 * time.Minute)
+	f.err = errors.New("452 try later")
+	if err := page(m, alert("resolved", "web", "fast")); err == nil {
+		t.Error("a refused mail was called sent: Alertmanager would not hand it over again")
+	}
+	f.err = nil
+	for range 2 {
+		c.t = c.t.Add(5 * time.Minute)
+		if err := page(m, alert("resolved", "web", "fast")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := subjects(f); len(got) != 2 || !strings.HasPrefix(got[1], "[resolved] ") {
+		t.Fatalf("want the page, then its end once, got %q", got)
 	}
 }
 

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -84,12 +85,14 @@ func TestCriticalNotificationPublishes(t *testing.T) {
 		t.Errorf("payload %v", got)
 	}
 	p.Observe(critHook("resolved", "critical", "fp1"))
-	if sent := sink.all(); len(sent) != 2 || !json.Valid([]byte(sent[1])) || !contains([]string{sent[1]}, sent[1]) {
+	if sent = sink.all(); len(sent) != 2 {
 		t.Fatalf("resolved: %v", sent)
 	}
 	var res map[string]any
-	_ = json.Unmarshal([]byte(sink.all()[1]), &res)
-	if res["status"] != "resolved" {
+	if err := json.Unmarshal([]byte(sent[1]), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res["status"] != "resolved" || res["fingerprint"] != "fp1" {
 		t.Errorf("resolved payload %v", res)
 	}
 }
@@ -145,8 +148,23 @@ func TestSnapshotEvery5m(t *testing.T) {
 
 func TestPublishFailureDoesNotFailTheWebhook(t *testing.T) {
 	sink := &fakeSink{err: errors.New("wotan down")}
-	p := newCritPublisher(sink, metrics.NewRegistry())
-	p.Observe(critHook("firing", "critical", "fp1")) // returns; no panic
+	reg := metrics.NewRegistry()
+	p := newCritPublisher(sink, reg)
+	m, f, _, _ := newTest(t, "send", 6)
+	raw, err := json.Marshal(critHook("firing", "critical", "fp1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/alerts/page", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	handler(m, reg, p, nil, nil).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || len(f.sent) != 1 {
+		t.Errorf("status %d, %d mails; want 204 and the page: the bus is down, the mail is not", rec.Code, len(f.sent))
+	}
+	for deadline := time.Now().Add(20 * time.Second); p.errors.Value() == 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	if v := p.errors.Value(); v != 1 {
 		t.Errorf("alert_mailer_critical_publish_errors_total = %v, want 1", v)
 	}
@@ -205,7 +223,7 @@ func TestRestartRebuildsFromAlertmanager(t *testing.T) {
 	tick := make(chan time.Time)
 	done := make(chan struct{})
 	go func() { p.run(ctx, tick); close(done) }()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for len(sink.all()) == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("no snapshot published after the start rebuild")

@@ -116,7 +116,7 @@ func startTLSWotan(t *testing.T) (*tlsWotan, string) {
 	w := &tlsWotan{}
 	hl, err := net.Listen("tcp", "127.0.0.2:0")
 	if err != nil {
-		t.Skipf("listen on 127.0.0.2: %v", err)
+		t.Fatalf("listen on 127.0.0.2: %v", err)
 	}
 	hs := httptest.NewUnstartedServer(http.HandlerFunc(w.serveHTTP))
 	_ = hs.Listener.Close()

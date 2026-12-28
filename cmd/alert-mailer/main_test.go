@@ -30,6 +30,27 @@ func writePolicy(t *testing.T, runDays string) string {
 	return p
 }
 
+// The caps have a floor and a ceiling: 0 would mail nothing, and an hour's
+// cap over the day's would be none.
+func TestLoadSettingsCaps(t *testing.T) {
+	for _, tc := range []struct {
+		day, hour string
+		wantErr   string
+	}{
+		{"6", "3", ""}, {"50", "50", ""}, {"0", "3", "max_per_day"}, {"-1", "3", "max_per_day"}, {"51", "3", "max_per_day"},
+		{"6", "0", "max_per_hour"}, {"6", "7", "max_per_hour"},
+	} {
+		body := strings.NewReplacer("%RUN%", "", "max_per_day: 6", "max_per_day: "+tc.day, "max_per_hour: 3", "max_per_hour: "+tc.hour).Replace(basePolicy)
+		p := filepath.Join(t.TempDir(), "policy.yaml")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadSettings(p); (err == nil) != (tc.wantErr == "") || err != nil && !strings.Contains(err.Error(), "mailer."+tc.wantErr) {
+			t.Errorf("%s a day, %s an hour: err %v, want one naming %q", tc.day, tc.hour, err, tc.wantErr)
+		}
+	}
+}
+
 // pipeline.silent_after: absent is off, under 10m is refused.
 func TestLoadSettingsPipeline(t *testing.T) {
 	for v, want := range map[string]string{"": "0s", "pipeline:\n  silent_after: 20m\n": "20m0s", "pipeline:\n  silent_after: 5m\n": "error"} {

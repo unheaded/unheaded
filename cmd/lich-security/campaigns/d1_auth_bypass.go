@@ -20,41 +20,21 @@ func (d *D1AuthBypass) Name() string        { return "d1" }
 func (d *D1AuthBypass) Description() string { return "Auth Bypass Tests" }
 
 func (d *D1AuthBypass) Run(ctx context.Context, cfg Config) CampaignResult {
-	start := time.Now()
 	result := CampaignResult{
 		Campaign:    "d1",
 		Description: "Auth Bypass Tests",
-		StartTime:   start,
+		StartTime:   time.Now(),
 	}
 
-	tests := []struct {
-		name string
-		fn   func(ctx context.Context, cfg Config) *Finding
-	}{
+	tests := []check{
 		{"missing_auth_header", d.testMissingAuthHeader},
 		{"malformed_jwt", d.testMalformedJWT},
-		{"expired_jwt", d.testExpiredJWT},
-		{"wrong_key_jwt", d.testWrongKeyJWT},
-		{"modified_claims", d.testModifiedClaims},
 		{"empty_api_key", d.testEmptyAPIKey},
 		{"invalid_api_key", d.testInvalidAPIKey},
-		{"missing_service_token", d.testMissingServiceToken},
-		{"replay_attack", d.testReplayAttack},
 		{"bearer_without_token", d.testBearerWithoutToken},
 	}
 
-	for _, test := range tests {
-		result.TestsRun++
-		finding := test.fn(ctx, cfg)
-		if finding != nil {
-			finding.ID = fmt.Sprintf("D1-%03d", result.TestsRun)
-			result.Findings = append(result.Findings, *finding)
-		} else {
-			result.TestsPassed++
-		}
-	}
-
-	result.Duration = time.Since(start)
+	runTests(ctx, cfg, &result, tests)
 	return result
 }
 
@@ -107,20 +87,6 @@ func (d *D1AuthBypass) testMalformedJWT(ctx context.Context, cfg Config) *Findin
 	return nil
 }
 
-func (d *D1AuthBypass) testExpiredJWT(_ context.Context, _ Config) *Finding {
-	// This test validates at the code level that expired tokens are rejected.
-	// Live testing requires a running service.
-	return nil
-}
-
-func (d *D1AuthBypass) testWrongKeyJWT(_ context.Context, _ Config) *Finding {
-	return nil
-}
-
-func (d *D1AuthBypass) testModifiedClaims(_ context.Context, _ Config) *Finding {
-	return nil
-}
-
 func (d *D1AuthBypass) testEmptyAPIKey(ctx context.Context, cfg Config) *Finding {
 	headers := map[string]string{"X-API-Key": ""}
 	resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+"/api/v1/status", "GET", headers, nil)
@@ -140,7 +106,7 @@ func (d *D1AuthBypass) testEmptyAPIKey(ctx context.Context, cfg Config) *Finding
 }
 
 func (d *D1AuthBypass) testInvalidAPIKey(ctx context.Context, cfg Config) *Finding {
-	headers := map[string]string{"X-API-Key": "invalid-key-12345"}
+	headers := map[string]string{"X-API-Key": strings.Repeat("0", 32)}
 	resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+"/api/v1/status", "GET", headers, nil)
 	if err != nil {
 		return nil
@@ -154,14 +120,6 @@ func (d *D1AuthBypass) testInvalidAPIKey(ctx context.Context, cfg Config) *Findi
 			Remediation: "Validate API keys against hash store",
 		}
 	}
-	return nil
-}
-
-func (d *D1AuthBypass) testMissingServiceToken(_ context.Context, _ Config) *Finding {
-	return nil
-}
-
-func (d *D1AuthBypass) testReplayAttack(_ context.Context, _ Config) *Finding {
 	return nil
 }
 

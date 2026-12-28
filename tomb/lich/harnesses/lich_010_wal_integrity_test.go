@@ -3,6 +3,9 @@
 
 // LICH-010: WAL (Write-Ahead Log) Integrity Fuzzer
 //
+// ⚠ SIMULATION, NOT COVERAGE. The log is written in this file; the real one is
+// fuzzed by lich_010_real_storage_wal_test.go.
+//
 // Target: pkg/storage/wal — entry encoding, decoding, CRC verification.
 // Goal: Find data corruption, CRC bypass, and sequence number confusion
 //       in the WAL entry format.

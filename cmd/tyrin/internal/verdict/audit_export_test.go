@@ -65,12 +65,16 @@ type spyStore struct {
 	limit   int
 	before  int64
 	fail    error
+	full    error // every write fails with it
 }
 
 func (s *spyStore) RecordAs(e Event, o Origin) (State, bool, error) {
 	s.mu.Lock()
 	s.events, s.origins = append(s.events, e), append(s.origins, o)
 	s.mu.Unlock()
+	if s.full != nil {
+		return State{}, false, s.full
+	}
 	return s.Store.RecordAs(e, o)
 }
 
@@ -102,6 +106,27 @@ func body(t *testing.T, res *http.Response) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// A verdict the store could not keep is an error to the one who gave it, and
+// the store's own words stay in the service's log.
+func TestAVerdictNotSavedIsNoSuccess(t *testing.T) {
+	ts := serve(t, &spyStore{Store: mustOpen(t), full: errors.New("disk full on /srv")}, Config{})
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/verdicts/Rust_hex", strings.NewReader(`{"v":"cut"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range operator {
+		req.Header.Set(k, v)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := string(body(t, res)); res.StatusCode != http.StatusInternalServerError || !strings.Contains(b, "could not save") || strings.Contains(b, "/srv") {
+		t.Errorf("%d %s, want 500 could not save", res.StatusCode, b)
+	}
 }
 
 // The audit row's who comes from the token, not from the request: the

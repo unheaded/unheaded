@@ -36,6 +36,7 @@ type CampaignResult struct {
 	Duration    time.Duration `json:"duration"`
 	TestsRun    int           `json:"tests_run"`
 	TestsPassed int           `json:"tests_passed"`
+	NotTested   []string      `json:"not_tested,omitempty"` // tests that had nothing to look at
 	Findings    []Finding     `json:"findings"`
 	Error       string        `json:"error,omitempty"`
 }
@@ -45,6 +46,34 @@ type Campaign interface {
 	Name() string
 	Description() string
 	Run(ctx context.Context, cfg Config) CampaignResult
+}
+
+// check is one test of a campaign: a finding, nil for a pass, or notTested.
+type check struct {
+	name string
+	fn   func(ctx context.Context, cfg Config) *Finding
+}
+
+// notTested is the answer of a check that had nothing to look at (the target
+// does not answer, there is no source tree): neither a finding nor a pass.
+var notTested = &Finding{}
+
+// runTests runs checks and counts them into result.
+func runTests(ctx context.Context, cfg Config, result *CampaignResult, checks []check) {
+	for i, c := range checks {
+		switch f := c.fn(ctx, cfg); f {
+		case notTested:
+			result.NotTested = append(result.NotTested, c.name)
+		case nil:
+			result.TestsRun++
+			result.TestsPassed++
+		default:
+			result.TestsRun++
+			f.ID = fmt.Sprintf("%s-%03d", strings.ToUpper(result.Campaign), i+1)
+			result.Findings = append(result.Findings, *f)
+		}
+	}
+	result.Duration = time.Since(result.StartTime)
 }
 
 // Runner manages campaign execution.
@@ -111,10 +140,10 @@ func GenerateReport(results []CampaignResult) string {
 	totalTests := 0
 	totalPassed := 0
 	totalFindings := 0
-	errored := 0
+	incomplete := false
 	for _, r := range results {
-		if r.Error != "" {
-			errored++
+		if r.Error != "" || len(r.NotTested) > 0 {
+			incomplete = true
 		}
 		totalTests += r.TestsRun
 		totalPassed += r.TestsPassed
@@ -130,6 +159,9 @@ func GenerateReport(results []CampaignResult) string {
 		if r.Error != "" {
 			fmt.Fprintf(&b, "- **%s did not run:** %s\n", r.Campaign, r.Error)
 		}
+		if len(r.NotTested) > 0 {
+			fmt.Fprintf(&b, "- **%s did not test:** %s\n", r.Campaign, strings.Join(r.NotTested, ", "))
+		}
 	}
 	b.WriteString("\n")
 
@@ -139,6 +171,9 @@ func GenerateReport(results []CampaignResult) string {
 	b.WriteString("|----------|--------|-------|--------|----------|----------|\n")
 	for _, r := range results {
 		status := "PASS"
+		if len(r.NotTested) > 0 {
+			status = "INCOMPLETE"
+		}
 		if len(r.Findings) > 0 {
 			status = "FAIL"
 		}
@@ -166,8 +201,8 @@ func GenerateReport(results []CampaignResult) string {
 				fmt.Fprintf(&b, "- **Remediation:** %s\n\n", f.Remediation)
 			}
 		}
-	} else if errored > 0 {
-		b.WriteString("## Findings\n\nNo verdict: not every campaign ran.\n\n")
+	} else if incomplete {
+		b.WriteString("## Findings\n\nNo verdict: not every test ran.\n\n")
 	} else {
 		b.WriteString("## Findings\n\nNo security findings. All campaigns passed.\n\n")
 	}

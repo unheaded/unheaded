@@ -8,6 +8,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"strconv"
@@ -94,10 +95,39 @@ type stateResp struct {
 	Counts   Counts            `json:"counts"`
 	Writable bool              `json:"writable"` // this caller may record verdicts
 	Seq      uint64            `json:"seq"`
+	// Stale says that the store does not answer and the verdicts are those it
+	// gave at ReadAt, AgeSeconds before this answer. All three are left out
+	// while the store answers.
+	Stale      bool       `json:"stale,omitempty"`
+	ReadAt     *time.Time `json:"verdicts_read_at,omitempty"`
+	AgeSeconds int64      `json:"age_seconds,omitempty"`
+}
+
+// HeaderReadAt is on every answer made of verdicts that could not be read
+// anew: when they were read (RFC 3339, UTC).
+const HeaderReadAt = "Tyrin-Verdicts-Read-At"
+
+// snapshot is the store's, and when it was read if that is not now. An
+// answer that is not of now says so in a header and is not kept.
+func (s *Server) snapshot(w http.ResponseWriter) (map[string]State, uint64, time.Time) {
+	snap, seq, readAt := s.aged()
+	if !readAt.IsZero() {
+		w.Header().Set(HeaderReadAt, readAt.UTC().Format(time.RFC3339))
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	return snap, seq, readAt
+}
+
+func (s *Server) aged() (map[string]State, uint64, time.Time) {
+	if a, ok := s.store.(AgedReader); ok {
+		return a.SnapshotAged()
+	}
+	snap, seq := s.store.Snapshot()
+	return snap, seq, time.Time{}
 }
 
 func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
-	snap, seq := s.store.Snapshot()
+	snap, seq, readAt := s.snapshot(w)
 	writable := s.mayWrite(r) == nil
 	// The ETag carries the caller's write right too, so a login changes it.
 	etag := `"` + strconv.FormatUint(seq, 10) + "-" + strconv.FormatBool(writable) + `"`
@@ -109,22 +139,33 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 		}
 		etag = strings.TrimSuffix(etag, `"`) + `-short"`
 	}
+	resp := stateResp{
+		Snapshot: s.cat.Snapshot, Source: s.cat.Source, Rubric: s.cat.Rubric,
+		Caveats: s.cat.Caveats, Items: s.cat.ItemsJSON(), Recs: s.cat.Recs,
+		Verdicts: snap, Counts: s.cat.Summarise(snap), Writable: writable, Seq: seq,
+	}
+	if !readAt.IsZero() { // no ETag: the age is new with every answer
+		readAt = readAt.UTC()
+		resp.Stale, resp.ReadAt, resp.AgeSeconds = true, &readAt, max(0, int64(now().Sub(readAt)/time.Second))
+		httputil.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "no-cache, private")
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, stateResp{
-		Snapshot: s.cat.Snapshot, Source: s.cat.Source, Rubric: s.cat.Rubric,
-		Caveats: s.cat.Caveats, Items: s.cat.ItemsJSON(), Recs: s.cat.Recs,
-		Verdicts: snap, Counts: s.cat.Summarise(snap), Writable: writable, Seq: seq,
-	})
+	httputil.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) getExport(w http.ResponseWriter, _ *http.Request) {
-	snap, _ := s.store.Snapshot()
+	snap, _, readAt := s.snapshot(w)
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	if !readAt.IsZero() {
+		_, _ = fmt.Fprintf(w, "> The verdicts could not be read anew. These were read at %s, %s ago.\n\n",
+			readAt.UTC().Format(time.RFC3339), max(0, now().Sub(readAt)).Truncate(time.Second))
+	}
 	_ = WriteMarkdown(w, s.cat, snap)
 }
 
@@ -140,7 +181,7 @@ func (s *Server) getSignedExport(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": NoExportKey})
 		return
 	}
-	env, seq, err := s.signedExport()
+	env, seq, err := s.signedExport(w)
 	if err != nil {
 		s.cfg.Log.Error().Err(err).Msg("sign the verdict export")
 		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not sign the export"})
@@ -148,7 +189,9 @@ func (s *Server) getSignedExport(w http.ResponseWriter, r *http.Request) {
 	}
 	etag := `"export-` + strconv.FormatUint(seq, 10) + `"`
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "no-cache, private")
+	if w.Header().Get(HeaderReadAt) == "" {
+		w.Header().Set("Cache-Control", "no-cache, private")
+	}
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -158,14 +201,17 @@ func (s *Server) getSignedExport(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(env)
 }
 
-func (s *Server) signedExport() ([]byte, uint64, error) {
+func (s *Server) signedExport(w http.ResponseWriter) ([]byte, uint64, error) {
 	s.exportMu.Lock()
 	defer s.exportMu.Unlock()
-	snap, seq := s.store.Snapshot()
+	snap, seq, at := s.snapshot(w)
+	if at.IsZero() { // the document's time is when its verdicts were read
+		at = now()
+	}
 	if s.exportEnv != nil && seq == s.exportSeq {
 		return s.exportEnv, seq, nil
 	}
-	payload, err := BuildExport(s.cat, snap, seq, s.store.Source(), now()).JSON()
+	payload, err := BuildExport(s.cat, snap, seq, s.store.Source(), at).JSON()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -307,6 +353,10 @@ func (s *Server) postVerdict(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, ErrBadInput):
 		httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	case errors.Is(err, ErrUnsure):
+		s.cfg.Log.Error().Err(err).Str("id", e.ID).Msg("record verdict: not known whether it was kept")
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": ErrUnsure.Error(), "unsure": true})
 		return
 	case err != nil:
 		s.cfg.Log.Error().Err(err).Str("id", e.ID).Msg("record verdict")

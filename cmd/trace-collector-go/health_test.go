@@ -382,7 +382,11 @@ func TestCollectorState_RingBufferWrap(t *testing.T) {
 
 	traces := state.GetRecentTraces(maxRecentTraces)
 	if len(traces) != maxRecentTraces {
-		t.Errorf("GetRecentTraces(%d) returned %d", maxRecentTraces, len(traces))
+		t.Fatalf("GetRecentTraces(%d) returned %d", maxRecentTraces, len(traces))
+	}
+	// Newest first, and the 50 oldest are the ones written over.
+	if first, last := traces[0].SrcPort, traces[maxRecentTraces-1].SrcPort; first != maxRecentTraces+49 || last != 50 {
+		t.Errorf("newest %d, oldest %d; want %d and 50", first, last, maxRecentTraces+49)
 	}
 }
 

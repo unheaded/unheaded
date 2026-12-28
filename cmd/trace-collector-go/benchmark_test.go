@@ -15,10 +15,6 @@ import (
 	ciliumebpf "github.com/cilium/ebpf"
 )
 
-// ── Benchmark: TraceEntry decode ────────────────────────────────────────────
-
-// ── Benchmark: TraceEntry encode ────────────────────────────────────────────
-
 // ── Benchmark: TraceEntry to JSON ───────────────────────────────────────────
 
 func BenchmarkTraceEntryToJSON(b *testing.B) {
@@ -212,8 +208,6 @@ func BenchmarkBatchProcessingPipeline(b *testing.B) {
 		}
 	}
 }
-
-// ── Benchmark: StatsEntry decode ────────────────────────────────────────────
 
 // ── Benchmark: one sweep of a full LATENCY_MAP ──────────────────────────────
 

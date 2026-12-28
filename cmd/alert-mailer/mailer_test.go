@@ -245,8 +245,8 @@ func TestOneIncidentTwoMails(t *testing.T) {
 
 func TestSettingsRefusals(t *testing.T) {
 	env := func(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
-	good := map[string]string{"SMTP_SMARTHOST": "smtp.gmail.com:587", "SMTP_USERNAME": "a@bellis.tech",
-		"SMTP_PASSWORD_FILE": "/run/secrets/smtp-password", "ALERT_MAIL_FROM": "a@bellis.tech", "ALERT_MAIL_TO": "a@bellis.tech"}
+	good := map[string]string{"SMTP_SMARTHOST": "smtp.gmail.com:587", "SMTP_USERNAME": "a@example.org",
+		"SMTP_PASSWORD_FILE": "/run/secrets/smtp-password", "ALERT_MAIL_FROM": "a@example.org", "ALERT_MAIL_TO": "a@example.org"}
 	if _, err := smtpFromEnv(env(good)); err != nil {
 		t.Fatalf("good settings refused: %v", err)
 	}
@@ -272,13 +272,13 @@ func TestSettingsRefusals(t *testing.T) {
 
 // Alert text cannot add headers.
 func TestFormatStripsHeaderInjection(t *testing.T) {
-	raw := string(format("a@bellis.tech", []string{"a@bellis.tech"},
+	raw := string(format("a@example.org", []string{"a@example.org"},
 		Message{Urgency: "page", Subject: "x\r\nBcc: victim@example.org", Body: "line\n.\nend"}, time.Unix(0, 0)))
 	hdr, _, _ := strings.Cut(raw, "\r\n\r\n")
 	if strings.Contains(hdr, "\r\nBcc:") {
 		t.Fatalf("header injected:\n%s", hdr)
 	}
-	for _, h := range []string{"Auto-Submitted: auto-generated", "Message-ID: <", "@bellis.tech>"} {
+	for _, h := range []string{"Auto-Submitted: auto-generated", "Message-ID: <", "@example.org>"} {
 		if !strings.Contains(hdr, h) {
 			t.Errorf("missing %q", h)
 		}
@@ -317,7 +317,7 @@ func TestSMTPRefusesWithoutStartTLS(t *testing.T) {
 			}
 		}
 	}()
-	s := &smtpSender{addr: ln.Addr().String(), host: "127.0.0.1", from: "a@bellis.tech", to: []string{"a@bellis.tech"}, startTLS: true, timeout: 5 * time.Second}
+	s := &smtpSender{addr: ln.Addr().String(), host: "127.0.0.1", from: "a@example.org", to: []string{"a@example.org"}, startTLS: true, timeout: 5 * time.Second}
 	if err := s.Send(Message{Subject: "x", Body: "y"}); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Fatalf("sent without TLS: %v", err)
 	}

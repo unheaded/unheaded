@@ -145,9 +145,9 @@ func TestServeOn_ServesAPendingAddressOnceItAppears(t *testing.T) {
 	defer cancel(nil)
 	serveOn(ctx, srv, listeners{pending: []string{lateAddr}, stop: cancel})
 
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 	var err error
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		var resp *http.Response
 		if resp, err = client.Get("http://" + stand + "/"); err == nil {
 			_ = resp.Body.Close()
@@ -169,7 +169,7 @@ func TestServeOn_LateFailureEndsTheRun(t *testing.T) {
 	serveOn(ctx, &http.Server{ReadHeaderTimeout: time.Second}, listeners{pending: []string{lateAddr}, stop: cancel})
 	select {
 	case <-ctx.Done():
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("run was not ended")
 	}
 	if err := runFailure(ctx); !errors.Is(err, syscall.EADDRINUSE) {

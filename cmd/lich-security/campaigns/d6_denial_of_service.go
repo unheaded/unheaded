@@ -21,36 +21,19 @@ func (d *D6DenialOfService) Name() string        { return "d6" }
 func (d *D6DenialOfService) Description() string { return "Denial of Service" }
 
 func (d *D6DenialOfService) Run(ctx context.Context, cfg Config) CampaignResult {
-	start := time.Now()
 	result := CampaignResult{
 		Campaign:    "d6",
 		Description: "Denial of Service",
-		StartTime:   start,
+		StartTime:   time.Now(),
 	}
 
-	tests := []struct {
-		name string
-		fn   func(ctx context.Context, cfg Config) *Finding
-	}{
+	tests := []check{
 		{"large_payload", d.testLargePayload},
-		{"slow_client", d.testSlowClient},
 		{"connection_exhaustion", d.testConnectionExhaustion},
-		{"rate_limiting", d.testRateLimiting},
 		{"request_timeout", d.testRequestTimeout},
 	}
 
-	for _, test := range tests {
-		result.TestsRun++
-		finding := test.fn(ctx, cfg)
-		if finding != nil {
-			finding.ID = fmt.Sprintf("D6-%03d", result.TestsRun)
-			result.Findings = append(result.Findings, *finding)
-		} else {
-			result.TestsPassed++
-		}
-	}
-
-	result.Duration = time.Since(start)
+	runTests(ctx, cfg, &result, tests)
 	return result
 }
 
@@ -73,30 +56,6 @@ func (d *D6DenialOfService) testLargePayload(ctx context.Context, cfg Config) *F
 			Remediation: "Enforce http.MaxBytesReader or request body size limit",
 		}
 	}
-	return nil
-}
-
-func (d *D6DenialOfService) testSlowClient(_ context.Context, cfg Config) *Finding {
-	// Slowloris-style: open connection, send data very slowly.
-	conn, err := net.DialTimeout("tcp", extractHost(cfg.GatewayAddr), 5*time.Second)
-	if err != nil {
-		return nil
-	}
-	defer conn.Close()
-
-	// Send partial HTTP request header very slowly.
-	_, _ = conn.Write([]byte("GET /health HTTP/1.1\r\nHost: localhost\r\n"))
-
-	// Wait — server should timeout this connection.
-	_ = conn.SetReadDeadline(time.Now().Add(35 * time.Second))
-	buf := make([]byte, 1024)
-	_, err = conn.Read(buf)
-	if err == nil {
-		// If we got a response despite never finishing headers, the server
-		// handled the partial request (which is fine).
-		return nil
-	}
-	// Timeout or connection reset is expected (server dropped slow client).
 	return nil
 }
 
@@ -129,30 +88,6 @@ func (d *D6DenialOfService) testConnectionExhaustion(_ context.Context, cfg Conf
 			Remediation: "Configure MaxConnsPerHost and connection limits",
 		}
 	}
-	return nil
-}
-
-func (d *D6DenialOfService) testRateLimiting(ctx context.Context, cfg Config) *Finding {
-	// Send rapid-fire requests and check for 429.
-	const numRequests = 100
-	rateLimited := false
-
-	for i := 0; i < numRequests; i++ {
-		resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+"/health", "GET", nil, nil)
-		if err != nil {
-			continue
-		}
-		status := resp.StatusCode
-		_ = resp.Body.Close()
-		if status == http.StatusTooManyRequests {
-			rateLimited = true
-			break
-		}
-	}
-
-	// Note: rate limiting on /health is not required, but it's a good proxy.
-	// Real rate limiting should be on authenticated endpoints.
-	_ = rateLimited
 	return nil
 }
 

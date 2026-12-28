@@ -283,7 +283,7 @@ func readSmall(root *os.Root, path string, want fs.FileInfo) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }() // read-only
-	if got, err := f.Stat(); err != nil || !os.SameFile(got, want) {
+	if got, err := f.Stat(); err != nil || !got.Mode().IsRegular() || !os.SameFile(got, want) {
 		return nil, errors.New("another file than the one listed")
 	}
 	return io.ReadAll(io.LimitReader(f, maxReadBytes))

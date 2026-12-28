@@ -423,13 +423,18 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	for _, k := range cfg.settings.Unread {
 		log.Error().Str("key", k).Str("policy", cfg.policyPath).Msg("the policy has a key this mailer does not read: misspelt, or of a newer version")
 	}
-	// A stop starts no further mail, waits for the one in flight and writes
-	// the state; what is owed goes at the next start.
-	context.AfterFunc(ctx, a.m.stop)
-	defer a.m.settle()
-
 	t := time.NewTicker(tickInterval)
 	defer t.Stop()
+	return a.loop(ctx, t.C)
+}
+
+// loop looks at everything at the start and at each tick. It returns 0 when
+// ctx ends and 1 when a listener stopped serving. A stop starts no further
+// mail, waits for the one in flight and writes the state; what is owed goes at
+// the next start.
+func (a *app) loop(ctx context.Context, tick <-chan time.Time) int {
+	context.AfterFunc(ctx, a.m.stop)
+	defer a.m.settle()
 	for {
 		if err := a.m.Tick(); err != nil {
 			log.Error().Err(err).Msg("tick: a mail was not sent or the state was not written; retrying next minute")
@@ -441,7 +446,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		case <-ctx.Done():
 			a.ls.shutdown(5 * time.Second)
 			return 0
-		case <-t.C:
+		case <-tick:
 		}
 	}
 }

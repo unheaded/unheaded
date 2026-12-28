@@ -68,33 +68,3 @@ func FuzzDecodeFlowEvent(f *testing.F) {
 	seedSizes(f, FlowEventSize)
 	f.Fuzz(func(t *testing.T, b []byte) { _, _ = DecodeFlowEvent(b) })
 }
-
-func FuzzDecodeLatencyTraceKey(f *testing.F) {
-	seedSizes(f, LatencyTraceKeySize)
-	f.Fuzz(func(t *testing.T, b []byte) {
-		v, err := DecodeLatencyTraceKey(b)
-		if err != nil {
-			return
-		}
-		enc := v.Encode()
-		v2, err := DecodeLatencyTraceKey(enc[:])
-		if err != nil || !reflect.DeepEqual(v, v2) {
-			t.Fatalf("round trip: %+v -> %+v (%v)", v, v2, err)
-		}
-	})
-}
-
-func FuzzDecodeLatencyEntry(f *testing.F) {
-	seedSizes(f, LatencyEntrySize)
-	f.Fuzz(func(t *testing.T, b []byte) {
-		v, err := DecodeLatencyEntry(b)
-		if err != nil {
-			return
-		}
-		enc := v.Encode()
-		v2, err := DecodeLatencyEntry(enc[:])
-		if err != nil || !reflect.DeepEqual(v, v2) {
-			t.Fatalf("round trip: %+v -> %+v (%v)", v, v2, err)
-		}
-	})
-}

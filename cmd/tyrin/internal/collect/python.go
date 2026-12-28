@@ -7,14 +7,18 @@ import (
 	"strings"
 )
 
-// parsePython reads a pip requirements file. Option lines (-r, -c, -e,
-// --index-url, --hash) are ignored, as are inline --hash options and
-// environment markers. The version is the specifier text, e.g. "==1.2".
+// parsePython reads a pip requirements file. Option lines are ignored but
+// for those that name a package or another list (pipOption), as are inline
+// --hash options and environment markers. The version is the specifier text, e.g. "==1.2".
 func (s *scanner) parsePython(p string, lines []line) {
 	for _, l := range joinContinued(lines) {
 		t := stripPipComment(l.text)
 		t = strings.TrimSpace(t)
-		if t == "" || strings.HasPrefix(t, "-") {
+		if t == "" {
+			continue
+		}
+		if strings.HasPrefix(t, "-") {
+			s.pipOption(p, l.n, t)
 			continue
 		}
 		if i := strings.Index(t, " -"); i >= 0 { // inline options such as --hash=
@@ -53,6 +57,28 @@ func (s *scanner) parsePython(p string, lines []line) {
 			ver = strings.TrimSuffix(strings.TrimPrefix(ver, "("), ")")
 		}
 		s.add(Finding{Ecosystem: EcoPython, Name: name, Version: ver, Path: p, Line: l.n})
+	}
+}
+
+// pipOption warns of an option line that brings in packages this scan does
+// not see: another list whose name is not that of one, or a package from
+// elsewhere that is installed as sources (-e).
+func (s *scanner) pipOption(p string, n int, t string) {
+	name, v := t, ""
+	if i := strings.IndexAny(t, "= \t"); i > 0 {
+		name, v = t[:i], strings.TrimSpace(strings.TrimLeft(t[i:], "= \t"))
+	} else if !strings.HasPrefix(t, "--") && len(t) > 2 { // -rFILE
+		name, v = t[:2], t[2:]
+	}
+	switch name {
+	case "-r", "--requirement":
+		if strings.Contains(v, "://") || classify(besides(p, v)) != kindPython {
+			s.warn(p, n, "%q is not read: its name is not that of a requirements file", v)
+		}
+	case "-e", "--editable":
+		if strings.Contains(v, "://") {
+			s.warn(p, n, "an editable package from elsewhere is not read")
+		}
 	}
 }
 

@@ -120,10 +120,12 @@ func TestLICH016_SelfFuzzNoPanicNoEscape(t *testing.T) {
 
 // FuzzLichToolInputs is the native-fuzz entry for LICH-016: `go test -fuzz`.
 func FuzzLichToolInputs(f *testing.F) {
-	for _, in := range adversarialInputs() {
-		f.Add(ToolReadCrash, in)
+	for _, tool := range allTools {
+		for _, in := range adversarialInputs() {
+			f.Add(tool, in)
+		}
 	}
-	p, _ := richProvider(&testing.T{}) // provider over a temp tree
+	p, _ := richProvider(f)
 	f.Fuzz(func(t *testing.T, tool, in string) {
 		if !strings.HasPrefix(tool, "lich_") {
 			return

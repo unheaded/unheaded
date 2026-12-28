@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/binary"
-	"fmt"
 	"testing"
 	"time"
 )
@@ -75,6 +74,34 @@ func TestFlowKey_EncodeDecodeRoundtrip(t *testing.T) {
 	}
 }
 
+// The bytes as the kernel lays them out: addresses and ports in network byte
+// order, the state's numbers in the host's. A round trip alone holds with any
+// order.
+func TestDecodeFlow_RawBytes(t *testing.T) {
+	key := []byte{10, 0, 0, 1, 10, 0, 0, 2, 0x1f, 0x90, 0x01, 0xbb, 17, 0, 0, 0}
+	fk, err := DecodeFlowKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fk.String(), "10.0.0.1:8080->10.0.0.2:443/udp"; got != want {
+		t.Errorf("key = %s, want %s", got, want)
+	}
+	raw := make([]byte, FlowStateSize)
+	raw[0], raw[15], raw[64] = 0xab, 0xcd, ConnStateFinWait2
+	for i := range 6 {
+		raw[16+8*i] = byte(i + 1) // the low byte comes first
+	}
+	fs, err := DecodeFlowState(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := FlowStateEntry{StartNS: 1, LastSeenNS: 2, PacketsIn: 3, PacketsOut: 4, BytesIn: 5, BytesOut: 6, State: ConnStateFinWait2}
+	want.TraceID[0], want.TraceID[15] = 0xab, 0xcd
+	if *fs != want {
+		t.Errorf("state = %+v, want %+v", *fs, want)
+	}
+}
+
 func TestDecodeFlowKey_TooShort(t *testing.T) {
 	_, err := DecodeFlowKey(make([]byte, 5))
 	if err == nil {
@@ -100,13 +127,8 @@ func TestFlowKey_DstIP(t *testing.T) {
 
 func TestFlowKey_String(t *testing.T) {
 	fk := makeFlowKey([4]byte{10, 10, 10, 1}, [4]byte{10, 10, 10, 2}, 8080, 443, 6)
-	s := fk.String()
-	if s == "" {
-		t.Error("String() returned empty")
-	}
-	// Should contain the protocol
-	if len(s) < 10 {
-		t.Errorf("String() too short: %q", s)
+	if s, want := fk.String(), "10.10.10.1:8080->10.10.10.2:443/tcp"; s != want {
+		t.Errorf("String() = %q, want %q", s, want)
 	}
 }
 
@@ -318,7 +340,7 @@ func TestFlowReader_NewFlowDetection(t *testing.T) {
 	fs := makeFlowState(ConnStateEstablished, 1000, ktimeNow(), 10, 20, 5000, 10000)
 	insertFlow(loader.flowMap, fk, fs)
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	config := DefaultFlowReaderConfig()
 	reader := NewFlowReader(loader, publisher, config)
 
@@ -358,7 +380,7 @@ func TestFlowReader_StateChangeDetection(t *testing.T) {
 	fs := makeFlowState(ConnStateEstablished, 1000, ktimeNow(), 10, 20, 5000, 10000)
 	insertFlow(loader.flowMap, fk, fs)
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	config := DefaultFlowReaderConfig()
 	reader := NewFlowReader(loader, publisher, config)
 
@@ -394,12 +416,13 @@ func TestFlowReader_StaleFlowExpiration(t *testing.T) {
 	loader := NewMockBPFLoader()
 
 	// Insert a flow with a recent last_seen so it survives the first poll
-	nowNS := ktimeNow()
+	const nowNS = 1000 * testSecond
+	set := setKtime(t, nowNS)
 	fk := makeFlowKey([4]byte{10, 10, 10, 1}, [4]byte{10, 10, 10, 2}, 8080, 443, 6)
 	fs := makeFlowState(ConnStateEstablished, nowNS-1000, nowNS, 10, 20, 5000, 10000)
 	insertFlow(loader.flowMap, fk, fs)
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	config := DefaultFlowReaderConfig()
 	config.StaleTTL = 10 * time.Millisecond // Short TTL for testing
 	reader := NewFlowReader(loader, publisher, config)
@@ -412,8 +435,7 @@ func TestFlowReader_StaleFlowExpiration(t *testing.T) {
 		t.Fatalf("ActiveFlows = %d after first poll, want 1", reader.ActiveFlows())
 	}
 
-	// Wait for the flow to become stale
-	time.Sleep(20 * time.Millisecond)
+	set(nowNS + uint64(20*time.Millisecond)) // past the TTL
 
 	// Second poll: flow is still in the BPF map but last_seen is now stale
 	reader.pollOnce(context.Background())
@@ -445,7 +467,7 @@ func TestFlowReader_DisappearedFlowExpiration(t *testing.T) {
 	fs := makeFlowState(ConnStateEstablished, 1000, ktimeNow(), 10, 20, 5000, 10000)
 	insertFlow(loader.flowMap, fk, fs)
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	config := DefaultFlowReaderConfig()
 	reader := NewFlowReader(loader, publisher, config)
 
@@ -477,7 +499,7 @@ func TestFlowReader_DisappearedFlowExpiration(t *testing.T) {
 
 func TestFlowReader_EmptyMap(t *testing.T) {
 	loader := NewMockBPFLoader()
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
 
 	reader.pollOnce(context.Background())
@@ -506,7 +528,7 @@ func TestFlowReader_MultipleFlows(t *testing.T) {
 		insertFlow(loader.flowMap, fk, fs)
 	}
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
 
 	reader.pollOnce(context.Background())
@@ -535,28 +557,6 @@ func TestFlowReader_MultipleFlows(t *testing.T) {
 	}
 }
 
-func TestFlowReader_EmptyFlowMap(t *testing.T) {
-	// A loader with an empty (but non-nil) flow map
-	loader := NewMockBPFLoader()
-	// flowMap is empty by default
-
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
-	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
-
-	reader.pollOnce(context.Background())
-
-	stats := reader.Stats()
-	if stats.PollCycles != 1 {
-		t.Errorf("PollCycles = %d, want 1", stats.PollCycles)
-	}
-	if stats.FlowsRead != 0 {
-		t.Errorf("FlowsRead = %d, want 0", stats.FlowsRead)
-	}
-	if stats.EventsSent != 0 {
-		t.Errorf("EventsSent = %d, want 0", stats.EventsSent)
-	}
-}
-
 func TestFlowReader_UnchangedFlowNoEvent(t *testing.T) {
 	loader := NewMockBPFLoader()
 
@@ -564,7 +564,7 @@ func TestFlowReader_UnchangedFlowNoEvent(t *testing.T) {
 	fs := makeFlowState(ConnStateEstablished, 1000, ktimeNow(), 10, 20, 5000, 10000)
 	insertFlow(loader.flowMap, fk, fs)
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
 
 	// First poll: new flow event
@@ -594,7 +594,7 @@ func TestFlowReader_BadKeyDecode(t *testing.T) {
 	// Insert entry with a too-short key (< 16 bytes)
 	loader.flowMap.Insert([]byte("short"), make([]byte, FlowStateSize))
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
 
 	reader.pollOnce(context.Background())
@@ -613,7 +613,7 @@ func TestFlowReader_BadValueDecode(t *testing.T) {
 	keyBytes := fk.Encode()
 	loader.flowMap.Insert(keyBytes[:], []byte("tooshort"))
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
 
 	reader.pollOnce(context.Background())
@@ -626,7 +626,7 @@ func TestFlowReader_BadValueDecode(t *testing.T) {
 
 func TestFlowReader_RunContext(t *testing.T) {
 	loader := NewMockBPFLoader()
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	config := DefaultFlowReaderConfig()
 	config.PollInterval = 10 * time.Millisecond
 	reader := NewFlowReader(loader, publisher, config)
@@ -639,14 +639,15 @@ func TestFlowReader_RunContext(t *testing.T) {
 		close(done)
 	}()
 
-	// Let it run a few cycles
-	time.Sleep(50 * time.Millisecond)
+	for deadline := time.Now().Add(20 * time.Second); reader.Stats().PollCycles == 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	cancel()
 
 	select {
 	case <-done:
 		// Good, Run returned
-	case <-time.After(time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("Run did not return after context cancellation")
 	}
 
@@ -660,7 +661,7 @@ func TestFlowReader_RunContext(t *testing.T) {
 
 func TestFlowReader_StatsAccuracy(t *testing.T) {
 	loader := NewMockBPFLoader()
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
 
 	// Insert 3 flows
@@ -794,19 +795,6 @@ func TestConnStateName_AllStates(t *testing.T) {
 	}
 }
 
-// ── FlowKey normalization sanity ─────────────────────────────────────────────
-
-func TestFlowKey_EncodeIsDeterministic(t *testing.T) {
-	fk := makeFlowKey([4]byte{192, 168, 1, 1}, [4]byte{10, 0, 0, 1}, 443, 80, 6)
-
-	enc1 := fk.Encode()
-	enc2 := fk.Encode()
-
-	if enc1 != enc2 {
-		t.Error("FlowKey.Encode() is not deterministic")
-	}
-}
-
 // ── Multiple state transitions ───────────────────────────────────────────────
 
 func TestFlowReader_MultipleStateTransitions(t *testing.T) {
@@ -823,7 +811,7 @@ func TestFlowReader_MultipleStateTransitions(t *testing.T) {
 		ConnStateClosed,
 	}
 
-	publisher := NewWotanPublisher(testWotan(t, "localhost:9090"), 100, 50*time.Millisecond)
+	publisher := NewWotanPublisher(testWotan(t, "127.0.0.1:1"), 100, 50*time.Millisecond)
 	reader := NewFlowReader(loader, publisher, DefaultFlowReaderConfig())
 
 	var expectedEvents uint64
@@ -846,6 +834,4 @@ func TestFlowReader_MultipleStateTransitions(t *testing.T) {
 	if stats.EventsSent != expectedEvents {
 		t.Errorf("EventsSent = %d, want %d", stats.EventsSent, expectedEvents)
 	}
-
-	_ = fmt.Sprintf("traced %d state transitions", len(states))
 }

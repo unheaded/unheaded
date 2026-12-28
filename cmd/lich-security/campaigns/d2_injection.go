@@ -17,39 +17,22 @@ func (d *D2Injection) Name() string        { return "d2" }
 func (d *D2Injection) Description() string { return "Injection Attacks" }
 
 func (d *D2Injection) Run(ctx context.Context, cfg Config) CampaignResult {
-	start := time.Now()
 	result := CampaignResult{
 		Campaign:    "d2",
 		Description: "Injection Attacks",
-		StartTime:   start,
+		StartTime:   time.Now(),
 	}
 
-	tests := []struct {
-		name string
-		fn   func(ctx context.Context, cfg Config) *Finding
-	}{
+	tests := []check{
 		{"sql_injection", d.testSQLInjection},
 		{"json_injection", d.testJSONInjection},
-		{"log_injection", d.testLogInjection},
 		{"command_injection", d.testCommandInjection},
 		{"path_traversal", d.testPathTraversal},
-		{"header_injection", d.testHeaderInjection},
 		{"null_byte_injection", d.testNullByteInjection},
 		{"oversized_payload", d.testOversizedPayload},
 	}
 
-	for _, test := range tests {
-		result.TestsRun++
-		finding := test.fn(ctx, cfg)
-		if finding != nil {
-			finding.ID = fmt.Sprintf("D2-%03d", result.TestsRun)
-			result.Findings = append(result.Findings, *finding)
-		} else {
-			result.TestsPassed++
-		}
-	}
-
-	result.Duration = time.Since(start)
+	runTests(ctx, cfg, &result, tests)
 	return result
 }
 
@@ -110,20 +93,6 @@ func (d *D2Injection) testJSONInjection(ctx context.Context, cfg Config) *Findin
 	return nil
 }
 
-func (d *D2Injection) testLogInjection(ctx context.Context, cfg Config) *Finding {
-	// Log injection: newlines in user input that could forge log entries.
-	payload := "normal\n[ERROR] FAKE LOG ENTRY injected=true"
-	headers := map[string]string{"X-Request-ID": payload}
-	resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+"/health", "GET", headers, nil)
-	if err != nil {
-		return nil
-	}
-	_ = resp.Body.Close()
-	// Can't easily detect log injection remotely — this is a code audit finding.
-	// Structured logging (zerolog) should prevent it.
-	return nil
-}
-
 func (d *D2Injection) testCommandInjection(ctx context.Context, cfg Config) *Finding {
 	payloads := []string{
 		`; cat /etc/passwd`,
@@ -174,19 +143,6 @@ func (d *D2Injection) testPathTraversal(ctx context.Context, cfg Config) *Findin
 			}
 		}
 	}
-	return nil
-}
-
-func (d *D2Injection) testHeaderInjection(ctx context.Context, cfg Config) *Finding {
-	headers := map[string]string{
-		"X-Injected": "value\r\nX-Fake-Header: injected",
-	}
-	resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+"/health", "GET", headers, nil)
-	if err != nil {
-		return nil
-	}
-	_ = resp.Body.Close()
-	// Go's net/http rejects CRLF in headers by default.
 	return nil
 }
 

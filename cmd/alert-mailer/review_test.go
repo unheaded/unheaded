@@ -385,8 +385,8 @@ func TestACrashAfterTheRelaysYesIsTwoDigestsAtMost(t *testing.T) {
 	}
 }
 
-// crashingSender takes the mail and then stops the process: the state on the
-// disk is put back to what it was when the send began, and the tick panics.
+// crashingSender takes the mail and then the process dies: the tick panics,
+// and the disk holds what was written before the send.
 type crashingSender struct{ *fakeSender }
 
 func (c *crashingSender) Send(m Message) error {

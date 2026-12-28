@@ -12,22 +12,24 @@ The LICH is the automated adversary: fuzz harnesses, offensive campaign modules,
 
 ## Harnesses
 
-| ID | Target |
-|----|--------|
-| 001 | Monad wire format parser |
-| 002 | Monad codec |
-| 003 | CRC-16 collisions |
-| 004 | MBC parser |
-| 005 | Kernel interface (eBPF loader); found a loader panic (2026-09-29) |
-| 006 | Lifecycle state machine |
-| 007 | MBC in eBPF: 1B+ executions, zero crashes |
-| 008 | Wotan L1 cache line races, real ring buffer |
-| 009 | Cross-flow composite key collisions |
-| 010 | WAL integrity / compaction races |
-| 011 | Sophia dictionary hot-swap / sync |
-| 012 | PQC signature fuzzing |
-| 013 | HTTP APIs |
-| 014 | Cross-service flows |
+A file marked "model" fuzzes code written in the test file itself, so it says nothing about the product. Each such file says so at its top.
+
+| ID | Target | Runs the product's code |
+|----|--------|-------------------------|
+| 001 | Monad wire format parser | model; only the checksum and the exponent decoder are real |
+| 002 | Monad codec | yes (`pkg/protocol/encoding`) |
+| 003 | CRC-16 collisions | yes (`pkg/protocol/encoding`) |
+| 004 | MBC parser | model |
+| 005 | Kernel interface (eBPF loader) | model; the loader itself is fuzzed in its own package |
+| 006 | Lifecycle state machine | model; the package was deleted 2026-11-04 |
+| 007 | MBC in eBPF | model |
+| 008 | Ring buffer | `lich_008_real_ringbuffer_test.go` yes (`pkg/logagg`); `lich_008_wotan_cache_test.go` model |
+| 009 | Cross-flow composite key collisions | model |
+| 010 | WAL integrity | `lich_010_real_storage_wal_test.go` yes (`pkg/storage/wal`); `lich_010_wal_integrity_test.go` model |
+| 011 | Sophia dictionary sync | `lich_011_real_sophiasync_test.go` yes (`pkg/protocol/sophiasync`); `lich_011_sophia_hotswap_test.go` model |
+| 012 | PQC signature fuzzing | yes (`pkg/crypto/pqc`) |
+| 013 | HTTP APIs | model |
+| 014 | Cross-service flows | model; only the exponent codec and the checksum are real |
 
 `tomb/lich/LICH-012-config-convergence/` is a separate red-team scenario for Mímir's Law (ADR-043) that reuses the 012 number; older docs also use LICH-001/005 for "network recon" and "credential brute-force" scenarios. The harness file names above are authoritative.
 
@@ -44,7 +46,9 @@ Through the MCP server (`cmd/lich-mcp`) a harness runs in a sandbox, whose limit
 | D5 | Privilege escalation |
 | D6 | Denial of service |
 
-A campaign that could not run (an unknown name; D1, D2, D5 and D6 when the gateway does not answer) is `[ERROR]`, not a pass. The exit code is 1 for an error or a finding.
+A campaign that could not run (an unknown name; D1, D2, D5 and D6 when the gateway does not answer) is `[ERROR]`, not a pass. A test that had nothing to look at is named and its campaign is `[INCOMPLETE]`: D3 when Wotan does not answer or the gateway speaks no TLS, D4 without a source tree or a gateway. The exit code is 1 for an error, an incomplete campaign or a finding.
+
+No module tests these; until 2026-12-28 they were counted as passed: expired, wrongly signed, altered and replayed tokens, a missing service token (D1); log and header injection (D2); a missing client certificate, the redirect to HTTPS (D3); altered role claims, one user reaching another's data (D5); a slow client, rate limits (D6).
 
 ## Workflow
 

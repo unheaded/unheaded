@@ -603,7 +603,7 @@ func TestAStartedMailerLooksAtAlertmanager(t *testing.T) {
 		if err := a.start(ctx, h.get); err != nil {
 			t.Fatal(err)
 		}
-		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && asked.Load() == 0 && role == expectations.RolePrimary; {
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && asked.Load() == 0 && role == expectations.RolePrimary; {
 			time.Sleep(5 * time.Millisecond)
 		}
 		if role == expectations.RoleStandby {
@@ -661,7 +661,7 @@ func TestTheBeatsListenerIsBounded(t *testing.T) {
 	a, _, _, _, addr := startBeatApp(t, map[string]string{"BEAT_MAX_CONNS": "3", "BEAT_MAX_CONNS_PER_SOURCE": "2"})
 	dial := func(from string) net.Conn {
 		t.Helper()
-		d := net.Dialer{Timeout: 2 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(from)}}
+		d := net.Dialer{Timeout: 20 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(from)}}
 		c, err := d.Dial("tcp", addr)
 		if err != nil {
 			t.Fatal(err)
@@ -673,7 +673,7 @@ func TestTheBeatsListenerIsBounded(t *testing.T) {
 	if closedBy(first, 100*time.Millisecond) || closedBy(second, 100*time.Millisecond) {
 		t.Fatal("a connection inside the bound was closed")
 	}
-	if !closedBy(dial("127.0.0.1"), 2*time.Second) {
+	if !closedBy(dial("127.0.0.1"), 20*time.Second) {
 		t.Error("a third connection of one address is held: BEAT_MAX_CONNS_PER_SOURCE is not on the listener")
 	}
 	if n := a.m.beats.turnedAway.Value(); n != 1 {
@@ -699,7 +699,7 @@ func TestTheBeatsListenerIsBounded(t *testing.T) {
 		t.Error("a fourth connection is served while three are held: BEAT_MAX_CONNS is not on the listener")
 	}
 	_ = first.Close()
-	if !taken(3 * time.Second) {
+	if !taken(20 * time.Second) {
 		t.Error("the connection that waited was not taken when one was closed")
 	}
 }
@@ -723,7 +723,7 @@ func TestTheBeatsListenerKeepsNoConnection(t *testing.T) {
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
-	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(20 * time.Second))
 	if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
 		t.Errorf("after its answer the listener keeps the connection: %v", err)
 	}

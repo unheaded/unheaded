@@ -35,12 +35,21 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"unheaded/pkg/storage/wal"
 )
+
+// walRecord is one record as the log writes it.
+func walRecord(seq uint64, data []byte) []byte {
+	b := binary.BigEndian.AppendUint64(nil, seq)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(data)))
+	b = binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(data))
+	return append(b, data...)
+}
 
 // writeSegmentFile drops raw bytes where a WAL expects a segment.
 func writeSegmentFile(t *testing.T, data []byte) string {
@@ -51,16 +60,16 @@ func writeSegmentFile(t *testing.T, data []byte) string {
 	// segment is overwritten with the fuzzer's bytes.
 	w, err := wal.New(walConfig(dir))
 	if err != nil {
-		t.Skipf("wal.New: %v", err)
+		t.Fatalf("wal.New: %v", err)
 	}
 	if _, err := w.Write(context.Background(), []byte("seed")); err != nil {
-		t.Skipf("seed write: %v", err)
+		t.Fatalf("seed write: %v", err)
 	}
 	_ = w.Close()
 
 	matches, _ := filepath.Glob(filepath.Join(dir, "*"))
 	if len(matches) == 0 {
-		t.Skip("no segment file created")
+		t.Fatal("no segment file created")
 	}
 	if err := os.WriteFile(matches[0], data, 0o600); err != nil {
 		t.Fatalf("overwrite segment: %v", err)
@@ -83,7 +92,9 @@ func FuzzRealStorageWALScanCorrupt(f *testing.F) {
 	binary.BigEndian.PutUint32(good[8:12], 4)
 	binary.BigEndian.PutUint32(good[12:16], 0)
 	copy(good[16:], "data")
-	f.Add(good)
+	f.Add(good) // its checksum is wrong
+	f.Add(walRecord(1, []byte("data")))
+	f.Add(append(walRecord(1, []byte("data")), good...))
 
 	f.Add([]byte{})
 	f.Add([]byte{0, 0, 0, 0, 0, 0, 0, 1})                                     // truncated header
@@ -104,9 +115,17 @@ func FuzzRealStorageWALScanCorrupt(f *testing.F) {
 
 		// Scanning must not panic and must not hand back a record whose
 		// bytes failed their own checksum.
-		_ = w.Scan(context.Background(), 0, func(_ uint64, _ []byte) error {
+		n := 0
+		scanErr := w.Scan(context.Background(), 0, func(seq uint64, got []byte) error {
+			n++
+			if !bytes.Contains(data, walRecord(seq, got)) {
+				t.Errorf("scan gave record %d (%x), which is not in the file with a right checksum", seq, got)
+			}
 			return nil
 		})
+		if whole := walRecord(1, []byte("data")); bytes.Equal(data, whole) && (n != 1 || scanErr != nil) {
+			t.Errorf("a sound log gave %d records, %v", n, scanErr)
+		}
 	})
 }
 

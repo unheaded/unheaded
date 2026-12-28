@@ -42,6 +42,15 @@ func TestCheckDoesNotPassOnWhatItDidNotRead(t *testing.T) {
 	if code, _, errs := check(t, "-root", big, "-log", log); code != 0 {
 		t.Errorf("all read: exit %d, stderr %q", code, errs)
 	}
+	// One line that was not read is a dependency nobody judged.
+	for body, at := range map[string]string{"good==1\n./x.whl\n": `"requirements.txt":2:`, strings.Repeat("a", 9000) + "\n": `"requirements.txt":1:`} {
+		if err := os.WriteFile(filepath.Join(big, "requirements.txt"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, errs := check(t, "-root", big, "-log", log); code != 1 || !strings.Contains(errs, at) || !strings.Contains(errs, "1 places not read") {
+			t.Errorf("a line not read: exit %d, stderr %q", code, errs)
+		}
+	}
 }
 
 // stalled is a client that takes nothing until released.

@@ -3,6 +3,9 @@
 
 // LICH-013: HTTP API Endpoint Fuzzer
 //
+// ⚠ SIMULATION, NOT COVERAGE. The handlers are written in this file: no
+// handler of a service runs here.
+//
 // Target: HTTP input handling across Kanban, Monad, and Wotan services.
 // Goal: Find panics, crashes, or undefined behavior from malformed HTTP input
 //       without requiring live service dependencies.

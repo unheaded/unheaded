@@ -258,7 +258,7 @@ func runSpec() cmdline.Spec {
 			"warden run",
 			"warden run --once --dry-run --host west",
 		},
-		Details: "Every option has a variable: WARDEN_ and the option's name in capitals, dashes as underscores.\nExit codes: 0 done, 1 it could not listen or could not write, 2 usage, 3 the registry or a setting does not hold (no restart mends 2 or 3).",
+		Details: "Every option has a variable: WARDEN_ and the option's name in capitals, dashes as underscores.\nExit codes: 0 done, 1 it could not listen or could not write, or its listener stopped, 2 usage, 3 the registry or a setting does not hold (no restart mends 2 or 3).",
 	}
 }
 
@@ -440,6 +440,8 @@ func (w *warden) budget() time.Duration {
 	return 4*w.cfg.systemctlTimeout + time.Duration(urls/w.cfg.probes+1)*w.cfg.httpTimeout + 4*w.cfg.readTimeout + 5*time.Second
 }
 
+// run is `warden run`: 0 when ctx ended it, 1 when it could not listen, could
+// not write, or its health listener stopped serving.
 func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 	if w.cfg.dryRun {
 		c, cancel := context.WithTimeout(ctx, w.budget())
@@ -480,6 +482,11 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 		w.log.Error().Err(err).Str("listen", w.cfg.listen).Msg("cannot listen")
 		return 1
 	}
+	return w.watch(ctx, ln, h, once)
+}
+
+// watch looks at every row each interval while ln serves /health and /ready.
+func (w *warden) watch(ctx context.Context, ln net.Listener, h *health, once func() error) int {
 	srv := &http.Server{
 		Handler:           h.mux(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -488,11 +495,15 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    8 << 10,
 	}
+	// A warden nobody can ask is ended, so that systemd starts it anew.
+	failed := make(chan error, 1)
 	go func() {
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			w.log.Error().Err(err).Msg("the health listener stopped")
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			failed <- err
 		}
 	}()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	told := make(chan struct{})
 	go func() {
 		defer close(told)
@@ -506,6 +517,11 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 		h.begin()
 		h.end(once() == nil)
 		select {
+		case err := <-failed:
+			w.log.Error().Err(err).Msg("the health listener stopped: ending")
+			cancel()
+			<-told
+			return 1
 		case <-ctx.Done():
 			// The goodbye first: it is what the stop time is for.
 			<-told

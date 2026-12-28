@@ -49,8 +49,13 @@ func TestNetnsSandbox_Spawn_RefusesWhenWontFit(t *testing.T) {
 func TestNetnsSandbox_ConfineArgv(t *testing.T) {
 	s := &netnsSandbox{unshareBin: "/usr/bin/unshare", prlimitBin: "/usr/bin/prlimit", shBin: "/bin/sh"}
 	lim := Limits{PidsMax: 128, MemBytes: 256 << 20, ASBytes: 256 << 20, WallTimeout: 30 * time.Second}
-	got := strings.Join(s.confineArgv(lim, []string{"echo", "hi"}), " ")
-	for _, want := range []string{"unshare", "-r", "-n", "-m", "--pid", "--mount-proc", "--fork", "/bin/sh -c", "remount,bind,ro", "tmpfs /tmp", "prlimit", "--nproc=128", "--as=268435456", "echo hi"} {
+	argv := s.confineArgv(lim, []string{"echo", "hi"})
+	// Compared as a list: "-n", the network namespace, is also in "--nproc".
+	if want := []string{"/usr/bin/unshare", "-r", "-n", "-m", "--pid", "--mount-proc", "--fork", "--", "/bin/sh", "-c"}; len(argv) < len(want) || !slices.Equal(argv[:len(want)], want) {
+		t.Errorf("confined argv starts with %q, want %q", argv, want)
+	}
+	got := strings.Join(argv, " ")
+	for _, want := range []string{"remount,bind,ro", "tmpfs /tmp", "prlimit", "--nproc=128", "--as=268435456", "echo hi"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("confined argv missing %q: %s", want, got)
 		}
@@ -117,12 +122,10 @@ func TestNetnsSandbox_EnvironmentHasNoSecrets(t *testing.T) {
 	}
 }
 
-func TestNewNetnsSandbox_AvailableHere(t *testing.T) {
-	// unshare is present in this environment (checked in preflight); construction
-	// should succeed. If this ever returns ErrNoConfinement, run_harness must
-	// fail closed — which is the correct safe behaviour.
-	if _, err := NewNetnsSandbox(1.2, nil); err != nil && !errors.Is(err, ErrNoConfinement) {
-		t.Fatalf("unexpected error: %v", err)
+func TestNewNetnsSandbox_NoUnshareIsNoSandbox(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	if sb, err := NewNetnsSandbox(1.2, nil); !errors.Is(err, ErrNoConfinement) || sb != nil {
+		t.Fatalf("got %v, %v, want ErrNoConfinement", sb, err)
 	}
 }
 
@@ -145,12 +148,19 @@ func TestNetnsSandbox_NoEgress(t *testing.T) {
 		t.Fatalf("Spawn: %v", err)
 	}
 	defer func() { _ = s.Destroy(h) }()
-	res, err := s.Exec(context.Background(), h, []string{"sh", "-c", "ip route get 1.1.1.1"})
+	// The kernel's own lists, so a host without ip(8) proves it too.
+	res, err := s.Exec(context.Background(), h, []string{"sh", "-c", "sed 1,2d /proc/net/dev; echo ROUTES; sed 1d /proc/net/route; echo END"})
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
 	}
-	if res.ExitCode == 0 {
-		t.Fatalf("egress route lookup should FAIL inside the sandbox; stdout=%q", res.Stdout)
+	devs, routes, ok := strings.Cut(res.Stdout, "ROUTES\n")
+	if !ok || routes != "END\n" {
+		t.Errorf("routes in the sandbox: %q (stderr %q)", res.Stdout, res.Stderr)
+	}
+	for _, l := range strings.Split(strings.TrimSpace(devs), "\n") {
+		if name, _, _ := strings.Cut(strings.TrimSpace(l), ":"); name != "lo" {
+			t.Errorf("an interface beside lo in the sandbox: %q", l)
+		}
 	}
 }
 
@@ -247,15 +257,7 @@ func TestNetnsSandbox_Teardown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Spawn: %v", err)
 	}
-	// Start a long sleep in the background, then Destroy mid-flight.
-	go func() { _, _ = s.Exec(context.Background(), h, []string{"sh", "-c", "sleep 30"}) }()
-	time.Sleep(300 * time.Millisecond)
-	if err := s.Destroy(h); err != nil {
-		t.Fatalf("Destroy: %v", err)
-	}
-	if !h.done {
-		t.Fatalf("handle should be marked done after Destroy")
-	}
+	destroyWhileRunning(t, s, h)
 }
 
 // confined runs script in a sandbox and returns its output.

@@ -165,9 +165,11 @@ func TestSummarize(t *testing.T) {
 		{PQStatus: pqClassical, Owner: ownerThirdParty},
 		{PQStatus: pqHybrid, Owner: ownerFirstParty},
 	})
-	for _, want := range []string{"classical", "hybrid", "all"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("summary lacks %q:\n%s", want, s)
-		}
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n")[1:] {
+		got = append(got, strings.Join(strings.Fields(l), " "))
+	}
+	if strings.Join(got, "|") != "classical 2 1 1|hybrid 1 1 0|all 3" {
+		t.Errorf("summary:\n%s", s)
 	}
 }

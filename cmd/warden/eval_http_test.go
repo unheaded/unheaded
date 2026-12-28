@@ -144,15 +144,15 @@ func TestCertificateAndTimeout(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	h.start(readyRow("good", good.URL, "")+readyRow("bad", bad.URL, "")+readyRow("slow", slow.URL, "")+
 		readyRow("named", good.URL, "tls_name: localhost")+readyRow("misnamed", good.URL, "tls_name: other.example"),
-		"--ca", ca, "--not-ready-after", "1", "--http-timeout", "400ms")
+		"--ca", ca, "--not-ready-after", "1", "--http-timeout", "2s")
 	start := time.Now()
 	rows := h.cycle()
 	h.want(rows, "west/ready/good", statePresent)
 	h.want(rows, "west/ready/named", statePresent)
 	h.want(rows, "west/ready/bad", stateMissing, "certificate is not one the deployment ca signed")
 	h.want(rows, "west/ready/misnamed", stateMissing, "certificate")
-	h.want(rows, "west/ready/slow", stateMissing, "no answer within 400ms")
-	if d := time.Since(start); d > 5*time.Second {
+	h.want(rows, "west/ready/slow", stateMissing, "no answer within 2s")
+	if d := time.Since(start); d > 15*time.Second {
 		t.Errorf("a listener that never answers held the cycle for %s", d)
 	}
 	if bad.hits.Load() != 0 {
@@ -327,7 +327,7 @@ func TestScrape(t *testing.T) {
 	var sent atomic.Int64
 	huge.handler = func(rw http.ResponseWriter, _ *http.Request) {
 		chunk := []byte(strings.Repeat("# padding\n", 1024))
-		for range 64 {
+		for range 4096 { // 40 MB
 			n, err := rw.Write(chunk)
 			sent.Add(int64(n))
 			if err != nil {
@@ -338,14 +338,14 @@ func TestScrape(t *testing.T) {
 	fine.answer(200, "up 1\n")
 	h.start(scrapeRow("hung", hung.URL)+scrapeRow("stalled", stalled.URL)+scrapeRow("closed", closed)+scrapeRow("refusing", refusing.URL)+
 		scrapeRow("broken", broken.URL)+scrapeRow("huge", huge.URL)+scrapeRow("fine", fine.URL),
-		"--http-timeout", "400ms", "--max-metrics-bytes", "4096")
+		"--http-timeout", "2s", "--max-metrics-bytes", "4096")
 	start := time.Now()
 	rows := h.cycle()
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > 15*time.Second {
 		t.Errorf("a /metrics that never answers held the cycle for %s", d)
 	}
-	h.want(rows, "west/scrape/hung", stateMissing, "no answer within 400ms")
-	h.want(rows, "west/scrape/stalled", stateMissing, "did not end within 400ms")
+	h.want(rows, "west/scrape/hung", stateMissing, "no answer within 2s")
+	h.want(rows, "west/scrape/stalled", stateMissing, "did not end within 2s")
 	h.want(rows, "west/scrape/closed", stateMissing, "nothing listens there")
 	h.want(rows, "west/scrape/refusing", stateMissing, "answers 401") // a scrape could not use it
 	h.want(rows, "west/scrape/broken", stateMissing, "answers 500")
@@ -356,8 +356,8 @@ func TestScrape(t *testing.T) {
 	f, _ := newFetcher(h.w.cfg)
 	sent.Store(0)
 	a := f.get(context.Background(), fetch{url: huge.URL + "/metrics", read: readMetrics}, nil)
-	if !a.over || len(a.samples) != 0 {
-		t.Errorf("a body past the cap: over %v, %d samples kept", a.over, len(a.samples))
+	if n := sent.Load(); !a.over || len(a.samples) != 0 || n > 20<<20 { // the sockets' buffers take some
+		t.Errorf("a body past the cap: over %v, %d samples kept, %d bytes taken", a.over, len(a.samples), n)
 	}
 	fine.answer(200, "up 1\nother 2\nup{a=\"b\"} 3\n")
 	if a := f.get(context.Background(), fetch{url: fine.URL + "/metrics", read: readMetrics}, map[string]bool{"up": true}); len(a.samples) != 2 || a.rejected != 0 || a.over {

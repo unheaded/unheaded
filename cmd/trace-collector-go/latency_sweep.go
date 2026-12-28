@@ -22,6 +22,17 @@ import (
 
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
+	"unheaded/pkg/protocol/bpfschema"
+)
+
+// The sizes of LATENCY_MAP's key and value (LatencyTraceKey and LatencyEntry
+// in latency-probe/src/common.rs): a trace id, pid and tid, and that thread's
+// latest, least and greatest time with a count. The collector only counts the
+// entries. What a call measured comes from the LATENCY_EVENTS ring, which
+// says which operation it was (latency_events.go); the map's key does not.
+const (
+	LatencyTraceKeySize = bpfschema.LatencyTraceKeySize
+	LatencyEntrySize    = 40
 )
 
 // latencySweepBatch is how many entries one batch lookup asks the kernel for
@@ -51,6 +62,11 @@ var (
 		Name: "trace_collector_latency_map_entries",
 		Help: "Entries in LATENCY_MAP at the last complete sweep (the map holds at most 65536)",
 	})
+
+	latencyReaderErrors = auto.NewCounterVec(prom.CounterOpts{
+		Name: "latency_reader_errors_total",
+		Help: "Sweeps of LATENCY_MAP that did not finish",
+	}, []string{"operation"})
 
 	latencyDecodeErrors = auto.NewCounter(prom.CounterOpts{
 		Name: "trace_collector_latency_decode_errors_total",

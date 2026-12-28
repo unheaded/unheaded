@@ -222,7 +222,7 @@ func TestWardenPromIsBounded(t *testing.T) {
 }
 
 // What a cycle found, as the host will tell the mailers: the counts add up,
-// what waits is named, and the longest missing come first. Phase 6 sends it.
+// what waits is named, and the longest missing come first.
 func TestSnapshotAsABeat(t *testing.T) {
 	h := newHost(t)
 	rows := unitRow("chat", "manual") + row("unit", "later", "match: later.service\nboot: enabled\nstatus: \"planned: some day soon\"")

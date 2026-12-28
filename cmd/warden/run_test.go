@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -176,6 +177,8 @@ func TestReadyOnlyAfterAFullCycle(t *testing.T) {
 	}
 	want("at the start", "/ready", 503, "no cycle has ended yet")
 	want("at the start", "/health", 200, "ok")
+	now = now.Add(3*time.Minute + time.Second)
+	want("when no cycle ever begins", "/health", 503, "no cycle has begun")
 	h.begin()
 	want("while the first cycle runs", "/ready", 503, "no cycle has ended yet")
 	h.end(true)
@@ -425,5 +428,48 @@ func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 		if dropin == "east.conf" && (cfg.userUnits != "" || cfg.relayMetrics != "") {
 			t.Errorf("east: the readers it has no use for are on: %q %q", cfg.userUnits, cfg.relayMetrics)
 		}
+	}
+}
+
+// dying is a listener that serves until it is told to break.
+type dying struct {
+	net.Listener
+	broken chan struct{}
+}
+
+func (d *dying) Accept() (net.Conn, error) {
+	<-d.broken
+	return nil, errors.New("accept: too many open files in system")
+}
+
+// A warden whose health listener stopped ends with an error after its cycle,
+// and does not look on unseen: systemd starts it again on that code.
+func TestADeadHealthListenerEndsTheWarden(t *testing.T) {
+	h := newHost(t)
+	h.start(unitRow("app", "enabled"), "--interval", "1h")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &dying{Listener: ln, broken: make(chan struct{})}
+	cycles := make(chan struct{}, 10)
+	done := make(chan int, 1)
+	go func() {
+		done <- h.w.watch(t.Context(), d, &health{stale: time.Hour, now: time.Now, started: time.Now()}, func() error { cycles <- struct{}{}; return nil })
+	}()
+	<-cycles
+	select {
+	case code := <-done:
+		t.Fatalf("exit %d with a listener that serves", code)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(d.broken)
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Errorf("exit %d, want 1", code)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("still running with a dead health listener")
 	}
 }

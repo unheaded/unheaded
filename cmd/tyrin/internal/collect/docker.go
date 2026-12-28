@@ -4,21 +4,35 @@
 package collect
 
 import (
+	"slices"
 	"strings"
 )
 
-// parseDockerfile reads FROM and COPY --from image references. Stage
-// aliases and scratch are skipped. A ${VAR} in the image name is resolved
-// from ARG defaults; a ${VAR} in the tag is kept as literal text.
+// parseDockerfile reads the images a Dockerfile names: FROM, COPY --from and
+// RUN --mount=...,from=, each also behind ONBUILD, and the one that reads the
+// file (# syntax=). Stage aliases and scratch are skipped. A ${VAR} in the
+// image name is resolved from ARG defaults; a ${VAR} in the tag is kept as
+// literal text.
 func (s *scanner) parseDockerfile(p string, lines []line) {
 	args := map[string]string{}
+	lookup := func(k string) (string, bool) {
+		x, ok := args[k]
+		return x, ok && x != ""
+	}
 	stages := map[string]bool{}
-	for _, l := range joinContinued(lines) {
-		t := strings.TrimSpace(l.text)
-		if t == "" || strings.HasPrefix(t, "#") {
-			continue
+	from := func(n int, v, scope string) {
+		if v = unquoteShell(v); v == "" {
+			s.warn(p, n, "from= without image")
+		} else if !isDigits(v) { // a number is one of the stages above
+			s.imageRef(p, n, v, scope, stages, lookup)
 		}
-		f := strings.Fields(t)
+	}
+	s.dockerDirectives(p, lines)
+	for _, l := range dockerInstructions(lines) {
+		f := strings.Fields(l.text)
+		if len(f) > 1 && strings.EqualFold(f[0], "ONBUILD") {
+			f = f[1:]
+		}
 		switch strings.ToUpper(f[0]) {
 		case "ARG":
 			for _, a := range f[1:] {
@@ -36,49 +50,68 @@ func (s *scanner) parseDockerfile(p string, lines []line) {
 				s.warn(p, l.n, "FROM without image")
 				continue
 			}
-			ref := rest[0]
-			s.imageRef(p, l.n, ref, "from", stages, func(v string) (string, bool) {
-				x, ok := args[v]
-				return x, ok && x != ""
-			})
+			s.imageRef(p, l.n, rest[0], "from", stages, lookup)
 			if len(rest) >= 3 && strings.EqualFold(rest[1], "AS") {
 				stages[strings.ToLower(rest[2])] = true
 			}
-		case "COPY", "ADD":
+		case "COPY", "ADD", "RUN":
 			for _, a := range f[1:] {
 				if !strings.HasPrefix(a, "--") {
 					break
 				}
-				if v, ok := strings.CutPrefix(a, "--from="); ok {
-					if isDigits(v) {
-						continue
+				flag, v, ok := strings.Cut(a, "=")
+				switch flag {
+				case "--from":
+					from(l.n, v, "copy-from")
+				case "--mount":
+					if !ok {
+						s.warn(p, l.n, "--mount without a value: not read")
 					}
-					s.imageRef(p, l.n, v, "copy-from", stages, func(k string) (string, bool) {
-						x, ok := args[k]
-						return x, ok && x != ""
-					})
+					for _, opt := range strings.Split(unquoteShell(v), ",") {
+						if k, v, _ := strings.Cut(unquoteShell(opt), "="); strings.EqualFold(strings.TrimSpace(k), "from") {
+							from(l.n, v, "mount-from")
+						}
+					}
 				}
 			}
 		}
 	}
 }
 
-// parseCompose reads "image:" lines from a compose file.
-func (s *scanner) parseCompose(p string, lines []line) {
+// dockerDirectives reads the parser directives, comments "# name=value"
+// above everything else: syntax names the image that reads the file.
+func (s *scanner) dockerDirectives(p string, lines []line) {
 	for _, l := range lines {
-		t := strings.TrimSpace(l.text)
-		t = strings.TrimSpace(strings.TrimPrefix(t, "- "))
-		v, ok := strings.CutPrefix(t, "image:")
+		c, ok := strings.CutPrefix(strings.TrimSpace(l.text), "#")
 		if !ok {
-			continue
+			return
 		}
-		v = strings.TrimSpace(stripYAMLComment(v))
-		v = unquoteShell(v)
-		if v == "" {
-			continue
+		k, v, ok := strings.Cut(c, "=")
+		if !ok {
+			return
 		}
-		s.imageRef(p, l.n, v, "compose", nil, func(string) (string, bool) { return "", false })
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "syntax":
+			s.imageRef(p, l.n, strings.TrimSpace(v), "syntax", nil, noVars)
+		case "escape":
+			if strings.TrimSpace(v) != `\` {
+				s.warn(p, l.n, "another escape character than \\: continued lines are not read")
+			}
+		}
 	}
+}
+
+// dockerInstructions joins the lines of each instruction. As docker does, it
+// drops comments and empty lines, those between continued lines too.
+func dockerInstructions(in []line) []line {
+	kept := make([]line, 0, len(in))
+	for _, l := range in {
+		if t := strings.TrimSpace(l.text); t != "" && !strings.HasPrefix(t, "#") {
+			kept = append(kept, l)
+		}
+	}
+	out := joinContinued(kept)
+	return slices.DeleteFunc(out, func(l line) bool { return strings.TrimSpace(l.text) == "" })
 }
 
 // imageRef parses name[:tag][@digest] and records it.
@@ -194,20 +227,6 @@ func unquoteShell(v string) string {
 	v = strings.TrimSpace(v)
 	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
 		return v[1 : len(v)-1]
-	}
-	return v
-}
-
-// stripYAMLComment drops a " #" comment from a scalar.
-func stripYAMLComment(v string) string {
-	if strings.HasPrefix(strings.TrimSpace(v), "#") {
-		return ""
-	}
-	if i := strings.Index(v, " #"); i >= 0 {
-		return v[:i]
-	}
-	if i := strings.Index(v, "\t#"); i >= 0 {
-		return v[:i]
 	}
 	return v
 }

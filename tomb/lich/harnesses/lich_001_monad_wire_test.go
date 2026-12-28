@@ -3,6 +3,10 @@
 
 // LICH-001: Monad Wire Format Fuzzer
 //
+// ⚠ SIMULATION, NOT COVERAGE of a parser: the one fuzzed here is written in
+// this file. Of the product only the checksum and the exponent decoder run
+// (pkg/protocol/encoding).
+//
 // Target: The frozen 20-byte Monad wire format (v0x01).
 // Goal: Find crashes, panics, or invalid state from malformed wire data.
 //

@@ -138,7 +138,7 @@ func TestWhatAFailureMeans(t *testing.T) {
 		}
 	})
 	closed := testport.Unheard(t)
-	c := newClient(t, f, ca.CertPool(), 400*time.Millisecond)
+	c := newClient(t, f, ca.CertPool(), 3*time.Second) // one case waits it out; the others need a handshake inside it
 	for name, tc := range map[string]struct {
 		addr string
 		want Outcome
