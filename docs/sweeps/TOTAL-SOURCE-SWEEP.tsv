@@ -200,7 +200,7 @@ cmd/crypto-inventory/testdata/rust/crates/tonicy/src/main.rs	SWEPT	CLEAN
 cmd/crypto-inventory/tree.go	SWEPT	TRIMMED	03ddb093b	mended: a tree with no source file passed
 cmd/crypto-inventory/tree_test.go	SWEPT	CLEAN		
 cmd/dashboard-backend/flow_names_test.go	SWEPT	CLEAN		
-cmd/dashboard-backend/infra_panel_test.go	SWEPT	TRIMMED	393752daf	new: runs jstest/infra_panel.cjs
+cmd/dashboard-backend/infra_panel_test.go	SWEPT	TRIMMED	393752daf	new: runs testdata/infra_panel.cjs
 cmd/dashboard-backend/internal/ebpf/anamnesis.go	SWEPT	FLAGGED		proposed for removal: AnamnesisIngestor and FlowBuilder are used by tests only; a null in an event array would end the process
 cmd/dashboard-backend/internal/ebpf/anamnesis_test.go	SWEPT	FLAGGED	871dbec9	tests internal/ebpf/anamnesis.go, which nothing but tests uses: goes with it. Sleeps mended meanwhile
 cmd/dashboard-backend/internal/ebpf/e2e_bpf_dashboard_test.go	SWEPT	FLAGGED	871dbec9	tests internal/ebpf/anamnesis.go, which nothing but tests uses: goes with it. Sleeps mended meanwhile
@@ -322,7 +322,6 @@ cmd/dashboard-backend/jstest/freshness.cjs	SWEPT	CLEAN
 cmd/dashboard-backend/jstest/harness.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/health.cjs	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/hosts.cjs	SWEPT	CLEAN		
-cmd/dashboard-backend/jstest/infra_panel.cjs	SWEPT	TRIMMED	393752daf	new: the panel says -- or unknown for what the backend does not say
 cmd/dashboard-backend/jstest/jstest_test.go	SWEPT	CLEAN		
 cmd/dashboard-backend/jstest/latency.cjs	SWEPT	TRIMMED	387e1033	changed: a 503 shows dashes and the source is named
 cmd/dashboard-backend/jstest/llm_energy.cjs	SWEPT	CLEAN		
@@ -348,6 +347,7 @@ cmd/dashboard-backend/static/logs.html	SWEPT	TRIMMED	387e1033	mended: labels bou
 cmd/dashboard-backend/static/styles.css	SWEPT	FLAGGED		low: rules no page uses; a service card looks clickable and is not. Proposal: prune
 cmd/dashboard-backend/static/verdicts.html	SWEPT	CLEAN		
 cmd/dashboard-backend/static_assets_test.go	SWEPT	CLEAN		
+cmd/dashboard-backend/testdata/infra_panel.cjs	SWEPT	TRIMMED	393752daf	new: the panel says -- or unknown for what the backend does not say
 cmd/dashboard-backend/topics_test.go	SWEPT	CLEAN		
 cmd/dashboard-backend/wotan_absent_test.go	SWEPT	CLEAN		
 cmd/demo-trace-injector/main.go	SWEPT	FLAGGED		publishes made-up traces into the live topics, not told apart from real ones; fixed localhost addresses; its header says safe to delete. Proposal: remove
