@@ -55,7 +55,10 @@ old="$(git -C "$T/src" rev-parse develop)"
 git -C "$T/src" commit --quiet --amend --allow-empty -m two-resigned
 "$MIRROR" push >/dev/null
 "$MIRROR" check >/dev/null || fail "check red after pushing a rewritten branch"
-git -C "$GIT_MIRROR_DEST" reflog show refs/heads/develop | grep -q "${old:0:7}" || fail "rewritten tip ${old:0:7} lost from the mirror's reflog"
+# Read whole first: grep -q leaves at the match, and under pipefail git's
+# SIGPIPE then reads as "lost" (about 1 run in 100 on a busy host).
+reflog="$(git -C "$GIT_MIRROR_DEST" reflog show refs/heads/develop)"
+grep -q "${old:0:7}" <<<"$reflog" || fail "rewritten tip ${old:0:7} lost from the mirror's reflog"
 git -C "$GIT_MIRROR_DEST" cat-file -e "$old^{commit}" || fail "rewritten commit object gone"
 pass "rewritten branch: old tip kept in the mirror's reflog"
 
