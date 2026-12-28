@@ -662,6 +662,10 @@ func TestSCIMCreatesAnInactivePersonDisabled(t *testing.T) {
 	if u, err := r.mem.Lookup(context.Background(), "fake", "left"); err != nil || u.Status != identity.StatusDisabled {
 		t.Errorf("stored: %q, %v; want disabled", u.Status, err)
 	}
+	// A browser session under that name is of a person deleted here before.
+	if len(r.rev.calls) != 1 || r.rev.calls[0] != (revokeCall{"fake:left", "scim:fake"}) {
+		t.Errorf("sessions ended: %v, want those of fake:left", r.rev.calls)
+	}
 }
 
 // Providers without a front to log in for, without a store for the people,
