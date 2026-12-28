@@ -4,6 +4,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -15,9 +16,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"unheaded/pkg/logger"
 	"unheaded/services/gateway/config"
 )
 
@@ -28,7 +31,7 @@ func TestChainHasLoginLimitAndCORS(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Wotan.Enabled = false
 	cfg.Auth.Enabled, cfg.Auth.APIKeys = true, []string{key}
-	cfg.RateLimit.RequestsPerSec, cfg.RateLimit.BurstSize = 0, 1
+	cfg.RateLimit.RequestsPerSec, cfg.RateLimit.BurstSize = 0, 3
 	cfg.CORS.AllowedOrigins = []string{"https://a.example"}
 	gw, err := New(cfg, newTestLogger())
 	if err != nil {
@@ -56,6 +59,57 @@ func TestChainHasLoginLimitAndCORS(t *testing.T) {
 		}
 		if got := w.Header().Get("Access-Control-Allow-Origin"); got != "https://a.example" {
 			t.Errorf("request %d: allowed origin %q", i+1, got)
+		}
+	}
+}
+
+// A refused login is logged, counted and costs its address a request. A flood
+// of them ends in 429 before the login is asked, and shuts out no one at
+// another address.
+func TestRefusedLoginsAreLimitedLoggedAndCounted(t *testing.T) {
+	const burst, flood = 5, 50
+	key := rand.Text()
+	cfg := config.DefaultConfig()
+	cfg.Wotan.Enabled = false
+	cfg.Auth.Enabled, cfg.Auth.APIKeys = true, []string{key}
+	cfg.RateLimit.RequestsPerSec, cfg.RateLimit.BurstSize = 0, burst
+	var log bytes.Buffer
+	gw, err := New(cfg, logger.New(&log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := gw.buildHandler()
+	send := func(addr, key string) int {
+		r := httptest.NewRequest(http.MethodGet, "/x", nil)
+		r.RemoteAddr = addr + ":4000"
+		r.Header.Set("X-API-Key", key)
+		// The word of a peer that is no trusted proxy: it buys no fresh limit
+		// and charges no one else.
+		r.Header.Set("X-Forwarded-For", "198.51.100.7")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	got := map[int]int{}
+	for range flood {
+		got[send("203.0.113.9", "wrong")]++
+	}
+	if got[http.StatusUnauthorized] != burst || got[http.StatusTooManyRequests] != flood-burst {
+		t.Errorf("answers %v, want %d refused logins and then the limit", got, burst)
+	}
+	if n := strings.Count(log.String(), "HTTP request"); n != flood {
+		t.Errorf("%d requests in the log, want %d", n, flood)
+	}
+	var scrape bytes.Buffer
+	if err := gw.metrics.Gather(&scrape); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(`gateway_requests_total{method="GET",path="unmatched",status="4xx"} %d`, flood); !strings.Contains(scrape.String(), want) {
+		t.Errorf("no %s in the scrape", want)
+	}
+	for _, addr := range []string{"203.0.113.10", "198.51.100.7"} {
+		if code := send(addr, key); code != http.StatusNotFound {
+			t.Errorf("%s got %d after another address's flood", addr, code)
 		}
 	}
 }
