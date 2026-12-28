@@ -6,6 +6,7 @@ package privacy
 import (
 	"context"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -192,6 +193,36 @@ func TestRedactAddresses_Defanged(t *testing.T) {
 	} {
 		if got := redactAddresses(in, newTagger()); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+// The wiki names what is not removed. Each example there must be true.
+func TestRedactAddresses_WikiSaysWhatStays(t *testing.T) {
+	page, err := os.ReadFile("../../../wiki/Zhen-Privacy-Tiers.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(page), "These reach Claude at T1 as they are:")
+	list, _, ok := strings.Cut(list, "In part only:")
+	if !ok {
+		t.Fatal("the wiki has no list of what stays")
+	}
+	examples := regexp.MustCompile("`[^`]+`").FindAllString(list, -1)
+	if len(examples) < 20 {
+		t.Errorf("%d examples", len(examples))
+	}
+	for _, e := range examples {
+		// enx020000abcd01 is there as the one that goes.
+		if got := redactAddresses(e, newTagger()); (got != e) != (e == "`enx020000abcd01`") {
+			t.Errorf("the wiki has %s, and it becomes %s", e, got)
+		}
+	}
+	for in, want := range map[string]string{
+		"%31%39%32.0.2.17": "%31%39%[REDACTED:ipv4#1]", "fe80::1%12": "[REDACTED:ipv6#1]%12", "1.2.3.4": "[REDACTED:ipv4#1]",
+	} {
+		if got := redactAddresses(in, newTagger()); got != want || !strings.Contains(string(page), "`"+in) {
+			t.Errorf("%s becomes %s, or is not in the wiki", in, got)
 		}
 	}
 }
