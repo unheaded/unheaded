@@ -102,14 +102,14 @@ cmd/chaos-controller/injectors_linux.go	SWEPT	CLEAN
 cmd/chaos-controller/injectors_other.go	SWEPT	CLEAN		
 cmd/chaos-controller/journal.go	SWEPT	TRIMMED	7a71b6907	the Well's settings are read by a function of their own, for the test
 cmd/chaos-controller/journal_test.go	SWEPT	CLEAN		
-cmd/chaos-controller/main.go	SWEPT	TRIMMED	0d370d1f3	mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out; mended: the unit killed it before its reverts could end
+cmd/chaos-controller/main.go	SWEPT	TRIMMED	b4df46e3f	mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out; mended: the unit killed it before its reverts could end; the systemd host comes from the allowlist; settings for the pause after a failed revert
 cmd/chaos-controller/main_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/packetcmd.go	SWEPT	TRIMMED	7a71b6907	mended: packet-chaos started while the abort file was there; a Ctrl-C while the fault was put in place left it there. Open: two runs at once revert each other's fault
 cmd/chaos-controller/packetcmd_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/ready_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/sweep_test.go	SWEPT	TRIMMED	7a71b6907	new: a signal never cuts the revert short, no journal no fault, the fence reaches the engine
 cmd/chaos-controller/tls_test.go	SWEPT	CLEAN		
-cmd/chaos-controller/unit_test.go	SWEPT	TRIMMED	0d370d1f3	new: a stop fits the unit's TimeoutStopSec
+cmd/chaos-controller/unit_test.go	SWEPT	TRIMMED	b4df46e3f	new: a stop fits the unit's TimeoutStopSec; added: the systemd host and the retry settings reach the service
 cmd/compliance-evidence/ansible.go	SWEPT	CLEAN		
 cmd/compliance-evidence/expectations.go	SWEPT	CLEAN		
 cmd/compliance-evidence/expectations_test.go	SWEPT	CLEAN		
@@ -386,6 +386,8 @@ cmd/gjallarhorn-sender/main.go	SWEPT	CLEAN
 cmd/gjallarhorn-sender/main_test.go	PENDING			
 cmd/healthprobe/main.go	SWEPT	CLEAN		
 cmd/healthprobe/main_test.go	PENDING			
+cmd/heimdall-daemon/attrs.go	SWEPT	TRIMMED	3e6043f48	new: mode and owner of a watched path are checked, spec.packages is refused
+cmd/heimdall-daemon/attrs_test.go	SWEPT	TRIMMED	3e6043f48	new: mode, owner and packages in the manifest
 cmd/heimdall-daemon/blind_test.go	SWEPT	TRIMMED	40621330c	mended: no test held a second document or the count of unlogged horns
 cmd/heimdall-daemon/bpf.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/bpf_linux.go	SWEPT	CLEAN		
@@ -393,13 +395,13 @@ cmd/heimdall-daemon/bpf_linux_test.go	SWEPT	CLEAN		TestLoadObjects needs root; r
 cmd/heimdall-daemon/bpf_other.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/bpf_test.go	SWEPT	TRIMMED	40621330c	mended: waits of 0.3 to 2 s failed on a slow machine
 cmd/heimdall-daemon/bpf_trust_linux_test.go	SWEPT	CLEAN		
-cmd/heimdall-daemon/drift.go	SWEPT	CLEAN		
+cmd/heimdall-daemon/drift.go	SWEPT	TRIMMED	3e6043f48	mended: a changed mode or owner is a drift of kind attributes
 cmd/heimdall-daemon/drift_test.go	SWEPT	TRIMMED	40621330c	mended: waits of 0.4 to 3 s failed on a slow machine
 cmd/heimdall-daemon/hornjoin.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/hornjoin_test.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/lost.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/lost_test.go	SWEPT	TRIMMED	40621330c	mended: no test held that a scan says what was lost
-cmd/heimdall-daemon/main.go	SWEPT	TRIMMED	40621330c	mended: a FIFO in place of a watched file stopped the scan; an empty manifest was accepted; a horn flood filled the log; the files of a second YAML document were watched by nobody. Open: mode, owner and packages in the manifest are not checked
+cmd/heimdall-daemon/main.go	SWEPT	TRIMMED	3e6043f48	mended: a FIFO in place of a watched file stopped the scan; an empty manifest was accepted; a horn flood filled the log; the files of a second YAML document were watched by nobody; mended: mode, owner and packages in the manifest were passed over
 cmd/heimdall-daemon/main_test.go	SWEPT	TRIMMED	40621330c	mended: a wait of 3 s failed on a slow machine
 cmd/heimdall-daemon/metrics.go	SWEPT	TRIMMED	0f32ce72	mended: help text follows the new count
 cmd/heimdall-daemon/metrics_test.go	SWEPT	CLEAN		
@@ -435,8 +437,8 @@ cmd/honeypot/state_root_test.go	SWEPT	CLEAN
 cmd/honeypot/sweep_test.go	SWEPT	TRIMMED	9ab7aca20	mended: no test held a persona's counts across its restart
 cmd/huginn/cgroups.go	SWEPT	CLEAN		
 cmd/huginn/cgroups_test.go	SWEPT	CLEAN		
-cmd/huginn/config.go	SWEPT	CLEAN		low: an unknown key is passed over
-cmd/huginn/config_test.go	SWEPT	CLEAN		
+cmd/huginn/config.go	SWEPT	TRIMMED	4d72aed3c	mended: an unknown key was passed over
+cmd/huginn/config_test.go	SWEPT	TRIMMED	4d72aed3c	added: unknown keys, a second document, every example in the repo loads
 cmd/huginn/cpu_test.go	SWEPT	CLEAN		
 cmd/huginn/db.go	SWEPT	TRIMMED	83fa5103	mended: a failed statistics query was pushed as zeros, a counter reset
 cmd/huginn/db_test.go	SWEPT	CLEAN		
@@ -527,7 +529,7 @@ cmd/kanban-app/zhenoptin_test.go	SWEPT	CLEAN
 cmd/kanban-app/zhenruns.go	SWEPT	CLEAN		low: the lock is held while the database is opened, 2 s at most
 cmd/kanban-app/zhenruns_test.go	SWEPT	CLEAN		
 cmd/kev-poller/listen_test.go	SWEPT	TRIMMED	d443897ca	mended: read KEV_LISTEN of the host
-cmd/kev-poller/main.go	SWEPT	CLEAN		
+cmd/kev-poller/main.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog replaced the held one; refusals are counted
 cmd/kev-poller/main_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the times and counts a pull leaves, the pruning or the exit codes
 cmd/kev-poller/run_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held that a good pull ends the waiting
 cmd/lich-mcp/confirm_cmd.go	SWEPT	TRIMMED	7549cdf4a	mended: text of a model reached the approver's terminal with its control characters; the arguments were not shown
@@ -562,7 +564,7 @@ cmd/monad/main.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/monad/main_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/monad/meta_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 cmd/monad/metrics_exposition_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
-cmd/osv-poller/main.go	SWEPT	CLEAN		
+cmd/osv-poller/main.go	SWEPT	TRIMMED	b053ba3c9	mended: the largest shrink is a setting; a refused dump is a metric and exit 1
 cmd/osv-poller/main_test.go	PENDING			
 cmd/perf-benchmark/container.go	SWEPT	CLEAN		
 cmd/perf-benchmark/e2e.go	SWEPT	CLEAN		
@@ -2656,7 +2658,7 @@ pkg/ebpf/ringbuf_consume.go	SWEPT	CLEAN
 pkg/ebpf/ringbuf_consume_test.go	SWEPT	CLEAN		
 pkg/energy/energy.go	SWEPT	CLEAN		
 pkg/energy/energy_test.go	PENDING			
-pkg/enkrateia/enkrateia.go	SWEPT	TRIMMED	0f32ce72	mended: an alert dropped on a full buffer was not reported
+pkg/enkrateia/enkrateia.go	SWEPT	TRIMMED	3e6043f48	mended: an alert dropped on a full buffer was not reported; the alert line names mode and owner
 pkg/enkrateia/enkrateia_test.go	PENDING			
 pkg/eventbus/async.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/eventbus/bus.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
@@ -3288,9 +3290,9 @@ pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced 
 pkg/threatfeed/inventory/inventory_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the bound on a line or the vendor directory
 pkg/threatfeed/kev/fetch.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/fuzz_test.go	SWEPT	CLEAN		
-pkg/threatfeed/kev/kev.go	SWEPT	CLEAN		
+pkg/threatfeed/kev/kev.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog can be told from the held one
 pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap
-pkg/threatfeed/kev/poller.go	SWEPT	CLEAN		
+pkg/threatfeed/kev/poller.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog replaced the held one
 pkg/threatfeed/kev/report.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the first day of a report or its cut list
@@ -3299,7 +3301,7 @@ pkg/threatfeed/match/match.go	SWEPT	CLEAN
 pkg/threatfeed/osv/osv.go	SWEPT	TRIMMED	d443897ca	mended: a version listed as 1.0 did not match a pin of 1.0.0
 pkg/threatfeed/osv/osv_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held an empty event, a bad record in a set or a range that cannot be ordered
 pkg/threatfeed/osv/version.go	SWEPT	CLEAN		
-pkg/threatfeed/osvfeed/osvfeed.go	SWEPT	TRIMMED	d443897ca	mended: a 304 with no records in place was a good pull. Open: a dump with far fewer records than the last is taken. Low: a pull that is killed leaves its .all.zip file for good
+pkg/threatfeed/osvfeed/osvfeed.go	SWEPT	TRIMMED	b053ba3c9	mended: a 304 with no records in place was a good pull; mended: a dump with far fewer records than the last was taken. Low: a pull that is killed leaves its .all.zip file for good
 pkg/threatfeed/osvfeed/osvfeed_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the default share of bad records or the mode of state.json
 pkg/tls/aes256/aes256.go	SWEPT	CLEAN		
 pkg/tls/aes256/aes256_test.go	SWEPT	CLEAN		
@@ -4085,7 +4087,7 @@ services/compliance/audit_record.go	SWEPT	CLEAN
 services/compliance/audit_record_test.go	SWEPT	TRIMMED	96a37fd1c	mended: no test held the kind of three of four violations or an allowed packet's line
 services/compliance/package_comment_test.go	SWEPT	CLEAN		
 services/compliance/policy_bounds_test.go	SWEPT	CLEAN		
-services/compliance/wire_compliance.go	SWEPT	TRIMMED	96a37fd1c	mended: a negative or very large page bound panicked; two counters stood still at the store's limit; an audit query with an unreadable start or end answered with everything. Open: a policy's action is not checked; /ready answers 200 with ready:false
+services/compliance/wire_compliance.go	SWEPT	TRIMMED	ce12347fc	mended: a negative or very large page bound panicked; two counters stood still at the store's limit; an audit query with an unreadable start or end answered with everything; mended: a policy's action was not checked; /ready answered 200 with ready:false
 services/compliance/wire_compliance_extended_test.go	SWEPT	TRIMMED	96a37fd1c	mended: pinned that an unreadable time is ignored; a trim that kept the oldest passed
 services/compliance/wire_compliance_test.go	SWEPT	TRIMMED	96a37fd1c	mended: a trim that kept the oldest passed
 services/cuirass/cuirass.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
@@ -4105,7 +4107,7 @@ services/gateway/middleware/client_ip_test.go	SWEPT	CLEAN
 services/gateway/middleware/cors.go	SWEPT	CLEAN		
 services/gateway/middleware/logging.go	SWEPT	TRIMMED	f3eb9ce5	mended: the query and the Referer's were logged; a panic was not
 services/gateway/middleware/middleware_test.go	SWEPT	TRIMMED	c2f391e18	mended: the bucket tests raced the clock; a made-up X-Forwarded-For passed either way
-services/gateway/middleware/ratelimit.go	SWEPT	TRIMMED	f3eb9ce5	mended: a client's bucket was never removed
+services/gateway/middleware/ratelimit.go	SWEPT	TRIMMED	665e7cc43	mended: a client's bucket was never removed; mended: the table of clients had no bound
 services/gateway/middleware/sweep_test.go	SWEPT	CLEAN		
 services/gateway/middleware/tracing.go	SWEPT	TRIMMED	f3eb9ce5	mended: a caller's id of any length and content went to the logs
 services/gateway/proxy/circuit.go	SWEPT	TRIMMED	f3eb9ce5	mended: a half-open breaker could stay so for ever
@@ -4176,10 +4178,10 @@ services/shield/pqc_verify.go	SWEPT	TRIMMED	7d369b33	mended: checkReplay never r
 services/shield/pqc_verify_test.go	SWEPT	CLEAN		
 services/shield/shield.go	SWEPT	TRIMMED	7d369b33	mended: a source_ip rule never matched in Middleware; equal priorities took turns; a rule it cannot judge is refused. Open: the default SQLi and XSS rules match nothing, challenge lets the request through, threats is unbounded
 services/shield/shield_test.go	SWEPT	TRIMMED	af9aafdb7	added: refill, health and metrics routes; five tests checked not-nil or nothing
-services/shield/sovereign_verify.go	SWEPT	TRIMMED	7d369b33	mended: the slot named the signature family itself. Open: no two slots can pass, they share one hash prefix, key and sequence; only tests call it
-services/shield/sovereign_verify_test.go	SWEPT	TRIMMED	af9aafdb7	mended: the 2-of-3 test only logged
+services/shield/sovereign_verify.go	SWEPT	TRIMMED	3e3d29c4f	mended: the slot named the signature family itself; mended: the 2-of-3 check could never pass and blamed the packet; it now says that it is not implemented. Open: only tests call it
+services/shield/sovereign_verify_test.go	SWEPT	TRIMMED	3e3d29c4f	mended: the refusal says why and uses up no sequence number
 services/shield/sweep_test.go	SWEPT	CLEAN		
-services/shield/tier_verify.go	SWEPT	TRIMMED	7d369b33	mended: an unknown tier passed with nothing verified; counts were lost. Open: only tests build it
+services/shield/tier_verify.go	SWEPT	TRIMMED	3e3d29c4f	mended: an unknown tier passed with nothing verified; counts were lost; mended: SOVEREIGN refuses as not implemented. Open: only tests build it
 services/shield/tier_verify_test.go	SWEPT	TRIMMED	af9aafdb7	mended: the single signature was never a valid one
 services/sophia/hkdf_derive.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
 services/sophia/infer_test.go	SWEPT	DELETED	e6edbdc0	removed outside the sweep
@@ -4400,9 +4402,9 @@ services/yaldabaoth/inject_container.go	SWEPT	TRIMMED	49517c299	mended: revert b
 services/yaldabaoth/inject_container_test.go	SWEPT	CLEAN		
 services/yaldabaoth/inject_netem.go	SWEPT	TRIMMED	70af7729	mended: tc replace took a root qdisc of somebody else away for good
 services/yaldabaoth/inject_netem_test.go	SWEPT	CLEAN		
-services/yaldabaoth/inject_systemd.go	SWEPT	TRIMMED	49517c299	mended: the wait for Restart= used up the whole revert, so the unit was never started. Open: the host name east is fixed in the code
-services/yaldabaoth/inject_systemd_test.go	SWEPT	CLEAN		
-services/yaldabaoth/journal.go	SWEPT	TRIMMED	49517c299	mended: 30 s for every revert, one lock for all. Open: a failed revert is retried at the TTL, at start and by revert-all only. Proposal: retry on a timer
+services/yaldabaoth/inject_systemd.go	SWEPT	TRIMMED	b4df46e3f	mended: the wait for Restart= used up the whole revert, so the unit was never started; mended: the host name east was fixed in the code; it is the allowlist's systemd.host
+services/yaldabaoth/inject_systemd_test.go	SWEPT	TRIMMED	b4df46e3f	added: the allowlist names the host
+services/yaldabaoth/journal.go	SWEPT	TRIMMED	b4df46e3f	mended: 30 s for every revert, one lock for all; mended: a failed revert was tried again at the TTL, at start and by revert-all only
 services/yaldabaoth/journal_test.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well_test.go	SWEPT	CLEAN		
@@ -4415,6 +4417,7 @@ services/yaldabaoth/ready.go	SWEPT	CLEAN
 services/yaldabaoth/ready_test.go	SWEPT	CLEAN		
 services/yaldabaoth/resolver.go	SWEPT	CLEAN		
 services/yaldabaoth/resolver_test.go	SWEPT	CLEAN		
+services/yaldabaoth/retry_test.go	SWEPT	TRIMMED	b4df46e3f	new: a failed revert is tried again with a growing pause; none after a stop or in revert-all
 services/yaldabaoth/review_test.go	SWEPT	CLEAN		
 services/yaldabaoth/steadystate.go	SWEPT	CLEAN		
 services/yaldabaoth/steadystate_test.go	SWEPT	CLEAN		
@@ -4422,7 +4425,7 @@ services/yaldabaoth/sweep12_test.go	SWEPT	TRIMMED	49517c299	new: revert budget a
 services/yaldabaoth/sweep8_test.go	SWEPT	CLEAN		
 services/yaldabaoth/sweep_test.go	SWEPT	CLEAN		
 services/yaldabaoth/unimplemented_test.go	SWEPT	CLEAN		
-services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	49517c299	mended: hook for the revert budget and locks
+services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	b4df46e3f	mended: hook for the revert budget and locks; mended: state, settings and metrics of the retries
 services/yaldabaoth/yaldabaoth_test.go	SWEPT	CLEAN		
 skills/marshal-eval-review.html	SWEPT	FLAGGED		record of one review, February; loads Google Fonts and a script from cdn.sheetjs.com. Proposal: remove
 tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
