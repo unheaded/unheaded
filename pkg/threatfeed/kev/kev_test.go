@@ -420,6 +420,7 @@ func TestAnOlderCatalogIsRefused(t *testing.T) {
 		"no date, newer version":             {"2026.12.9", "", "2026.12.10", "", false},
 		"date gone, older version":           {"2026.12.20", day, "2026.12.19", "", true},
 		"nothing to order by":                {"b", "", "a", "", false},
+		"the new version cannot be read":     {"2026.12.20", "", "draft", "", false},
 		"the held one is dated in years":     {"2099.01.01", "2099-01-01T00:00:00Z", "2026.12.20", day, false},
 		"the held one is an hour in advance": {"2026.12.28", "2026-12-28T01:00:00Z", "2026.12.20", day, true},
 	} {
