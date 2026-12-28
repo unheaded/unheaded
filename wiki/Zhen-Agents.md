@@ -145,7 +145,7 @@ Before every card the night checks, in order, and stops with a typed reason writ
 | window | `-window 01:00-07:00` (local time; may cross midnight) | `window_end` (`outside_window` if started outside it) |
 | cards per night | `-max-cards 5` | `max_cards` |
 | Claude spend | its own ledger `~/.local/state/unheaded/zhen-claude/spend-overnight.json`, `-daily-cap-usd 3` (never the interactive ledger) | `spend_cap` |
-| infrastructure failures | 2 in a row (a failing check is the model's failure and does not count) | `infra_failures` |
+| infrastructure failures | 2 in a row (a failing check is the model's failure and does not count; a poll that worked and found no card ends the row) | `infra_failures` |
 | SIGTERM / SIGINT | | `signal` |
 
 Three conditions defer a card to the next poll instead of stopping the night:
