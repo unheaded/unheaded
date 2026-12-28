@@ -1,6 +1,6 @@
 # ADR-027: Zhenai Conversation Memory — Persistent Cross-Session Recall
 
-**Status (2026-12-22):** Superseded in part: the embedder is gone and recall is Postgres full-text search. See "Superseded in part 2026-12-22" at the end. The next line is the 2026-04-04 status, kept as written.
+**Status (2026-12-22):** Accepted, superseded in part: the embedder is gone and recall is Postgres full-text search. See "Superseded in part 2026-12-22" at the end. The next line is the 2026-04-04 status, kept as written.
 
 **Status:** Accepted (implemented 2026-04-04: semantic recall + browser; `zhen_memories` in The Well)
 **Date:** 2026-04-03

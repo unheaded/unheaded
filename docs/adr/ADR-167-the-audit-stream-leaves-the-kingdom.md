@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-167: The audit stream leaves the Kingdom, live, to places its agents cannot touch
 
-**Status:** Proposed. The four questions that shape it were answered by Stevie on 2026-12-25 (below). Nothing is installed. The software may be built; the two receivers are set up by Stevie's hand alone. 2026-12-26: both programs are built and tested on `feat/audit-stream` (S-AUDIT-STREAM, `wiki/Audit-Stream.md`), installed nowhere; the plan settles points 1 and 6 of "Not established" and carries two questions more (Q5, Q6).
+**Status:** Proposed. The four questions that shape it were answered by Stevie on 2026-12-25 (below). 2026-12-26: both programs are built, tested and merged into develop (`c1eb68569`, S-AUDIT-STREAM, `wiki/Audit-Stream.md`) and installed nowhere: the two receivers are set up by Stevie's hand alone, so nothing leaves the house yet. Missing: both receivers, west's sender, the tap for what is typed to Zhen; the plan settles points 1 and 6 of "Not established" and carries two questions more (Q5, Q6).
 **Date:** 2026-12-25
 **Related:** ADR-166 (its METR note names the gap), ADR-123 (log columns, the log store), ADR-116 (absence is a signal), ADR-153 (east's tripwire), ADR-019 and ADR-106 (Zhen's gate), ADR-150 (east and west as a pair), S-MONITOR-MONITORS Phase 8 (the daily signed report, another road out).
 

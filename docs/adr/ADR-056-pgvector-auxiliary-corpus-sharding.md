@@ -1,6 +1,6 @@
 # ADR-056 — pgvector Auxiliary Corpus Sharding for Trust-Tagged Retrieval
 
-**Status:** Proposed
+**Status:** Proposed. Built differently 2026-11-04 (S-ZHEN-POLISH): `pkg/retrieval` asks vor and a lexical source shard, in `cmd/zhen-agentd`. Missing of what is decided here: pgvector and its other corpora (Wikipedia, Stack Overflow, RFCs).
 **Date:** 2026-05-02
 **Deciders:** Stevie Bellis + unheaded-architect + unheaded-scientist + unheaded-blackmage
 **Context owner:** zhenai retrieval substrate
