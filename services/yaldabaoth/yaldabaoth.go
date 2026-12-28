@@ -237,9 +237,19 @@ type Config struct {
 	// RevertGrace is added to an experiment's duration to make its fault's
 	// TTL: the latest moment the fault is reverted whatever else happens.
 	RevertGrace time.Duration `json:"revert_grace"`
+	// RevertRetry is the pause after a revert that failed; it doubles with
+	// each further failure, up to RevertRetryMax.
+	RevertRetry    time.Duration `json:"revert_retry"`
+	RevertRetryMax time.Duration `json:"revert_retry_max"`
 	// Hostname tells systemd checks which host this is (os.Hostname).
 	Hostname func() (string, error) `json:"-"`
 }
+
+// The pauses between tries of a revert that failed.
+const (
+	DefaultRevertRetry    = 30 * time.Second
+	DefaultRevertRetryMax = 15 * time.Minute
+)
 
 // DefaultConfig returns safe defaults: dry run on.
 func DefaultConfig() *Config {
@@ -251,6 +261,8 @@ func DefaultConfig() *Config {
 		AbortFile:                "/run/unheaded/chaos/ABORT",
 		AbortPoll:                time.Second,
 		RevertGrace:              30 * time.Second,
+		RevertRetry:              DefaultRevertRetry,
+		RevertRetryMax:           DefaultRevertRetryMax,
 	}
 }
 
@@ -302,6 +314,8 @@ type Service struct {
 	reverting map[string]*sync.Mutex // one lock per fault (lockRevert)
 	ttlMu     sync.Mutex
 	ttl       map[string]*time.Timer
+	retrying  bool                     // between Start and Stop; under ttlMu
+	failed    map[string]*failedRevert // reverts to try again; under ttlMu
 
 	abortPresent atomic.Bool
 	startedAt    time.Time
@@ -321,8 +335,12 @@ type Service struct {
 	activeG    *metrics.Gauge
 	abortTotal *metrics.CounterVec
 	refusals   *metrics.CounterVec
-	abortsMu   sync.Mutex
-	aborts     map[string]int
+	// revertFails counts every failed try, failingG the faults whose last
+	// try failed.
+	revertFails *metrics.Counter
+	failingG    *metrics.Gauge
+	abortsMu    sync.Mutex
+	aborts      map[string]int
 
 	// testHoldLoop keeps a run from ending on its own timer (TTL tests).
 	testHoldLoop bool
@@ -347,6 +365,13 @@ func NewService(cfg *Config, deps Deps) (*Service, error) {
 	if cfg.DefaultDuration <= 0 {
 		cfg.DefaultDuration = 2 * time.Minute
 	}
+	if cfg.RevertRetry <= 0 {
+		cfg.RevertRetry = DefaultRevertRetry
+	}
+	if cfg.RevertRetryMax <= 0 {
+		cfg.RevertRetryMax = DefaultRevertRetryMax
+	}
+	cfg.RevertRetryMax = max(cfg.RevertRetryMax, cfg.RevertRetry)
 	if cfg.MaxConcurrentExperiments <= 0 {
 		cfg.MaxConcurrentExperiments = 1
 	}
@@ -360,6 +385,7 @@ func NewService(cfg *Config, deps Deps) (*Service, error) {
 		refuseMsg:    map[ExperimentType]string{},
 		runs:         map[string]*running{},
 		ttl:          map[string]*time.Timer{},
+		failed:       map[string]*failedRevert{},
 		reverting:    map[string]*sync.Mutex{},
 		aborts:       map[string]int{},
 		refusalLimit: newRateLimit(refusalPublishBurst, time.Minute),
@@ -392,7 +418,9 @@ func NewService(cfg *Config, deps Deps) (*Service, error) {
 	s.activeG = metrics.NewGauge("chaos_active_injections", "Faults in place now (revert journal entries)", nil)
 	s.abortTotal = metrics.NewCounterVec("chaos_aborts_total", "Aborts by path (http, wotan, file, ttl, guard, probes, gameday)", nil, []string{"path"})
 	s.refusals = metrics.NewCounterVec("chaos_refusals_total", "Experiments refused, by reason", nil, []string{"reason"})
-	for _, c := range []metrics.Collector{s.expTotal, s.activeG, s.abortTotal, s.refusals} {
+	s.revertFails = metrics.NewCounter("chaos_revert_failures_total", "Tries to revert a fault that failed or could not be verified", nil)
+	s.failingG = metrics.NewGauge("chaos_reverts_failing", "Faults in place whose last revert failed; each is tried again", nil)
+	for _, c := range []metrics.Collector{s.expTotal, s.activeG, s.abortTotal, s.refusals, s.revertFails, s.failingG} {
 		s.registry.MustRegister(c)
 	}
 	s.updateActive()
@@ -430,8 +458,11 @@ func (s *Service) RefuseType(t ExperimentType, msg string) {
 // watches the abort file and, if configured, Wotan's chaos.abort.
 func (s *Service) Start(ctx context.Context) error {
 	s.startedAt = time.Now()
+	s.ttlMu.Lock()
+	s.retrying = true // also for what the replay below cannot revert
+	s.ttlMu.Unlock()
 	if left, err := s.RevertAll(ctx); left > 0 {
-		s.log.Error().Int("left", left).Msg("chaos: faults from a previous run could not be reverted; see chaos.revert_failed")
+		s.log.Error().Int("left", left).Msg("chaos: faults from a previous run could not be reverted and are tried again; see chaos.revert_failed")
 	} else if err != nil {
 		s.log.Warn().Err(err).Msg("chaos: replaying the journal")
 	}
@@ -467,6 +498,10 @@ func (s *Service) Stop() {
 	}
 	s.bg.Wait()
 	s.ttlMu.Lock()
+	s.retrying = false
+	for _, f := range s.failed {
+		f.timer.Stop() // the unit's revert-all takes over
+	}
 	for id, t := range s.ttl {
 		t.Stop()
 		delete(s.ttl, id)
@@ -891,6 +926,7 @@ func (s *Service) Stats() map[string]any {
 		"by_status":           byStatus,
 		"injectors":           types,
 		"active_injections":   active,
+		"failing_reverts":     s.failingReverts(),
 		"dry_run_mode":        s.config.DryRunMode,
 	}
 }

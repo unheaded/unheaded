@@ -135,7 +135,7 @@ func TestRevert_GetsItsInjectorsBudget(t *testing.T) {
 }
 
 func TestRevertBudget(t *testing.T) {
-	kill, stop := NewSystemdKill(nil, east, nil), NewSystemdStop(nil, east, nil)
+	kill, stop := NewSystemdKill(nil, "east", east, nil), NewSystemdStop(nil, "east", east, nil)
 	container := NewContainerInjector(nil, "kill", 0, nil)
 	for name, c := range map[string]struct {
 		inj  Injector

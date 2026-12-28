@@ -24,7 +24,8 @@ import (
 // `chaos-controller revert-all` (the unit's ExecStopPost, which runs after
 // a crash or SIGKILL too). An entry is removed only after its injector
 // verifies the fault is gone; otherwise it stays, chaos.revert_failed is
-// published, and every later revert pass tries again. In The Well removing
+// published, and a running controller tries again after a pause that doubles
+// from RevertRetry to RevertRetryMax, until the fault is gone. In The Well removing
 // an entry appends a 'reverted' row; the entry itself is never changed.
 
 const journalFileName = "journal.json"
@@ -250,6 +251,8 @@ func (s *Service) revertEntry(id, why string) (bool, *Finding) {
 	inj := s.injectors[e.Type]
 	s.mu.RUnlock()
 	fail := func(cause string) (bool, *Finding) {
+		s.revertFails.Inc()
+		s.retryLater(id)
 		s.log.Error().Str("id", id).Str("why", why).Str("cause", cause).Msg("chaos: revert not verified; the journal entry stays")
 		s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), Action: "revert", RuleID: id, Result: "failed: " + cause})
 		s.publish(TopicRevertFailed, map[string]any{"experiment_id": id, "type": e.Type, "target": e.Target, "cause": cause})
@@ -276,6 +279,7 @@ func (s *Service) revertEntry(id, why string) (bool, *Finding) {
 		return fail("reverted, but the journal could not be updated: " + err.Error())
 	}
 	s.disarmTTL(id)
+	s.dropRetry(id)
 	s.updateActive()
 	s.audit.Record(AuditEntry{Timestamp: time.Now().UTC(), Action: "revert", RuleID: id, Result: "verified (" + why + ")"})
 	return true, nil
@@ -324,4 +328,59 @@ func (s *Service) disarmTTL(id string) {
 		t.Stop()
 		delete(s.ttl, id)
 	}
+}
+
+// failedRevert is a fault whose last revert failed, and when it is tried again.
+type failedRevert struct {
+	failures int
+	pause    time.Duration
+	next     time.Time
+	timer    *time.Timer
+}
+
+// retryLater counts a failed revert and sets the next try, twice as long after
+// this one as the last, up to RevertRetryMax. It never gives up: a fault still
+// in place is worse than another try. Only a started controller retries;
+// revert-all ends after one pass.
+func (s *Service) retryLater(id string) {
+	s.ttlMu.Lock()
+	defer s.ttlMu.Unlock()
+	if !s.retrying {
+		return
+	}
+	f := s.failed[id]
+	if f == nil {
+		f = &failedRevert{pause: s.config.RevertRetry}
+		s.failed[id] = f
+	} else {
+		f.timer.Stop()
+		f.pause = min(f.pause*2, s.config.RevertRetryMax)
+	}
+	f.failures++
+	f.next = time.Now().Add(f.pause)
+	f.timer = time.AfterFunc(f.pause, func() { s.revertEntry(id, "retry") })
+	s.failingG.Set(float64(len(s.failed)))
+}
+
+// dropRetry forgets the failures of a fault that is gone.
+func (s *Service) dropRetry(id string) {
+	s.ttlMu.Lock()
+	defer s.ttlMu.Unlock()
+	if f := s.failed[id]; f != nil {
+		f.timer.Stop()
+		delete(s.failed, id)
+		s.failingG.Set(float64(len(s.failed)))
+	}
+}
+
+// failingReverts lists the faults whose last revert failed, for /health.
+func (s *Service) failingReverts() []map[string]any {
+	s.ttlMu.Lock()
+	defer s.ttlMu.Unlock()
+	out := make([]map[string]any, 0, len(s.failed))
+	for id, f := range s.failed {
+		out = append(out, map[string]any{"id": id, "failures": f.failures, "next_try": f.next.UTC()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i]["id"].(string) < out[j]["id"].(string) })
+	return out
 }

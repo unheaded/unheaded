@@ -31,6 +31,9 @@
 //	KINGDOM_NODE       this host's name in the Well (default: the hostname)
 //	CHAOS_ABORT_FILE   abort file (default /run/unheaded/chaos/ABORT)
 //	CHAOS_DRY_RUN      "false" turns dry run off (a game-day window); anything else keeps it on
+//	CHAOS_REVERT_RETRY, CHAOS_REVERT_RETRY_MAX
+//	                   the pause after a revert that failed (default 30s) and
+//	                   the longest it grows to, doubling (default 15m)
 //	CUIRASS_URL        resolves LXD targets (default http://127.0.0.1:19006)
 //	VM_URL, CHAOS_SLO_POLICY  the Kingdom SLO guard; without VM_URL nothing starts
 //	WOTAN_ADDR, WOTAN_GRPC_ADDR  events, and the chaos.abort path
@@ -85,6 +88,11 @@ type config struct {
 	wc *wotanClient.Client
 	// crit holds new experiments while a critical alert fires (Phase 8).
 	crit *critalert.Tracker
+	// systemdHost is the allowlist's systemd.host (build); revert-all has no
+	// allowlist and leaves it empty, which refuses faults, not reverts.
+	systemdHost string
+	// retry and retryMax are the pauses after a revert that failed.
+	retry, retryMax string
 	// getenv reads WELL_* for the journal store; nil reads nothing (files).
 	getenv func(string) string
 }
@@ -116,13 +124,35 @@ func loadConfig(getenv func(string) string) config {
 		policy:     envOr(getenv, "CHAOS_SLO_POLICY", "/etc/unheaded/chaos/policy.yaml"),
 		wotanHTTP:  getenv("WOTAN_ADDR"),
 		wotanGRPC:  getenv("WOTAN_GRPC_ADDR"),
+		retry:      getenv("CHAOS_REVERT_RETRY"),
+		retryMax:   getenv("CHAOS_REVERT_RETRY_MAX"),
 		getenv:     getenv,
 	}
 }
 
+// retryPauses reads the first and the longest pause between tries of a revert
+// that failed.
+func (c config) retryPauses() (first, longest time.Duration, err error) {
+	first, longest = yaldabaoth.DefaultRevertRetry, yaldabaoth.DefaultRevertRetryMax
+	if c.retry != "" {
+		if first, err = time.ParseDuration(c.retry); err != nil {
+			return 0, 0, fmt.Errorf("CHAOS_REVERT_RETRY: %w", err)
+		}
+	}
+	if c.retryMax != "" {
+		if longest, err = time.ParseDuration(c.retryMax); err != nil {
+			return 0, 0, fmt.Errorf("CHAOS_REVERT_RETRY_MAX: %w", err)
+		}
+	}
+	if first < time.Second || longest < first || longest > 24*time.Hour {
+		return 0, 0, fmt.Errorf("CHAOS_REVERT_RETRY %s and CHAOS_REVERT_RETRY_MAX %s: want 1s <= first <= longest <= 24h", first, longest)
+	}
+	return first, longest, nil
+}
+
 // registerInjectors adds the real injectors (S-REAL-STEEL Phases 11-12):
 // netem on an allowlisted instance's host veth (resolved from Cuirass), the
-// container-kill driver over Cuirass's chaos endpoint, and the east-only
+// container-kill driver over Cuirass's chaos endpoint, and the one-host
 // systemd stop/kill injector. Types with no injector (http_error and the
 // rest) are refused with an explanation (D-22), never faked.
 var registerInjectors = func(s *yaldabaoth.Service, c config, log *logger.Logger) {
@@ -155,11 +185,11 @@ var registerInjectors = func(s *yaldabaoth.Service, c config, log *logger.Logger
 		s.RegisterInjector(yaldabaoth.ExpTypeContainerKill, yaldabaoth.NewContainerInjector(cc, "kill", 0, log))
 	}
 
-	// systemd stop/kill, east only (Phase 12, D-23). The injector refuses on
-	// any other host and authorization is a polkit rule, so registering it on
-	// west is inert.
-	s.RegisterInjector(yaldabaoth.ExpTypeServiceStop, yaldabaoth.NewSystemdStop(runner, os.Hostname, log))
-	s.RegisterInjector(yaldabaoth.ExpTypeProcessKill, yaldabaoth.NewSystemdKill(runner, os.Hostname, log))
+	// systemd stop/kill (Phase 12, D-23), only on the allowlist's
+	// systemd.host. The injector refuses on any other host and authorization
+	// is a polkit rule, so registering it elsewhere is inert.
+	s.RegisterInjector(yaldabaoth.ExpTypeServiceStop, yaldabaoth.NewSystemdStop(runner, c.systemdHost, os.Hostname, log))
+	s.RegisterInjector(yaldabaoth.ExpTypeProcessKill, yaldabaoth.NewSystemdKill(runner, c.systemdHost, os.Hostname, log))
 
 	// packet_chaos (Phase 13) needs the kernel: injectors_linux.go sets the hook.
 	registerPacketInjector(s)
@@ -209,6 +239,11 @@ func build(c config, log *logger.Logger) (*yaldabaoth.Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.systemdHost = allow.Systemd.Host
+	retry, retryMax, err := c.retryPauses()
+	if err != nil {
+		return nil, err
+	}
 	deps := yaldabaoth.Deps{Allowlist: allow, Resolver: res, Log: log}
 	if c.vmURL != "" {
 		g, err := sloguard.New(c.vmURL, c.policy)
@@ -230,6 +265,7 @@ func build(c config, log *logger.Logger) (*yaldabaoth.Service, error) {
 	cfg.StateDir = c.stateDir
 	cfg.AbortFile = c.abortFile
 	cfg.DryRunMode = c.dryRun
+	cfg.RevertRetry, cfg.RevertRetryMax = retry, retryMax
 	cfg.Hostname = os.Hostname
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
