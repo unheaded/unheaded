@@ -19,7 +19,10 @@ import (
 //     "format" appear in harmless arguments every day, and "rm" alone would
 //     refuse removing a scratch file. Those rows have no Pattern. After the
 //     patterns, FindDestructive (shellread.go) reads the text as commands and
-//     judges the programs whose options decide: rm, kill, chmod, git, dd, find.
+//     judges the programs whose arguments decide: rm, kill, chmod, git, dd,
+//     find; those that stop the machine (poweroff, halt, init, systemctl); and
+//     tee, cp, mv, install, ln or a redirection into a system directory, and
+//     mv out of one.
 type Verb struct {
 	// Chat is the verb as listed in the Chat and Web prompts ("" = not listed).
 	Chat string

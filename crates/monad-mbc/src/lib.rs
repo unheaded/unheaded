@@ -20,6 +20,7 @@
 //! ```
 
 pub mod assembler;
+pub mod cmdline;
 pub mod cpu;
 pub mod disasm;
 pub mod execute;

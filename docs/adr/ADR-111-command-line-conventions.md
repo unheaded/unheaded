@@ -94,3 +94,4 @@ for b in bin/*; do "$b" --help >/dev/null; "$b" --version; "$b" --no-such-flag; 
 From `docs/battle-plans/DECISION-PACK-2026-11-03.md` (DP ids in parentheses).
 
 - Accepted. The six Rust binaries adopt `clap` (already in the tree) for `--help`, `--version` and error manners (DP-406).
+  2026-12-28: `cart` and `trainquant` answer so, through `crates/monad-mbc/src/cmdline.rs` and without `clap`, which is not in their lock file. `mbc-asm`, `mbc-emulate` and `rv32i-to-mbc` still parse by hand; `zhenai-forge` left the repository on 2026-11-04.

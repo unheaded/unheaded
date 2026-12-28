@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-144: Footprint: measure the stack, then shrink the hungriest parts
 
-**Status:** Proposed (parked). The measurement is done; no code changed.
+**Status:** Proposed (parked). The measurement is done. Item 1, the trace collector, is fixed and live on west since 2026-11-15 (S-WATCH-TRUE), on east not. Missing: the target for a small host and the budget gate; the other items are as "Update 2026-11-21" says.
 **Date:** 2026-11-12
 **Related:** ADR-012 (eBPF instruction budget), ADR-092 (log pipeline), ADR-117 (one Grafana), ADR-100 (SLOs), ADR-116 (monitor the monitors), ADR-142 (Wotan speed), ADR-112 (plan freeze), `wiki/Profiling.md`, `scripts/check-unit-ceilings.sh`, S-E1-LIVE Evening 16 (the log store week).
 

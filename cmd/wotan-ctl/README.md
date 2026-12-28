@@ -52,6 +52,7 @@ wotan-ctl load-rom --file <path> --flow-label <label> [options]
 - `--stats`: Print instruction count and estimated runtime
 - `--disasm`: Disassemble and print each instruction
 - `--reset`: Reset cpu_map entry (restart from PC=0)
+- `--dry-run`: Show what would be loaded; no BPF map is opened
 - `--verbose`: Enable debug logging
 
 **Examples:**
@@ -218,11 +219,13 @@ bpf(BPF_MAP_UPDATE_ELEM, {
 
 ### Dry-Run Mode
 
-When BPF maps are unavailable (non-Linux or unpinned), the tool gracefully falls back to dry-run mode:
+`load-rom`, `boot` and `mkfs` take `--dry-run`:
 - Reads and parses files normally
 - Performs all calculations and disassembly
 - Outputs what would be written
 - Useful for validation and testing
+
+Without it, a map that cannot be opened (not pinned, no permission, not Linux) is an error: nothing is written and the exit status is 1.
 
 ## Wotan HTTP API (load-mem)
 
@@ -267,8 +270,7 @@ opNames := map[uint8]string{
 
 ### Error Handling
 
-All operations support graceful degradation:
-- BPF unavailable: dry-run mode
+- BPF map cannot be opened: exit 1, nothing written
 - File not readable: clear error with file path
 - Wotan unavailable: offline operation with documented API
 

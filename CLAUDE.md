@@ -96,16 +96,19 @@ Layer 0: Infrastructure (LXD, host OS)
 | Services | **Go 1.26+**, toolchain per `go.mod` | Simplicity, concurrency, tooling |
 | Containers | **LXD / containerd / NixOS / Docker** | Interchangeable drop-in runtimes, same hardening baseline |
 | Message Bus | **Wotan** (Go + gRPC) | Triple-role: ring buffer + event bus + protocol RAM |
-| Load Balancers | **HAProxy 2.8+** (edge + internal) + **Nginx 1.25+** (per-app sidecars) | Three-layer LB: TLS term → service routing → app proxying. Full Prometheus + Loki telemetry |
-| Gateway | **nginx** | Battle-tested, HTTP/3 support |
+| Edge | **Traefik** (`docker-compose.yml`) | TLS termination, HTTP/3 |
+| Load Balancers | **HAProxy** (edge + internal) + **Nginx** (per-app sidecars), `docker/docker-compose.loadbalancers.yml` | Optional overlay, not started by default; nothing scrapes it (`wiki/Load-Balancers.md`) |
+| Gateway | `services/gateway` (Go), `nix/containers/gateway.nix` (nginx) | Written, run on no host |
 | Frontend | **Vanilla JS** | No framework overhead, full control |
-| Orchestration | **LXD** (primary), containerd, Docker | Runtime-agnostic control plane |
+| Orchestration | **systemd units + Docker Compose** (the platform itself), **LXD** through Cuirass (what Sword deploys) | Runtime-agnostic control plane |
 | Config Management | **Ansible / Terraform / Puppet / Kubernetes / Chef / Salt** | Interchangeable IaC backends, same desired-state model |
 | Observability | **Prometheus, Grafana, ELK, Fluentd, Jaeger, Nagios** + more | Interchangeable backends; custom Wotan-native defaults long-term |
 
 **S67 Protocol Foundation:** Monad wire format frozen at v0x01 (20 bytes). Foundation spec draft-06 creates 13 IANA registries: Monad Protocol Version Numbers, Monad Flags Bitfield (CHAOS|CANARY|TRACED|ENCRYPT|SAMPLED|MIRROR|CUSTOM|RSVD at octet 0x07), Monad Flow Actions (13 entries), Kingdom Mode Values, plus 9 others (Sophia namespace, Anamnesis events, error codes, TLV types, PQC algorithms, 4 UPC registries); it also requests 2 code points (HbH option type, Next Header). IPR clearance: RFC 8928/9927 CLEAR. Plus 5 companion specs: Sophia-03 (dictionaries), Wotan-03 (distributed memory), MBC-ISA-00 (instruction set), Shim-00 (execution pipeline), PQC-00 (post-quantum auth).
 
 ### Network Design
+
+The LXD plan (`nix/`, `cmd/cert-gen`). On the hosts the platform runs as systemd units and in Compose networks (172.28.0.0/24, 172.28.1.0/24 and on, `docker-compose.yml`), where these addresses are not in use.
 
 - **Bridge:** lxdbr0 (10.10.10.0/24)
 - **Gateway:** 10.10.10.100 (TLS termination, HTTP/3)
@@ -116,7 +119,7 @@ Layer 0: Infrastructure (LXD, host OS)
 **Bare Metal Status (S76):**
 - **WEST:** Online and running (test cluster, full feature validation)
 - **EAST:** Online and running (4-core, 8GB DDR3 — staging environment, live since ~Feb 25, 2026)
-- **Cross-host:** BPF flow graph operational between WEST ↔ EAST. Dashboard has host selector dropdown.
+- **Cross-host:** the dashboard has a host selector. The flow graph is west's alone since 2026-11-27, when east's trace collector was stopped (ADR-155 T4).
 
 **Operational Notes:**
 - **sudo required:** Docker commands (`docker compose`) require `sudo` on the dev machine.
@@ -128,12 +131,12 @@ All Unheaded services use high ports to avoid conflicts with common dev tools.
 
 | Tier | Range | Services |
 |------|-------|----------|
-| Infrastructure | 16666-16999 | doom-bridge (16666), doom-injector (16667), trace-collector (16670/16671) |
+| Infrastructure | 16666-16999 | trace-collector (16670/16671); 16666 and 16667 are kept for the Doom bridge and injector, which are not in this repository |
 | Control Plane | 17000-17999 | unheaded-daemon HTTP (17000), gRPC (17001) |
 | Wotan | 18000-18099 | wotan HTTP (18000), gRPC (18001) |
-| Core Services | 19000-19999 | timeguru (19000), cuirass (19006), sword (19011), chaos-controller (19012); 19001-19005 retired |
-| Applications | 20000-20999 | dashboard (20000), kanban (20001), wiki (20002) |
-| Gateway | 21000-21443 | HTTP (21000), HTTPS (21443) |
+| Core Services | 19000-19999 | timeguru (19000), cuirass (19006), sword (19011), chaos-controller (19012), unheaded-auth (19020), Akira (19100), alert-mailer (19130-19133 with the warden); 19001-19005 retired |
+| Applications | 20000-20999 | dashboard (20000), kanban (20001), wiki (20002), Tyrin (20003), Zhen (20100-20112) |
+| Gateway | 21000-21443 | HTTP (21000), HTTPS (21443); no gateway runs, Traefik's dashboard is on 127.0.0.1:21000 |
 | User Apps | 26000-26666 | Reserved for user applications |
 
 ### Transport Priority — gRPC-First
@@ -146,13 +149,9 @@ All Unheaded services use high ports to avoid conflicts with common dev tools.
 
 ### Service Discovery
 
-Four-layer approach implemented in `pkg/discovery/`:
-1. **Wotan registration:** Services register/deregister via system.discovery topic (TTL-based with automatic reaping)
-2. **Port scan:** Verify expected ports are listening on the host
-3. **Convention scan:** /opt/unheaded/<service>/config.yaml discovery
-4. **Static fallback:** configs/services.yaml for known-good defaults
+**Wotan announcements** (`pkg/discovery/`, topic `system.discovery`) are the one way in use: an entry not announced again for 30 s is dropped by its reader. The package also holds a port scan, a convention scan (`/opt/unheaded/<service>/config.yaml`) and a static list (`configs/services.yaml`) behind `Resolver`; no program calls them, so nothing falls back to them when Wotan is down.
 
-Each service calls `discovery.Start(ctx, wc, name, port)` with its one Wotan client (`transport.NewWotanClient`): it announces on `system.discovery` every 15 s and opens no stream. The same client carries its health reports (`pkg/healthreport`: its own `/health` to Akira every 30 s as `<service>@<host>` on `system.health.reports`; a test fails a service that announces without reporting) and its logs; `pkg/wotan-client/policy_test.go` fails a binary that builds a second client or a library that builds one. `name` must be on Wotan's `topics.auto_approve`; it announces `$DISCOVERY_ADDR` or the hostname and retries in the background until Wotan answers. Until 2026-10-22 every service passed a nil connection and nothing ever registered. Akira is the reader (`discovery.Watch`): it checks admitted announcements it has no line for (sender = verified identity, address inside `discover.subnets`, at most 256; `wiki/Service-Discovery.md`).
+Seven services (timeguru, dashboard-backend, kanban-app, unheaded-daemon, trace-collector, sword, chaos-controller) call `discovery.Start(ctx, wc, name, port)` with its one Wotan client (`transport.NewWotanClient`): it announces on `system.discovery` every 15 s and opens no stream. The same client carries its health reports (`pkg/healthreport`: its own `/health` to Akira every 30 s as `<service>@<host>` on `system.health.reports`; a test fails a service that announces without reporting) and its logs; `pkg/wotan-client/policy_test.go` fails a binary that builds a second client or a library that builds one. `name` must be on Wotan's `topics.auto_approve`; it announces `$DISCOVERY_ADDR` or the hostname and retries in the background until Wotan answers. Until 2026-10-22 every service passed a nil connection and nothing ever registered. Akira is the reader (`discovery.Watch`): it checks admitted announcements it has no line for (sender = verified identity, address inside `discover.subnets`, at most 256; `wiki/Service-Discovery.md`).
 
 ### Log Aggregation — "The Chronicler's Well"
 
@@ -770,7 +769,7 @@ Keep commit messages tight and technical. The git log is a working tool, not a m
 - **Port Authority:** Doom Range migration (all services on 16666-26666)
 - **gRPC-First Transport:** `pkg/wotan-client` — gRPC stream with HTTP polling fallback (the `pkg/transport` `Connect()` cascade had no callers and was deleted 2026-10-26)
 - **Log Aggregation:** `pkg/logagg/` — zerolog hook to Wotan; the dashboard reads the log store (ADR-164)
-- **Service Discovery:** `pkg/discovery/` — four-layer discovery (Wotan/port-scan/convention/static)
+- **Service Discovery:** `pkg/discovery/` — Wotan announcements; the port-scan, convention and static layers have no caller
 
 **Alpha Success Criteria:**
 - [x] All services communicating via Wotan

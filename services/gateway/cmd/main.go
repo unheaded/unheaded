@@ -121,10 +121,10 @@ func main() {
 
 				// The certificate is read at start only: say so, or a renewed
 				// one is taken for the one in use.
-				if newCfg.Server.TLSCertFile != "" && newCfg.Server.TLSKeyFile != "" {
+				if l := newCfg.ListenerTLS(); l.Enabled {
 					log.Warn().
-						Str("cert", newCfg.Server.TLSCertFile).
-						Str("key", newCfg.Server.TLSKeyFile).
+						Str("cert", l.CertFile).
+						Str("key", l.KeyFile).
 						Msg("TLS certificate not reloaded: restart the gateway to use a new one")
 				}
 

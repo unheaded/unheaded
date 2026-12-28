@@ -29,10 +29,40 @@ type BPFMap struct {
 	name string
 }
 
+// openMap is openBPFMap, or a test's own.
+var openMap = openBPFMap
+
+// openForWrite opens the named maps under dir, all of them or none, so that a
+// map that cannot be opened stops the command before it has written anything.
+func openForWrite(dir string, names ...string) ([]*BPFMap, error) {
+	maps := make([]*BPFMap, 0, len(names))
+	for _, name := range names {
+		m, err := openMap(dir + "/" + name)
+		if err != nil {
+			closeAll(maps)
+			return nil, fmt.Errorf("nothing written (--dry-run needs no map): %w", err)
+		}
+		maps = append(maps, m)
+	}
+	return maps, nil
+}
+
+// stopped is the error of a command whose live map refused an update: how much
+// of what it was writing is in the map now.
+func stopped(done, total int, what string, err error) error {
+	return fmt.Errorf("stopped after %d of %d %s, the map holds only those: %w", done, total, what, err)
+}
+
+func closeAll(maps []*BPFMap) {
+	for _, m := range maps {
+		_ = m.Close()
+	}
+}
+
 // openBPFMap opens the BPF map pinned at pinPath.
 //
-// Off Linux, or when no map is pinned there, this returns an error, which callers
-// take to mean a dry run.
+// It fails off Linux, when no map is pinned there, and without the permission to
+// open it. A command that needs the map fails with it.
 func openBPFMap(pinPath string) (*BPFMap, error) {
 	m, err := ebpf.OpenPinnedMap(pinPath)
 	if err != nil {

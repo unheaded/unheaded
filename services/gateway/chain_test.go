@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"unheaded/pkg/logger"
+	pqtls "unheaded/pkg/tls"
 	"unheaded/services/gateway/config"
 )
 
@@ -196,5 +197,169 @@ func TestListenerTakesNoClassicalClient(t *testing.T) {
 	}
 	if dial(tls.X25519) == nil {
 		t.Error("a client with X25519 alone was served")
+	}
+}
+
+// writeCert puts a new CA and a certificate of it for "gateway" into dir.
+func writeCert(t *testing.T) (dir string, pair tls.Certificate, pool *x509.CertPool) {
+	t.Helper()
+	ca, err := pqtls.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := ca.IssueCert(pqtls.CertRequest{ServiceName: "gateway"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = t.TempDir()
+	for name, b := range map[string][]byte{"ca.pem": sc.CAPEM, "cert.pem": sc.CertPEM, "key.pem": sc.KeyPEM} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pair, err = tls.X509KeyPair(sc.CertPEM, sc.KeyPEM); err != nil {
+		t.Fatal(err)
+	}
+	return dir, pair, ca.CertPool()
+}
+
+// With the TLS settings every service has, from the environment or the file,
+// the listener is TLS: it asks for a client certificate unless told not to,
+// and answers no plain HTTP.
+func TestSharedTLSSettingsAreServed(t *testing.T) {
+	dir, pair, pool := writeCert(t)
+	ca, cert, key := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	on := map[string]string{pqtls.EnvEnabled: "true", pqtls.EnvCACert: ca, pqtls.EnvCert: cert, pqtls.EnvKeyFile: key}
+	inFile := func(clients bool) string {
+		return fmt.Sprintf(`{"tls":{"enabled":true,"ca_cert_file":%q,"cert_file":%q,"key_file":%q,"require_client_cert":%v,"min_version":"1.3"}}`, ca, cert, key, clients)
+	}
+	own := map[string]string{"GATEWAY_TLS_CERT": cert, "GATEWAY_TLS_KEY": key}
+	for name, c := range map[string]struct {
+		env          []map[string]string
+		file         string
+		asks, strict bool
+	}{
+		"environment":                    {env: []map[string]string{on}, asks: true},
+		"environment, no client":         {env: []map[string]string{on, {pqtls.EnvMTLS: "false"}}},
+		"environment, strict":            {env: []map[string]string{on, {pqtls.EnvMTLS: "false", pqtls.EnvProfile: "strict"}}, strict: true},
+		"environment over a file":        {env: []map[string]string{on}, file: `{}`, asks: true},
+		"file":                           {file: inFile(true), asks: true},
+		"file, no client":                {file: inFile(false)},
+		"own certificate":                {env: []map[string]string{own}},
+		"own certificate, TLS clients":   {env: []map[string]string{own, {pqtls.EnvEnabled: "true", pqtls.EnvCACert: ca}}},
+		"own certificate, asks a client": {env: []map[string]string{own, {pqtls.EnvEnabled: "true", pqtls.EnvCACert: ca, pqtls.EnvMTLS: "true"}}, asks: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, k := range []string{pqtls.EnvEnabled, pqtls.EnvCACert, pqtls.EnvCert, pqtls.EnvKeyFile, pqtls.EnvMTLS, pqtls.EnvProfile, "GATEWAY_TLS_CERT", "GATEWAY_TLS_KEY"} {
+				t.Setenv(k, "")
+			}
+			for _, vars := range c.env {
+				for k, v := range vars {
+					t.Setenv(k, v)
+				}
+			}
+			cfg := config.LoadFromEnv()
+			if c.file != "" {
+				p := filepath.Join(t.TempDir(), "gateway.json")
+				if err := os.WriteFile(p, []byte(c.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				var err error
+				if cfg, err = config.LoadFromFile(p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg.Wotan.Enabled = false
+			l, err := net.Listen("tcp", ":0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Server.HTTPPort = l.Addr().(*net.TCPAddr).Port
+			_ = l.Close()
+			gw, err := New(cfg, newTestLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- gw.Start(ctx) }()
+			defer func() { cancel(); <-done }()
+
+			host := fmt.Sprintf("127.0.0.1:%d", cfg.Server.HTTPPort)
+			get := func(scheme string, tc *tls.Config) error {
+				client := &http.Client{Transport: &http.Transport{TLSClientConfig: tc}, Timeout: 10 * time.Second}
+				defer client.CloseIdleConnections()
+				resp, err := client.Get(scheme + "://" + host + "/health/live")
+				if err != nil {
+					return err
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					return fmt.Errorf("status %d", resp.StatusCode)
+				}
+				return nil
+			}
+			shows := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}}
+			for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				if err = get("https", shows.Clone()); err == nil {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatalf("no TLS on the listener: %v", err)
+				}
+			}
+			if get("http", nil) == nil {
+				t.Error("the listener answers plain HTTP")
+			}
+			if err := get("https", &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}); (err != nil) != c.asks {
+				t.Errorf("a client without a certificate: %v, asked for one: %v", err, c.asks)
+			}
+			browser := shows.Clone()
+			browser.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+			if err := get("https", browser); (err != nil) != c.strict {
+				t.Errorf("a client with X25519MLKEM768 alone: %v, strict: %v", err, c.strict)
+			}
+		})
+	}
+}
+
+// TLS that was asked for and cannot be had ends the start: no listener, no
+// plain HTTP.
+func TestStartRefusesHalfATLSSetting(t *testing.T) {
+	dir, _, _ := writeCert(t)
+	ca, cert, key := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	for name, set := range map[string]func(*config.Config){
+		"nothing":      func(c *config.Config) { c.TLS = config.TLSConfig{Enabled: true} },
+		"no key":       func(c *config.Config) { c.TLS = config.TLSConfig{Enabled: true, CertFile: cert} },
+		"no such file": func(c *config.Config) { c.TLS = config.TLSConfig{Enabled: true, CertFile: cert, KeyFile: key + "x"} },
+		"no CA": func(c *config.Config) {
+			c.TLS = config.TLSConfig{Enabled: true, CertFile: cert, KeyFile: key, RequireClientCert: true}
+		},
+		"unknown profile": func(c *config.Config) {
+			c.TLS = config.TLSConfig{Enabled: true, CertFile: cert, KeyFile: key, Profile: "x"}
+		},
+		"TLS 1.2": func(c *config.Config) {
+			c.TLS = config.TLSConfig{Enabled: true, CertFile: cert, KeyFile: key, CACertFile: ca, MinVersion: "1.2"}
+		},
+		"own cert, no key":   func(c *config.Config) { c.Server.TLSCertFile = cert },
+		"own key, no cert":   func(c *config.Config) { c.Server.TLSKeyFile = key },
+		"own cert not there": func(c *config.Config) { c.Server.TLSCertFile, c.Server.TLSKeyFile = cert+"x", key },
+	} {
+		cfg := config.DefaultConfig()
+		cfg.Wotan.Enabled = false
+		cfg.Server.HTTPPort = 0
+		set(cfg)
+		gw, err := New(cfg, newTestLogger())
+		if err == nil {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			err = gw.Start(ctx)
+			cancel()
+			if gw.httpServer != nil {
+				t.Errorf("%s: there was a listener", name)
+			}
+		}
+		if err == nil {
+			t.Errorf("%s: started", name)
+		}
 	}
 }

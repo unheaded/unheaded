@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-ROLL-CALL BATTLE PLAN: 20 Phases, 168 Steps
 
 **Date**: 2026-12-22
-**Status**: forged 2026-12-22. Phases 0 and 1 run the same day on Stevie's word ("Restore only"): the Kingdom is up. Phase 2 run as far as the calendar allows (Steps 35 and 36 wait for 12-23). Q1, Q2 and Q3 answered. Lane U started that night on his word ("/loop on pending battle plans - going to bed, churn unattended applying your recommendations to any potential prompts"): Phases 3, 5 and 6 are done and merged (`d32f9ff0d`), Phase 4 handed to him by its own rule, Phase 7 in part. See "What the night of 2026-12-22 did" at the end.
+**Status**: forged 2026-12-22. Phases 0 and 1 run the same day on Stevie's word ("Restore only"): the Kingdom is up. Phase 2 run as far as the calendar allows (Steps 35 and 36 wait for 12-23). Q1, Q2 and Q3 answered. Lane U started that night on his word ("/loop on pending battle plans - going to bed, churn unattended applying your recommendations to any potential prompts"): Phases 3, 5 and 6 are done and merged (`d32f9ff0d`), Phase 4 handed to him by its own rule and built on his word the same day (Steps 56 to 60), Phase 7 in part. See "What the night of 2026-12-22 did" at the end.
 **Sprint**: S-ROLL-CALL. Every open item in `~/tmp/next.md`, the git history since 2026-12-10 and the session memory, called once by name and put in one order. Stevie, 2026-12-22: "review next.md, git history, your memory - roll into battle plan". That word lifts ADR-112's freeze for this plan only; a new idea found while executing becomes a parked `Proposed` ADR, never scope.
 **Prerequisite**: develop `1f5406903` or later, clean but for `?? demos/doom/`; west's hold on.
 **Target**:
@@ -214,11 +214,11 @@ Read on 12-22: an exception is over from the day after its date, in UTC (`Date.O
 - [x] **Step 53** [B] ~2m: the series exist: `. $T/q.sh; q 'count by (__name__) ({__name__=~"unheaded_tls_handshakes_total|unheaded_tls_cert_not_after_seconds|unheaded_crypto_cert_not_after_seconds|unheaded_crypto_key_oldest_seconds"})'`
 - [x] **Step 54** [DECIDE]: the state exists → Step 55. It does not → add nothing, write the three under "For Stevie", go to Step 59. Override only if he has named a state.
 - [x] **Step 55** [R] ~5m: the gate that reads the catalog: `grep -ln 'controls.yaml' scripts/*.sh scripts/compliance/*.sh | head`
-- [ ] **Step 56** [W] ~20m: the three controls: live key exchange matches policy; no certificate inside its urgent window; no key over age.
-- [ ] **Step 57** [B][V] ~5m: Step 55's gates green; `go test -race -count=1 $(go list ./... | grep -i complian)`.
-- [ ] **Step 58** [DOC-UPDATE] ~5m: `S-CNSA-NOW-battle-plan.md` Step 154's box and its two notes; the control count wherever a document states one (`grep -rn 'controls' wiki/Compliance*.md | head`).
-- [ ] **Step 59** [C]: commit.
-- [ ] **Step 60** [V]: **PHASE 4 EXIT GATE**: three controls with green gates, or three lines for Stevie.
+- [x] **Step 56** [W] ~20m: the three controls: live key exchange matches policy; no certificate inside its urgent window; no key over age.
+- [x] **Step 57** [B][V] ~5m: Step 55's gates green; `go test -race -count=1 $(go list ./... | grep -i complian)`.
+- [x] **Step 58** [DOC-UPDATE] ~5m: `S-CNSA-NOW-battle-plan.md` Step 154's box and its two notes; the control count wherever a document states one (`grep -rn 'controls' wiki/Compliance*.md | head`).
+- [x] **Step 59** [C]: commit.
+- [x] **Step 60** [V]: **PHASE 4 EXIT GATE**: three controls with green gates, or three lines for Stevie. First three lines for Stevie (Step 54); on his third round, the same day, built on three host probes: `UH-PKI-01`, `UH-PKI-02` and `UH-PQC-04` are in `compliance/catalog/controls.yaml` (S-CNSA-NOW Step 154). `UH-PQC-04` reads the daily reconcile's verdict, narrower than Step 56 words it.
 
 ## PHASE 5: SMALL RESIDUE, THEN ONE REVIEW AND ONE MERGE (Steps 61-86)
 

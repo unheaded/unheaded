@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	pqtls "unheaded/pkg/tls"
 )
 
 // Config holds all gateway configuration.
@@ -120,10 +122,11 @@ type MetricsConfig struct {
 	Path    string `json:"path"`
 }
 
-// TLSConfig holds mTLS settings for inter-service communication.
-// When Enabled is true, the gateway terminates TLS and verifies client certs.
+// TLSConfig is the listener's TLS as every service has it, set in the file or
+// by the UNHEADED_TLS_* variables. The certificate of ServerConfig, if one is
+// named, takes the place of the one here.
 type TLSConfig struct {
-	// Enabled activates mTLS for the gateway. Default: false.
+	// Enabled: the listener is TLS, or the gateway does not start. Default: false.
 	Enabled bool `json:"enabled"`
 	// CACertFile is the path to the CA certificate for verifying client certs.
 	CACertFile string `json:"ca_cert_file"`
@@ -133,8 +136,10 @@ type TLSConfig struct {
 	KeyFile string `json:"key_file"`
 	// RequireClientCert enforces mTLS (client must present a certificate).
 	RequireClientCert bool `json:"require_client_cert"`
-	// MinVersion is the minimum TLS version (default "1.3").
+	// MinVersion is "1.3" or empty: there is no other.
 	MinVersion string `json:"min_version"`
+	// Profile is the key exchange, "browser" (default) or "strict" (ADR-159).
+	Profile string `json:"profile"`
 }
 
 // DefaultConfig returns a configuration with sensible defaults.
@@ -206,6 +211,7 @@ func LoadFromFile(path string) (*Config, error) {
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return nil, err
 	}
+	cfg.tlsFromEnv()
 
 	return cfg, nil
 }
@@ -241,22 +247,7 @@ func LoadFromEnv() *Config {
 		cfg.Server.TLSKeyFile = tlsKey
 	}
 
-	// mTLS configuration
-	if os.Getenv("UNHEADED_TLS_ENABLED") == "true" {
-		cfg.TLS.Enabled = true
-	}
-	if caCert := os.Getenv("UNHEADED_TLS_CA_CERT"); caCert != "" {
-		cfg.TLS.CACertFile = caCert
-	}
-	if cert := os.Getenv("UNHEADED_TLS_CERT"); cert != "" {
-		cfg.TLS.CertFile = cert
-	}
-	if key := os.Getenv("UNHEADED_TLS_KEY_FILE"); key != "" {
-		cfg.TLS.KeyFile = key
-	}
-	if os.Getenv("UNHEADED_TLS_MTLS_ENABLED") == "true" {
-		cfg.TLS.RequireClientCert = true
-	}
+	cfg.tlsFromEnv()
 
 	// CORS configuration
 	if origins := os.Getenv("GATEWAY_CORS_ORIGINS"); origins != "" {
@@ -278,6 +269,43 @@ func LoadFromEnv() *Config {
 	}
 
 	return cfg
+}
+
+// tlsFromEnv takes the UNHEADED_TLS_* variables over what the file says, when
+// they switch TLS on.
+func (c *Config) tlsFromEnv() {
+	env := pqtls.LoadServiceTLSConfig()
+	if !env.Enabled {
+		return
+	}
+	c.TLS.Enabled = true
+	for to, from := range map[*string]string{
+		&c.TLS.CACertFile: env.CAFile, &c.TLS.CertFile: env.CertFile, &c.TLS.KeyFile: env.KeyFile, &c.TLS.Profile: env.Profile,
+	} {
+		if from != "" {
+			*to = from
+		}
+	}
+	// Clients show a certificate unless told otherwise, as at every service.
+	// With a certificate of its own the gateway faces browsers, which have
+	// none: there it has to be asked for.
+	c.TLS.RequireClientCert = env.RequireClientCert && (c.Server.TLSCertFile == "" || os.Getenv(pqtls.EnvMTLS) != "")
+}
+
+// ListenerTLS is what the listener serves with. Enabled is false for plain HTTP.
+func (c *Config) ListenerTLS() pqtls.ServiceTLSConfig {
+	l := pqtls.ServiceTLSConfig{
+		Enabled:           c.TLS.Enabled,
+		CertFile:          c.TLS.CertFile,
+		KeyFile:           c.TLS.KeyFile,
+		CAFile:            c.TLS.CACertFile,
+		RequireClientCert: c.TLS.Enabled && c.TLS.RequireClientCert,
+		Profile:           c.TLS.Profile,
+	}
+	if c.Server.TLSCertFile != "" {
+		l.Enabled, l.CertFile, l.KeyFile = true, c.Server.TLSCertFile, c.Server.TLSKeyFile
+	}
+	return l
 }
 
 // splitAndTrim splits a string by delimiter and trims whitespace from each part.
@@ -303,6 +331,13 @@ func (c *Config) Validate() error {
 
 	if c.RateLimit.MaxClients < 0 {
 		return &ConfigError{Field: "rate_limit.max_clients", Message: "must not be negative"}
+	}
+
+	if (c.Server.TLSCertFile == "") != (c.Server.TLSKeyFile == "") {
+		return &ConfigError{Field: "server.tls_cert_file", Message: "a certificate and its key go together"}
+	}
+	if c.TLS.MinVersion != "" && c.TLS.MinVersion != "1.3" {
+		return &ConfigError{Field: "tls.min_version", Message: "only 1.3 is served"}
 	}
 
 	if c.Auth.Enabled && c.Auth.JWTSecret == "" && len(c.Auth.APIKeys) == 0 {

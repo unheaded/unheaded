@@ -1,6 +1,6 @@
 # ADR-057 — Unheaded Source Code Indexing for Semantic Retrieval
 
-**Status:** Proposed
+**Status:** Proposed. Built differently 2026-11-04 (S-ZHEN-POLISH): `pkg/codeindex` and `cmd/zhen-codeindex` cut the source and search it by words; zhen-agentd reads it (`-code-index`). Missing of what is decided here: the code embedder and the vector table.
 **Date:** 2026-05-02
 **Deciders:** Stevie Bellis + unheaded-architect + unheaded-developer + unheaded-scientist
 **Context owner:** zhenai retrieval substrate

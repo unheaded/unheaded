@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 )
 
 // LatestProtocolVersion is the MCP revision this server prefers.
@@ -121,7 +122,8 @@ type Server struct {
 	Version         string // serverInfo.version
 	Instructions    string // optional initialize instructions
 	Handler         Handler
-	MaxMessageBytes int // default DefaultMaxMessageBytes
+	MaxMessageBytes int          // default DefaultMaxMessageBytes
+	Log             *slog.Logger // default slog.Default, which writes to stderr
 }
 
 // Serve runs the loop until EOF (nil), an oversized line, a write error,
@@ -166,7 +168,8 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	}
 }
 
-// Handle answers one request. respond is false for a notification (no id).
+// Handle answers one request. respond is false for a notification (no id),
+// and a tools/call without an id runs nothing: nobody would learn what it did.
 func (s *Server) Handle(ctx context.Context, in Request) (Response, bool) {
 	isNotification := len(in.ID) == 0 || string(in.ID) == "null"
 	reply := func(result any, e *Error) (Response, bool) {
@@ -210,6 +213,18 @@ func (s *Server) Handle(ctx context.Context, in Request) (Response, bool) {
 		}
 		return reply(map[string]any{"tools": tools}, nil)
 	case "tools/call":
+		if isNotification {
+			log := s.Log
+			if log == nil {
+				log = slog.Default()
+			}
+			var p struct {
+				Name string `json:"name"`
+			}
+			_ = json.Unmarshal(in.Params, &p) // only for the log
+			log.WarnContext(ctx, "tools/call without an id: not run", "tool", p.Name[:min(len(p.Name), 64)])
+			return Response{}, false
+		}
 		var p CallToolParams
 		if err := json.Unmarshal(in.Params, &p); err != nil || p.Name == "" {
 			return reply(nil, &Error{Code: CodeInvalidParams, Message: "invalid tools/call params"})

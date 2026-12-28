@@ -776,3 +776,17 @@ func TestCodeTools_NoIndexSaysSo(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 }
+
+// A tools/call nobody waits for is logged by this server and runs nothing.
+func TestServe_CallWithoutAnID(t *testing.T) {
+	srv := testServer(t, t.TempDir(), nil)
+	var log, out bytes.Buffer
+	srv.log = slog.New(slog.NewTextHandler(&log, nil))
+	in := strings.NewReader(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"no-such-tool"}}` + "\n")
+	if err := srv.serve(t.Context(), in, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 || strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "without an id") {
+		t.Errorf("answered %q, logged %q", out.String(), log.String())
+	}
+}

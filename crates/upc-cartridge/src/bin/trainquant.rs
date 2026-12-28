@@ -2,12 +2,7 @@
 //! `trainquant` — train and quantize the int8 anomaly scorer (S5 Phase 15,
 //! ADR-108 D-C6). Pure Rust, f64, no GPU, no new dependency.
 //!
-//! ```text
-//! trainquant gen --sampler-asm S.s --sampler-data N.bin --seed X --flows F --out X.csv
-//! trainquant fit --train A.csv --eval B.csv --scorer-asm scorer.s
-//!                --data-out scorer.data.bin --json-out scorer.model.json [--epochs E]
-//! trainquant control --train A.csv --eval B.csv   # shuffled-label negative control
-//! ```
+//! `trainquant --help` lists the commands and their options.
 //!
 //! `gen` draws F flows of each of the ten synthetic families
 //! (`upc_cartridge::scorer`), runs them through the real sampler cartridge on
@@ -32,60 +27,82 @@ use upc_cartridge::scorer::{
 };
 use upc_cartridge::{build_image, data_words};
 
-fn usage() -> ExitCode {
-    eprintln!(
-        "usage:\n  trainquant gen --sampler-asm S.s --sampler-data N.bin --seed X --flows F --out X.csv\n  trainquant fit --train A.csv --eval B.csv --scorer-asm scorer.s --data-out D.bin --json-out M.json [--epochs E]\n  trainquant control --train A.csv --eval B.csv"
-    );
-    ExitCode::from(2)
+use monad_mbc::cmdline::{Args, Command, Fail, Opt, Spec};
+
+const fn opt(name: &'static str, value: &'static str, help: &'static str) -> Opt {
+    Opt { name, value, help }
 }
 
-fn flags(args: &[String]) -> Result<std::collections::HashMap<String, String>, String> {
-    let mut m = std::collections::HashMap::new();
-    let mut it = args.iter();
-    while let Some(k) = it.next() {
-        let k = k
-            .strip_prefix("--")
-            .ok_or_else(|| format!("unexpected argument {k:?}"))?;
-        let v = it.next().ok_or_else(|| format!("--{k} needs a value"))?;
-        m.insert(k.to_string(), v.clone());
-    }
-    Ok(m)
-}
+const TRAIN: Opt = opt("--train", "FILE", "training vectors, from gen (required)");
+const EVAL: Opt = opt("--eval", "FILE", "evaluation vectors, from gen (required)");
 
-fn need<'a>(m: &'a std::collections::HashMap<String, String>, k: &str) -> Result<&'a str, String> {
-    m.get(k)
-        .map(String::as_str)
-        .ok_or_else(|| format!("--{k} is required"))
-}
+static SPEC: Spec = Spec {
+    name: "trainquant",
+    purpose: "Train and quantize the int8 anomaly scorer cartridge (ADR-108).",
+    version: env!("CARGO_PKG_VERSION"),
+    commands: &[
+        Command {
+            name: "gen",
+            purpose: "draw synthetic flows and write their feature vectors as CSV",
+            operands: &[],
+            options: &[
+                opt("--sampler-asm", "FILE", "the sampler cartridge's source (required)"),
+                opt("--sampler-data", "FILE", "the sampler cartridge's DATA (required)"),
+                opt("--seed", "N", "random seed (required)"),
+                opt("--flows", "N", "flows of each family (required)"),
+                opt("--out", "FILE", "the CSV to write (required)"),
+            ],
+        },
+        Command {
+            name: "fit",
+            purpose: "train, quantize and check the scorer against its cartridge",
+            operands: &[],
+            options: &[
+                TRAIN,
+                EVAL,
+                opt("--scorer-asm", "FILE", "the scorer cartridge's source (required)"),
+                opt("--data-out", "FILE", "the DATA words to write (required)"),
+                opt("--json-out", "FILE", "the weights and metrics to write (required)"),
+                opt("--epochs", "N", "passes over the training set (default 120)"),
+            ],
+        },
+        Command {
+            name: "control",
+            purpose: "the same training with shuffled labels: must score at chance",
+            operands: &[],
+            options: &[TRAIN, EVAL],
+        },
+    ],
+    details: "Numbers are decimal or 0x.\nExit status: 0 ok, 1 failed, 2 a wrong command line.",
+    examples: &[
+        "trainquant gen --sampler-asm sampler.s --sampler-data n.bin --seed 1 --flows 200 --out train.csv",
+        "trainquant control --train train.csv --eval eval.csv",
+    ],
+};
 
-fn num(s: &str) -> Result<u64, String> {
-    if let Some(h) = s.strip_prefix("0x") {
-        u64::from_str_radix(h, 16)
-    } else {
-        s.parse()
-    }
-    .map_err(|_| format!("bad number {s:?}"))
+/// A number option that has to be there.
+fn need_num(a: &Args, name: &str, max: u64) -> Result<u64, Fail> {
+    a.need(name)?;
+    Ok(a.number(name, max)?.unwrap_or_default())
 }
 
 fn read(p: &str) -> Result<Vec<u8>, String> {
     std::fs::read(p).map_err(|e| format!("{p}: {e}"))
 }
 
-fn gen(args: &[String]) -> Result<(), String> {
-    let m = flags(args)?;
+fn gen(a: &Args) -> Result<(), Fail> {
+    a.need("--out")?;
     let src =
-        String::from_utf8(read(need(&m, "sampler-asm")?)?).map_err(|_| "sampler asm: not UTF-8")?;
-    let data = data_words(&read(need(&m, "sampler-data")?)?)?;
+        String::from_utf8(read(a.need("--sampler-asm")?)?).map_err(|_| "sampler asm: not UTF-8")?;
+    let data = data_words(&read(a.need("--sampler-data")?)?)?;
     if data.first() != Some(&SAMPLER_N) {
-        return Err(format!(
-            "the model is built for a sampler window of {SAMPLER_N}"
-        ));
+        return Err(format!("the model is built for a sampler window of {SAMPLER_N}").into());
     }
     let sampler = build_image(STAGE_XDP, &src, data, None, 0)?;
     let set = generate(
         &sampler,
-        num(need(&m, "seed")?)?,
-        num(need(&m, "flows")?)? as usize,
+        need_num(a, "--seed", u64::MAX)?,
+        need_num(a, "--flows", u32::MAX.into())? as usize,
     );
     let mut out = String::from("label,family");
     for f in FEATURES {
@@ -99,7 +116,7 @@ fn gen(args: &[String]) -> Result<(), String> {
         }
         out.push('\n');
     }
-    let path = need(&m, "out")?;
+    let path = a.need("--out")?;
     std::fs::write(path, out).map_err(|e| format!("{path}: {e}"))?;
     let pos = set.iter().filter(|s| s.label == 1).count();
     println!(
@@ -150,14 +167,23 @@ fn mjson(name: &str, m: &Metrics) -> String {
     )
 }
 
-fn fit_cmd(args: &[String]) -> Result<(), String> {
-    let m = flags(args)?;
-    let train = read_csv(need(&m, "train")?)?;
-    let eval = read_csv(need(&m, "eval")?)?;
-    let mut cfg = FitCfg::default();
-    if let Some(e) = m.get("epochs") {
-        cfg.epochs = num(e)? as usize;
+fn fit_cmd(a: &Args) -> Result<(), Fail> {
+    // Asked for before the training, which takes minutes.
+    for name in [
+        "--train",
+        "--eval",
+        "--scorer-asm",
+        "--data-out",
+        "--json-out",
+    ] {
+        a.need(name)?;
     }
+    let mut cfg = FitCfg::default();
+    if let Some(e) = a.number("--epochs", u32::MAX.into())? {
+        cfg.epochs = e as usize;
+    }
+    let train = read_csv(a.need("--train")?)?;
+    let eval = read_csv(a.need("--eval")?)?;
     let model = fit(&train, cfg);
     let (q, sc) = quantize(&model, &train);
     let data_bytes = q.to_data_bytes();
@@ -181,7 +207,7 @@ fn fit_cmd(args: &[String]) -> Result<(), String> {
 
     // The cartridge must reproduce the integer reference on every eval vector.
     let src =
-        String::from_utf8(read(need(&m, "scorer-asm")?)?).map_err(|_| "scorer asm: not UTF-8")?;
+        String::from_utf8(read(a.need("--scorer-asm")?)?).map_err(|_| "scorer asm: not UTF-8")?;
     let img = build_image(STAGE_TICK, &src, q.to_data(), None, HIDDEN as u16)?;
     let mut calls_max = 0;
     for s in &eval {
@@ -192,7 +218,8 @@ fn fit_cmd(args: &[String]) -> Result<(), String> {
             return Err(format!(
                 "cartridge disagrees with the integer reference on {:?}: {emits:?}",
                 s.feat
-            ));
+            )
+            .into());
         }
     }
 
@@ -216,7 +243,7 @@ fn fit_cmd(args: &[String]) -> Result<(), String> {
         format!("{{{}}}", parts.join(", "))
     };
 
-    let dpath = need(&m, "data-out")?;
+    let dpath = a.need("--data-out")?;
     std::fs::write(dpath, &data_bytes).map_err(|e| format!("{dpath}: {e}"))?;
     let sha: String = Sha256::digest(&data_bytes)
         .iter()
@@ -248,7 +275,7 @@ fn fit_cmd(args: &[String]) -> Result<(), String> {
         q.so,
         model.json_fields(),
     );
-    let jpath = need(&m, "json-out")?;
+    let jpath = a.need("--json-out")?;
     std::fs::write(jpath, &json).map_err(|e| format!("{jpath}: {e}"))?;
     println!(
         "model {:#010x}: DATA {} bytes; train acc float {:.4} int8 {:.4}; eval acc float {:.4} int8 {:.4} (tpr {:.4} fpr {:.4} auc {:.4}); quant error eval max {qmax} within2 {:.2}% mean {qmean:.3}; cartridge == reference on {} eval vectors ({calls_max} tick calls max)",
@@ -278,10 +305,9 @@ fn fit_cmd(args: &[String]) -> Result<(), String> {
 /// Negative control: the same training on the train set with its labels
 /// shuffled. A pipeline that leaks labels (or a test set that overlaps the
 /// training set) would still score well on eval; a sound one falls to chance.
-fn control(args: &[String]) -> Result<(), String> {
-    let m = flags(args)?;
-    let mut train = read_csv(need(&m, "train")?)?;
-    let eval = read_csv(need(&m, "eval")?)?;
+fn control(a: &Args) -> Result<(), Fail> {
+    let mut train = read_csv(a.need("--train")?)?;
+    let eval = read_csv(a.need("--eval")?)?;
     let mut rng = upc_cartridge::scorer::Rng(0x0C04_7501);
     let mut labels: Vec<u8> = train.iter().map(|s| s.label).collect();
     for i in (1..labels.len()).rev() {
@@ -300,18 +326,12 @@ fn control(args: &[String]) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let res = match args.first().map(String::as_str) {
-        Some("gen") => gen(&args[1..]),
-        Some("fit") => fit_cmd(&args[1..]),
-        Some("control") => control(&args[1..]),
-        _ => return usage(),
-    };
-    match res {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("trainquant: {e}");
-            ExitCode::from(1)
+    SPEC.main(|a| {
+        match a.command {
+            "gen" => gen(a)?,
+            "fit" => fit_cmd(a)?,
+            _ => control(a)?,
         }
-    }
+        Ok(ExitCode::SUCCESS)
+    })
 }

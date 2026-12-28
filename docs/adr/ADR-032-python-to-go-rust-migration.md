@@ -1,6 +1,6 @@
 # ADR-032: Python → Go/Rust Migration — Maximum Hardware Performance
 
-**Status:** Planned
+**Status:** Planned. Done: the MCP server (`cmd/zhen-mcp`), the scheduler (`zhen-agentd -scheduler`) and the web chat (`cmd/zhen-app`, on west since 2026-12-24, S-ZHEN-GO). The Python chat is still in `raft/`; it leaves after 2026-12-31 (S-ZHEN-GO Phase 13).
 **Date:** 2026-04-03
 **Deciders:** Scientist, Developer, Computermancer, BlackMage
 
