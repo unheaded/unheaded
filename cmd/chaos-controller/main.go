@@ -687,22 +687,30 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("chaos-controller cannot start: TLS")
 	}
+	log.Info().Str("addr", c.addr).Bool("dry_run", c.dryRun).Bool("tls", tlsOn).Msg("chaos-controller listening")
+	code := serve(ctx, srv, a, log, func() error { return utls.ListenAndServe(srv) })
+	stop()
+	os.Exit(code)
+}
+
+// serve runs listen until ctx ends or the listener fails, then stops the
+// engine, which reverts whatever runs, and returns the exit code. A listener
+// that ends by itself is 1: without its API the engine cannot be aborted over
+// HTTP, and the unit's Restart=on-failure starts it again.
+func serve(ctx context.Context, srv *http.Server, a *api, log *logger.Logger, listen func() error) (code int) {
 	errc := make(chan error, 1)
-	go func() {
-		log.Info().Str("addr", c.addr).Bool("dry_run", c.dryRun).Bool("tls", tlsOn).Msg("chaos-controller listening")
-		errc <- utls.ListenAndServe(srv)
-	}()
+	go func() { errc <- listen() }()
 	select {
 	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			log.Error().Err(err).Msg("HTTP server")
-		}
+		log.Error().Err(err).Msg("the API listener failed: experiments are reverted and the program ends")
+		code = 1
 	case <-ctx.Done():
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), httpStopTimeout)
 	defer cancel()
 	_ = srv.Shutdown(sctx)
 	a.gameday.Stop()
-	s.Stop() // aborts and reverts whatever runs
+	a.s.Stop() // aborts and reverts whatever runs
 	log.Info().Msg("chaos-controller stopped")
+	return code
 }
