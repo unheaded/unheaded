@@ -141,3 +141,48 @@ func TestClipKeepsCharactersWhole(t *testing.T) {
 		t.Error("plain text")
 	}
 }
+
+// A disable whose sessions stay open is an error for the provider, and the
+// same request ends them later, though the person is disabled already.
+func TestSCIMDisableThatEndedNoSessionIsAskedAgain(t *testing.T) {
+	const off = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}`
+	inactive := strings.Replace(userBody("00u1", "jo@acme.example"), `"active":true`, `"active":false`, 1)
+	for name, c := range map[string]struct {
+		method, body   string
+		existing       bool
+		done, sessions int // the answer once the Well answers again
+	}{
+		"DELETE":       {"DELETE", "", true, http.StatusNoContent, 1},
+		"PATCH":        {"PATCH", off, true, http.StatusOK, 1},
+		"PUT":          {"PUT", inactive, true, http.StatusOK, 1},
+		"POST arrives": {"POST", inactive, false, http.StatusConflict, 1}, // it was made by the first one
+	} {
+		t.Run(name, func(t *testing.T) {
+			rev := &brokenRevoker{}
+			r := newSCIMRig(t, scimTestPolicy)
+			r.iss.cfg.Revoker = rev
+			path := "/Users"
+			if c.existing {
+				made := r.do(t, "POST", "/Users", r.token, userBody("00u1", "jo@acme.example"))
+				id, _ := made.body["id"].(string)
+				path += "/" + id
+			}
+			before := sessionsNotEnded.WithLabelValues("fake").Value()
+			for range 2 {
+				if a := r.do(t, c.method, path, r.token, c.body); a.status != http.StatusServiceUnavailable || a.header.Get("Retry-After") == "" {
+					t.Fatalf("with the sessions still open = %d %s", a.status, a.raw)
+				}
+			}
+			if n := sessionsNotEnded.WithLabelValues("fake").Value() - before; n != 2 {
+				t.Errorf("counted %v", n)
+			}
+			if u, err := r.mem.Lookup(context.Background(), "fake", "00u1"); err != nil || u.Status == identity.StatusActive {
+				t.Fatalf("the disable did not stand: %+v, %v", u, err)
+			}
+			rev.mended = true
+			if a := r.do(t, c.method, path, r.token, c.body); a.status != c.done || len(rev.calls) != c.sessions {
+				t.Fatalf("asked again = %d %s, %d calls", a.status, a.raw, len(rev.calls))
+			}
+		})
+	}
+}
