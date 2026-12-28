@@ -16,6 +16,8 @@ Tyrin keeps the verdict on every outside thing the Kingdom uses: Go modules, Rus
 
 `scan` and `check` read the checkout through `os.Root`: symlinks are skipped, file and line sizes are bounded, nothing is run.
 
+What they read: `go.mod`, `Cargo.toml`, `requirements*.txt|.in`, Dockerfiles (`FROM`, `COPY --from`, `RUN --mount=...,from=`, `# syntax=`), compose files (`docker-compose*`, `compose.*`: `image`, image volumes, `docker-image://` build contexts) and the files in `.github/workflows` (`uses`, a job's `container` and `services`). Something that names a dependency and cannot be read (an image from a variable with no default, a list or compose file under a name the scan does not know, a build context from a URL, YAML that does not parse) is printed on stderr with its file and line, and `check` then exits 1: what was not read was not judged. The steps of a local action (`uses: ./dir`) are not read, and nothing says so.
+
 ## What the gate reads
 
 `tyrin check` takes its verdicts from the first of these that applies, and says which on stderr (`tyrin check: verdicts from ...`); stdout stays the violations.

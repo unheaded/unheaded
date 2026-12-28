@@ -88,7 +88,7 @@ type Finding struct {
 	Version   string    `json:"version,omitempty"`
 	Path      string    `json:"path"` // repo-relative, slash form
 	Line      int       `json:"line"`
-	Scope     string    `json:"scope,omitempty"`  // rust: dev|build|workspace; container: from|copy-from|compose; github: uses; go: replace
+	Scope     string    `json:"scope,omitempty"`  // rust: dev|build|workspace; container: from|copy-from|mount-from|syntax|compose|uses|container|service; github: uses; go: replace
 	Digest    string    `json:"digest,omitempty"` // container: @sha256:...
 	Pinned    bool      `json:"pinned"`           // github: ref is a 40-hex SHA; container: has digest
 }
@@ -177,7 +177,7 @@ func classify(p string) fileKind {
 	case strings.HasPrefix(lower, "dockerfile") || strings.HasSuffix(lower, ".dockerfile") ||
 		strings.HasPrefix(lower, "containerfile"):
 		return kindDockerfile
-	case (strings.HasPrefix(lower, "docker-compose") || lower == "compose.yml" || lower == "compose.yaml") &&
+	case (strings.HasPrefix(lower, "docker-compose") || strings.HasPrefix(lower, "compose.")) &&
 		(ext == ".yml" || ext == ".yaml"):
 		return kindCompose
 	case path.Dir(p) == ".github/workflows" && (ext == ".yml" || ext == ".yaml"):
@@ -185,6 +185,9 @@ func classify(p string) fileKind {
 	}
 	return kindNone
 }
+
+// besides is the path of a file that p names relative to itself.
+func besides(p, name string) string { return path.Join(path.Dir(p), name) }
 
 // scanner holds per-scan state.
 type scanner struct {

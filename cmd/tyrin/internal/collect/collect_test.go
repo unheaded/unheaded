@@ -61,6 +61,7 @@ func TestScanFixture(t *testing.T) {
 		{"Python_pytest_raft-requirements.txt", "raft/requirements.txt", 11, "==9.0.3", "", false},
 		{"Python_certifi_.github-ci-python-requirements.in", ".github/ci-python/requirements.in", 1, ">=2026.10.19", "", false},
 		{"Python_pytest_.github-ci-python-requirements.in", ".github/ci-python/requirements.in", 2, "==9.1.1", "", false},
+		{"Container_docker-dockerfile", "docker/app/Dockerfile", 1, "1", "syntax", false},
 		{"Container_golang", "docker/app/Dockerfile", 4, "${GO_VERSION}-bookworm", "from", false},
 		{"Container_alpine", "docker/app/Dockerfile", 7, "3.24", "from", false},
 		{"Container_alpine", ".github/workflows/ci.yml", 11, "3.24", "uses", false},
@@ -123,6 +124,7 @@ func TestScanFixture(t *testing.T) {
 	}
 	wantWarn := []Warning{
 		{Path: "docker/app/Dockerfile", Line: 16, Msg: "image name with unresolved variable skipped"},
+		{Path: "raft/requirements.txt", Line: 4, Msg: `"other.txt" is not read: its name is not that of a requirements file`},
 		{Path: "raft/requirements.txt", Line: 9, Msg: "bare URL requirement skipped"},
 		{Path: "raft/requirements.txt", Line: 12, Msg: "unparsed requirement"},
 	}

@@ -250,12 +250,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	// What was not read was not judged: say each, and do not pass on it.
-	unread := 0
 	for _, w := range res.Warnings {
 		_, _ = fmt.Fprintf(stderr, "tyrin check: %q:%d: %s\n", w.Path, w.Line, w.Msg)
-		if w.Line == 0 { // a whole file or directory
-			unread++
-		}
 	}
 	if len(res.Files) == 0 {
 		return fail(fmt.Errorf("no manifest read under %s: nothing was checked", *root))
@@ -275,8 +271,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if collect.Failed(vs) {
 		return 1
 	}
-	if unread > 0 {
-		return fail(fmt.Errorf("%d manifests or directories not read: not checked", unread))
+	if n := len(res.Warnings); n > 0 {
+		return fail(fmt.Errorf("%d places not read, so not checked", n))
 	}
 	return 0
 }
