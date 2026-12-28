@@ -504,6 +504,10 @@ jobs:
     name: Lich Fuzz Harnesses
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        # A step that fails says why in an annotation, which needs no login.
+        shell: bash ./scripts/ci-annotate.sh bash -e {0}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -660,6 +664,10 @@ jobs:
     name: The Well (throwaway Postgres)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        # A step that fails says why in an annotation, which needs no login.
+        shell: bash ./scripts/ci-annotate.sh bash -e {0}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

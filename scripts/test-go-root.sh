@@ -58,11 +58,15 @@ if stale_objects; then
 fi
 if [[ ! -f "${OBJ_DIR}/hop-ebpf" || ! -f "${HOP_ENFORCE_OBJ}" ]]; then
     echo "== no eBPF objects under ${LOAD_GATE}; building them with check-ebpf-loads.sh"
-    if ! "${REPO_ROOT}/scripts/check-ebpf-loads.sh" >/dev/null 2>&1 ||
+    build_log="$(mktemp)"
+    if ! "${REPO_ROOT}/scripts/check-ebpf-loads.sh" >"$build_log" 2>&1 ||
         [[ ! -f "${OBJ_DIR}/hop-ebpf" || ! -f "${HOP_ENFORCE_OBJ}" ]]; then
+        tail -n 40 "$build_log" >&2
+        rm -f "$build_log"
         echo "[FAIL] check-ebpf-loads.sh did not leave objects under ${LOAD_GATE}" >&2
         exit 1
     fi
+    rm -f "$build_log"
     touch "$BUILT_STAMP"
 fi
 
