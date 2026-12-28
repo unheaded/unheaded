@@ -4,6 +4,7 @@
 package migration
 
 import (
+	"bytes"
 	"encoding/binary"
 	"testing"
 	"time"
@@ -32,13 +33,12 @@ func TestGenerateToken(t *testing.T) {
 	}
 }
 
-func TestValidateToken(t *testing.T) {
+// Nothing in a migration token is authenticated: any six bytes pass, under
+// any secret. This holds the gap in sight until the token carries a MAC.
+func TestValidateToken_ChecksOnlyTheLength(t *testing.T) {
 	token := GenerateToken(0x12345678, 42)
-	secret := []byte("my-secret-key")
-
-	valid := ValidateToken(token, secret)
-	if !valid {
-		t.Errorf("Expected token to be valid")
+	if !ValidateToken(token, []byte("one")) || !ValidateToken(token, []byte("two")) || !ValidateToken(make([]byte, 6), nil) {
+		t.Error("ValidateToken checks more than the length now: test that instead")
 	}
 }
 
@@ -52,32 +52,23 @@ func TestValidateTokenShort(t *testing.T) {
 	}
 }
 
-func TestRetireFlow(t *testing.T) {
-	// This function just marks a flow as retired
-	// It should not panic or error
-	RetireFlow(42)
+func TestGenerateRetryToken(t *testing.T) {
+	src := []byte{192, 0, 2, 100}
+	a, b := GenerateRetryToken([]byte("one"), src), GenerateRetryToken([]byte("one"), src)
+	if len(a) != 16 || len(b) != 16 {
+		t.Fatalf("%d and %d bytes, want 16", len(a), len(b))
+	}
+	if bytes.Equal(a, b) {
+		t.Error("two tokens for one address are the same")
+	}
 }
 
-func TestGenerateRetryToken(t *testing.T) {
-	shieldSecret := []byte("shield-secret")
-	srcIP := []byte{192, 168, 1, 100}
-
-	token := GenerateRetryToken(shieldSecret, srcIP)
-
-	if len(token) != 16 {
-		t.Errorf("Expected token length 16, got %d", len(token))
-	}
-
-	// Generate again and verify consistency is not guaranteed (due to timestamp)
-	token2 := GenerateRetryToken(shieldSecret, srcIP)
-	if len(token2) != 16 {
-		t.Errorf("Expected token2 length 16, got %d", len(token2))
-	}
-
-	// Tokens should be different due to different timestamps
-	if len(token) == len(token2) && len(token) == 16 {
-		// This is expected - tokens can be different
-		t.Logf("Tokens differ due to timestamp, which is expected")
+// The time is in the MAC and not in the token, so ValidateRetryToken cannot
+// recompute it: it refuses every token, its own fresh ones too.
+func TestValidateRetryToken_RefusesEverything(t *testing.T) {
+	src := []byte{192, 0, 2, 100}
+	if ValidateRetryToken(GenerateRetryToken([]byte("one"), src), []byte("one"), src, time.Hour) {
+		t.Error("ValidateRetryToken accepted a token: test its age and address now")
 	}
 }
 
@@ -165,7 +156,7 @@ func TestAddressValidatorWrongToken(t *testing.T) {
 
 func TestAddressValidatorExpiry(t *testing.T) {
 	shieldSecret := []byte("my-secret")
-	validator := NewAddressValidator(shieldSecret, 100*time.Millisecond)
+	validator := NewAddressValidator(shieldSecret, time.Hour)
 
 	srcIPStr := "192.168.1.100"
 	srcIP := []byte{192, 168, 1, 100}
@@ -179,8 +170,7 @@ func TestAddressValidatorExpiry(t *testing.T) {
 		t.Errorf("Expected address to be validated immediately")
 	}
 
-	// Wait for expiry
-	time.Sleep(150 * time.Millisecond)
+	validator.validatedIPs[srcIPStr] = time.Now().Add(-2 * time.Hour).UnixNano()
 
 	// Should no longer be validated
 	if validator.IsValidated(srcIPStr) {
@@ -190,7 +180,7 @@ func TestAddressValidatorExpiry(t *testing.T) {
 
 func TestAddressValidatorReChallenge(t *testing.T) {
 	shieldSecret := []byte("my-secret")
-	validator := NewAddressValidator(shieldSecret, 100*time.Millisecond)
+	validator := NewAddressValidator(shieldSecret, time.Hour)
 
 	srcIPStr := "192.168.1.100"
 	srcIP := []byte{192, 168, 1, 100}
@@ -203,8 +193,11 @@ func TestAddressValidatorReChallenge(t *testing.T) {
 		t.Errorf("Expected address to be validated")
 	}
 
-	// Wait for expiry
-	time.Sleep(150 * time.Millisecond)
+	validator.validatedIPs[srcIPStr] = time.Now().Add(-2 * time.Hour).UnixNano()
+
+	if validator.ValidateAddress(srcIPStr, srcIP, token1) {
+		t.Errorf("a used token validated the address again")
+	}
 
 	// Challenge again
 	token2 := validator.ChallengeAddress(srcIPStr, srcIP)

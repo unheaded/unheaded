@@ -5,7 +5,7 @@ package encoding
 
 import (
 	"bytes"
-	"math"
+	"errors"
 	"testing"
 )
 
@@ -130,16 +130,10 @@ func TestEncodeVarint_TooLarge(t *testing.T) {
 }
 
 func TestDecodeVarint_Truncated(t *testing.T) {
-	// Empty buffer.
-	_, _, err := DecodeVarint(nil)
-	if err != ErrVarintTruncated {
-		t.Errorf("DecodeVarint(nil) error = %v, want ErrVarintTruncated", err)
-	}
-
-	// 2-byte prefix but only 1 byte available.
-	_, _, err = DecodeVarint([]byte{0x40})
-	if err != ErrVarintTruncated {
-		t.Errorf("DecodeVarint(truncated 2-byte) error = %v, want ErrVarintTruncated", err)
+	for _, b := range [][]byte{nil, {0x40}, {0x80, 0, 0}, {0xC0, 0, 0, 0, 0, 0, 0}} {
+		if v, n, err := DecodeVarint(b); err != ErrVarintTruncated {
+			t.Errorf("DecodeVarint(%x) = %d, %d, %v; want ErrVarintTruncated", b, v, n, err)
+		}
 	}
 }
 
@@ -160,32 +154,35 @@ func TestEncodeDecodeExponent_Zero(t *testing.T) {
 	}
 }
 
-func TestEncodeDecodeExponent_SmallValues(t *testing.T) {
-	// Test that small values round-trip approximately.
-	values := []uint32{1, 2, 4, 8, 16, 100, 255, 1000}
-	for _, v := range values {
-		encoded := EncodeExponent(v)
-		decoded, err := DecodeExponent(encoded)
-		if err != nil {
-			t.Fatalf("DecodeExponent(EncodeExponent(%d)) error: %v", v, err)
+func TestExponent_Vectors(t *testing.T) {
+	for _, c := range []struct {
+		value   uint32
+		encoded uint16
+		decoded uint64
+	}{
+		{1, 0x0180, 1}, {2, 0x0280, 2}, {5, 0x03A0, 5}, {15, 0x04F0, 15}, {16, 0x0580, 16},
+		// Only the top four bits are kept.
+		{31, 0x05F0, 30}, {1000, 0x0AF0, 960}, {0xFFFFFFFF, 0x20F0, 0xF0000000},
+	} {
+		if got := EncodeExponent(c.value); got != c.encoded {
+			t.Errorf("EncodeExponent(%d) = 0x%04x, want 0x%04x", c.value, got, c.encoded)
 		}
-		// Exponent encoding is lossy — verify within 2× range.
-		if decoded == 0 && v != 0 {
-			t.Errorf("DecodeExponent(EncodeExponent(%d)) = 0, expected non-zero", v)
-		}
-		if decoded > uint64(v)*2 {
-			t.Errorf("DecodeExponent(EncodeExponent(%d)) = %d, too far from original", v, decoded)
+		if got, err := DecodeExponent(c.encoded); err != nil || got != c.decoded {
+			t.Errorf("DecodeExponent(0x%04x) = %d, %v; want %d", c.encoded, got, err, c.decoded)
 		}
 	}
 }
 
 func TestDecodeExponent_Overflow(t *testing.T) {
-	// Craft a value that would overflow: exp=255 (shift=254) with any mantissa.
-	// exp byte = 0xFF, mantissa nibble = 0xF0 → encoded = 0xFF F0.
-	crafted := uint16(0xFFF0)
-	_, err := DecodeExponent(crafted)
-	if err != ErrExponentOverflow {
-		t.Errorf("DecodeExponent(0xFFF0) error = %v, want ErrExponentOverflow", err)
+	for in, want := range map[uint16]uint64{0x40F0: 0xF << 60, 0x4170: 7 << 61} {
+		if got, err := DecodeExponent(in); err != nil || got != want {
+			t.Errorf("DecodeExponent(0x%04x) = %#x, %v; want %#x", in, got, err, want)
+		}
+	}
+	for _, in := range []uint16{0x4180, 0x4410, 0xFFF0} {
+		if got, err := DecodeExponent(in); err != ErrExponentOverflow {
+			t.Errorf("DecodeExponent(0x%04x) = %#x, %v; want ErrExponentOverflow", in, got, err)
+		}
 	}
 }
 
@@ -263,10 +260,12 @@ func TestEncodeTLV_Empty(t *testing.T) {
 }
 
 func TestEncodeTLV_TooLarge(t *testing.T) {
-	bigValue := make([]byte, MaxTLVValueLen+1)
-	_, err := EncodeTLV(0x01, bigValue)
-	if err == nil {
-		t.Error("EncodeTLV(oversized) should return error")
+	b, err := EncodeTLV(0x01, make([]byte, MaxTLVValueLen))
+	if err != nil || len(b) != 2+MaxTLVValueLen || b[1] != 0xFF {
+		t.Errorf("the longest value: %d bytes, %v", len(b), err)
+	}
+	if _, err := EncodeTLV(0x01, make([]byte, MaxTLVValueLen+1)); !errors.Is(err, ErrTLVValueTooLarge) {
+		t.Errorf("one byte more: %v", err)
 	}
 }
 
@@ -320,6 +319,15 @@ func TestDecodeTLVSequence(t *testing.T) {
 	if tlvs[0].Type != 0x01 || tlvs[1].Type != 0x02 {
 		t.Errorf("TLV types = (%d, %d), want (1, 2)", tlvs[0].Type, tlvs[1].Type)
 	}
+	if !bytes.Equal(tlvs[0].Value, wire[2:4]) || !bytes.Equal(tlvs[1].Value, wire[6:]) {
+		t.Errorf("TLV values = %x, %x", tlvs[0].Value, tlvs[1].Value)
+	}
+
+	// A bad tail is an error; what came before it is returned with its length.
+	tlvs, n, err = DecodeTLVSequence(wire[:len(wire)-1])
+	if err != ErrTLVTruncated || n != 4 || len(tlvs) != 1 {
+		t.Errorf("cut short: %d TLVs, %d bytes, %v", len(tlvs), n, err)
+	}
 }
 
 // === ROUNDTRIP / FUZZ SEEDS ===
@@ -341,15 +349,3 @@ func TestVarint_RoundtripBoundaries(t *testing.T) {
 		}
 	}
 }
-
-func TestCRC16_Deterministic(t *testing.T) {
-	data := []byte("Unheaded Protocol Monad Register")
-	a := CRC16CCITT(data)
-	b := CRC16CCITT(data)
-	if a != b {
-		t.Errorf("CRC16CCITT not deterministic: 0x%04X != 0x%04X", a, b)
-	}
-}
-
-// Suppress unused import warning for math.
-var _ = math.MaxFloat64

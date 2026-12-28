@@ -589,34 +589,6 @@ func (v *FlowCancelValue) SetTimestamp(ns uint64) {
 // FlowCancelValueSize is the exact wire size (packed): 4 + 8 + 4 + 4 = 20.
 const FlowCancelValueSize = 20
 
-// === MAP CONFIGURATION CONSTANTS ===
-
-// Standard map sizes matching eBPF program definitions.
-const (
-	AnamnesisRingSize     = 8 * 1024 * 1024 // 8 MiB per ring buffer.
-	FlowEventsRingSize    = 256 * 1024      // 256 KiB.
-	LatencyEventsRingSize = 256 * 1024      // 256 KiB.
-	PacketEventsRingSize  = 256 * 1024      // 256 KiB.
-	SyscallEventsRingSize = 256 * 1024      // 256 KiB.
-	ComputeEventsRingSize = 256 * 1024      // 256 KiB.
-
-	BlocklistMaxEntries           = 4096
-	RateTokensMaxEntries          = 4096
-	SophiaMaxEntries              = 65536
-	CircuitErrorsMaxEntries       = 65536
-	FlowsMaxEntries               = 16384
-	FlowMigrationTokensMaxEntries = 4096
-	FlowCancelFlowsMaxEntries     = 4096
-	ChaosTargetsMaxEntries        = 4096
-	ROMMapMaxEntries              = 262144  // 1 MiB of instructions.
-	RAMMapMaxEntries              = 2097152 // 8 MiB word-addressed.
-	ScreenMapMaxEntries           = 16000   // 160×100 framebuffer.
-	CPUMapMaxEntries              = 256     // Per-flow CPU instances.
-	L1CacheMaxEntries             = 256     // 256 cache lines × 64 bytes.
-	StatsMaxEntries               = 32
-	ConfigMaxEntries              = 16
-)
-
 // === compliance-ebpf (DP-203) ===
 
 // ComplianceAuditRecord mirrors ebpf/compliance-ebpf/src/main.rs AuditRecord,
