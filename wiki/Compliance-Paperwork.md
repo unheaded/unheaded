@@ -72,7 +72,7 @@ mode file says `audit`. Turning it on needs a 7-day audit soak (`docs/compliance
 
 ## Wire compliance plane
 
-`compliance-evidence wire` is off: without `--serve` it says so and exits. `--serve` runs the plane on `127.0.0.1:19015` (ADR-127); any other address needs `AUTH_ENABLED=true`. `--audit-ring PATH` consumes a pinned `compliance-ebpf` `AUDIT_LOG`. With no packets evaluated the API answers `no_data: true` and a score of 0, never 100. On a host nothing runs it; in the lab namespace two units do (next section). The plane adds nothing to the evidence file.
+`compliance-evidence wire` is off: without `--serve` it says so and exits. `--serve` runs the plane on `127.0.0.1:19015` (ADR-127); any other address needs `AUTH_ENABLED=true`. `--audit-ring PATH` consumes a pinned `compliance-ebpf` `AUDIT_LOG`. With no packets evaluated the API answers `no_data: true` and a score of 0, never 100. `/ready` answers 503 until the plane has started; a policy whose `action` is not `ALLOW` or `BLOCK` is refused with a 400. On a host nothing runs it; in the lab namespace two units do (next section). The plane adds nothing to the evidence file.
 
 ### Wire compliance in the lab
 

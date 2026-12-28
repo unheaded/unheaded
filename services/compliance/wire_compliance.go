@@ -324,10 +324,14 @@ func (s *WireComplianceService) handleHealth(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// handleReady responds with readiness status.
+// handleReady answers 200 once started and 503 before the start and after Stop.
 func (s *WireComplianceService) handleReady(w http.ResponseWriter, r *http.Request) {
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"ready":   atomic.LoadInt32(&s.started) == 1,
+	ready, status := atomic.LoadInt32(&s.started) == 1, http.StatusOK
+	if !ready {
+		status = http.StatusServiceUnavailable
+	}
+	httputil.WriteJSON(w, status, map[string]interface{}{
+		"ready":   ready,
 		"service": "wire-compliance",
 	})
 }
@@ -526,6 +530,10 @@ func (s *WireComplianceService) updatePolicy(w http.ResponseWriter, r *http.Requ
 
 	if policy.SrcServiceID == "" || policy.DstServiceID == "" {
 		http.Error(w, "src_service_id and dst_service_id are required", http.StatusBadRequest)
+		return
+	}
+	if policy.Action != ActionAllow && policy.Action != ActionBlock {
+		http.Error(w, fmt.Sprintf("action must be %s or %s", ActionAllow, ActionBlock), http.StatusBadRequest)
 		return
 	}
 

@@ -527,7 +527,7 @@ func TestHTTPZones(t *testing.T) {
 	}
 }
 
-func TestHTTPHealthAndReady(t *testing.T) {
+func TestHTTPHealthAndMetrics(t *testing.T) {
 	svc := newTestService(t)
 
 	mux := http.NewServeMux()
@@ -540,16 +540,6 @@ func TestHTTPHealthAndReady(t *testing.T) {
 
 		if rec.Code != http.StatusOK {
 			t.Errorf("GET /health status = %d, want 200", rec.Code)
-		}
-	})
-
-	t.Run("ready", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/ready", nil)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-
-		if rec.Code != http.StatusOK {
-			t.Errorf("GET /ready status = %d, want 200", rec.Code)
 		}
 	})
 

@@ -619,20 +619,28 @@ func TestHTTPZonesEmpty(t *testing.T) {
 
 func TestHTTPReadyState(t *testing.T) {
 	svc := NewService(logger.New(io.Discard), nil, nil)
-	mux := http.NewServeMux()
-	svc.registerRoutes(mux)
-
-	t.Run("not started", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/ready", nil)
+	mux := svc.Handler()
+	check := func(when string, status int, ready bool) {
+		t.Helper()
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
 		var resp map[string]interface{}
-		json.NewDecoder(rec.Body).Decode(&resp)
-		if resp["ready"] != false {
-			t.Errorf("ready = %v, want false before Start()", resp["ready"])
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatal(err)
 		}
-	})
+		if rec.Code != status || resp["ready"] != ready {
+			t.Errorf("%s: %d, ready %v; want %d, %v", when, rec.Code, resp["ready"], status, ready)
+		}
+	}
+	check("before the start", http.StatusServiceUnavailable, false)
+	if err := svc.StartBackground(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("started", http.StatusOK, true)
+	if err := svc.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	check("stopped", http.StatusServiceUnavailable, false)
 }
 
 // ---------------------------------------------------------------------------
