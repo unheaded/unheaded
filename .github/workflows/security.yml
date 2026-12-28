@@ -804,7 +804,14 @@ jobs:
   prometheus-rules:
     name: Prometheus alert rules
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20 until 2026-12-28, when the rule tests alone took 18.5 and the last
+    # three steps were cut off. The rule tests now run side by side; the alert
+    # path alone takes about 6 minutes.
+    timeout-minutes: 30
+    defaults:
+      run:
+        # A step that fails says why in an annotation, which needs no login.
+        shell: bash ./scripts/ci-annotate.sh bash -e {0}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 

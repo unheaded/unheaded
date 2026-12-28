@@ -39,6 +39,11 @@
 #
 # Needs docker. Without it this FAILS (exit 2); it never passes by skipping.
 #
+# promtool runs the test files of one call one after the other on one core, and
+# that took 11 minutes on a GitHub runner on 2026-12-23 and 18 on 2026-12-28.
+# Each file is a run of its own here, PROM_TEST_JOBS at a time (default: the
+# cores, at most 4); a file that did not finish is a failure.
+#
 # Usage: scripts/check-prometheus-rules.sh
 set -uo pipefail
 
@@ -47,6 +52,13 @@ RULES="${REPO_ROOT}/monitoring/prometheus/rules"
 COMPOSE="${REPO_ROOT}/monitoring/docker-compose.yml"
 # 3.15.1 resolved to this digest on 2026-11-04.
 CURRENT_IMAGE="${CURRENT_PROM_IMAGE:-prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2}"
+
+PROM_TEST_JOBS="${PROM_TEST_JOBS:-$(nproc)}"
+if [[ ! "$PROM_TEST_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "[FAIL] PROM_TEST_JOBS must be a whole number above 0, not '${PROM_TEST_JOBS}'" >&2
+    exit 2
+fi
+((PROM_TEST_JOBS <= 4)) || PROM_TEST_JOBS=4
 
 # ADR-147 decisions 9, 10 (D4 = A): Prometheus keeps only the series its
 # rules read. A rule that reads a series rule-series.txt lacks, or a stale
@@ -121,8 +133,7 @@ check_rules() {
             rc=1
             continue
         fi
-        if ! out="$(promtool "$image" "$dir" /tests test rules "${tests[@]}" 2>&1)"; then
-            printf '%s\n' "$out" >&2
+        if ! test_rules "$image" "$dir" "${tests[@]}"; then
             echo "[FAIL] ${label}: rule tests fail in ${image%%@*}" >&2
             rc=1
             continue
@@ -199,6 +210,28 @@ check_config() {
 promtool() {
     docker run --rm --network none --user "$(id -u):$(id -g)" \
         -v "$2:/rules:ro" -w "/rules${3:-}" --entrypoint promtool "$1" "${@:4}"
+}
+
+# test_rules IMAGE DIR TEST...: every test file, PROM_TEST_JOBS at a time.
+# Prints the output of each that fails. The mark is written only after promtool
+# passed, so a run that was killed or never started is no pass.
+test_rules() {
+    local image="$1" dir="$2" out t n bad=0
+    shift 2
+    out="$(mktemp -d)" || return 1
+    for t in "$@"; do
+        while n="$(jobs -rp | wc -l)" && ((n >= PROM_TEST_JOBS)); do wait -n; done
+        { promtool "$image" "$dir" /tests test rules "$t" >"$out/$t.out" 2>&1 && : >"$out/$t.passed"; } &
+    done
+    wait
+    for t in "$@"; do
+        [[ -e "$out/$t.passed" ]] && continue
+        echo "-- $t" >&2
+        cat "$out/$t.out" >&2
+        bad=1
+    done
+    rm -rf "$out"
+    return "$bad"
 }
 
 # A rule file nobody tests is a rule file whose alerts nobody has seen fire.
