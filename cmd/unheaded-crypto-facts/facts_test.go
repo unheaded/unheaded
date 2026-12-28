@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -612,5 +613,109 @@ func TestOnlyTheLastWordMakesAKeyPublic(t *testing.T) {
 		if keyName(name) != want {
 			t.Errorf("%s: a private key's name: %v", name, !want)
 		}
+	}
+}
+
+// Of several certificates the first to end is the one reported, and what is
+// in a file but neither certificate nor key is counted, not passed over.
+func TestTheEarliestEndAndWhatWasNotRead(t *testing.T) {
+	ca, err := pqtls.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	first := time.Time{}
+	for name, ttl := range map[string]time.Duration{"a": 30 * time.Hour, "b": 20 * time.Hour, "c": 40 * time.Hour} {
+		sc, err := ca.IssueCert(pqtls.CertRequest{ServiceName: "svc", TTL: ttl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(dir, name+".crt"), sc.CertPEM, 0o444, 0)
+		if name == "b" {
+			block, _ := pem.Decode(sc.CertPEM)
+			c, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first = c.NotAfter
+		}
+	}
+	params := pem.EncodeToMemory(&pem.Block{Type: "DH PARAMETERS", Bytes: []byte("x")})
+	put(t, filepath.Join(dir, "dh.pem"), params, 0o444, 0)
+	put(t, filepath.Join(dir, "bad.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")}), 0o444, 0)
+	if err := os.Symlink("a.crt", filepath.Join(dir, "link.crt")); err != nil {
+		t.Fatal(err)
+	}
+	f := scanClass(class{"k", dir})
+	if len(f.certs) != 3 || f.unparsed != 2 || f.skipped != 1 {
+		t.Fatalf("%d certificates, %d unparsed, %d skipped", len(f.certs), f.unparsed, f.skipped)
+	}
+	e := &exposition{}
+	e.family("unheaded_crypto_cert_not_after_seconds", "x")
+	e.family("unheaded_crypto_files_skipped", "x")
+	e.files(f)
+	has(t, e.String(),
+		fmt.Sprintf(`unheaded_crypto_cert_not_after_seconds{path_class="k",cert_alg="%s",kind="leaf"} %d`, f.certs[0].alg, first.Unix()),
+		`unheaded_crypto_files_skipped{path_class="k"} 3`)
+}
+
+// No peer: no handshake time, which would read as "never" and alert. An
+// answer that is not a list of peers is a failed source.
+func TestWireGuardWithoutPeersOrSense(t *testing.T) {
+	for out, want := range map[string]string{
+		"":                  `unheaded_wireguard_peers{interface="wg0"} 0`,
+		peerA + "\tnever\n": `unheaded_crypto_facts_collect_error{source="wireguard-wg0"} 1`,
+	} {
+		text := collect(options{ifaces: []string{"wg0"}, wgDir: t.TempDir()}, func(string, ...string) ([]byte, error) { return []byte(out), nil }, now)
+		has(t, text, want)
+		if strings.Contains(text, "latest_handshake_seconds{") {
+			t.Errorf("%q gave a handshake time", out)
+		}
+	}
+}
+
+// The kind follows the public half's type and size, not that there is one.
+func TestKeyKindFromThePublicHalf(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	for name, tc := range map[string]struct {
+		pub  []byte
+		want string
+	}{
+		"mldsa65": {make([]byte, mlsig.MLDSA65.PublicKeySize()), keySigning},
+		"mldsa87": {make([]byte, mlsig.MLDSA87.PublicKeySize()), keySigning},
+		"token":   {pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("x")}), keyServiceToken},
+		"cert":    {pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")}), keyOther},
+		"text":    {[]byte("x"), keyOther},
+	} {
+		put(t, filepath.Join(dir, name+".key"), []byte("xx"), 0o400, 0)
+		put(t, filepath.Join(dir, name+".pub"), tc.pub, 0o444, 0)
+		info, err := root.Lstat(name + ".key")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := keyKind(root, name+".key", info); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
+func TestListMarksAnExposedKey(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "open.key"), []byte("xx"), 0o644, 3*day)
+	put(t, filepath.Join(dir, "shut.key"), []byte("xx"), 0o400, 3*day)
+	var b bytes.Buffer
+	listFiles(&b, options{classes: []class{{"k", dir}, {"none", dir + "/gone"}}}, now)
+	for _, l := range strings.Split(strings.TrimSpace(b.String()), "\n") {
+		if strings.HasSuffix(l, "  EXPOSED") != strings.Contains(l, "open.key") {
+			t.Errorf("%q", l)
+		}
+	}
+	if s := b.String(); strings.Count(s, "3 days old") != 2 || !strings.Contains(s, "gone: not there") {
+		t.Errorf("list: %s", s)
 	}
 }

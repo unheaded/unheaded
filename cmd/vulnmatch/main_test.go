@@ -120,3 +120,61 @@ func TestRangeItCannotCompare(t *testing.T) {
 		t.Fatalf("stderr %q", errb.String())
 	}
 }
+
+// The table marks a KEV finding and shows a dash where nothing is known; a
+// scan that finds nothing passes -fail-on-findings.
+func TestTableAndExitRule(t *testing.T) {
+	var out, errb bytes.Buffer
+	cfg := config{root: tree(t), osvDir: recordsDir, kevFile: kevFixture, failOnFindings: true}
+	if code, err := run(cfg, &out, &errb); err != nil || code != 1 {
+		t.Fatalf("run = %d, %v", code, err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("table: %q", out.String())
+	}
+	for i, want := range []string{
+		"KEV ID ECOSYSTEM PACKAGE VERSION FIXED SOURCE",
+		"KEV FIXTURE-PY-0001 PyPI chroma-fixture 1.5.9 - requirements.txt",
+		"- FIXTURE-GO-0001 Go example.test/alpha 1.2.3 1.3.0 go.mod",
+	} {
+		if got := strings.Join(strings.Fields(lines[i]), " "); got != want {
+			t.Errorf("line %d: %q, want %q", i, got, want)
+		}
+	}
+
+	cfg.root = t.TempDir()
+	if code, err := run(cfg, &out, &errb); err != nil || code != 0 {
+		t.Errorf("nothing found: run = %d, %v, want 0", code, err)
+	}
+}
+
+// Data that cannot be read ends the scan: "no findings" would be a lie.
+func TestSBOMAndUnreadableData(t *testing.T) {
+	bom := filepath.Join(t.TempDir(), "bom.json")
+	if err := os.WriteFile(bom, []byte(`{"packages":[{"module":"example.test/alpha","version":"v1.2.3"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	good := config{root: t.TempDir(), osvDir: recordsDir, kevFile: kevFixture, sbomFile: bom}
+	if _, err := run(good, &out, &errb); err != nil || !strings.Contains(out.String(), "FIXTURE-GO-0001") {
+		t.Errorf("the SBOM's module was not matched: %v, %q", err, out.String())
+	}
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, spoil := range map[string]func(*config){
+		"no root":     func(c *config) { c.root = filepath.Join(c.root, "gone") },
+		"no records":  func(c *config) { c.osvDir = filepath.Join(c.root, "gone") },
+		"broken KEV":  func(c *config) { c.kevFile = bad },
+		"no SBOM":     func(c *config) { c.sbomFile = filepath.Join(c.root, "gone") },
+		"broken SBOM": func(c *config) { c.sbomFile = bad },
+	} {
+		cfg := good
+		spoil(&cfg)
+		if _, err := run(cfg, &out, &errb); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

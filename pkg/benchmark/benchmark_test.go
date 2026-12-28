@@ -208,9 +208,9 @@ func TestRunMultipleTests(t *testing.T) {
 		t.Errorf("expected second result name 'slow', got %q", results[1].Name)
 	}
 
-	// "slow" should have higher avg than "fast"
-	if results[1].Avg < results[0].Avg {
-		t.Errorf("slow avg (%s) should be > fast avg (%s)", results[1].Avg, results[0].Avg)
+	// A sleep is never shorter than asked.
+	if results[1].Min < time.Millisecond {
+		t.Errorf("a 1ms test took %s", results[1].Min)
 	}
 }
 
@@ -357,5 +357,35 @@ func TestStddevEdgeCases(t *testing.T) {
 	result := stddev(single, 5*time.Millisecond)
 	if result != 0 {
 		t.Errorf("expected 0 stddev for single element, got %s", result)
+	}
+}
+
+// The statistics of known durations, unsorted: 100 values and three.
+func TestComputeStats(t *testing.T) {
+	var hundred []time.Duration
+	for i := 100; i > 0; i-- {
+		hundred = append(hundred, time.Duration(i)*time.Millisecond)
+	}
+	var r BenchmarkResult
+	computeStats(&r, hundred)
+	want := BenchmarkResult{
+		Min: time.Millisecond, Max: 100 * time.Millisecond, Avg: 50500 * time.Microsecond, Median: 50500 * time.Microsecond,
+		P95: 95050 * time.Microsecond, P99: 99010 * time.Microsecond, StdDev: r.StdDev, TotalTime: 5050 * time.Millisecond,
+	}
+	if r != want {
+		t.Errorf("got  %+v\nwant %+v", r, want)
+	}
+	// The sample deviation of 1..100 is sqrt(841.67) = 29.011.
+	if d := r.StdDev - 29011*time.Microsecond; d < -time.Microsecond || d > time.Microsecond {
+		t.Errorf("StdDev = %s, want 29.011ms", r.StdDev)
+	}
+
+	r = BenchmarkResult{}
+	computeStats(&r, []time.Duration{40, 10, 20})
+	if r.Median != 20 || r.P95 != 38 || r.Min != 10 || r.Max != 40 {
+		t.Errorf("three values: %+v", r)
+	}
+	if got := stddev([]time.Duration{1000, 3000}, 2000); got != 1414 {
+		t.Errorf("deviation of two values = %d, want 1414", got)
 	}
 }
