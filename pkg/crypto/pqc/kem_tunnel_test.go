@@ -6,6 +6,7 @@ package pqc
 import (
 	"bytes"
 	"testing"
+	"time"
 )
 
 func TestDeriveSigningKey(t *testing.T) {
@@ -88,6 +89,17 @@ func TestDeriveTunnelKeys(t *testing.T) {
 		t.Fatal("signing and IV keys should differ")
 	}
 
+	// Another context or salt gives other keys.
+	for _, c := range []struct{ salt, context string }{{"", "another-tunnel"}, {"salt", "test-tunnel"}} {
+		other, err := DeriveTunnelKeys(ss, []byte(c.salt), c.context)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other.SigningKey == ks.SigningKey || other.AuthKey == ks.AuthKey || other.IVKey == ks.IVKey {
+			t.Errorf("salt %q, context %q: a key of the first tunnel", c.salt, c.context)
+		}
+	}
+
 	// Zero should wipe all.
 	ks.Zero()
 	var zeroSK [32]byte
@@ -164,6 +176,7 @@ func TestTunnelNegotiator_FullHandshake(t *testing.T) {
 
 func TestKEMTunnelRateLimiter(t *testing.T) {
 	rl := NewKEMTunnelRateLimiter(3)
+	rl.windowStart = time.Now().Add(time.Hour) // the second does not end in a slow run
 
 	if !rl.Allow() {
 		t.Fatal("first request should be allowed")
@@ -180,6 +193,10 @@ func TestKEMTunnelRateLimiter(t *testing.T) {
 
 	if rl.Count() != 3 {
 		t.Fatalf("count = %d, want 3", rl.Count())
+	}
+	rl.windowStart = time.Now().Add(-time.Second)
+	if !rl.Allow() || rl.Count() != 1 {
+		t.Fatal("the next second does not begin at nought")
 	}
 }
 

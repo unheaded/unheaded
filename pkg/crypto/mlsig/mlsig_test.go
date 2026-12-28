@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/pem"
 	"os"
 	"path/filepath"
@@ -301,12 +302,29 @@ func TestKeyFiles(t *testing.T) {
 			t.Fatalf("%s: a public key file: %v", set.Name(), err)
 		}
 	}
+	good, err := mlsig.MarshalPrivateKeyPEM(mustKey(t, mlsig.MLDSA87))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k44, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	if err != nil {
+		t.Fatal(err)
+	}
+	der44, err := x509.MarshalPKCS8PrivateKey(k44)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, content := range map[string][]byte{
 		"31 bytes":             seed(1)[:31],
 		"33 bytes":             append(seed(1), 0),
 		"empty":                {},
 		"a PEM of another key": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("not a key")}),
 		"a huge file":          bytes.Repeat([]byte{1}, 1<<20),
+		"two keys":             append(bytes.Clone(good), good...),
+		"text after the key":   append(bytes.Clone(good), "more"...),
+		"another PEM type":     bytes.ReplaceAll(good, []byte("PRIVATE KEY"), []byte("OTHER KEY")),
+		"spaces past the cap":  append(bytes.Clone(good), bytes.Repeat([]byte("\n"), mlsig.MaxKeyFile)...),
+		"ML-DSA-44":            pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der44}),
 	} {
 		path := filepath.Join(dir, "bad")
 		if err := os.WriteFile(path, content, 0o600); err != nil {
@@ -318,6 +336,13 @@ func TestKeyFiles(t *testing.T) {
 	}
 	if _, err := mlsig.LoadPrivateKeyFile(filepath.Join(dir, "absent")); err == nil {
 		t.Error("an absent key file loaded")
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(raw, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mlsig.LoadPrivateKeyFile(link); err == nil {
+		t.Error("a key loaded through a link out of its directory")
 	}
 	if _, err := mlsig.LoadPublicKeyFile(raw); err == nil {
 		t.Error("a 32-byte file loaded as a public key")

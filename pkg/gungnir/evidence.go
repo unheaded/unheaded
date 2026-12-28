@@ -282,9 +282,16 @@ func ParseEvidenceSeal(b []byte) (*EvidenceSeal, error) {
 	return &seal, nil
 }
 
+// sealFields are the names of EvidenceSeal's fields, as they are written.
+var sealFields = map[string]bool{
+	"format": true, "purpose": true, "payload_sha256": true, "payload_sha384": true, "key_id": true,
+	"issued_at_unix": true, "algorithm": true, "mldsa65_sig": true, "sig": true,
+}
+
 // rejectDuplicateKeys refuses a top-level JSON object that names a key twice:
 // encoding/json keeps the last one, other parsers keep the first, and a seal
-// must mean the same thing to every verifier.
+// must mean the same thing to every verifier. A name in other letters
+// ("PURPOSE") is refused too: encoding/json takes it for the field.
 func rejectDuplicateKeys(b []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	tok, err := dec.Token()
@@ -303,6 +310,9 @@ func rejectDuplicateKeys(b []byte) error {
 		k, ok := tok.(string)
 		if !ok {
 			return errors.New("non-string key")
+		}
+		if !sealFields[k] {
+			return fmt.Errorf("unknown field %q", k)
 		}
 		if seen[k] {
 			return fmt.Errorf("duplicate key %q", k)

@@ -243,14 +243,15 @@ func TestParseEvidenceSeal_Refusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, in := range map[string][]byte{
-		"empty":          nil,
-		"not json":       []byte("not json"),
-		"unknown field":  bytes.Replace(good, []byte(`{`), []byte(`{"expires_at_unix":1,`), 1),
-		"trailing data":  append(append([]byte{}, good...), []byte(` {}`)...),
-		"array":          []byte(`[]`),
-		"oversized":      bytes.Repeat([]byte(" "), MaxEvidenceSealBytes+1),
-		"config seal":    []byte(`{"PayloadSha256":"AA==","Mldsa65Sig":"AA==","KeyId":"x","IssuedAtUnix":1,"ExpiresAtUnix":2,"Algorithm":"ml-dsa-65"}`),
-		"duplicate keys": bytes.Replace(good, []byte(`{`), []byte(`{"purpose":"custody-entry",`), 1),
+		"empty":             nil,
+		"not json":          []byte("not json"),
+		"unknown field":     bytes.Replace(good, []byte(`{`), []byte(`{"expires_at_unix":1,`), 1),
+		"trailing data":     append(append([]byte{}, good...), []byte(` {}`)...),
+		"array":             []byte(`[]`),
+		"oversized":         bytes.Repeat([]byte(" "), MaxEvidenceSealBytes+1),
+		"config seal":       []byte(`{"PayloadSha256":"AA==","Mldsa65Sig":"AA==","KeyId":"x","IssuedAtUnix":1,"ExpiresAtUnix":2,"Algorithm":"ml-dsa-65"}`),
+		"duplicate keys":    bytes.Replace(good, []byte(`{`), []byte(`{"purpose":"custody-entry",`), 1),
+		"a key in capitals": bytes.Replace(good, []byte(`{`), []byte(`{"PURPOSE":"custody-entry",`), 1),
 	} {
 		if _, err := ParseEvidenceSeal(in); err == nil {
 			t.Errorf("%s: accepted", name)
