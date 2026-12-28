@@ -3,6 +3,9 @@
 
 // LICH-006: Monad State Machine Transition Fuzzer
 //
+// ⚠ SIMULATION, NOT COVERAGE. The state machine is written in this file; the
+// package it stood for, pkg/protocol/lifecycle, was deleted 2026-11-04.
+//
 // Target: Monad state machine transitions (services/monad, pkg/protocol/lifecycle).
 // Goal: Find invalid state transitions, GOAWAY monotonicity violations,
 //       and transaction consistency issues.

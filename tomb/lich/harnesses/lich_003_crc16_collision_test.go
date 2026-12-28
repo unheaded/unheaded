@@ -26,6 +26,37 @@ import (
 	"unheaded/pkg/protocol/encoding"
 )
 
+// polyCRC is the CRC of data as polynomial division over a bit string, not
+// as the product's shift register: init all ones, nothing reflected, no
+// final XOR.
+func polyCRC(data []byte, width int, poly uint64) uint64 {
+	bit := func(i int) uint64 { // the message, then width zero bits
+		b := uint64(0)
+		if i/8 < len(data) {
+			b = uint64(data[i/8]>>(7-i%8)) & 1
+		}
+		if i < width {
+			b ^= 1
+		}
+		return b
+	}
+	rem := uint64(0)
+	for i := range len(data)*8 + width {
+		rem = rem<<1 | bit(i)
+		if rem>>width != 0 {
+			rem ^= 1<<width | poly
+		}
+	}
+	return rem
+}
+
+func requireCRC16(t *testing.T, data []byte) {
+	t.Helper()
+	if got, want := uint64(encoding.CRC16CCITT(data)), polyCRC(data, 16, 0x1021); got != want {
+		t.Errorf("CRC16CCITT(%x) = %04X, want %04X", data, got, want)
+	}
+}
+
 // FuzzCRC16CollisionPair searches for two distinct inputs with the same CRC.
 func FuzzCRC16CollisionPair(f *testing.F) {
 	// Pairs designed to be close but different
@@ -50,6 +81,7 @@ func FuzzCRC16CollisionPair(f *testing.F) {
 			return
 		}
 
+		requireCRC16(t, a)
 		crcA := encoding.CRC16CCITT(a)
 		crcB := encoding.CRC16CCITT(b)
 
@@ -63,9 +95,8 @@ func FuzzCRC16CollisionPair(f *testing.F) {
 	})
 }
 
-// FuzzCRC16StealthBitFlip searches for single-bit modifications that preserve CRC.
-// This is the most dangerous attack: an adversary can modify wire data without
-// detection if they find a bit-flip that preserves the checksum.
+// FuzzCRC16StealthBitFlip holds what a CRC-16 does promise: no single flipped
+// bit, and no two flipped bits less than 32767 bits apart, keep the checksum.
 func FuzzCRC16StealthBitFlip(f *testing.F) {
 	// Valid Monad header (18 bytes)
 	header := make([]byte, 18)
@@ -99,10 +130,7 @@ func FuzzCRC16StealthBitFlip(f *testing.F) {
 
 				modifiedCRC := encoding.CRC16CCITT(modified)
 				if modifiedCRC == originalCRC {
-					// Stealth modification found!
-					// This is EXPECTED for CRC-16 -- it has limited error detection.
-					// Log for security audit.
-					t.Logf("LICH-003 STEALTH: single-bit flip at byte %d bit %d preserves CRC 0x%04X (len=%d)",
+					t.Errorf("LICH-003 STEALTH: single-bit flip at byte %d bit %d preserves CRC 0x%04X (len=%d)",
 						byteIdx, bitIdx, originalCRC, len(data))
 				}
 			}
@@ -119,7 +147,7 @@ func FuzzCRC16StealthBitFlip(f *testing.F) {
 
 					modifiedCRC := encoding.CRC16CCITT(modified)
 					if modifiedCRC == originalCRC {
-						t.Logf("LICH-003 STEALTH-2BIT: compensating flips at bytes %d,%d preserve CRC 0x%04X",
+						t.Errorf("LICH-003 STEALTH-2BIT: compensating flips at bytes %d,%d preserve CRC 0x%04X",
 							i, j, originalCRC)
 					}
 				}
@@ -172,6 +200,7 @@ func FuzzCRC16MonadCollision(f *testing.F) {
 			return
 		}
 
+		requireCRC16(t, h1)
 		crc1 := encoding.CRC16CCITT(h1)
 		crc2 := encoding.CRC16CCITT(h2)
 
@@ -200,6 +229,7 @@ func FuzzCRC16LengthExtension(f *testing.F) {
 		copy(extended, base)
 		copy(extended[len(base):], extension)
 
+		requireCRC16(t, extended)
 		extendedCRC := encoding.CRC16CCITT(extended)
 
 		if baseCRC == extendedCRC {
@@ -229,9 +259,8 @@ func FuzzCRC32MPEG2Collision(f *testing.F) {
 				crcA, len(a), len(b))
 		}
 
-		// Verify determinism
-		if encoding.CRC32MPEG2(a) != crcA {
-			t.Errorf("CRC32MPEG2 not deterministic")
+		if want := polyCRC(a, 32, 0x04C11DB7); uint64(crcA) != want {
+			t.Errorf("CRC32MPEG2(%x) = %08X, want %08X", a, crcA, want)
 		}
 	})
 }

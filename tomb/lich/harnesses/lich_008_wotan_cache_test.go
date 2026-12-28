@@ -3,6 +3,9 @@
 
 // LICH-008: Wotan Ring Buffer / Cache Operations Fuzzer
 //
+// ⚠ SIMULATION, NOT COVERAGE. The ring buffer is written in this file; the
+// real one is fuzzed by lich_008_real_ringbuffer_test.go.
+//
 // Target: Ring buffer implementations in pkg/logagg and services/wotan.
 // Goal: Find data corruption, race conditions (simulated), and
 //       boundary violations in circular buffer operations.

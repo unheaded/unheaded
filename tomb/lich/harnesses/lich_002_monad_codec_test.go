@@ -18,6 +18,8 @@ package harnesses
 
 import (
 	"encoding/binary"
+	"math"
+	"math/big"
 	"testing"
 
 	"unheaded/pkg/protocol/encoding"
@@ -119,27 +121,35 @@ func FuzzMonadCodecExponentOverflow(f *testing.F) {
 			return
 		}
 
-		if err != nil {
-			// Overflow is expected for large exponents -- verify it's correct
-			if exp >= 68 && mantissa > 0 {
-				return // expected overflow
+		// The value without a word size: mantissa * 2^exp / 16.
+		want := new(big.Int).Lsh(big.NewInt(int64(mantissa)), uint(exp))
+		want.Rsh(want, 4)
+		if !want.IsUint64() {
+			if err == nil {
+				t.Errorf("DecodeExponent(0x%04X) = %d, want an overflow: it is %s", encoded, val, want)
 			}
-			// For edge cases, just ensure no panic
 			return
 		}
-
-		// If decode succeeded, verify the value is reasonable
-		// Re-encode and check we get something in the same ballpark
-		reEncoded := encoding.EncodeExponent(uint32(val))
-		reDecoded, reErr := encoding.DecodeExponent(reEncoded)
-		if reErr != nil {
-			// Original value was too large for uint32 round-trip
-			return
+		if err != nil {
+			// A shift by 64 or more is refused even when the mantissa is 0.
+			if exp >= 68 && mantissa == 0 {
+				return
+			}
+			t.Fatalf("DecodeExponent(0x%04X): %v, want %s", encoded, err, want)
+		}
+		if val != want.Uint64() {
+			t.Fatalf("DecodeExponent(0x%04X) = %d, want %s", encoded, val, want)
 		}
 
-		// Lossy encoding is expected (4-bit mantissa), but they should be
-		// in the same order of magnitude
-		_ = reDecoded
+		// A 4-bit mantissa keeps the top bits: what comes back is not more,
+		// and less by under an eighth.
+		if val > math.MaxUint32 {
+			return
+		}
+		back, err := encoding.DecodeExponent(encoding.EncodeExponent(uint32(val)))
+		if err != nil || back > val || val-back > val/8 {
+			t.Errorf("%d comes back as %d, %v", val, back, err)
+		}
 	})
 }
 
