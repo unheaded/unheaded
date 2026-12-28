@@ -56,6 +56,8 @@ type store struct {
 		size int64
 	}
 	ahead bool // it was said that the clock had been ahead
+
+	silent silence // as the last mark has it
 }
 
 const (
@@ -78,6 +80,31 @@ type snapshot struct {
 	Rows  rows                        `json:"rows"`
 	Mode  mode                        `json:"mode"` // what the last line said of the time after it
 	Ended string                      `json:"ended,omitempty"`
+}
+
+// silence is how long nothing had come at a mark, so that a restart does not
+// begin it anew. Up is what this receiver listened through, by a clock that only
+// runs forward; Gone is the time it was not there itself, by the wall clock.
+type silence struct {
+	At   time.Time     `json:"at"`
+	Up   time.Duration `json:"up_ns"`
+	Gone time.Duration `json:"gone_ns"`
+}
+
+// goneOn is the silence at a start: the time since the mark is Gone too. A clock
+// that went back takes nothing away.
+func (q silence) goneOn(now time.Time) silence {
+	q.Up, q.Gone = max(q.Up, 0), max(q.Gone, 0)
+	if !q.At.IsZero() {
+		q.Gone += max(now.Sub(q.At), 0)
+	}
+	return q
+}
+
+// seenState is seen.json.
+type seenState struct {
+	snapshot
+	Silent silence `json:"silent"`
 }
 
 func (s *snapshot) clone() snapshot {
@@ -193,12 +220,19 @@ func (s *store) load() (err error) {
 			return err
 		}
 	}
-	var seen snapshot
+	var seen seenState
 	there, err := s.readState("seen", &seen)
 	if err != nil {
 		s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Head: s.kept.Head, Text: "where this stream ended at the last mark cannot be read: whether its files were cut since is not known"})
 	}
-	if there && seen.Head.N > s.kept.Lives[seen.Head.Life].N {
+	cut := there && seen.Head.N > s.kept.Lives[seen.Head.Life].N
+	if there {
+		s.silent = seen.Silent
+		if seen.Head != s.kept.Head && !cut { // lines came after the mark
+			s.silent = silence{At: seen.Silent.At}
+		}
+	}
+	if cut {
 		s.alarm(Alarm{Kind: KindCut, Stream: s.stream, Head: seen.Head,
 			Text: fmt.Sprintf("this receiver had line %d of life %s on its disk and now ends at %d: its files were cut or put back from a copy", seen.Head.N, seen.Head.Life, s.kept.Lives[seen.Head.Life].N)})
 		if err := s.saveSeen(); err != nil {
@@ -570,5 +604,7 @@ func (s *store) close() {
 }
 
 // saveSeen keeps the end of the stream apart from its files, so that files that
-// are cut are seen at the next start.
-func (s *store) saveSeen() error { return s.writeState("seen", snapshot{Head: s.kept.Head}) }
+// are cut are seen at the next start, and how long nothing has come.
+func (s *store) saveSeen() error {
+	return s.writeState("seen", seenState{snapshot{Head: s.kept.Head}, s.silent})
+}
