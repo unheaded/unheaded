@@ -157,11 +157,6 @@ func main() {
 	// cleanly within the shutdown deadline (not after it).
 	runCtx, runCancel := context.WithCancel(context.Background())
 
-	roomManager, memberManager := newManagers(config)
-
-	// Start metrics collector
-	go collectSystemMetrics(runCtx, m, roomManager, memberManager)
-	go enforceBufferTotal(runCtx, m, roomManager)
 	messageWotan := wotan.NewWotan()
 
 	// Persistent store: memory (msgStore == nil, the room ring buffers) is
@@ -213,8 +208,6 @@ func main() {
 			Msg("cluster mode is not yet implemented in this binary; refusing to start. Drop --cluster-* flags to run standalone.")
 	}
 
-	log.Info().Msg("initialized_core_managers")
-
 	// Load topic configuration (auto-approval allowlist)
 	topicConfigPath := os.Getenv("WOTAN_TOPIC_CONFIG")
 	if topicConfigPath == "" {
@@ -239,6 +232,11 @@ func main() {
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	go reloadTopicConfigOnHUP(runCtx, hup, topicCfg, topicConfigPath)
+
+	roomManager, memberManager := newManagers(config, topicCfg.RequiresSignature)
+	go collectSystemMetrics(runCtx, m, roomManager, memberManager)
+	go enforceBufferTotal(runCtx, m, roomManager)
+	log.Info().Msg("initialized_core_managers")
 
 	// Create API server
 	apiServer := api.NewServer(roomManager, memberManager, messageWotan, config.PendingApprovalTimeout)
@@ -463,13 +461,15 @@ func main() {
 }
 
 // newManagers makes the rooms and the members with the bounds the flags set.
-func newManagers(config Config) (*room.Manager, *member.Manager) {
+// signed says which topics take only signed messages: the topic file's list,
+// the one publishes are held to. Those are evicted from last.
+func newManagers(config Config, signed func(topic string) bool) (*room.Manager, *member.Manager) {
 	rooms := room.NewManager(config.BufferSize)
 	rooms.SetBufferBytes(config.BufferBytes)
 	rooms.SetTotalBytes(config.BufferTotal)
 	rooms.SetMaxRooms(config.MaxRooms)
 	rooms.SetRoomQuota(config.RoomQuota)
-	rooms.SetKeep(signing.RequiresSignature) // signed config.* is never evicted for log traffic
+	rooms.SetKeep(signed)
 	members := member.NewManager()
 	members.SetMaxMembers(config.MaxMembers)
 	return rooms, members
@@ -530,7 +530,7 @@ func parseFlags(fs *flag.FlagSet, args []string) Config {
 	fs.IntVar(&config.MaxMembers, "max-members", 100000, "Most members (subscribers and publishers) that may exist at once; past it new subscribes and new publishers are refused (0 = none). Approved members are never reaped")
 	fs.IntVar(&config.MaxRooms, "max-rooms", 10000, "Most rooms (topics) that may exist; publishing to a new topic past it is refused (0 = none). Rooms are never reaped, and any auto-approved publisher mints one by naming a topic")
 	fs.IntVar(&config.RoomQuota, "room-quota", defaultRoomQuota, "Most rooms one verified caller may make; past it that caller's new topics are refused and rooms it already has stay open (0 = none). Rooms are never reaped, so without it one caller could spend all of -max-rooms")
-	fs.IntVar(&config.BufferTotal, "buffer-bytes-total", 64<<20, "Budget for every room together, content plus per-message overhead; the oldest messages of the largest rooms are dropped past it (0 = none)")
+	fs.IntVar(&config.BufferTotal, "buffer-bytes-total", 64<<20, "Budget for every room together, content plus per-message overhead; the oldest messages of the largest rooms are dropped past it, those of signed topics last (0 = none)")
 	fs.StringVar(&config.BindAddr, "bind", "", "address the HTTP and gRPC listeners bind (default: every interface)")
 	fs.IntVar(&config.HTTPPort, "http-port", 18000, "HTTP REST API port")
 	fs.IntVar(&config.GRPCPort, "grpc-port", 18001, "gRPC streaming port")
@@ -687,6 +687,10 @@ func updateCountGauges(m *metrics.Metrics, rooms *room.Manager, members *member.
 	}
 }
 
+// signedEvictedLogEvery is the pause between two log lines about messages lost
+// from signed topics; the counter has them all.
+const signedEvictedLogEvery = time.Minute
+
 // enforceBufferTotal keeps every room together within --buffer-bytes-total.
 // Per-room budgets alone did not bound Wotan: it was OOM-killed in its 256
 // MiB container (2026-10-18) and, reproduced locally, ~50 log topics of
@@ -696,15 +700,25 @@ func updateCountGauges(m *metrics.Metrics, rooms *room.Manager, members *member.
 func enforceBufferTotal(ctx context.Context, m *metrics.Metrics, rooms *room.Manager) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
+	var warned time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			total, dropped := rooms.EnforceTotal()
-			m.RoomBuffersFootprint.Set(float64(total))
-			if dropped > 0 {
-				m.RoomBufferEvicted.Add(float64(dropped))
+			u := rooms.EnforceTotal()
+			m.RoomBuffersFootprint.Set(float64(u.Total))
+			m.RoomBuffersSigned.Set(float64(u.Kept))
+			if n := u.Dropped + u.KeptDropped; n > 0 {
+				m.RoomBufferEvicted.Add(float64(n))
+			}
+			if u.KeptDropped > 0 {
+				m.RoomBufferSignedLost.Add(float64(u.KeptDropped))
+				if time.Since(warned) >= signedEvictedLogEvery {
+					warned = time.Now()
+					log.Error().Strs("topics", u.KeptRooms).Int("dropped", u.KeptDropped).Int("signed_bytes", u.Kept).
+						Msg("signed_topics_evicted: they alone are over --buffer-bytes-total")
+				}
 			}
 		}
 	}
