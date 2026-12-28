@@ -29,7 +29,17 @@ func TestCOSEKeys(t *testing.T) {
 
 	x := bytes.Repeat([]byte{1}, 32)
 	y := bytes.Repeat([]byte{2}, 32)
+	onP256, err := Decode(es.COSEKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range onP256.Map {
+		if p.Key.Int == -1 {
+			onP256.Map[i].Val.Int = 2
+		}
+	}
 	for name, key := range map[string][]byte{
+		"a P-256 point as P-384":  encodeCanonical(onP256),
 		"RS256":                   wt.Map(wt.Int(1), wt.Int(3), wt.Int(3), wt.Int(-257), wt.Int(-1), wt.Bytes(x), wt.Int(-2), wt.Int(65537)),
 		"P-384":                   wt.Map(wt.Int(1), wt.Int(2), wt.Int(3), wt.Int(-35), wt.Int(-1), wt.Int(2), wt.Int(-2), wt.Bytes(bytes.Repeat(x, 2)[:48]), wt.Int(-3), wt.Bytes(bytes.Repeat(y, 2)[:48])),
 		"a point not on P-256":    wt.Map(wt.Int(1), wt.Int(2), wt.Int(3), wt.Int(-7), wt.Int(-1), wt.Int(1), wt.Int(-2), wt.Bytes(x), wt.Int(-3), wt.Bytes(y)),
@@ -44,6 +54,31 @@ func TestCOSEKeys(t *testing.T) {
 	} {
 		if _, _, err := parseCOSEKey(key); !errors.Is(err, ErrKey) {
 			t.Errorf("%s: %v, want ErrKey", name, err)
+		}
+	}
+}
+
+// A stored credential is taken only when its key parses, in the algorithm the
+// row says, under an id a key can have.
+func TestCheckCredential(t *testing.T) {
+	es := wt.New(wt.ES256, "demo.unheaded.org", "https://demo.unheaded.org")
+	good := Credential{ID: es.CredID, COSEKey: es.COSEKey(), Alg: AlgES256}
+	if err := CheckCredential(good); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		edit func(*Credential)
+		want error
+	}{
+		"no id":             {func(c *Credential) { c.ID = nil }, ErrKey},
+		"an id of 1024":     {func(c *Credential) { c.ID = make([]byte, MaxCredentialID+1) }, ErrKey},
+		"no key":            {func(c *Credential) { c.COSEKey = nil }, ErrKey},
+		"another algorithm": {func(c *Credential) { c.Alg = AlgEdDSA }, ErrAlgorithm},
+	} {
+		bad := good
+		c.edit(&bad)
+		if err := CheckCredential(bad); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
 }

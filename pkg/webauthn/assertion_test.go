@@ -244,6 +244,33 @@ func TestRegistrationRefuses(t *testing.T) {
 			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
 		}, ErrKey},
 		{"an attestation object over 4 KiB", func(r *reg) { r.att = append(r.att, make([]byte, MaxAttestationObject)...) }, ErrAttestation},
+		{"a well-formed one over 4 KiB", func(r *reg) {
+			ad := r.a.AuthData(true)
+			ad[32] |= byte(FlagED)
+			ad = append(ad, wt.Map(wt.Text("x"), wt.Bytes(make([]byte, MaxAttestationObject)))...)
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
+		}, ErrAttestation},
+		{"a fourth member", func(r *reg) {
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(r.a.AuthData(true)), wt.Text("x"), wt.Int(1))
+		}, ErrAttestation},
+		{"a statement that is no map", func(r *reg) {
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Text("x"), wt.Text("authData"), wt.Bytes(r.a.AuthData(true)))
+		}, ErrAttestation},
+		{"a credential id longer than the data", func(r *reg) {
+			ad := r.a.AuthData(true)[:60]
+			ad[53], ad[54] = 0, 200
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
+		}, ErrAuthData},
+		{"client data nested too deep", func(r *reg) {
+			deep := `,"x":` + strings.Repeat("[", 20) + strings.Repeat("]", 20) + `}`
+			r.cd = append(r.cd[:len(r.cd)-1:len(r.cd)-1], deep...)
+		}, ErrClientData},
+		{"extensions that are no map", func(r *reg) {
+			ad := r.a.AuthData(true)
+			ad[32] |= byte(FlagED)
+			ad = append(ad, wt.Int(1)...)
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
+		}, ErrAuthData},
 		{"user presence off", func(r *reg) {
 			r.a.UP = false
 			_, r.att = r.a.Register(chal)
