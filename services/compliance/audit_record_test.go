@@ -76,3 +76,29 @@ func TestScoreClaimsNoAuditCompleteness(t *testing.T) {
 		t.Fatalf("score JSON carries audit_completeness: %s", b)
 	}
 }
+
+// Each kind of violation the program writes is recorded as that kind, and an
+// allowed packet leaves its line in the audit log.
+func TestIngestAuditRecord_Kinds(t *testing.T) {
+	svc := newTestService(t)
+	kinds := []ViolationType{ViolationPolicy, ViolationEncryption, ViolationPIIEgress, ViolationZone}
+	for _, b := range []byte{auditViolationPolicy, auditViolationEncryption, auditViolationPIIEgress, auditViolationZone} {
+		if err := svc.IngestAuditRecord(auditBytes(auditDecisionBlock, b, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, v := range svc.ListViolations() {
+		if v.ViolationType != kinds[i] || v.ActionTaken != ActionBlock || v.Timestamp.IsZero() {
+			t.Errorf("violation %d: %+v, want %s", i, v, kinds[i])
+		}
+	}
+	if err := svc.IngestAuditRecord(auditBytes(auditDecisionAllow, 0, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(svc.auditLog); n != 5 {
+		t.Fatalf("%d audit entries, want 5", n)
+	}
+	if e := svc.auditLog[4]; e.Action != ActionAllow || e.SrcServiceID != "7" || e.DstServiceID != "9" || e.TraceID != "abcde" || e.Classification != ClassSensitive || e.ZoneID != "3" || e.ViolationType != "" {
+		t.Errorf("the allowed packet: %+v", e)
+	}
+}

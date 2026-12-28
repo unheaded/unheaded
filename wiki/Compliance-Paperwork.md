@@ -99,7 +99,7 @@ sudo ip netns exec lab127 curl -s http://127.0.0.1:19015/api/v1/compliance/score
 sudo ip netns exec lab127 curl -s http://127.0.0.1:19015/api/v1/compliance/audit
 ```
 
-`compliance_audit_ring_up 1` says the ring is being read (0: the pin could not be opened at start; restart the plane after the kernel half). `compliance_total_packets` is every judged packet, `compliance_violations_total` the blocked ones the plane still holds (at most 10,000), `compliance_score_pct` the share allowed, and `compliance_no_data 1` means no packet yet, whatever the score says. The program's own counters are in the pinned `STATS` map (keys 0 to 6: packets seen, allowed, blocked, policy, PII or zone, encryption, audit records): `sudo bpftool map dump pinned /sys/fs/bpf/unheaded/compliance-ebpf/STATS`.
+`compliance_audit_ring_up 1` says the ring is being read (0: the pin could not be opened at start; restart the plane after the kernel half). `compliance_total_packets` is every judged packet, `compliance_violations_total` the blocked ones since the plane started (it holds the newest 10,000 of them), `compliance_audit_entries_total` the audit entries written since then, `compliance_score_pct` the share allowed, and `compliance_no_data 1` means no packet yet, whatever the score says. The program's own counters are in the pinned `STATS` map (keys 0 to 6: packets seen, allowed, blocked, policy, PII or zone, encryption, audit records): `sudo bpftool map dump pinned /sys/fs/bpf/unheaded/compliance-ebpf/STATS`.
 
 **Stopping.** `sudo systemctl stop unheaded-wire-compliance-xdp` stops the plane, detaches the program and removes the pins; `sudo systemctl stop unheaded-lab-netns@127` removes the namespace. Neither unit is enabled at boot.
 

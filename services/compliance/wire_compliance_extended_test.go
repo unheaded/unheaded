@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -503,29 +504,13 @@ func TestHTTPAuditTimeFilters(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid start time is ignored", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/compliance/audit?start=not-a-date", nil)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-
-		var resp map[string]interface{}
-		json.NewDecoder(rec.Body).Decode(&resp)
-		count := int(resp["count"].(float64))
-		if count != 3 {
-			t.Errorf("count = %d, want 3 (invalid start ignored)", count)
-		}
-	})
-
-	t.Run("invalid end time is ignored", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/compliance/audit?end=not-a-date", nil)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-
-		var resp map[string]interface{}
-		json.NewDecoder(rec.Body).Decode(&resp)
-		count := int(resp["count"].(float64))
-		if count != 3 {
-			t.Errorf("count = %d, want 3 (invalid end ignored)", count)
+	t.Run("a time that cannot be read is refused", func(t *testing.T) {
+		for _, q := range []string{"start=not-a-date", "end=not-a-date", "start=2026-03-01", "end=2026-03-01T12:00:00Z&start=x"} {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/compliance/audit?"+q, nil))
+			if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), "trace-") {
+				t.Errorf("%s: %d %s", q, rec.Code, rec.Body)
+			}
 		}
 	})
 }
@@ -657,31 +642,38 @@ func TestHTTPReadyState(t *testing.T) {
 func TestAggregateViolationsTrimsAuditLog(t *testing.T) {
 	cfg := &Config{
 		AggregationWindow: 10 * time.Second,
-		MaxViolations:     100,
+		MaxViolations:     4,
 		MaxAuditEntries:   3,
 	}
 	svc := NewService(logger.New(io.Discard), nil, cfg)
 
 	// Add more audit entries than max (via violations)
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		svc.RecordViolation(Violation{
 			Timestamp:     time.Now(),
 			SrcServiceID:  "svc-a",
 			DstServiceID:  "svc-b",
 			ViolationType: ViolationPolicy,
 			ActionTaken:   ActionBlock,
-			TraceID:       "trace-trim-audit",
+			TraceID:       strconv.Itoa(i),
 		})
 	}
 
 	svc.aggregateViolations(context.Background())
 
 	svc.mu.RLock()
-	auditCount := len(svc.auditLog)
+	kept := svc.auditLog
 	svc.mu.RUnlock()
 
-	if auditCount > 3 {
-		t.Errorf("audit log count = %d, want <= 3 after trimming", auditCount)
+	if len(kept) != 3 || kept[0].TraceID != "3" || kept[2].TraceID != "5" {
+		t.Errorf("kept %+v, want the newest three", kept)
+	}
+	// The counters count what was written, not what is kept.
+	body := metricsBody(t, svc)
+	for _, want := range []string{"\ncompliance_audit_entries_total 6\n", "\ncompliance_violations_total 6\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics lacks %q:\n%s", want, body)
+		}
 	}
 }
 
