@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-AUDIT-STREAM BATTLE PLAN: 8 Phases, 47 Steps
 
 **Date**: 2026-12-26
-**Status**: Phases 0 to 6 built 2026-12-26 on `feat/audit-stream`; reviewed once (F1 to F16, mended the same day); Phase 7 is open. Stevie lifted the plan freeze for ADR-167 alone on 2026-12-26: plan, build and test. Nothing is installed by an agent; Phase 7 is his, by hand.
+**Status**: Phases 0 to 6 built, reviewed three times (the last: ready) and merged into develop 2026-12-26 (`c1eb68569`). Installed nowhere; Phase 7 is open. Stevie lifted the plan freeze for ADR-167 alone on 2026-12-26: plan, build and test. Nothing is installed by an agent; Phase 7 is his, by hand.
 **Sprint**: S-AUDIT-STREAM. ADR-167: what shows who did what leaves the Kingdom live, to two places its agents cannot touch.
 **Prerequisite**: `fix/audit-chain` (migration 078, `pkg/audit/chain`) reviewed and merged; west's `auditd` rules loaded (`deploy/audit/`, since 2026-12-26).
 **Target**:
