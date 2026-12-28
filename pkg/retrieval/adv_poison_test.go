@@ -37,9 +37,11 @@ func TestAdv_OvernightModelPoisonsTheShard_ThenRule2Passes(t *testing.T) {
 	if err := os.MkdirAll(wt, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // a user's commit.gpgsign asks for a key
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, a := range [][]string{{"init", "-q", "-b", "zhen/poc"}, {"-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x"}} {
 		if out, err := exec.Command("git", append([]string{"-C", wt}, a...)...).CombinedOutput(); err != nil {
-			t.Skipf("git: %v %s", err, out)
+			t.Fatalf("git: %v %s", err, out)
 		}
 	}
 	night, err := champion.New(champion.Config{ProjectRoot: wt, AllowedPaths: []string{wt, varZhen + "/"}}, nopActions{})
