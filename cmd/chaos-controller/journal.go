@@ -30,9 +30,9 @@ type wellConn struct {
 	close func()
 }
 
-// openWell connects as the ops writer. The host is KINGDOM_NODE, else the
-// hostname: each controller reads only its own host's entries.
-var openWell = func(ctx context.Context, getenv func(string) string) (*wellConn, error) {
+// wellConfig is the ops writer's connection with what the environment says of
+// it.
+func wellConfig(getenv func(string) string) database.Config {
 	cfg := database.OpsWriterConfig()
 	cfg.DBName = getenv("WELL_DB")
 	if v := getenv("WELL_HOST"); v != "" {
@@ -53,7 +53,13 @@ var openWell = func(ctx context.Context, getenv func(string) string) (*wellConn,
 	if v := getenv("WELL_SSLROOTCERT"); v != "" {
 		cfg.SSLRootCert = v
 	}
-	db, err := database.Connect(ctx, cfg)
+	return cfg
+}
+
+// openWell connects as the ops writer. The host is KINGDOM_NODE, else the
+// hostname: each controller reads only its own host's entries.
+var openWell = func(ctx context.Context, getenv func(string) string) (*wellConn, error) {
+	db, err := database.Connect(ctx, wellConfig(getenv))
 	if err != nil {
 		return nil, err
 	}
