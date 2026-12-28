@@ -5,11 +5,14 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -218,6 +221,7 @@ func TestCryptoLinksReconciled(t *testing.T) {
 type cryptoHost struct {
 	t             *testing.T
 	textfile, etc string
+	owner         string // the account the script takes for each writer
 }
 
 func newCryptoHost(t *testing.T) *cryptoHost {
@@ -225,8 +229,12 @@ func newCryptoHost(t *testing.T) *cryptoHost {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
-	h := &cryptoHost{t: t, textfile: filepath.Join(root, "textfile"), etc: filepath.Join(root, "etc-unheaded")}
+	h := &cryptoHost{t: t, owner: me.Username, textfile: filepath.Join(root, "textfile"), etc: filepath.Join(root, "etc-unheaded")}
 	for _, d := range []string{h.textfile, h.etc} {
 		if err := os.Mkdir(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -296,6 +304,15 @@ func (h *cryptoHost) verdicts() map[string]crosswalk.Record {
 		}
 		script = strings.ReplaceAll(script, "/var/lib/unheaded/textfile", h.textfile)
 		script = strings.ReplaceAll(script, "/etc/unheaded", h.etc)
+		for _, account := range []string{cryptoFactsAccount, cryptoInventoryAccount} {
+			want := `"regular file "` + shQuote(account)
+			if !strings.Contains(script, want) {
+				h.t.Fatalf("the script does not ask for %s's own file", account)
+			}
+			if h.owner != "" {
+				script = strings.ReplaceAll(script, want, `"regular file "`+shQuote(h.owner))
+			}
+		}
 		if strings.Contains(script, "/var/lib/unheaded") || strings.Contains(script, "/etc/unheaded") {
 			h.t.Fatal("the script still names a path of the real host")
 		}
@@ -370,6 +387,34 @@ func TestCryptoProbeCommands(t *testing.T) {
 			h.want(got, n, false, "missing")
 		}
 	})
+	// Every collector may write in the directory: what one of them puts in the
+	// place of the file neither holds the probe nor passes it.
+	for _, put := range []string{"a pipe", "a link", "another account's file"} {
+		t.Run(put, func(t *testing.T) {
+			h := newCryptoHost(t)
+			h.facts(10*time.Minute, 3*day, 300*day)
+			h.inventory(6*time.Hour, 0)
+			for _, n := range []string{"crypto_facts.prom", "crypto_inventory.prom"} {
+				f := filepath.Join(h.textfile, n)
+				var err error
+				switch put {
+				case "a pipe":
+					err = errors.Join(os.Remove(f), syscall.Mkfifo(f, 0o644))
+				case "a link":
+					err = errors.Join(os.Rename(f, f+".real"), os.Symlink(f+".real", f))
+				default:
+					h.owner = "nobody"
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := h.verdicts()
+			for _, n := range []string{"crypto-cert-not-urgent", "crypto-key-age", "crypto-links-reconciled"} {
+				h.want(got, n, false, "missing")
+			}
+		})
+	}
 	t.Run("old files", func(t *testing.T) {
 		h := newCryptoHost(t)
 		h.facts(time.Hour, 3*day, 300*day)

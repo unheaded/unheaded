@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -181,6 +183,20 @@ func TestPullAllTextfile(t *testing.T) {
 	text, _ := os.ReadFile(name)
 	if l := line(t, string(text), `unheaded_osv_records{ecosystem="Go"}`); !strings.HasSuffix(l, " 1") {
 		t.Errorf("the count of the copy in place is %q", l)
+	}
+	// Others write in that directory: a pipe there must not hold the run.
+	if err := errors.Join(os.Remove(name), syscall.Mkfifo(name, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() { done <- pullAll(cfg, &out, &errb, time.Now, true) }()
+	select {
+	case code := <-done:
+		if st, err := os.Lstat(name); code != 1 || err != nil || !st.Mode().IsRegular() {
+			t.Errorf("a pipe in the textfile's place: code %d, %v, %v", code, st, err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("a pipe in the textfile's place holds the run")
 	}
 	srv = bucket(t, 1)
 	defer srv.Close()

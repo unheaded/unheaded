@@ -75,10 +75,14 @@ kex="${DAILY_REPORT_SSH_KEX:-mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup
 
 work="" configured=0 pushed="" checked=""
 
-# old NAME: the value the last run left, if it is a number.
+# old NAME: the value the last run left, if it is a number. Every collector
+# may write in that directory: what is no regular file of this account's own is
+# not read, and a pipe put there after the look holds nobody.
 old() {
-	[[ -r "$metrics/daily_report.prom" ]] || return 0
-	awk -v n="$1" '$1 == n && $2 ~ /^[0-9]+$/ { v = $2 } END { print v }' "$metrics/daily_report.prom"
+	local f="$metrics/daily_report.prom"
+	[[ "$(stat -c '%F %u' -- "$f" 2>/dev/null)" == "regular file $(id -u)" ]] || return 0
+	timeout 10 dd if="$f" iflag=nonblock,nofollow bs=65536 count=1 2>/dev/null |
+		awk -v n="$1" '$1 == n && $2 ~ /^[0-9]+$/ { v = $2 } END { print v }'
 }
 
 write_metrics() {

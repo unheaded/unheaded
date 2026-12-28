@@ -108,6 +108,13 @@ run DAILY_REPORT_REMOTE= CREDENTIALS_DIRECTORY= STATE_DIRECTORY=
 check "no remote: exit 0, and it says so" bash -c "[[ $st == 0 ]] && grep -q 'not configured' '$T/log'"
 check "no remote: one line, and no word of a fault" test "$(wc -l <"$T/log")" -eq 1
 check "no remote: counted as not configured, with no time of a push" bash -c "grep -qx 'unheaded_daily_report_configured 0' '$F' && ! grep -q last_push '$F' && ! grep -q report_checked '$F'"
+# Others write in that directory: a pipe there must not hold the run.
+rm "$F"; mkfifo "$F"
+env -i PATH="$PATH" DAILY_REPORT_REMOTE= DAILY_REPORT_METRICS_DIR="$T/textfile" timeout 20 bash "$SCRIPT" >/dev/null 2>&1 && st=0 || st=$?
+check "a pipe in the textfile's place does not hold it, and is replaced" bash -c "[[ $st == 0 && -f '$F' ]]"
+rm "$F"; echo 'unheaded_daily_report_last_push_timestamp_seconds 4000000000' >"$T/forged"; ln -s "$T/forged" "$F"
+run DAILY_REPORT_REMOTE= CREDENTIALS_DIRECTORY= STATE_DIRECTORY=
+check "a link's time of a push is not believed" bash -c "[[ $st == 0 ]] && ! grep -q last_push '$F'"
 check "no remote: nothing is signed and nobody is called" bash -c "[[ ! -s '$T/ssh-calls' && ! -e '$T/given' && -z \$(ls -A '$T/state') ]]"
 
 # --- a report goes out

@@ -126,8 +126,14 @@ last_run="$(date +%s)"
 if [[ "$units_ok" == 0 ]]; then
     echo "host-state: systemctl does not answer: no unit is known" >&2
     unit_lines=""
-    # The time of the last run that saw everything stays: HostStateStale.
-    last_run="$(awk '$1 == "unheaded_host_state_last_run_timestamp_seconds" && $2 ~ /^[0-9]+$/ { v = $2 } END { print v + 0 }' "${dir}/host_state.prom" 2>/dev/null)" || last_run=0
+    # The time of the last run that saw everything stays: HostStateStale. Read
+    # from this account's own regular file only, and without waiting: others
+    # write in the directory too.
+    last_run=0
+    if [[ "$(stat -c '%F %u' -- "${dir}/host_state.prom" 2>/dev/null)" == "regular file $(id -u)" ]]; then
+        last_run="$(timeout 10 dd if="${dir}/host_state.prom" iflag=nonblock,nofollow bs=65536 count=16 2>/dev/null |
+            awk '$1 == "unheaded_host_state_last_run_timestamp_seconds" && $2 ~ /^[0-9]+$/ { v = $2 } END { print v + 0 }')" || last_run=0
+    fi
 fi
 
 tmp="$(mktemp "${dir}/.host_state.XXXXXX")"

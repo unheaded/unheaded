@@ -109,3 +109,9 @@ func OwnedBy(info fs.FileInfo, uid uint32) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && st.Uid == uid
 }
+
+// Mine reports whether a file belongs to the account that asks.
+func Mine(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int64(st.Uid) == int64(os.Geteuid())
+}

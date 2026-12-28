@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -281,5 +282,31 @@ func TestCollectHost_ReadsTheFactsFile(t *testing.T) {
 	}
 	if slices.Contains(r.calls, hostCommands.sshdT) {
 		t.Error("sshd -T was run although the facts file answers")
+	}
+}
+
+// Every collector may write in the directory the facts lie in: a pipe there
+// must not hold collect-host, nor a link answer for the file.
+func TestFactsCommandReadsOnlyItsWritersFile(t *testing.T) {
+	dir := t.TempDir()
+	at := func(n string) string { return filepath.Join(dir, n) }
+	if err := errors.Join(os.WriteFile(at("own"), []byte("x 1\n"), 0o600), os.Symlink("own", at("link")), syscall.Mkfifo(at("pipe"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	me := os.Getuid()
+	for _, tc := range []struct {
+		name string
+		uid  int
+		want string
+	}{{"own", me, "x 1\n"}, {"own", me + 1, ""}, {"link", me, ""}, {"pipe", me, ""}, {"none", me, ""}} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		out, _ := localRunner{}.Run(ctx, factsCommand(at(tc.name), tc.uid))
+		if out != tc.want || ctx.Err() != nil {
+			t.Errorf("%s for uid %d: %q, %v", tc.name, tc.uid, out, ctx.Err())
+		}
+		cancel()
+	}
+	if want := factsCommand("/var/lib/unheaded/textfile/crypto_facts.prom", 0); hostCommands.facts != want {
+		t.Errorf("collect-host runs %s", hostCommands.facts)
 	}
 }
