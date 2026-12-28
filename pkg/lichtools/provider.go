@@ -385,6 +385,8 @@ var (
 		`"severity":{"type":"string","enum":["critical","high","medium","low","info"]},` +
 		`"class":{"type":"string"},"host":{"type":"string"},` +
 		`"summary":{"type":"string"},"remediation":{"type":"string"},"plan":{"type":"string"},` +
-		`"dedup_key":{"type":"string"},"repro_sha256":{"type":"string"},"harness_id":{"type":"string"}},` +
+		`"dedup_key":{"type":"string"},"repro_sha256":{"type":"string"},"harness_id":{"type":"string"},` +
+		`"campaign_id":{"type":"string","description":"LICH-NNN campaign whose seeds get the reproducer"},` +
+		`"repro_hex":{"type":"string","description":"the crashing input as hex; kept as the regression seed"}},` +
 		`"required":["severity","summary"],"additionalProperties":false}`)
 )

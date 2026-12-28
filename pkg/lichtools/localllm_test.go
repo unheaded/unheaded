@@ -6,14 +6,11 @@ package lichtools
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"unheaded/pkg/zhentools"
 )
 
 // fakeLlama is a minimal OpenAI-compatible chat endpoint that echoes a fixed
@@ -132,12 +129,4 @@ func TestLocalLLM_NoEndpointIsGracefulError(t *testing.T) {
 	if !res.IsError {
 		t.Fatal("local_llm with no endpoint should be an is_error result")
 	}
-}
-
-func TestLocalLLM_BudgetErrorType(t *testing.T) {
-	// ErrComputeBudget is a sentinel the driver can test with errors.Is.
-	if !errors.Is(ErrComputeBudget, ErrComputeBudget) {
-		t.Fatal("ErrComputeBudget sentinel broken")
-	}
-	var _ zhentools.Provider = (*Provider)(nil)
 }

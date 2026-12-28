@@ -24,7 +24,7 @@ import (
 
 // richProvider builds a provider over a realistic temp tree: harnesses, a
 // campaign dir, a results dir with a crash, and a seeded findings register.
-func richProvider(t *testing.T) (*Provider, string) {
+func richProvider(t testing.TB) (*Provider, string) {
 	t.Helper()
 	root := t.TempDir()
 	lich := filepath.Join(root, "tomb", "lich")
