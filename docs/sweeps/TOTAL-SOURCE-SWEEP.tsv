@@ -3755,7 +3755,7 @@ scripts/check-version-flag.sh	SWEPT	TRIMMED	d4b204c6	mended: a failed go list pa
 scripts/check-well-lint.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed
 scripts/check-well-migrations.sh	SWEPT	CLEAN		
 scripts/check-zhen-mcp.sh	SWEPT	TRIMMED	d4b204c6	mended: a fixed name in /tmp, now a directory of its own
-scripts/ci-annotate.sh	SWEPT	CLEAN		
+scripts/ci-annotate.sh	PENDING			
 scripts/ci-fetch-doomgeneric.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/ci-install-tools.sh	SWEPT	CLEAN		
 scripts/ci-local.sh	SWEPT	TRIMMED	5048c318	mended: a gosec that does not build, a lost workspace and a lost GPL script were skips; cargo not --locked
@@ -3811,7 +3811,7 @@ scripts/firewall/setup-opnsense.sh	SWEPT	FLAGGED	e204c21c	proposed for removal w
 scripts/flamegraph.sh	SWEPT	CLEAN		
 scripts/forge-train.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/forge-watchdog.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/fuzz-go-targets.sh	SWEPT	CLEAN		
+scripts/fuzz-go-targets.sh	PENDING			
 scripts/gemma4-decode-tokens.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/gemma4-encode-prompt.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/gen-dev-certs.sh	SWEPT	CLEAN		
@@ -3846,7 +3846,7 @@ scripts/kingdom-shutdown.sh	SWEPT	TRIMMED	dec5b370	mended: LXD containers are st
 scripts/kingdom-startup.sh	SWEPT	TRIMMED	dec5b370	mended: a stack that does not start, or no compose file, is red; TLS health; east's unit names; installed copy is of 2026-03
 scripts/lab-netns.sh	SWEPT	CLEAN		
 scripts/lab-two-node.sh	SWEPT	CLEAN		
-scripts/lib/annotate.sh	SWEPT	CLEAN		
+scripts/lib/annotate.sh	PENDING			
 scripts/lib/deb-maintscripts.sh	SWEPT	CLEAN		
 scripts/lib/deb-packages.sh	SWEPT	CLEAN		
 scripts/lib/evidence_docs_test.go	SWEPT	CLEAN		
@@ -4525,17 +4525,17 @@ tests/scripts/test_cerydwyn_url_scheme.py	SWEPT	CLEAN
 tests/scripts/test_check_argv_secrets.py	SWEPT	TRIMMED	a107a9380	mended: two tests always skipped, the list being empty
 tests/scripts/test_check_gates.py	SWEPT	CLEAN		
 tests/scripts/test_check_module_binds.py	SWEPT	CLEAN		
-tests/scripts/test_check_prometheus_rules.py	SWEPT	CLEAN		
+tests/scripts/test_check_prometheus_rules.py	PENDING			
 tests/scripts/test_check_root_in_container_dirs.py	SWEPT	CLEAN		
 tests/scripts/test_check_scrape_publish.py	SWEPT	CLEAN		
-tests/scripts/test_ci_annotate.py	SWEPT	CLEAN		
+tests/scripts/test_ci_annotate.py	PENDING			
 tests/scripts/test_compose_host_values.py	SWEPT	CLEAN		
 tests/scripts/test_db_backup.py	SWEPT	CLEAN		
 tests/scripts/test_deb_objects.py	SWEPT	TRIMMED	a107a9380	mended: architecture-independent packages were not looked at
 tests/scripts/test_doc_links.py	SWEPT	CLEAN		
 tests/scripts/test_east_flake_urls.py	SWEPT	CLEAN		
 tests/scripts/test_ebpf_host_ci.py	SWEPT	CLEAN		
-tests/scripts/test_fuzz_go_targets.py	SWEPT	CLEAN		
+tests/scripts/test_fuzz_go_targets.py	PENDING			
 tests/scripts/test_gen_dev_keys.py	SWEPT	CLEAN		
 tests/scripts/test_go_root_ci.py	SWEPT	CLEAN		
 tests/scripts/test_host_lab_scripts.py	SWEPT	TRIMMED	a107a9380	mended: a refused login did not have to fail the script
