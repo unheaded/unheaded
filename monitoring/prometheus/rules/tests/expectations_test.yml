@@ -237,7 +237,7 @@ tests:
         values: "1x70"
       - series: "up{job=\"alertmanager\"}"
         values: "1x70"
-      - series: "up{job=\"chaos-controller\"}"
+      - series: "up{job=\"chaos-controller\",instance=\"[fd00:dead:beef::1]:19021\"}"
         values: "1x70"
       - series: "up{job=\"dashboard-backend\",instance=\"[fd00:dead:beef::1]:20000\"}"
         values: "1x70"
@@ -1025,14 +1025,15 @@ tests:
           - exp_labels:
               finding: "absent"
               host: "west"
+              instance: "[fd00:dead:beef::1]:19021"
               job: "chaos-controller"
               kind: "scrape"
               severity: "warning"
               signal: "west/scrape/chaos-controller"
               urgency: "none"
             exp_annotations:
-              summary: "job chaos-controller on west is not among the targets: a chaos fault that could not be taken back raises no alert"
-              description: "west/scrape/chaos-controller: no sample of up{job=\"chaos-controller\"} for 5m while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job"
+              summary: "job chaos-controller ([fd00:dead:beef::1]:19021) on west is not among the targets: a chaos fault that could not be taken back raises no alert"
+              description: "west/scrape/chaos-controller: no sample of up{job=\"chaos-controller\",instance=\"[fd00:dead:beef::1]:19021\"} for 5m while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job"
               runbook_url: "wiki/Expectations.md#scrape"
           - exp_labels:
               finding: "absent"
