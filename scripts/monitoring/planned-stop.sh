@@ -15,9 +15,10 @@
 #
 # It writes unheaded_planned_stop_until_timestamp_seconds{scope} into
 # planned_stop.prom in huginn's textfile directory (PLANNED_STOP_DIR,
-# default /var/lib/unheaded/textfile); huginn forwards it. Every SLO's
-# slo:good counts a minute under a mark for its name or "all" as good
-# (cmd/alert-policy), and ContainerStopped stays quiet for a container
+# default /var/lib/unheaded/textfile); huginn forwards it with its host's
+# name, so run it on the host that stops. slo:good counts a minute under a
+# mark for the SLO's name or "all" as good if the mark is of one of the SLO's
+# own hosts (cmd/alert-policy), and ContainerStopped stays quiet for a container
 # under a mark for its name or "all" (rules/containers.yml), as do the alerts
 # made from the registry (wiki/Expectations.md, "Planned stops"). A silence
 # (maintenance.sh) only stops mail; a mark stops the budget burning.
