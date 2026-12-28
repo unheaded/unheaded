@@ -221,3 +221,36 @@ From `docs/battle-plans/DECISION-PACK-2026-11-03.md` (DP ids in parentheses).
 ## Built differently, S-ZHEN-POLISH 2026-11-04
 
 pgvector is third party and is not in the Well's image, so no `aux_*` table exists. `pkg/retrieval` federates vor and a file-backed lexical source shard under `/var/zhen/code-index`, with the 2 s per-backend deadline (`-retrieve-deadline`). ADR-056's `POST /embed` sidecar was never built, and the embed service is parked in ADR-122. Status stays Proposed: a Well-backed shard is a third-party sitting item.
+
+## Amendment proposed 2026-12-28
+
+For the author to accept together with this ADR, or to strike. The text above and the status are unchanged. Line numbers are of develop `2824f1e7b`.
+
+### What was built
+
+- **One retriever that asks several backends at once.** `pkg/retrieval/federated.go`: the interface `Backend` (line 36), `Federated` (42), `Retrieve` (66). All backends are asked in parallel under one deadline (`gather`, 109). It is 2 s unless `-retrieve-deadline` says otherwise (`cmd/zhen-agentd/main.go:95`).
+- **Three backends**, joined in `newRetriever` (`cmd/zhen-agentd/main.go:1361`): vor; the source shard `aux_unheaded_code` (`pkg/retrieval/code.go:20`); the Grimoire corpus `aux_grimoire` (`pkg/retrieval/corpus.go:17`). The last two are switched on by `-code-index` and `-corpus-index` (`main.go:96-97`).
+- **Trust travels with every hit.** `trustRank` (`federated.go:201`) puts canonical before local before everything else. `merge` (216) sorts by trust, then by score. Each backend gets an even share of the k places. A reference that is not trusted is kept through every cut, so Champion's Rule 2 always sees it. A backend that failed leaves an "unavailable" reference (93), so an answer cannot look complete when it is not.
+
+### Where it differs from the decision
+
+| This ADR decides | Built | Why |
+|---|---|---|
+| One pgvector table per source, in the Well | Files on disk, written by `cmd/zhen-codeindex` | pgvector is third party and not in the Well's image (`docker-compose.yml:424`, plain `postgres:16.15-alpine`). ADR-004 and ADR-096 ask for the author's yes first |
+| `POST /embed`, one Python sidecar | Never built | The embedding service was parked in ADR-122 on 2026-11-04. The Python embedder left on 2026-12-22 (`c6e1ff243`) |
+| Rank by trust, then by cosine | Rank by trust, then by shared words. vor's score is one over its rank | Without vectors there is no cosine |
+| `DefaultTrust()` on each backend | Trust is set on each reference. For the Grimoire corpus it follows the directory (`pkg/codeindex/corpus.go:42`) | One corpus holds both our own text and foreign text (`b3414937e`) |
+| Wikipedia, Stack Overflow, RFC and paper shards | None | They need the vector table. No commit or later decision takes them up |
+| Flag `-aux-shards <list>` | One flag for each index | No reason is recorded |
+| An ingestion runbook per source | None for these shards; `zhen-codeindex` runs from git hooks (`scripts/git-hooks/post-commit`) | No dump is loaded, so there is nothing to ingest |
+| Re-run the H0 coding gate with the shards on | No such result is in `eval/coding-gate/` | Not done; no reason is recorded |
+
+Commits: `12b9e6679`, `535e4624d`, `794590905`, `9bf53a621` (2026-11-04); `a3ee7e176`, `41085d6ce`, `b3414937e` (2026-11-07).
+
+### What is given up
+
+Search is by word. A question that uses a synonym the text does not use finds nothing. No measurement in the tree says how often that happens.
+
+### What accepting would mean
+
+The decision then reads: *Zhen asks several sources at once, each hit carries its trust, and an untrusted hit is never dropped from the gate's view. The shards are word indexes in files.* pgvector, embeddings and the four outside corpora leave this decision. Any of them needs a new ADR and the author's yes to the third-party part.
