@@ -153,7 +153,7 @@ func TestLoadDeviceKeys(t *testing.T) {
 		"not a key":            "hello\n",
 		"a good one, then not": authorized(one) + "hello\n",
 		"an ordinary key":      "ssh-ed25519 " + base64.StdEncoding.EncodeToString(ssh.Marshal(struct{ T, K string }{"ssh-ed25519", strings.Repeat("k", 32)})) + "\n",
-		"too long":             strings.Repeat("# x\n", 8<<10) + authorized(one),
+		"too long":             authorized(one) + strings.Repeat("# x\n", 8<<10),
 	} {
 		if ks, err := load(c); err == nil {
 			t.Errorf("%s: %d keys accepted", name, len(ks))
@@ -319,13 +319,14 @@ func TestLoadDeviceRequired(t *testing.T) {
 			t.Errorf("%q: %v %v", src, req, err)
 		}
 	}
-	for _, bad := range []string{"per_action_device_signature: maybe\n", "per_action_device_signature: [\n"} {
+	for _, bad := range []string{"per_action_device_signature: maybe\n", "per_action_device_signature: [\n",
+		"per_action_device_signature: false\n" + strings.Repeat("# x\n", maxStartConfig/4)} {
 		_ = os.Remove(p)
 		if err := os.WriteFile(p, []byte(bad), 0o444); err != nil {
 			t.Fatal(err)
 		}
 		if req, err := loadDeviceRequired(p, uid, uid+1); err == nil || !req {
-			t.Errorf("%q: %v %v", bad, req, err)
+			t.Errorf("%.60q: %v %v", bad, req, err)
 		}
 	}
 	// Someone else's file, or the daemon's own: refused, and required.
