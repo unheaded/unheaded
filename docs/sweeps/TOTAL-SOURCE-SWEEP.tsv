@@ -1306,12 +1306,13 @@ cmd/zhen-cli/sweep11_test.go	SWEPT	TRIMMED	67c325046	added: what the model is se
 cmd/zhen-codeindex/main.go	SWEPT	CLEAN		
 cmd/zhen-codeindex/main_test.go	SWEPT	TRIMMED	2285cd3f4	added: one build at a time, a failed build says so
 cmd/zhen-codeindex/tomb_test.go	SWEPT	CLEAN		
-cmd/zhen-eval/brains.go	SWEPT	TRIMMED	86b133fb	mended: no bridge for the runbook prompt, so each runbook-draft task failed on Claude. low: its temporary project root is not removed
+cmd/zhen-eval/brains.go	SWEPT	TRIMMED	03b154c2a	asks a fixture for go test -json; mended: no bridge for the runbook prompt, so each runbook-draft task failed on Claude. low: its temporary project root is not removed
 cmd/zhen-eval/champion_runbooks_test.go	SWEPT	CLEAN		
-cmd/zhen-eval/judge.go	SWEPT	TRIMMED	88449463c	mended: an answer could add a file that runs in the check's place. Open: its own code still runs in the test's process
-cmd/zhen-eval/judgeplace_test.go	SWEPT	TRIMMED	88449463c	new: files in the judge's place, and a run without an answer
+cmd/zhen-eval/judge.go	SWEPT	TRIMMED	03b154c2a	mended: an answer could add a file that runs in the check's place, or end the tests early with exit 0. Open: code that prints a forged test result
+cmd/zhen-eval/judgeplace_test.go	SWEPT	TRIMMED	03b154c2a	new: files in the judge's place, early exits, every solution proven, a run without an answer
 cmd/zhen-eval/main.go	SWEPT	TRIMMED	88449463c	mended: a run in which nothing was answered exited 0; mended: -skip-done took a results file with a cut line for empty and paid for every task again
 cmd/zhen-eval/main_test.go	SWEPT	TRIMMED	67c325046	mended: skipped where a symlink fails
+cmd/zhen-eval/proof.go	SWEPT	TRIMMED	03b154c2a	new: the fixture's tests must be seen to pass
 cmd/zhen-eval/runbook.go	SWEPT	CLEAN		low: a runbook tool that leaves a child with its output is waited for
 cmd/zhen-eval/runbook_test.go	SWEPT	CLEAN		
 cmd/zhen-eval/sweep11_test.go	SWEPT	TRIMMED	67c325046	added: the spend cap
@@ -1731,28 +1732,28 @@ eval/champion-runbooks/fixtures/fix-self-approved/validate_runbook.py	SWEPT	CLEA
 eval/coding-gate/run-gemma-vet.sh	SWEPT	FLAGGED		proposed for removal: one-shot of 2026-05-04 that writes over its own graded results; named by two dated notes only
 eval/grounding/run.sh	SWEPT	CLEAN		
 eval/memory-ablation/run.sh	SWEPT	TRIMMED	fd7c8228	mended: wrote over graded results; an HTTP error was an answer
-eval/two-brains/fixtures/go-context-cancel/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-context-cancel/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-context-cancel/lib.go	PENDING			
 eval/two-brains/fixtures/go-context-cancel/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-data-race/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-data-race/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-data-race/lib.go	PENDING			
 eval/two-brains/fixtures/go-data-race/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-join-trailing/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-join-trailing/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-join-trailing/lib.go	PENDING			
 eval/two-brains/fixtures/go-join-trailing/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-nil-map/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-nil-map/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-nil-map/lib.go	PENDING			
 eval/two-brains/fixtures/go-nil-map/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-off-by-one/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-off-by-one/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-off-by-one/lib.go	PENDING			
 eval/two-brains/fixtures/go-off-by-one/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-table-test-extend/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-table-test-extend/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-table-test-extend/lib.go	PENDING			
 eval/two-brains/fixtures/go-table-test-extend/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-unhandled-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-unhandled-error/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-unhandled-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-unhandled-error/lib_test.go	PENDING			
-eval/two-brains/fixtures/go-wrap-error/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
+eval/two-brains/fixtures/go-wrap-error/check.sh	SWEPT	TRIMMED	03b154c2a	names the tests that passed when CHECK_JSON is set; eval fixture, not changed: the check fails as shipped and passes with its solution.patch
 eval/two-brains/fixtures/go-wrap-error/lib.go	PENDING			
 eval/two-brains/fixtures/go-wrap-error/lib_test.go	PENDING			
 eval/two-brains/fixtures/py-chunks-partial/check.sh	SWEPT	CLEAN		eval fixture, not changed: the check fails as shipped and passes with its solution.patch
@@ -2290,8 +2291,8 @@ pkg/claudebridge/gate.go	SWEPT	CLEAN
 pkg/claudebridge/local.go	SWEPT	CLEAN		low: a check that times out leaves its children running; a cancelled one reads as timed out
 pkg/claudebridge/local_test.go	SWEPT	CLEAN		
 pkg/claudebridge/prices.go	SWEPT	TRIMMED	b2804d06	mended: a table without cache prices counted cached tokens as free
-pkg/claudebridge/privacy/address.go	SWEPT	TRIMMED	42cb9c24a	new: addresses found by their form and parsed. Open: a MAC without separators, ip6.arpa names
-pkg/claudebridge/privacy/address_test.go	SWEPT	TRIMMED	42cb9c24a	new: address forms and a fuzz test
+pkg/claudebridge/privacy/address.go	SWEPT	TRIMMED	f279f46c7	mended: an IPv4 address behind an escape or a word stayed (3e729b1e1), so did a MAC with dashes behind a name and other spellings (25d83b981); a long run was read again from each place. Open: a MAC without separators
+pkg/claudebridge/privacy/address_test.go	SWEPT	TRIMMED	f279f46c7	new: address forms, a fuzz test, the work for two lengths
 pkg/claudebridge/privacy/bite_off.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/bite_on.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/classify.go	SWEPT	TRIMMED	fcb740b2	mended: a file name read as a git pattern made an untracked file repository text. Open: uncommitted edits to a tracked file count as repository text
@@ -3473,10 +3474,10 @@ pkg/wotan-client/client.go	SWEPT	TRIMMED	728e2e120	mended: an event without a se
 pkg/wotan-client/client_extended_test.go	SWEPT	TRIMMED	8b693ae7	an unheard port instead of a fixed one; dead letters checked by content; each sent once in order
 pkg/wotan-client/client_test.go	SWEPT	TRIMMED	8b693ae7	backpressure on the real send; Close checked; concurrent starts must succeed
 pkg/wotan-client/close_and_limit_test.go	SWEPT	CLEAN		
-pkg/wotan-client/fallback.go	SWEPT	TRIMMED	728e2e120	mended: a rate limit during the flush dropped the backlog; mended: the flush sent an unanswered message again
+pkg/wotan-client/fallback.go	SWEPT	TRIMMED	a6476bdae	a queued message can join its topic first; mended: a rate limit during the flush dropped the backlog; mended: the flush sent an unanswered message again
 pkg/wotan-client/fallback_recovery_test.go	SWEPT	CLEAN		
 pkg/wotan-client/fallback_test.go	SWEPT	CLEAN		
-pkg/wotan-client/grpc_client.go	SWEPT	TRIMMED	73edfb14	mended: an ending stream took its successor's entry away
+pkg/wotan-client/grpc_client.go	SWEPT	TRIMMED	a6476bdae	mended: did not say that a message may have arrived; mended: an ending stream took its successor's entry away
 pkg/wotan-client/grpc_client_verified_test.go	SWEPT	CLEAN		
 pkg/wotan-client/idempotency.go	SWEPT	FLAGGED		proposed for removal: IdempotencyCache has no caller outside its own tests
 pkg/wotan-client/idempotency_test.go	SWEPT	TRIMMED	8b693ae7	expiry without sleeps
@@ -3490,7 +3491,7 @@ pkg/wotan-client/pattern_fuzz_test.go	SWEPT	CLEAN
 pkg/wotan-client/pattern_test.go	SWEPT	CLEAN		
 pkg/wotan-client/policy_test.go	SWEPT	TRIMMED	8b693ae7	a floor on the binaries it checks
 pkg/wotan-client/probe_test.go	SWEPT	CLEAN		
-pkg/wotan-client/publish_grpc.go	SWEPT	TRIMMED	728e2e120	mended: ResourceExhausted (a full room) counted as a transport failure and degraded the client
+pkg/wotan-client/publish_grpc.go	SWEPT	TRIMMED	a6476bdae	mended: a deadline while connecting lost the message; unconfirmed ones were not counted; mended: ResourceExhausted (a full room) counted as a transport failure and degraded the client
 pkg/wotan-client/publish_grpc_test.go	SWEPT	TRIMMED	8b693ae7	every publish must succeed
 pkg/wotan-client/publish_signed.go	SWEPT	CLEAN		
 pkg/wotan-client/publish_signed_required_test.go	SWEPT	CLEAN		
@@ -3503,6 +3504,8 @@ pkg/wotan-client/reprobe.go	SWEPT	CLEAN
 pkg/wotan-client/reprobe_test.go	SWEPT	CLEAN		
 pkg/wotan-client/restart_resume_test.go	SWEPT	CLEAN		
 pkg/wotan-client/s77_transport_state_test.go	SWEPT	TRIMMED	8b693ae7	three tests of nothing removed, one renamed for what it checks
+pkg/wotan-client/sent.go	SWEPT	TRIMMED	a6476bdae	new: whether a gRPC message left
+pkg/wotan-client/sent_test.go	SWEPT	TRIMMED	a6476bdae	new: a deadline before the send, for every constructor
 pkg/wotan-client/stream_health.go	SWEPT	TRIMMED	73edfb14	comment only
 pkg/wotan-client/stream_health_test.go	SWEPT	CLEAN		
 pkg/wotan-client/stream_loop.go	SWEPT	TRIMMED	728e2e120	mended: a stream went on after Close; a full topic keeps the stream on gRPC
@@ -3514,11 +3517,11 @@ pkg/wotan-client/timeout.go	SWEPT	FLAGGED		proposed for removal: PublishWithTime
 pkg/wotan-client/timeout_test.go	SWEPT	CLEAN		
 pkg/wotan-client/tls_server_name_test.go	SWEPT	CLEAN		
 pkg/wotan-client/tls_test.go	SWEPT	CLEAN		
-pkg/wotan-client/topic_client.go	SWEPT	FLAGGED	728e2e120	proposed for removal: TopicStreamClient has no caller outside its own tests; a full topic keeps the stream on gRPC
-pkg/wotan-client/topic_client_test.go	SWEPT	TRIMMED	8b693ae7	a test of a non-nil value removed; resume cursor polled
+pkg/wotan-client/topic_client.go	SWEPT	TRIMMED	a6476bdae	mended: a deadline while connecting lost the message; proposed for removal: TopicStreamClient has no caller outside its own tests; a full topic keeps the stream on gRPC
+pkg/wotan-client/topic_client_test.go	SWEPT	TRIMMED	a6476bdae	dials as the client does; a test of a non-nil value removed; resume cursor polled
 pkg/wotan-client/transport_bench_test.go	SWEPT	TRIMMED	8b693ae7	a test that only logged removed; unheard port
 pkg/wotan-client/transport_tls.go	SWEPT	CLEAN		
-pkg/wotan-client/unconfirmed_test.go	SWEPT	TRIMMED	728e2e120	new: a message that may have arrived is not sent twice
+pkg/wotan-client/unconfirmed_test.go	SWEPT	TRIMMED	a6476bdae	the unconfirmed ones are counted; new: a message that may have arrived is not sent twice
 pkg/wotan-client/wotanerr_test.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest_test.go	SWEPT	CLEAN		
