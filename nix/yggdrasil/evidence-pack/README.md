@@ -64,7 +64,7 @@ The `yggdrasil-evidence` binary is built from `cmd/yggdrasil-evidence/` (`go bui
 | `pubkey --key S --out PUB` | derives, never generates | 0/1/2 |
 | `verify-signature [--pubkey] PACK` | manifest + iso-sha256 seals | 0/1/2 |
 | `verify-iso --iso F [--pubkey] PACK` | seal on image.iso.sha256, then ISO hash vs that line and the manifest | 0/1/2 |
-| `verify-gates PACK` | CVE 0/0 (waivers logged in custody), CIS >= 95, Lynis >= 90, doctor 0, patches <= 50, LOC <= 5000, attachments agree with the manifest | 0/1/2 |
+| `verify-gates PACK` | CVE 0/0 (waivers logged in custody), CIS >= 95, Lynis >= 90, doctor 0, patches <= 50, LOC <= 5000, attachments agree with the manifest, both SBOMs are there, no finding has a severity Trivy does not know | 0/1/2 |
 | `verify-custody [--pubkey] PACK` | monotonic timestamps, every entry signed, hash chain | 0/1/2 |
 | `verify [--pubkey] [--iso F] PACK` | validate + signature + gates + custody (+ iso), each stage reported | 0/1/2 |
 | `diff OLD NEW` | anchor/patch/SBOM/licence/CVE/CIS deltas; custody must be append-only | 0/2/3 |

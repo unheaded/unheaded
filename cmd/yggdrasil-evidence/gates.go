@@ -6,7 +6,8 @@ package main
 // verify-gates: the CI gates a pack claims, re-checked from the pack itself.
 // The manifest cannot contradict its own attachments: CVE counts are
 // recomputed from cve-scan.json, the SBOM package count from sbom.spdx.json,
-// CIS/Lynis/doctor values from their JSON, and every overlay patch is hashed.
+// CIS/Lynis/doctor values from their JSON, every overlay patch is hashed, and
+// the CycloneDX SBOM must be there.
 //
 // Waivers: the manifest's cve_scan counts are UNWAIVED findings (the schema
 // pins critical and high to 0). A CRITICAL/HIGH finding in cve-scan.json is
@@ -22,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,11 +32,12 @@ import (
 )
 
 const (
-	fileCVEScan = "cve-scan.json"
-	fileSPDX    = "sbom.spdx.json"
-	fileCIS     = "cis-benchmark.json"
-	fileDoctor  = "upc-doctor.json"
-	dirPatches  = "overlay-patches/"
+	fileCVEScan   = "cve-scan.json"
+	fileSPDX      = "sbom.spdx.json"
+	fileCycloneDX = "sbom.cyclonedx.json"
+	fileCIS       = "cis-benchmark.json"
+	fileDoctor    = "upc-doctor.json"
+	dirPatches    = "overlay-patches/"
 )
 
 // lenientManifest decodes the manifest without schema rules, so gate failures
@@ -67,6 +70,10 @@ func decodeJSON(p *Pack, name string, v any) error {
 	}
 	return nil
 }
+
+// trivySeverities are the severities a Trivy report can give a finding. The
+// manifest has no count for UNKNOWN, and no gate looks at it.
+var trivySeverities = []string{"CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"}
 
 type trivyReport struct {
 	SchemaVersion int `json:"SchemaVersion"`
@@ -124,6 +131,15 @@ func checkGates(p *Pack, now time.Time) []error {
 		fail("%s has no packages array", fileSPDX)
 	} else if len(*spdx.Packages) != m.SBOM.PackageCount {
 		fail("sbom.package_count = %d, %s lists %d packages", m.SBOM.PackageCount, fileSPDX, len(*spdx.Packages))
+	}
+
+	var cdx struct {
+		BOMFormat string `json:"bomFormat"`
+	}
+	if err := decodeJSON(p, fileCycloneDX, &cdx); err != nil {
+		fail("%v", err)
+	} else if cdx.BOMFormat != "CycloneDX" {
+		fail("%s is not a CycloneDX document (bomFormat %q)", fileCycloneDX, cdx.BOMFormat)
 	}
 
 	var cis struct {
@@ -218,6 +234,10 @@ func checkCVEScan(p *Pack, m *Manifest, now time.Time) []error {
 	for _, r := range rep.Results {
 		for _, v := range r.Vulnerabilities {
 			sev := strings.ToUpper(v.Severity)
+			if !slices.Contains(trivySeverities, sev) {
+				errs = append(errs, fmt.Errorf("%s: %s has severity %q, which Trivy does not have", fileCVEScan, v.VulnerabilityID, v.Severity))
+				continue
+			}
 			if sev == "CRITICAL" || sev == "HIGH" {
 				ok, why := waivedBy(v.VulnerabilityID)
 				if ok {
