@@ -58,13 +58,21 @@ type RouteConfig struct {
 	RateLimit      *RateLimitConfig `json:"rate_limit,omitempty"`
 }
 
+// DefaultMaxClients is how many client addresses the limiter keeps when the
+// configuration does not say.
+const DefaultMaxClients = 100000
+
 // RateLimitConfig holds rate limiting settings.
 type RateLimitConfig struct {
 	Enabled        bool          `json:"enabled"`
 	RequestsPerSec float64       `json:"requests_per_sec"`
 	BurstSize      int           `json:"burst_size"`
 	CleanupPeriod  time.Duration `json:"cleanup_period"`
-	TrustedProxies []string      `json:"trusted_proxies"`
+	// MaxClients bounds the client addresses the limiter keeps, a few
+	// hundred bytes each. New clients share one bucket while it is full; 0 is the
+	// default.
+	MaxClients     int      `json:"max_clients"`
+	TrustedProxies []string `json:"trusted_proxies"`
 }
 
 // AuthConfig holds authentication settings.
@@ -147,6 +155,7 @@ func DefaultConfig() *Config {
 			RequestsPerSec: 100,
 			BurstSize:      200,
 			CleanupPeriod:  time.Minute,
+			MaxClients:     DefaultMaxClients,
 		},
 		// #nosec G101 -- APIKeyHeader is an HTTP header NAME, not a key value
 		Auth: AuthConfig{
@@ -290,6 +299,10 @@ func (c *Config) Validate() error {
 	// Only reject negative ports or ports greater than 65535.
 	if c.Server.HTTPPort < 0 || c.Server.HTTPPort > 65535 {
 		return &ConfigError{Field: "server.http_port", Message: "invalid port number"}
+	}
+
+	if c.RateLimit.MaxClients < 0 {
+		return &ConfigError{Field: "rate_limit.max_clients", Message: "must not be negative"}
 	}
 
 	if c.Auth.Enabled && c.Auth.JWTSecret == "" && len(c.Auth.APIKeys) == 0 {

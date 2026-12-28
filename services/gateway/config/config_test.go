@@ -90,6 +90,17 @@ func TestValidate_InvalidPort(t *testing.T) {
 	}
 }
 
+// 0 clients is the default bound; a negative number is a mistake.
+func TestValidate_MaxClients(t *testing.T) {
+	for n, ok := range map[int]bool{0: true, 1: true, -1: false} {
+		cfg := DefaultConfig()
+		cfg.RateLimit.MaxClients = n
+		if err := cfg.Validate(); (err == nil) != ok {
+			t.Errorf("max_clients %d: %v", n, err)
+		}
+	}
+}
+
 func TestValidate_AuthEnabled_NoSecret(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Auth.Enabled = true
