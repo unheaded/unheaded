@@ -153,7 +153,7 @@ func ParseSpec(description string, knownCheck func(string) bool) (Spec, error) {
 	if err := validPath(s.Path); err != nil {
 		return Spec{}, fmt.Errorf("%w: %v", ErrBadSpec, err)
 	}
-	if s.MaxClaudeUSD < 0 || s.MaxClaudeUSD > MaxCardClaudeUSD {
+	if !(s.MaxClaudeUSD >= 0 && s.MaxClaudeUSD <= MaxCardClaudeUSD) { // NaN too
 		return Spec{}, fmt.Errorf("%w: max_claude_usd %v out of 0..%v", ErrBadSpec, s.MaxClaudeUSD, MaxCardClaudeUSD)
 	}
 	return s, nil

@@ -48,6 +48,17 @@ func TestPublisher_LoggerHookForwardsFields(t *testing.T) {
 	}
 }
 
+// The publisher's own service name is dropped as a duplicate; a line that
+// names another service keeps it.
+func TestRawFieldsService(t *testing.T) {
+	if got := rawFields([]byte(`{"service":"svc"}`), "svc"); got != nil {
+		t.Errorf("own service: %v", got)
+	}
+	if got := rawFields([]byte(`{"service":"other"}`), "svc"); got["service"] != "other" {
+		t.Errorf("another's service: %v", got)
+	}
+}
+
 // A line that is not JSON (or no line at all) still forwards the message.
 func TestPublisher_LoggerHookWithoutRaw(t *testing.T) {
 	conn := &mockConnection{healthy: true}

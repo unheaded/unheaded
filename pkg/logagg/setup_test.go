@@ -137,7 +137,7 @@ func TestConnect_JoinsEveryLevelThenPublishes(t *testing.T) {
 // life of the process (east, 2026-10-20: five services for 17 hours).
 func TestConnect_WotanDownAtStartJoinsLater(t *testing.T) {
 	old := joinRetry
-	joinRetry = 20 * time.Millisecond
+	joinRetry = time.Hour
 	t.Cleanup(func() { joinRetry = old })
 
 	fw := newFakeWotan("svc")
@@ -155,7 +155,14 @@ func TestConnect_WotanDownAtStartJoinsLater(t *testing.T) {
 	fw.mu.Lock()
 	fw.down = false
 	fw.mu.Unlock()
-	time.Sleep(40 * time.Millisecond)
+	// Not one more join per log line: a topic is tried once per joinRetry.
+	if err := conn.Publish(context.Background(), "logs.svc.info", []byte(`{}`)); err == nil {
+		t.Error("joined again within joinRetry")
+	}
+	jc := conn.(*joiningConn)
+	jc.mu.Lock()
+	jc.nextJoin["logs.svc.info"] = time.Now()
+	jc.mu.Unlock()
 	if err := conn.Publish(context.Background(), "logs.svc.info", []byte(`{}`)); err != nil {
 		t.Fatalf("publish once Wotan is back: %v", err)
 	}
