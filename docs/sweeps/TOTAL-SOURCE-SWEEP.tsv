@@ -1016,6 +1016,7 @@ cmd/warden/eval_http_test.go	SWEPT	TRIMMED	7f4347e56	mended: the bound on an ans
 cmd/warden/eval_unit.go	SWEPT	CLEAN		
 cmd/warden/eval_unit_test.go	SWEPT	CLEAN		
 cmd/warden/harness_test.go	SWEPT	CLEAN		
+cmd/warden/hosts_test.go	PENDING			
 cmd/warden/main.go	SWEPT	CLEAN		
 cmd/warden/main_test.go	SWEPT	CLEAN		
 cmd/warden/output.go	SWEPT	CLEAN		
@@ -3904,6 +3905,7 @@ scripts/monitoring/test-host-state-textfile.sh	SWEPT	TRIMMED	f60d2deb	cases adde
 scripts/monitoring/test-planned-stop.sh	SWEPT	TRIMMED	40421884e	cases added: a link, another account's marks; cases added: unreadable marks, durations, a half-made silence
 scripts/monitoring/test-user-units-textfile.sh	SWEPT	CLEAN		
 scripts/monitoring/test-wait-container.sh	SWEPT	CLEAN		
+scripts/monitoring/textfile-owners.sh	PENDING			
 scripts/monitoring/user-units-textfile.sh	SWEPT	CLEAN		
 scripts/monitoring/wait-container.sh	SWEPT	CLEAN		
 scripts/node-guard.sh	SWEPT	TRIMMED	9269a927	mended: a renewal never shows the loop an empty deadline; disarm fails when the guard still runs
@@ -4558,6 +4560,7 @@ tests/scripts/test_nix_firewall.py	SWEPT	TRIMMED	a107a9380	mended: a port list t
 tests/scripts/test_nix_packages.py	SWEPT	CLEAN		
 tests/scripts/test_outside_scripts.py	SWEPT	CLEAN		
 tests/scripts/test_person_run_scripts.py	SWEPT	CLEAN		
+tests/scripts/test_pihole_history_ready.py	PENDING			
 tests/scripts/test_platform_schedule.py	SWEPT	TRIMMED	a64ab5ce9	added: a pipe, a link, another account's file; mended: times within 5 s
 tests/scripts/test_pqc_slow_ci.py	SWEPT	CLEAN		
 tests/scripts/test_raft_ci.py	SWEPT	CLEAN		
@@ -4570,6 +4573,8 @@ tests/scripts/test_store_set.py	SWEPT	CLEAN
 tests/scripts/test_stress_cannon.py	SWEPT	CLEAN		
 tests/scripts/test_sweep_ledger_step1.py	SWEPT	CLEAN		
 tests/scripts/test_sweep_ledger_sync.py	SWEPT	CLEAN		
+tests/scripts/test_textfile_directory.py	PENDING			
+tests/scripts/test_textfile_writers.py	PENDING			
 tests/scripts/test_timeline_mirrors.py	SWEPT	CLEAN		
 tests/scripts/test_two_brains_ci.py	SWEPT	CLEAN		
 tests/scripts/test_two_brains_scripts.py	SWEPT	CLEAN		
