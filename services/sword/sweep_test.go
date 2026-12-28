@@ -15,7 +15,7 @@ import (
 // the one that just failed. With recreate the old instances are gone by then,
 // so a rollback that cannot get healthy is an outage.
 func TestSword_RollbackUsesTheSpecOfTheVersionItGoesBackTo(t *testing.T) {
-	fx := newFixture(t)
+	fx := newFixtureWithin(t, failFast)
 	fx.f.Mu.Lock()
 	fx.f.WrongPath = "/nope"
 	fx.f.Mu.Unlock()

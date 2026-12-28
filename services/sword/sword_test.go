@@ -75,9 +75,18 @@ type fixture struct {
 
 func newFixture(t *testing.T, mutate ...func(*Config)) *fixture {
 	t.Helper()
+	return newFixtureWithin(t, 10*time.Second, mutate...)
+}
+
+// failFast is the driver's patience with an instance in the tests where one
+// never gets healthy.
+const failFast = 500 * time.Millisecond
+
+func newFixtureWithin(t *testing.T, healthy time.Duration, mutate ...func(*Config)) *fixture {
+	t.Helper()
 	f := cuirasstest.New(t)
 	d, err := cuirassdriver.New(cuirassdriver.Config{URL: f.URL, APIKey: cuirasstest.Key,
-		PollInterval: 2 * time.Millisecond, Timeout: 200 * time.Millisecond})
+		PollInterval: 2 * time.Millisecond, Timeout: healthy})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +225,7 @@ func TestSword_RollbackRestoresPreviousVersion(t *testing.T) {
 }
 
 func TestSword_FailedDeployRollsBackAutomatically(t *testing.T) {
-	fx := newFixture(t)
+	fx := newFixtureWithin(t, failFast)
 	fx.deploy(t, "v1", "recreate")
 	fx.f.Mu.Lock()
 	fx.f.NeverHealthy["steel-echo-v2"] = true
@@ -237,7 +246,7 @@ func TestSword_FailedDeployRollsBackAutomatically(t *testing.T) {
 // instance. With nothing ever healthy and nothing to roll back to, the
 // first deploy fails.
 func TestSword_NeverSucceedsWithoutCuirassHealthy(t *testing.T) {
-	fx := newFixture(t)
+	fx := newFixtureWithin(t, failFast)
 	fx.f.Mu.Lock()
 	fx.f.NeverHealthy["steel-echo-v1"] = true
 	fx.f.Mu.Unlock()
@@ -403,7 +412,9 @@ func TestSword_OneOperationPerService(t *testing.T) {
 	}
 	var d Deployment
 	_ = json.Unmarshal(first.Body.Bytes(), &d)
-	fx.wait(t, d.ID)
+	if d := fx.wait(t, d.ID); d.Status != StatusSucceeded {
+		t.Errorf("the first ended %s: %s", d.Status, d.Message)
+	}
 }
 
 func TestSword_GetAndList(t *testing.T) {
