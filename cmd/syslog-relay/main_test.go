@@ -311,6 +311,7 @@ func TestExcludedRowIsNotASender(t *testing.T) {
 }
 
 func TestBurstOverTheLimit(t *testing.T) {
+	began := time.Now()
 	h := start(t, func(c *config) { c.rate, c.burst = 1, 5 })
 	conn := h.dialTCP(knownAddr)
 	// TCP, so the kernel cannot lose a message and the arithmetic is exact.
@@ -319,12 +320,19 @@ func TestBurstOverTheLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h.eventually("20 received", func() bool { return h.r.metrics.received.WithLabelValues("tcp").Value() == 20 })
-	if got := h.dropped(dropRate); got < 13 || got > 15 {
-		t.Errorf("dropped %v of 20 with a burst of 5", got)
-	}
-	for range 20 - int(h.dropped(dropRate)) {
-		h.next()
+	// A line is either in the journal or counted as dropped.
+	written := func() int {
+		n := 0
+		for h.dropped(dropRate)+float64(n) < 20 {
+			h.next()
+			n++
+		}
+		return n
+	}()
+	// Five at once, and one more for each second it took: a slow machine
+	// refills the bucket, it does not break the limit.
+	if most := 6 + int(time.Since(began)/time.Second); written < 5 || written > most {
+		t.Errorf("%d of 20 were written with a burst of 5, want 5 to %d", written, most)
 	}
 	h.quiet()
 }
