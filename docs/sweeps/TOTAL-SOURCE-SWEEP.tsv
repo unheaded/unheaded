@@ -14,7 +14,7 @@ cmd/akira/discover_test.go	SWEPT	TRIMMED	813025211	mended: no test held the pref
 cmd/akira/exec_config_test.go	SWEPT	CLEAN		
 cmd/akira/lich_summon.go	SWEPT	FLAGGED		only tests reach it; designed, held by ADR-063
 cmd/akira/lich_summon_test.go	SWEPT	TRIMMED	813025211	mended: no test held the second target gate
-cmd/akira/main.go	SWEPT	TRIMMED	9c6c189b	mended: joined Wotan once at start only; nothing to watch was no error. Open: goes on without its HTTP API when the listen fails; unknown config keys are ignored
+cmd/akira/main.go	SWEPT	TRIMMED	65a133a7c	mended: joined Wotan once at start only; nothing to watch was no error; the end of an outage gave no restart back. Open: goes on without its HTTP API when the listen fails; unknown config keys are ignored
 cmd/akira/main_test.go	SWEPT	CLEAN		
 cmd/akira/publish.go	SWEPT	TRIMMED	9c6c189b	mended: a hanging Wotan held the sweep. Open: a severity change that fails to publish is not sent again
 cmd/akira/publish_test.go	SWEPT	TRIMMED	813025211	mended: no test held the deadline of a publish
@@ -23,8 +23,8 @@ cmd/akira/remediate.go	SWEPT	CLEAN
 cmd/akira/remediate_test.go	SWEPT	CLEAN		
 cmd/akira/reports.go	SWEPT	TRIMMED	9c6c189b	mended: the report stream was not joined again when it ended
 cmd/akira/reports_test.go	SWEPT	CLEAN		
-cmd/akira/restart.go	SWEPT	CLEAN		
-cmd/akira/restart_test.go	SWEPT	TRIMMED	813025211	mended: no test held that it escalates once
+cmd/akira/restart.go	SWEPT	TRIMMED	65a133a7c	mended: three restarts in all, not three an outage
+cmd/akira/restart_test.go	SWEPT	TRIMMED	65a133a7c	mended: no test held that it escalates once or that a new outage has its own restarts
 cmd/alert-mailer/again_test.go	SWEPT	TRIMMED	376a70160	mended: a name that promised more than the test checks
 cmd/alert-mailer/alertmanager_log_test.go	SWEPT	TRIMMED	d0756ad56	mended: did not check that the deaths it stages happen
 cmd/alert-mailer/beat.go	SWEPT	CLEAN		
@@ -76,15 +76,15 @@ cmd/alert-mailer/sweep_test.go	SWEPT	CLEAN
 cmd/alert-mailer/third_review_test.go	SWEPT	TRIMMED	ba439b4c0	mended: pages cut by max_alerts have a test
 cmd/alert-mailer/webhook_auth_test.go	SWEPT	CLEAN		
 cmd/alert-policy/canary.go	SWEPT	CLEAN		
-cmd/alert-policy/canary_test.go	PENDING			
-cmd/alert-policy/main.go	SWEPT	CLEAN		low: writes in place, because single files are mounted; pipeline.silent_after has no upper bound; max_alerts 50 for tickets is fixed in code
-cmd/alert-policy/main_test.go	PENDING			
-cmd/alert-policy/module_rules_test.go	PENDING			
+cmd/alert-policy/canary_test.go	SWEPT	CLEAN		
+cmd/alert-policy/main.go	SWEPT	TRIMMED	0bfb4ff97	mended: a second YAML document in the policy was ignored. Low: writes in place, because single files are mounted; pipeline.silent_after has no upper bound; max_alerts 50 for tickets is fixed in code
+cmd/alert-policy/main_test.go	SWEPT	TRIMMED	0bfb4ff97	mended: nine of the policy's bounds were held by no test
+cmd/alert-policy/module_rules_test.go	SWEPT	CLEAN		
 cmd/alert-policy/runbooks.go	SWEPT	CLEAN		
 cmd/alert-policy/snooze.go	SWEPT	CLEAN		
-cmd/alert-policy/snooze_test.go	PENDING			
+cmd/alert-policy/snooze_test.go	SWEPT	CLEAN		
 cmd/alert-policy/well.go	SWEPT	CLEAN		
-cmd/alert-policy/well_test.go	PENDING			
+cmd/alert-policy/well_test.go	SWEPT	CLEAN		
 cmd/anomaly/bridge_linux.go	SWEPT	CLEAN		low: a failed forward drops the rest of the drained batch, with a log line only
 cmd/anomaly/bridge_other.go	SWEPT	CLEAN		
 cmd/anomaly/main.go	SWEPT	TRIMMED	9951e8e5	mended: a taken port fails the start; flow limits are options; the bridge state is in /health and a metric
@@ -97,38 +97,39 @@ cmd/cask-verify/main.go	SWEPT	CLEAN
 cmd/cask-verify/main_test.go	PENDING			
 cmd/cert-gen/main.go	SWEPT	TRIMMED	65c5b921	mended: as root it followed a symlink in a directory a service owns, and kept a wide mode on a key. Open: written in place, because compose mounts single certificates
 cmd/cert-gen/main_test.go	PENDING			
-cmd/chaos-controller/auth_e2e_test.go	PENDING			
+cmd/chaos-controller/auth_e2e_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/injectors_linux.go	SWEPT	CLEAN		
 cmd/chaos-controller/injectors_other.go	SWEPT	CLEAN		
-cmd/chaos-controller/journal.go	SWEPT	CLEAN		
-cmd/chaos-controller/journal_test.go	PENDING			
+cmd/chaos-controller/journal.go	SWEPT	TRIMMED	7a71b6907	the Well's settings are read by a function of their own, for the test
+cmd/chaos-controller/journal_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/main.go	SWEPT	TRIMMED	0d370d1f3	mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out; mended: the unit killed it before its reverts could end
-cmd/chaos-controller/main_test.go	PENDING			
-cmd/chaos-controller/packetcmd.go	SWEPT	TRIMMED	70af7729	mended: packet-chaos started while the abort file was there. Open: two runs at once revert each other's fault
-cmd/chaos-controller/packetcmd_test.go	PENDING			
-cmd/chaos-controller/ready_test.go	PENDING			
-cmd/chaos-controller/tls_test.go	PENDING			
+cmd/chaos-controller/main_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/packetcmd.go	SWEPT	TRIMMED	7a71b6907	mended: packet-chaos started while the abort file was there; a Ctrl-C while the fault was put in place left it there. Open: two runs at once revert each other's fault
+cmd/chaos-controller/packetcmd_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/ready_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/sweep_test.go	SWEPT	TRIMMED	7a71b6907	new: a signal never cuts the revert short, no journal no fault, the fence reaches the engine
+cmd/chaos-controller/tls_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/unit_test.go	SWEPT	TRIMMED	0d370d1f3	new: a stop fits the unit's TimeoutStopSec
 cmd/compliance-evidence/ansible.go	SWEPT	CLEAN		
 cmd/compliance-evidence/expectations.go	SWEPT	CLEAN		
-cmd/compliance-evidence/expectations_test.go	PENDING			
+cmd/compliance-evidence/expectations_test.go	SWEPT	CLEAN		
 cmd/compliance-evidence/findings.go	SWEPT	TRIMMED	2729796a	mended: -enforce-ready said "ready: yes" with no evidence, or none that is fresh
-cmd/compliance-evidence/findings_test.go	PENDING			
+cmd/compliance-evidence/findings_test.go	SWEPT	TRIMMED	ac032b4d6	mended: no test held overdue, an expired acceptance or stale evidence in the report
 cmd/compliance-evidence/hostout.go	SWEPT	CLEAN		
-cmd/compliance-evidence/hostout_test.go	PENDING			
+cmd/compliance-evidence/hostout_test.go	SWEPT	CLEAN		
 cmd/compliance-evidence/journal.go	SWEPT	TRIMMED	3f56a201	mended: the record stayed a pass when The Well refused the journal as rewritten or cut short
-cmd/compliance-evidence/journal_test.go	PENDING			
+cmd/compliance-evidence/journal_test.go	SWEPT	CLEAN		
 cmd/compliance-evidence/main.go	SWEPT	CLEAN		low: one host that hangs can use up the 30-minute run, so later hosts get no verdict
 cmd/compliance-evidence/profile.go	SWEPT	CLEAN		
 cmd/compliance-evidence/snapshot.go	SWEPT	CLEAN		low: the output is not written atomically
 cmd/compliance-evidence/ssp.go	SWEPT	CLEAN		
-cmd/compliance-evidence/ssp_test.go	PENDING			
+cmd/compliance-evidence/ssp_test.go	SWEPT	CLEAN		
 cmd/compliance-evidence/well.go	SWEPT	CLEAN		
-cmd/compliance-evidence/well_test.go	PENDING			
+cmd/compliance-evidence/well_test.go	SWEPT	CLEAN		
 cmd/compliance-evidence/wire.go	SWEPT	CLEAN		
 cmd/compliance-evidence/wire_audit.go	SWEPT	CLEAN		
-cmd/compliance-evidence/wire_ring_linux_test.go	PENDING			
-cmd/compliance-evidence/wire_test.go	PENDING			
+cmd/compliance-evidence/wire_ring_linux_test.go	SWEPT	CLEAN		needs root; read, not run
+cmd/compliance-evidence/wire_test.go	SWEPT	CLEAN		
 cmd/crypto-inventory/cbom.go	SWEPT	CLEAN		
 cmd/crypto-inventory/exceptions.go	SWEPT	CLEAN		
 cmd/crypto-inventory/exceptions_test.go	SWEPT	CLEAN		
@@ -385,70 +386,71 @@ cmd/gjallarhorn-sender/main.go	SWEPT	CLEAN
 cmd/gjallarhorn-sender/main_test.go	PENDING			
 cmd/healthprobe/main.go	SWEPT	CLEAN		
 cmd/healthprobe/main_test.go	PENDING			
-cmd/heimdall-daemon/blind_test.go	PENDING			
+cmd/heimdall-daemon/blind_test.go	SWEPT	TRIMMED	40621330c	mended: no test held a second document or the count of unlogged horns
 cmd/heimdall-daemon/bpf.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/bpf_linux.go	SWEPT	CLEAN		
-cmd/heimdall-daemon/bpf_linux_test.go	PENDING			
+cmd/heimdall-daemon/bpf_linux_test.go	SWEPT	CLEAN		TestLoadObjects needs root; read, not run
 cmd/heimdall-daemon/bpf_other.go	SWEPT	CLEAN		
-cmd/heimdall-daemon/bpf_test.go	PENDING			
-cmd/heimdall-daemon/bpf_trust_linux_test.go	PENDING			
+cmd/heimdall-daemon/bpf_test.go	SWEPT	TRIMMED	40621330c	mended: waits of 0.3 to 2 s failed on a slow machine
+cmd/heimdall-daemon/bpf_trust_linux_test.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/drift.go	SWEPT	CLEAN		
-cmd/heimdall-daemon/drift_test.go	PENDING			
+cmd/heimdall-daemon/drift_test.go	SWEPT	TRIMMED	40621330c	mended: waits of 0.4 to 3 s failed on a slow machine
 cmd/heimdall-daemon/hornjoin.go	SWEPT	CLEAN		
-cmd/heimdall-daemon/hornjoin_test.go	PENDING			
+cmd/heimdall-daemon/hornjoin_test.go	SWEPT	CLEAN		
 cmd/heimdall-daemon/lost.go	SWEPT	CLEAN		
-cmd/heimdall-daemon/lost_test.go	PENDING			
-cmd/heimdall-daemon/main.go	SWEPT	TRIMMED	0f32ce72	mended: a FIFO in place of a watched file stopped the scan; an empty manifest was accepted; a horn flood filled the log. Open: mode, owner and packages in the manifest are not checked
-cmd/heimdall-daemon/main_test.go	PENDING			
+cmd/heimdall-daemon/lost_test.go	SWEPT	TRIMMED	40621330c	mended: no test held that a scan says what was lost
+cmd/heimdall-daemon/main.go	SWEPT	TRIMMED	40621330c	mended: a FIFO in place of a watched file stopped the scan; an empty manifest was accepted; a horn flood filled the log; the files of a second YAML document were watched by nobody. Open: mode, owner and packages in the manifest are not checked
+cmd/heimdall-daemon/main_test.go	SWEPT	TRIMMED	40621330c	mended: a wait of 3 s failed on a slow machine
 cmd/heimdall-daemon/metrics.go	SWEPT	TRIMMED	0f32ce72	mended: help text follows the new count
-cmd/heimdall-daemon/metrics_test.go	PENDING			
+cmd/heimdall-daemon/metrics_test.go	SWEPT	CLEAN		
 cmd/honeypot/canary.go	SWEPT	CLEAN		
 cmd/honeypot/config.go	SWEPT	CLEAN		
-cmd/honeypot/config_test.go	PENDING			
-cmd/honeypot/decoy_test.go	PENDING			
+cmd/honeypot/config_test.go	SWEPT	CLEAN		
+cmd/honeypot/decoy_test.go	SWEPT	TRIMMED	9ab7aca20	mended: no test held the bounds of a login or that every connection is logged
 cmd/honeypot/fakeshell.go	SWEPT	CLEAN		
 cmd/honeypot/keys.go	SWEPT	CLEAN		
 cmd/honeypot/main.go	SWEPT	TRIMMED	09abbbcd	mended: check passed when the host's addresses could not be read
 cmd/honeypot/metrics.go	SWEPT	CLEAN		
 cmd/honeypot/nft.go	SWEPT	TRIMMED	09abbbcd	mended: with listen: [] the redirect took forwarded traffic too
-cmd/honeypot/nft_test.go	PENDING			
+cmd/honeypot/nft_test.go	SWEPT	CLEAN		
 cmd/honeypot/persona.go	SWEPT	CLEAN		
 cmd/honeypot/persona_bastion.go	SWEPT	CLEAN		
-cmd/honeypot/persona_bastion_test.go	PENDING			
+cmd/honeypot/persona_bastion_test.go	SWEPT	TRIMMED	9ab7aca20	mended: no test held the line of a connection
 cmd/honeypot/persona_config.go	SWEPT	CLEAN		
-cmd/honeypot/persona_config_test.go	PENDING			
-cmd/honeypot/persona_main.go	SWEPT	TRIMMED	f434764e	mended: persona-net down never ran in host_subnet mode; up did not check the pool and its undo took a running persona away; a failed accept spun. Open: the last 15 s of counts are not written at a stop
+cmd/honeypot/persona_config_test.go	SWEPT	CLEAN		
+cmd/honeypot/persona_main.go	SWEPT	TRIMMED	9ab7aca20	mended: persona-net down never ran in host_subnet mode; up did not check the pool and its undo took a running persona away; a failed accept spun; a persona's journal named no address for a touch that sent nothing. Open: the last 15 s of counts are not written at a stop; a connection refused over a limit is counted and not logged
 cmd/honeypot/persona_net.go	SWEPT	TRIMMED	09abbbcd	mended: down was refused for a persona that is off or gone from the file
-cmd/honeypot/persona_net_test.go	PENDING			
+cmd/honeypot/persona_net_test.go	SWEPT	CLEAN		
 cmd/honeypot/persona_relay.go	SWEPT	CLEAN		low: lines cut off at the size cap are not counted as dropped
-cmd/honeypot/persona_relay_test.go	PENDING			
+cmd/honeypot/persona_relay_test.go	SWEPT	CLEAN		
 cmd/honeypot/persona_router.go	SWEPT	CLEAN		
-cmd/honeypot/persona_router_test.go	PENDING			
+cmd/honeypot/persona_router_test.go	SWEPT	TRIMMED	9ab7aca20	mended: no test held the line of a connection
 cmd/honeypot/persona_web.go	SWEPT	CLEAN		
-cmd/honeypot/persona_web_test.go	PENDING			
-cmd/honeypot/ready_test.go	PENDING			
+cmd/honeypot/persona_web_test.go	SWEPT	CLEAN		
+cmd/honeypot/ready_test.go	SWEPT	CLEAN		
 cmd/honeypot/sanitize.go	SWEPT	CLEAN		
 cmd/honeypot/server.go	SWEPT	CLEAN		low: a refused connection is counted but has no journal line
 cmd/honeypot/ssh.go	SWEPT	CLEAN		
-cmd/honeypot/state_root_test.go	PENDING			
-cmd/honeypot/sweep_test.go	PENDING			
+cmd/honeypot/state_root_test.go	SWEPT	CLEAN		
+cmd/honeypot/sweep_test.go	SWEPT	TRIMMED	9ab7aca20	mended: no test held a persona's counts across its restart
 cmd/huginn/cgroups.go	SWEPT	CLEAN		
-cmd/huginn/cgroups_test.go	PENDING			
+cmd/huginn/cgroups_test.go	SWEPT	CLEAN		
 cmd/huginn/config.go	SWEPT	CLEAN		low: an unknown key is passed over
-cmd/huginn/config_test.go	PENDING			
-cmd/huginn/cpu_test.go	PENDING			
+cmd/huginn/config_test.go	SWEPT	CLEAN		
+cmd/huginn/cpu_test.go	SWEPT	CLEAN		
 cmd/huginn/db.go	SWEPT	TRIMMED	83fa5103	mended: a failed statistics query was pushed as zeros, a counter reset
-cmd/huginn/db_test.go	PENDING			
-cmd/huginn/db_wellint_test.go	PENDING			
-cmd/huginn/listen_test.go	PENDING			
+cmd/huginn/db_test.go	SWEPT	CLEAN		
+cmd/huginn/db_wellint_test.go	SWEPT	CLEAN		needs a database; read, not run
+cmd/huginn/host_test.go	SWEPT	TRIMMED	5ce52920b	new: each host series serves its own reading; a disk is reported once
+cmd/huginn/listen_test.go	SWEPT	TRIMMED	5ce52920b	mended: waits of 0.5 to 3 s failed on a slow machine
 cmd/huginn/logdirs.go	SWEPT	CLEAN		
-cmd/huginn/logdirs_test.go	PENDING			
-cmd/huginn/main.go	SWEPT	CLEAN		low: the start line prints the VictoriaMetrics URL with any password in it
+cmd/huginn/logdirs_test.go	SWEPT	CLEAN		
+cmd/huginn/main.go	SWEPT	TRIMMED	5ce52920b	mended: a disk mounted first over a file was not reported. Low: the start line prints the VictoriaMetrics URL with any password in it
 cmd/huginn/ready.go	SWEPT	CLEAN		
-cmd/huginn/ready_test.go	PENDING			
-cmd/huginn/serve_failure_test.go	PENDING			
-cmd/huginn/textfile.go	SWEPT	TRIMMED	83fa5103	mended: a file over 64 KiB was cut inside a number; one that cannot be read left no sign
-cmd/huginn/textfile_test.go	PENDING			
+cmd/huginn/ready_test.go	SWEPT	TRIMMED	5ce52920b	mended: a wait of 2 s failed on a slow machine
+cmd/huginn/serve_failure_test.go	SWEPT	CLEAN		
+cmd/huginn/textfile.go	SWEPT	TRIMMED	5ce52920b	mended: a file over 64 KiB was cut inside a number; one that cannot be read left no sign; a __name__ label gave a line the warden's name; files past the 64th were left out unsaid
+cmd/huginn/textfile_test.go	SWEPT	TRIMMED	5ce52920b	mended: no test held a second name in a label or the cap on files
 cmd/kanban-app/agentrun_well_test.go	SWEPT	CLEAN		
 cmd/kanban-app/archive_auth_test.go	SWEPT	CLEAN		
 cmd/kanban-app/auth_bff.go	SWEPT	CLEAN		
@@ -524,10 +526,10 @@ cmd/kanban-app/zhenoptin.go	SWEPT	CLEAN
 cmd/kanban-app/zhenoptin_test.go	SWEPT	CLEAN		
 cmd/kanban-app/zhenruns.go	SWEPT	CLEAN		low: the lock is held while the database is opened, 2 s at most
 cmd/kanban-app/zhenruns_test.go	SWEPT	CLEAN		
-cmd/kev-poller/listen_test.go	PENDING			
+cmd/kev-poller/listen_test.go	SWEPT	TRIMMED	d443897ca	mended: read KEV_LISTEN of the host
 cmd/kev-poller/main.go	SWEPT	CLEAN		
-cmd/kev-poller/main_test.go	PENDING			
-cmd/kev-poller/run_test.go	PENDING			
+cmd/kev-poller/main_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the times and counts a pull leaves, the pruning or the exit codes
+cmd/kev-poller/run_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held that a good pull ends the waiting
 cmd/lich-mcp/confirm_cmd.go	SWEPT	TRIMMED	7549cdf4a	mended: text of a model reached the approver's terminal with its control characters; the arguments were not shown
 cmd/lich-mcp/confirm_test.go	SWEPT	CLEAN		
 cmd/lich-mcp/confirmgate.go	SWEPT	TRIMMED	7549cdf4a	mended: an approved call ran the caller's arguments, not the ticket's
@@ -617,10 +619,11 @@ cmd/sword/main.go	SWEPT	TRIMMED	e847270f4	mended: a listener that failed left th
 cmd/sword/main_test.go	SWEPT	CLEAN		
 cmd/sword/sweep12_test.go	SWEPT	CLEAN		
 cmd/syslog-relay/activation.go	SWEPT	CLEAN		
-cmd/syslog-relay/activation_test.go	PENDING			
+cmd/syslog-relay/activation_test.go	SWEPT	CLEAN		
 cmd/syslog-relay/main.go	SWEPT	CLEAN		
-cmd/syslog-relay/main_test.go	PENDING			
-cmd/syslog-relay/units_test.go	PENDING			
+cmd/syslog-relay/main_test.go	SWEPT	TRIMMED	c2a75408b	mended: the burst test failed on a slow machine
+cmd/syslog-relay/sweep_test.go	SWEPT	TRIMMED	c2a75408b	new: the connections gauge, one address in its forms, SIGHUP reloads
+cmd/syslog-relay/units_test.go	SWEPT	CLEAN		
 cmd/test_batch/main.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 cmd/trace-collector-go/benchmark_test.go	SWEPT	TRIMMED	ceff03949	headings with nothing under them
 cmd/trace-collector-go/built_objects_test.go	SWEPT	CLEAN		
@@ -788,10 +791,10 @@ cmd/unheaded-auth/keygate_e2e_test.go	SWEPT	CLEAN
 cmd/unheaded-auth/keys_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/lockout.go	SWEPT	FLAGGED		counts a whole IPv6 address, so one /64 gets round the login limits; a second budget per /64 is the author's to decide
 cmd/unheaded-auth/lockout_file_test.go	SWEPT	CLEAN		
-cmd/unheaded-auth/lockout_full_test.go	PENDING			
+cmd/unheaded-auth/lockout_full_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/login_fronts_test.go	SWEPT	CLEAN		
-cmd/unheaded-auth/login_rules_test.go	PENDING			
-cmd/unheaded-auth/loginjs_test.go	PENDING			
+cmd/unheaded-auth/login_rules_test.go	SWEPT	TRIMMED	836111dcb	mended: no test held that a person who arrives inactive has the sessions of that name ended
+cmd/unheaded-auth/loginjs_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/logkeys_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/main.go	SWEPT	CLEAN		
 cmd/unheaded-auth/mfa_assert.go	SWEPT	CLEAN		
@@ -811,12 +814,12 @@ cmd/unheaded-auth/ready_test.go	SWEPT	CLEAN
 cmd/unheaded-auth/review_fixes_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/review_reset_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/scim.go	SWEPT	TRIMMED	a906485b	mended: the paused gauge forgot a pause at a restart and kept it after a resume. Open: a disable whose sessions could not be ended is only logged
-cmd/unheaded-auth/scim_inactive_test.go	PENDING			
+cmd/unheaded-auth/scim_inactive_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/scim_test.go	SWEPT	TRIMMED	7e9e23d1d	mended: a replace of a group's members was never sent
 cmd/unheaded-auth/static/login.css	SWEPT	CLEAN		
 cmd/unheaded-auth/static/login.js	SWEPT	CLEAN		
 cmd/unheaded-auth/sweep_test.go	SWEPT	CLEAN		
-cmd/unheaded-auth/testdata/loginjs_answers.cjs	PENDING			
+cmd/unheaded-auth/testdata/loginjs_answers.cjs	SWEPT	CLEAN		
 cmd/unheaded-auth/testlog_test.go	SWEPT	CLEAN		
 cmd/unheaded-auth/token.go	SWEPT	CLEAN		
 cmd/unheaded-auth/tty_linux.go	SWEPT	CLEAN		
@@ -1020,22 +1023,23 @@ cmd/warden/status_module_test.go	SWEPT	CLEAN
 cmd/warden/sweep_test.go	SWEPT	TRIMMED	6885cad27	mended: good looks in a row, a switch, a clock set back, a look by hand
 cmd/well-migrate/main.go	SWEPT	CLEAN		
 cmd/well-migrate/main_test.go	PENDING			
-cmd/well-retention/classes.go	SWEPT	CLEAN		
-cmd/well-retention/classes_fuzz_test.go	PENDING			
+cmd/well-retention/classes.go	SWEPT	TRIMMED	e1bba9dd4	mended: the classes of a second YAML document were ignored
+cmd/well-retention/classes_fuzz_test.go	SWEPT	CLEAN		
 cmd/well-retention/main.go	SWEPT	TRIMMED	ad17bc85	mended: a run of one class, or a stopped one, moved the last success
-cmd/well-retention/main_test.go	PENDING			
+cmd/well-retention/main_test.go	SWEPT	TRIMMED	e1bba9dd4	mended: no test held a second document or a value inside a secret one
 cmd/well-retention/metrics.go	SWEPT	TRIMMED	ad17bc85	mended: the last success moved for a part of a run
 cmd/well-retention/redact.go	SWEPT	CLEAN		
 cmd/well-retention/run.go	SWEPT	TRIMMED	ad17bc85	mended: a stopped class left no run row; large integers lost digits in the archive copy
-cmd/well-retention/stopped_test.go	PENDING			
+cmd/well-retention/run_test.go	SWEPT	TRIMMED	e1bba9dd4	new: dry run and hold destroy nothing, no delete without its committed copy, an answer cut short is an error, archived rows are redacted
+cmd/well-retention/stopped_test.go	SWEPT	CLEAN		
 cmd/well-retention/targets.go	SWEPT	CLEAN		
-cmd/well-retention/targets_test.go	PENDING			
+cmd/well-retention/targets_test.go	SWEPT	CLEAN		
 cmd/wiki-server/auth_e2e_test.go	SWEPT	CLEAN		
 cmd/wiki-server/csp_test.go	SWEPT	CLEAN		
 cmd/wiki-server/links_gate_test.go	SWEPT	CLEAN		
 cmd/wiki-server/login_test.go	SWEPT	TRIMMED	590c05d6f	mended: no test held that the sign-in page is not cached
-cmd/wiki-server/main.go	SWEPT	TRIMMED	ebf288c5	mended: not ready without a page; log values with control characters are quoted
-cmd/wiki-server/main_extended_test.go	SWEPT	TRIMMED	590c05d6f	mended: seven tests tested a mux or a struct of their own; removed
+cmd/wiki-server/main.go	SWEPT	TRIMMED	c36e75d11	mended: not ready without a page; log values with control characters are quoted; /ready answered plain text when not ready
+cmd/wiki-server/main_extended_test.go	SWEPT	TRIMMED	c36e75d11	mended: seven tests tested a mux or a struct of their own; removed; no test held the answer when not ready
 cmd/wiki-server/main_test.go	SWEPT	TRIMMED	590c05d6f	mended: no test held that a wildcard address is refused
 cmd/wiki-server/nav.go	SWEPT	CLEAN		
 cmd/wiki-server/nav_test.go	SWEPT	CLEAN		
@@ -1058,21 +1062,21 @@ cmd/wotan-ctl/load_rom_test.go	PENDING
 cmd/wotan-ctl/main.go	SWEPT	CLEAN		
 cmd/wotan-ctl/mkfs.go	SWEPT	CLEAN		low: zero words are not written into a live map, so old bytes stay; a Close error is ignored
 cmd/yggdrasil-evidence/cask.go	SWEPT	CLEAN		
-cmd/yggdrasil-evidence/cask_test.go	PENDING			
+cmd/yggdrasil-evidence/cask_test.go	SWEPT	CLEAN		
 cmd/yggdrasil-evidence/custody.go	SWEPT	CLEAN		
-cmd/yggdrasil-evidence/fixture_test.go	PENDING			
-cmd/yggdrasil-evidence/gates.go	SWEPT	TRIMMED	567e55f09	mended: a waiver passed on another CVE's custody entry; {} or another scanner's report passed as no findings
+cmd/yggdrasil-evidence/fixture_test.go	SWEPT	CLEAN		
+cmd/yggdrasil-evidence/gates.go	SWEPT	TRIMMED	715613186	mended: a waiver passed on another CVE's custody entry; {} or another scanner's report passed as no findings; a finding of an unknown severity was counted nowhere; a pack without the CycloneDX SBOM its manifest names passed
 cmd/yggdrasil-evidence/main.go	SWEPT	TRIMMED	567e55f09	mended: pack text reached the terminal with its control characters
-cmd/yggdrasil-evidence/main_test.go	PENDING			
+cmd/yggdrasil-evidence/main_test.go	SWEPT	CLEAN		
 cmd/yggdrasil-evidence/manifest.go	SWEPT	CLEAN		low: the signed manifest hashes patches only, not the attachments (cve-scan, sbom, cis, doctor)
-cmd/yggdrasil-evidence/manifest_test.go	PENDING			
+cmd/yggdrasil-evidence/manifest_test.go	SWEPT	CLEAN		
 cmd/yggdrasil-evidence/pack.go	SWEPT	CLEAN		
-cmd/yggdrasil-evidence/pack_test.go	PENDING			
+cmd/yggdrasil-evidence/pack_test.go	SWEPT	CLEAN		
 cmd/yggdrasil-evidence/sign.go	SWEPT	CLEAN		
-cmd/yggdrasil-evidence/sign_test.go	PENDING			
-cmd/yggdrasil-evidence/sweep12_test.go	PENDING			
+cmd/yggdrasil-evidence/sign_test.go	SWEPT	CLEAN		
+cmd/yggdrasil-evidence/sweep12_test.go	SWEPT	TRIMMED	715613186	mended: the gates' own thresholds and a waiver's last day were held by no test
 cmd/yggdrasil-evidence/verify.go	SWEPT	CLEAN		low: a missing lynis_hardening_score is not reported
-cmd/yggdrasil-evidence/verify_test.go	PENDING			
+cmd/yggdrasil-evidence/verify_test.go	SWEPT	CLEAN		
 cmd/zhen-agent/main.go	SWEPT	TRIMMED	91040373	mended: the answer, the trace and the action log reached the terminal with their control characters
 cmd/zhen-agent/main_test.go	PENDING			
 cmd/zhen-agent/sweep11_test.go	PENDING			
@@ -1323,14 +1327,14 @@ cmd/zhen-rag/main.go	SWEPT	TRIMMED	df2eae25	mended: the answer reached the termi
 cmd/zhen-rag/main_test.go	PENDING			
 cmd/zhen-rag/sweep11_test.go	PENDING			
 cmd/zhen-ui-front/login.go	SWEPT	CLEAN		
-cmd/zhen-ui-front/login_test.go	PENDING			
-cmd/zhen-ui-front/login_well_test.go	PENDING			
+cmd/zhen-ui-front/login_test.go	SWEPT	TRIMMED	942ccae6d	mended: no test held that the question to zhen-agentd follows no redirect or proxy and outlives the browser that caused it
+cmd/zhen-ui-front/login_well_test.go	SWEPT	CLEAN		needs a database; read, not run
 cmd/zhen-ui-front/main.go	SWEPT	TRIMMED	00f58baf	mended: --max-conns below the number of listeners is refused
-cmd/zhen-ui-front/main_test.go	PENDING			
+cmd/zhen-ui-front/main_test.go	SWEPT	TRIMMED	942ccae6d	mended: no test held that a failed accept gives its place back, the lines a dead app may log, the connections gauge or a socket others may read
 cmd/zhen-ui-front/probes.go	SWEPT	CLEAN		
-cmd/zhen-ui-front/probes_test.go	PENDING			
+cmd/zhen-ui-front/probes_test.go	SWEPT	TRIMMED	942ccae6d	mended: a bound of 4 s failed on a slow machine
 cmd/zhen-ui-front/proof.go	SWEPT	CLEAN		low: a whoami answer cut in its body reads as "not the person"; confirmed() holds its lock during the ask, up to 5 s
-cmd/zhen-ui-front/units_test.go	PENDING			
+cmd/zhen-ui-front/units_test.go	SWEPT	CLEAN		
 config/clickhouse/dashboard-logs-user.sh	SWEPT	CLEAN		
 config/clickhouse/schema/001-logs.sql	SWEPT	CLEAN		
 crates/doom-runner/src/bridge.rs	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -2120,14 +2124,14 @@ pkg/bff/forward.go	SWEPT	CLEAN
 pkg/bff/forward_test.go	SWEPT	CLEAN		
 pkg/bff/front_rules_test.go	SWEPT	CLEAN		
 pkg/bff/fuzz_test.go	SWEPT	CLEAN		
-pkg/bff/live_session_test.go	PENDING			
+pkg/bff/live_session_test.go	SWEPT	CLEAN		
 pkg/bff/mfa.go	SWEPT	FLAGGED		an issuer that is only unreachable reads as a wrong second factor, and the try is charged
-pkg/bff/mfa_refund_test.go	PENDING			
+pkg/bff/mfa_refund_test.go	SWEPT	TRIMMED	206b2e190	mended: no test held that a key step the issuer took costs nothing
 pkg/bff/mfa_test.go	SWEPT	CLEAN		
-pkg/bff/mfa_unavailable_test.go	PENDING			
+pkg/bff/mfa_unavailable_test.go	SWEPT	CLEAN		
 pkg/bff/nav.go	SWEPT	CLEAN		low: Grafana's port is in the code
 pkg/bff/nav_test.go	SWEPT	CLEAN		
-pkg/bff/node_test.go	PENDING			
+pkg/bff/node_test.go	SWEPT	CLEAN		
 pkg/bff/server_sessions.go	SWEPT	CLEAN		
 pkg/bff/server_sessions_test.go	SWEPT	CLEAN		
 pkg/bff/session.go	SWEPT	CLEAN		
@@ -2149,7 +2153,7 @@ pkg/bff/testdata/authjs_ended.cjs	SWEPT	TRIMMED	bddf0433e	mended: a run that sta
 pkg/bff/testdata/authjs_enrol.cjs	SWEPT	CLEAN		
 pkg/bff/testdata/authjs_keys.cjs	SWEPT	CLEAN		
 pkg/bff/testdata/authjs_return.cjs	SWEPT	CLEAN		
-pkg/bff/testdata/authjs_unavailable.cjs	PENDING			
+pkg/bff/testdata/authjs_unavailable.cjs	SWEPT	CLEAN		
 pkg/bff/tls_test.go	SWEPT	CLEAN		
 pkg/cargotoml/cargotoml.go	SWEPT	TRIMMED	0548b4e6	mended: dependencies written as a key were missed without a warning
 pkg/cargotoml/cargotoml_test.go	PENDING			
@@ -2427,11 +2431,12 @@ pkg/container/network/network.go.dev	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1
 pkg/container/runtime.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/container/runtime_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/container/storage/storage.go.dev	SWEPT	DELETED	e7c9b544	S-REAL-STEEL Phase 1, E1 G3
-pkg/critalert/callers_test.go	PENDING			
+pkg/critalert/callers_test.go	SWEPT	CLEAN		
 pkg/critalert/critalert.go	SWEPT	CLEAN		
-pkg/critalert/critalert_test.go	PENDING			
+pkg/critalert/critalert_test.go	SWEPT	CLEAN		
 pkg/critalert/outsider.go	SWEPT	CLEAN		
-pkg/critalert/outsider_test.go	PENDING			
+pkg/critalert/outsider_test.go	SWEPT	CLEAN		
+pkg/critalert/sweep_test.go	SWEPT	TRIMMED	f23963551	new: which alert holds, for how long, and an unknown state is not fine
 pkg/crypto/mlsig/metrics.go	SWEPT	CLEAN		
 pkg/crypto/mlsig/metrics_test.go	SWEPT	CLEAN		
 pkg/crypto/mlsig/mlsig.go	SWEPT	CLEAN		
@@ -2701,8 +2706,8 @@ pkg/gungnir/purposes_test.go	SWEPT	CLEAN
 pkg/health/aggregator.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/health/aggregator_extended_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/health/aggregator_test.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
-pkg/health/akira.go	SWEPT	TRIMMED	9c6c189b	mended: targets were checked one by one, so many hanging ones made the votes stale before the tally
-pkg/health/akira_test.go	SWEPT	TRIMMED	813025211	mended: no test held other answers, forgotten services or the parallel cap
+pkg/health/akira.go	SWEPT	TRIMMED	65a133a7c	mended: targets were checked one by one, so many hanging ones made the votes stale before the tally; nobody was told when an outage ended
+pkg/health/akira_test.go	SWEPT	TRIMMED	65a133a7c	mended: no test held other answers, forgotten services, the parallel cap or the end of an outage
 pkg/health/akira_tls_test.go	SWEPT	TRIMMED	813025211	mended: no test held the server name of a discovered target
 pkg/health/consensus.go	SWEPT	TRIMMED	9c6c189b	mended: a vote stayed fresh while the clock was set back
 pkg/health/consensus_test.go	SWEPT	CLEAN		
@@ -2797,10 +2802,10 @@ pkg/iac/sweep12_test.go	PENDING
 pkg/iac/terraform.go	SWEPT	TRIMMED	1fcbe31ac	mended: order of the environment. Low: resources and capabilities are ignored
 pkg/iac/validate.go	SWEPT	TRIMMED	1fcbe31ac	mended: order of a diff changed at each run
 pkg/identity/pgstore.go	SWEPT	TRIMMED	b9d2ced8	mended: events stamped ahead of the clock counted against the hourly caps; a NUL read as an outage
-pkg/identity/pgstore_well_test.go	PENDING			
-pkg/identity/store.go	SWEPT	TRIMMED	b9d2ced8	mended: the cache served a person as active after a disable or a removal, with the Well down
-pkg/identity/store_test.go	PENDING			
-pkg/identity/sweep_test.go	PENDING			
+pkg/identity/pgstore_well_test.go	SWEPT	CLEAN		needs WELL_TEST_IDENTITY_DSN; read, not run
+pkg/identity/store.go	SWEPT	TRIMMED	98c978d91	mended: the cache served a person as active after a disable or a removal, with the Well down; the memory store took an externalId with a NUL
+pkg/identity/store_test.go	SWEPT	CLEAN		
+pkg/identity/sweep_test.go	SWEPT	TRIMMED	98c978d91	mended: no test held the cache's bound, a disable and an enable through it, or the store's refusals
 pkg/journald/native.go	SWEPT	CLEAN		
 pkg/journald/native_test.go	PENDING			
 pkg/lichtools/config.go	SWEPT	TRIMMED	684490691	removed: findings.auto_publish, which nothing did
@@ -2980,31 +2985,31 @@ pkg/metrics/collector.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/collector_test.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/docker.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/docker_test.go	SWEPT	DELETED	7c966856	only its tests reached it
-pkg/metrics/example_test.go	PENDING			
-pkg/metrics/exposition_test.go	PENDING			
+pkg/metrics/example_test.go	SWEPT	TRIMMED	5f015c54f	mended: the histogram example printed a constant
+pkg/metrics/exposition_test.go	SWEPT	CLEAN		
 pkg/metrics/funcmetric.go	SWEPT	CLEAN		
-pkg/metrics/funcmetric_test.go	PENDING			
+pkg/metrics/funcmetric_test.go	SWEPT	CLEAN		
 pkg/metrics/gocollector.go	SWEPT	CLEAN		
-pkg/metrics/gocollector_test.go	PENDING			
-pkg/metrics/handler_test.go	PENDING			
+pkg/metrics/gocollector_test.go	SWEPT	TRIMMED	5f015c54f	mended: no test held which field a series serves; read the host's GOGC
+pkg/metrics/handler_test.go	SWEPT	CLEAN		
 pkg/metrics/lxd.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/lxd_test.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/metrics.go	SWEPT	TRIMMED	7c966856	mended: Handler answered half a page under 200 when a collector failed, and held the registry lock while writing to a slow scraper; types only tests reached are removed
-pkg/metrics/metrics_test.go	PENDING			
+pkg/metrics/metrics_test.go	SWEPT	TRIMMED	5f015c54f	mended: no test held a counter's direction, a backslash in a label or clashing families
 pkg/metrics/metricstest/lint.go	SWEPT	CLEAN		
-pkg/metrics/metricstest/lint_test.go	PENDING			
+pkg/metrics/metricstest/lint_test.go	SWEPT	TRIMMED	5f015c54f	mended: no test held malformed lines
 pkg/metrics/nixos.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/nixos_test.go	SWEPT	DELETED	7c966856	only its tests reached it
 pkg/metrics/pqc_metrics.go	SWEPT	DELETED	91462794	removed outside the sweep
 pkg/metrics/processcollector.go	SWEPT	CLEAN		
 pkg/metrics/processcollector_linux.go	SWEPT	CLEAN		
 pkg/metrics/processcollector_other.go	SWEPT	CLEAN		
-pkg/metrics/processcollector_test.go	PENDING			
-pkg/metrics/prom/buckets_test.go	PENDING			
-pkg/metrics/prom/parity_test.go	PENDING			
+pkg/metrics/processcollector_test.go	SWEPT	TRIMMED	5f015c54f	mended: no test held which field a series serves or that a failed reading serves none
+pkg/metrics/prom/buckets_test.go	SWEPT	CLEAN		
+pkg/metrics/prom/parity_test.go	SWEPT	CLEAN		
 pkg/metrics/prom/prom.go	SWEPT	CLEAN		
-pkg/metrics/runtime_golden_test.go	PENDING			
-pkg/metrics/validation_test.go	PENDING			
+pkg/metrics/runtime_golden_test.go	SWEPT	CLEAN		
+pkg/metrics/validation_test.go	SWEPT	CLEAN		
 pkg/modules/bind.go	SWEPT	CLEAN		
 pkg/modules/bind_test.go	PENDING			
 pkg/modules/modules.go	SWEPT	CLEAN		
@@ -3038,7 +3043,7 @@ pkg/observability/observability_test.go	PENDING
 pkg/observability/prometheus.go	SWEPT	TRIMMED	afd4072c5	mended: one series was kept as several, label values unescaped; nothing but tests calls it
 pkg/observability/sweep12_test.go	PENDING			
 pkg/observability/zerolog.go	SWEPT	CLEAN		
-pkg/oidcrp/discovery.go	SWEPT	CLEAN		
+pkg/oidcrp/discovery.go	SWEPT	TRIMMED	7ee431f5a	mended: read a name in other letters as the field
 pkg/oidcrp/fakeidp/fakeidp.go	SWEPT	CLEAN		
 pkg/oidcrp/fakeidp/fakeidp_test.go	SWEPT	CLEAN		
 pkg/oidcrp/fetch.go	SWEPT	CLEAN		
@@ -3046,14 +3051,14 @@ pkg/oidcrp/flow.go	SWEPT	CLEAN
 pkg/oidcrp/flow_test.go	SWEPT	TRIMMED	c08160935	mended: fifteen broken rules passed the package's tests
 pkg/oidcrp/fuzz_test.go	SWEPT	CLEAN		
 pkg/oidcrp/jwks.go	SWEPT	TRIMMED	a906485b	mended: a key the provider withdrew was believed until a restart or an unknown kid. Open: the lock is held over a fetch (10 s at most)
-pkg/oidcrp/jwt.go	SWEPT	CLEAN		
-pkg/oidcrp/jwt_isolated_test.go	SWEPT	CLEAN		
+pkg/oidcrp/jwt.go	SWEPT	TRIMMED	7ee431f5a	mended: a claim a second time in other letters ("SUB") was read as the claim
+pkg/oidcrp/jwt_isolated_test.go	SWEPT	TRIMMED	7ee431f5a	mended: no test held a name in other letters
 pkg/oidcrp/jwt_test.go	SWEPT	CLEAN		
 pkg/oidcrp/limits_test.go	SWEPT	TRIMMED	c08160935	new: caps and deadlines of the login
 pkg/oidcrp/oauthonly.go	SWEPT	TRIMMED	a906485b	mended: a long name was cut inside a character
 pkg/oidcrp/oauthonly_fuzz_test.go	SWEPT	CLEAN		
 pkg/oidcrp/oauthonly_test.go	SWEPT	CLEAN		
-pkg/oidcrp/parse_test.go	SWEPT	TRIMMED	c08160935	mended: fifteen broken rules passed the package's tests
+pkg/oidcrp/parse_test.go	SWEPT	TRIMMED	7ee431f5a	mended: fifteen broken rules passed the package's tests; no test held a name in other letters
 pkg/oidcrp/sweep_test.go	SWEPT	CLEAN		
 pkg/policy/verification.go	SWEPT	FLAGGED		reached by shield code only tests run; an unknown tier falls back to NONE, pinned by a test
 pkg/policy/verification_test.go	PENDING			
@@ -3178,10 +3183,10 @@ pkg/scheduler/quota.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/scheduler/quota_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/scheduler/scheduler.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
 pkg/scheduler/scheduler_test.go	SWEPT	DELETED	b6e70182	S-REAL-STEEL Phase 1, E1 F2
-pkg/scim/fuzz_test.go	PENDING			
-pkg/scim/scim.go	SWEPT	TRIMMED	6860d6e5	mended: "active": null disabled a user; an attribute twice in one value had a random result
-pkg/scim/scim_test.go	PENDING			
-pkg/scim/sweep_test.go	PENDING			
+pkg/scim/fuzz_test.go	SWEPT	CLEAN		
+pkg/scim/scim.go	SWEPT	TRIMMED	785e1893c	mended: "active": null disabled a user; an attribute twice in one value had a random result, and so had one twice in other letters
+pkg/scim/scim_test.go	SWEPT	CLEAN		
+pkg/scim/sweep_test.go	SWEPT	TRIMMED	785e1893c	mended: no test held the bounds, the filter's grammar or a name in other letters
 pkg/sealedcask/casktest/casktest.go	PENDING			
 pkg/sealedcask/sealedcask.go	SWEPT	FLAGGED		exec bits and empty directories are outside the signature (format change)
 pkg/sealedcask/sealedcask_test.go	PENDING			
@@ -3278,24 +3283,24 @@ pkg/testing/table_test.go	SWEPT	DELETED	36ca8714	S-REAL-STEEL Phase 1, E1 F4
 pkg/testport/testport.go	PENDING			
 pkg/testport/testport_test.go	PENDING			
 pkg/threatfeed/feedhttp/feedhttp.go	SWEPT	CLEAN		
-pkg/threatfeed/feedhttp/feedhttp_test.go	PENDING			
+pkg/threatfeed/feedhttp/feedhttp_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the redirect rules, the time limit or the TLS floor
 pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced module was matched as the one it replaces
-pkg/threatfeed/inventory/inventory_test.go	PENDING			
+pkg/threatfeed/inventory/inventory_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the bound on a line or the vendor directory
 pkg/threatfeed/kev/fetch.go	SWEPT	CLEAN		
-pkg/threatfeed/kev/fuzz_test.go	PENDING			
+pkg/threatfeed/kev/fuzz_test.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/kev.go	SWEPT	CLEAN		
-pkg/threatfeed/kev/kev_test.go	PENDING			
+pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap
 pkg/threatfeed/kev/poller.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/report.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack.go	SWEPT	CLEAN		
-pkg/threatfeed/kev/stack_test.go	PENDING			
+pkg/threatfeed/kev/stack_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the first day of a report or its cut list
 pkg/threatfeed/kev/store.go	SWEPT	CLEAN		
 pkg/threatfeed/match/match.go	SWEPT	CLEAN		
-pkg/threatfeed/osv/osv.go	SWEPT	CLEAN		
-pkg/threatfeed/osv/osv_test.go	PENDING			
+pkg/threatfeed/osv/osv.go	SWEPT	TRIMMED	d443897ca	mended: a version listed as 1.0 did not match a pin of 1.0.0
+pkg/threatfeed/osv/osv_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held an empty event, a bad record in a set or a range that cannot be ordered
 pkg/threatfeed/osv/version.go	SWEPT	CLEAN		
-pkg/threatfeed/osvfeed/osvfeed.go	SWEPT	CLEAN		low: a pull that is killed leaves its .all.zip file for good
-pkg/threatfeed/osvfeed/osvfeed_test.go	PENDING			
+pkg/threatfeed/osvfeed/osvfeed.go	SWEPT	TRIMMED	d443897ca	mended: a 304 with no records in place was a good pull. Open: a dump with far fewer records than the last is taken. Low: a pull that is killed leaves its .all.zip file for good
+pkg/threatfeed/osvfeed/osvfeed_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the default share of bad records or the mode of state.json
 pkg/tls/aes256/aes256.go	SWEPT	CLEAN		
 pkg/tls/aes256/aes256_test.go	SWEPT	CLEAN		
 pkg/tls/aes256/export_test.go	SWEPT	CLEAN		
@@ -3424,10 +3429,10 @@ pkg/wardenbeat/client_test.go	SWEPT	TRIMMED	f35c96a12	mended: limits a slow mach
 pkg/wardenbeat/sender.go	SWEPT	TRIMMED	acc1bb12	mended: a digest day of a clock that ran ahead hid the true days, and the other mailer sent a second digest
 pkg/wardenbeat/sender_test.go	SWEPT	CLEAN		
 pkg/webauthn/assertion.go	SWEPT	CLEAN		
-pkg/webauthn/assertion_test.go	SWEPT	TRIMMED	18d761756	mended: broken rules of an assertion passed
+pkg/webauthn/assertion_test.go	SWEPT	TRIMMED	7ee431f5a	mended: broken rules of an assertion passed; no test held a name in other letters
 pkg/webauthn/cbor.go	SWEPT	CLEAN		
 pkg/webauthn/cbor_test.go	SWEPT	CLEAN		
-pkg/webauthn/clientdata.go	SWEPT	CLEAN		
+pkg/webauthn/clientdata.go	SWEPT	TRIMMED	7ee431f5a	mended: read a name in other letters as the field
 pkg/webauthn/cose.go	SWEPT	CLEAN		
 pkg/webauthn/cose_test.go	SWEPT	TRIMMED	18d761756	mended: broken key checks passed
 pkg/webauthn/doc.go	SWEPT	CLEAN		
@@ -4077,21 +4082,21 @@ services/captain/storage_test.go	SWEPT	DELETED	e6edbdc0	removed outside the swee
 services/cloak/cloak.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/cloak/cloak_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/compliance/audit_record.go	SWEPT	CLEAN		
-services/compliance/audit_record_test.go	PENDING			
-services/compliance/package_comment_test.go	PENDING			
-services/compliance/policy_bounds_test.go	PENDING			
-services/compliance/wire_compliance.go	SWEPT	TRIMMED	17fb2706	mended: a negative or very large page bound panicked. Open: compliance_violations_total and compliance_audit_entries_total are typed counter and stand still at the store's limit; an audit query with an unreadable start or end answers with everything (a test pins it)
-services/compliance/wire_compliance_extended_test.go	PENDING			
-services/compliance/wire_compliance_test.go	PENDING			
+services/compliance/audit_record_test.go	SWEPT	TRIMMED	96a37fd1c	mended: no test held the kind of three of four violations or an allowed packet's line
+services/compliance/package_comment_test.go	SWEPT	CLEAN		
+services/compliance/policy_bounds_test.go	SWEPT	CLEAN		
+services/compliance/wire_compliance.go	SWEPT	TRIMMED	96a37fd1c	mended: a negative or very large page bound panicked; two counters stood still at the store's limit; an audit query with an unreadable start or end answered with everything. Open: a policy's action is not checked; /ready answers 200 with ready:false
+services/compliance/wire_compliance_extended_test.go	SWEPT	TRIMMED	96a37fd1c	mended: pinned that an unreadable time is ignored; a trim that kept the oldest passed
+services/compliance/wire_compliance_test.go	SWEPT	TRIMMED	96a37fd1c	mended: a trim that kept the oldest passed
 services/cuirass/cuirass.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/cuirass/cuirass_test.go	SWEPT	DELETED	876438a7	S-REAL-STEEL Phase 1, E1 G10g
 services/firewall/firewall.go	PENDING			
 services/firewall/firewall_test.go	PENDING			
-services/gateway/chain_test.go	SWEPT	TRIMMED	c2f391e18	new: login, limiter, CORS, system endpoints and the TLS listener
+services/gateway/chain_test.go	SWEPT	TRIMMED	be0090a05	new: login, limiter, CORS, system endpoints and the TLS listener; a refused login is limited, logged and counted
 services/gateway/cmd/main.go	SWEPT	TRIMMED	f3eb9ce5	mended: a reload said a new certificate was in use, and it was not
 services/gateway/config/config.go	SWEPT	FLAGGED		UNHEADED_TLS_ENABLED and the mTLS settings are read and never used; a route's rate_limit too
 services/gateway/config/config_test.go	SWEPT	TRIMMED	c2f391e18	mended: no test held that a file keeps the defaults it leaves out
-services/gateway/gateway.go	SWEPT	TRIMMED	f3eb9ce5	mended: Wotan events lost with their request, a goroutine for each without bound; a reload left the health checker on the old routes
+services/gateway/gateway.go	SWEPT	TRIMMED	be0090a05	mended: Wotan events lost with their request, a goroutine for each without bound; a reload left the health checker on the old routes; refused logins were not limited, logged or counted. Open: the limiter keeps a bucket for each address, an IPv6 one whole
 services/gateway/gateway_coverage_test.go	SWEPT	TRIMMED	c2f391e18	mended: the double start test only logged; a test of nothing removed
 services/gateway/gateway_test.go	SWEPT	TRIMMED	c2f391e18	mended: the open breaker and the empty bucket raced the clock
 services/gateway/late_wotan_test.go	SWEPT	CLEAN		
@@ -4106,10 +4111,10 @@ services/gateway/middleware/tracing.go	SWEPT	TRIMMED	f3eb9ce5	mended: a caller's
 services/gateway/proxy/circuit.go	SWEPT	TRIMMED	f3eb9ce5	mended: a half-open breaker could stay so for ever
 services/gateway/proxy/client_ip_test.go	SWEPT	CLEAN		
 services/gateway/proxy/loadbalancer.go	SWEPT	TRIMMED	f3eb9ce5	mended: a race in the random balancer; least_conn never gave a connection back
-services/gateway/proxy/proxy.go	SWEPT	TRIMMED	f3eb9ce5	mended: a request sent again after its answer had begun, POST too; a client that hung up marked the backend unhealthy
-services/gateway/proxy/proxy_test.go	SWEPT	TRIMMED	c2f391e18	mended: the least connections test only logged
+services/gateway/proxy/proxy.go	SWEPT	TRIMMED	ff7ee1d09	mended: a request sent again after its answer had begun, POST too; a client that hung up marked the backend unhealthy; headers named in Connection were passed on
+services/gateway/proxy/proxy_test.go	SWEPT	TRIMMED	ff7ee1d09	mended: the least connections test only logged
 services/gateway/proxy/scheme_test.go	SWEPT	CLEAN		
-services/gateway/proxy/sweep_test.go	SWEPT	TRIMMED	c2f391e18	mended: no test held the timeout, the next backend, the breaker's count or a failed health check
+services/gateway/proxy/sweep_test.go	SWEPT	TRIMMED	ff7ee1d09	mended: no test held the timeout, the next backend, the breaker's count, a failed health check or the headers of one hop
 services/gateway/request_log_test.go	SWEPT	CLEAN		
 services/gateway/routes/routes.go	SWEPT	TRIMMED	f3eb9ce5	mended: a reload had a moment without routes; only the first route's backend metrics were scraped
 services/gateway/routes/routes_test.go	SWEPT	TRIMMED	c2f391e18	mended: no test held that a reload drops the old routes
