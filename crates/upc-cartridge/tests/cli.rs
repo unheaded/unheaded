@@ -99,16 +99,216 @@ fn replay_that_compared_nothing_is_an_error() {
         (&empty, &["--slot", "0"]),
         (&whole, &["--slot", "1"]),
         (&whole, &["--slot", "0", "--run", "9"]),
-        // Not slot 0.
-        (&whole, &["--slot", "256"]),
     ] {
         let (code, text) = run(t, more);
         assert_eq!(code, Some(1), "{more:?}: {text}");
     }
+    // Not slot 0.
+    assert_eq!(run(&whole, &["--slot", "256"]).0, Some(2));
 }
 
 #[test]
 fn diff_of_no_cartridges_is_an_error() {
-    assert_eq!(cart(&["diff", "--count", "0"]).0, Some(1));
+    assert_eq!(cart(&["diff", "--count", "0"]).0, Some(2));
     assert_eq!(cart(&["diff", "--count", "5"]).0, Some(0));
+}
+
+/// Exit status, stdout and stderr of a program of this crate.
+fn run(bin: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let o = Command::new(bin).args(args).output().unwrap();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    (o.status.code(), text(&o.stdout), text(&o.stderr))
+}
+
+const CART: &str = env!("CARGO_BIN_EXE_cart");
+const TRAINQUANT: &str = env!("CARGO_BIN_EXE_trainquant");
+
+/// ADR-111: help and version on stdout, exit 0, wherever they stand.
+#[test]
+fn help_and_version_answer_as_the_go_tools_do() {
+    for (bin, name, commands) in [
+        (
+            CART,
+            "cart",
+            &["build", "validate", "info", "run", "tick", "replay", "diff"][..],
+        ),
+        (TRAINQUANT, "trainquant", &["gen", "fit", "control"]),
+    ] {
+        for args in [&["--help"][..], &["-h"], &[commands[0], "--help"]] {
+            let (code, out, err) = run(bin, args);
+            assert_eq!((code, err.as_str()), (Some(0), ""), "{name} {args:?}");
+            assert!(out.starts_with(&format!("Usage: {name} COMMAND")), "{out}");
+            for c in commands {
+                assert!(out.contains(&format!("\n  {c}")), "{name}: no {c} in {out}");
+            }
+        }
+        for flag in ["--version", "-V"] {
+            let want = format!("{name} (unheaded) {}\n", env!("CARGO_PKG_VERSION"));
+            assert_eq!(run(bin, &[flag]), (Some(0), want, String::new()));
+        }
+    }
+}
+
+/// ADR-111: a mistake is one line and the `Try` line on stderr, exit 2.
+#[test]
+fn a_mistake_is_one_line_and_exit_2() {
+    let build = ["build", "--stage", "xdp", "--asm", "a", "-o", "b"];
+    let with = |more: &[&'static str]| [&build[..], more].concat();
+    let fit = ["fit", "--train", "a", "--eval", "b", "--scorer-asm", "c"];
+    for (bin, name, args, want) in [
+        (CART, "cart", vec![], "missing command"),
+        (CART, "cart", vec!["bild"], "unknown command 'bild'"),
+        (CART, "cart", vec!["--bild"], "unrecognized option '--bild'"),
+        (CART, "cart", vec!["build"], "option '--stage' is required"),
+        (
+            CART,
+            "cart",
+            with(&["--bogus"]),
+            "unrecognized option '--bogus'",
+        ),
+        (
+            CART,
+            "cart",
+            with(&["--entry"]),
+            "option '--entry' requires an argument",
+        ),
+        (
+            CART,
+            "cart",
+            with(&["--entry", "x"]),
+            "invalid argument 'x' for '--entry'",
+        ),
+        (
+            CART,
+            "cart",
+            with(&["--entry=65536"]),
+            "invalid argument '65536' for '--entry'",
+        ),
+        (
+            CART,
+            "cart",
+            with(&["--fail-closed=1"]),
+            "option '--fail-closed' doesn't allow an argument",
+        ),
+        (CART, "cart", with(&["c"]), "extra operand 'c'"),
+        (
+            CART,
+            "cart",
+            with(&["--stage", "tc"]),
+            "invalid argument 'tc' for '--stage'",
+        ),
+        (CART, "cart", vec!["validate"], "missing operand FILE"),
+        (
+            CART,
+            "cart",
+            vec!["validate", "a", "b"],
+            "extra operand 'b'",
+        ),
+        (
+            CART,
+            "cart",
+            vec!["run", "a"],
+            "option '--inputs' is required",
+        ),
+        (
+            CART,
+            "cart",
+            vec!["tick", "a"],
+            "option '--jobs' is required",
+        ),
+        (CART, "cart", vec!["replay", "a"], "missing operand TRACE"),
+        (
+            CART,
+            "cart",
+            vec!["replay", "a", "b", "--watch", "r16"],
+            "invalid argument 'r16' for '--watch'",
+        ),
+        (
+            CART,
+            "cart",
+            vec!["replay", "a", "b", "--watch", "mem[0x2]"],
+            "invalid argument 'mem[0x2]' for '--watch'",
+        ),
+        (
+            CART,
+            "cart",
+            vec!["diff", "--count", "100001"],
+            "invalid argument '100001' for '--count'",
+        ),
+        (
+            CART,
+            "cart",
+            vec!["diff", "--now-base", "0xffffffffffffffff"],
+            "invalid argument '0xffffffffffffffff' for '--now-base'",
+        ),
+        (
+            TRAINQUANT,
+            "trainquant",
+            vec!["gen", "--sampler-asm"],
+            "option '--sampler-asm' requires an argument",
+        ),
+        (
+            TRAINQUANT,
+            "trainquant",
+            vec!["gen", "--seed", "1"],
+            "option '--out' is required",
+        ),
+        (
+            TRAINQUANT,
+            "trainquant",
+            fit.to_vec(),
+            "option '--data-out' is required",
+        ),
+        (
+            TRAINQUANT,
+            "trainquant",
+            vec!["control", "--epochs", "1"],
+            "unrecognized option '--epochs'",
+        ),
+    ] {
+        let err = format!("{name}: {want}\nTry '{name} --help' for more information.\n");
+        assert_eq!(run(bin, &args), (Some(2), String::new(), err), "{args:?}");
+    }
+}
+
+/// What is not a mistake of the command line stays exit 1, on one line.
+#[test]
+fn a_failure_is_exit_1() {
+    let d = Dir::new("fail");
+    let gone = d.0.join("gone");
+    let gone = gone.to_str().unwrap();
+    for (bin, args) in [
+        (CART, vec!["validate", gone]),
+        (CART, vec!["info", "--", gone]),
+        (TRAINQUANT, vec!["control", "--train", gone, "--eval", gone]),
+    ] {
+        let (code, out, err) = run(bin, &args);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{args:?}");
+        assert!(err.lines().count() == 1 && err.contains(gone), "{err}");
+    }
+}
+
+/// "-" is stdin (what upc-cartridgectl validates through), "--" ends the
+/// options, and a number may be 0x.
+#[test]
+fn stdin_and_the_end_of_the_options() {
+    let img = upc_cartridge::build_image(STAGE_XDP, "HALT\n", vec![], None, 0).unwrap();
+    let mut child = Command::new(CART)
+        .args(["validate", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), &img.encode()).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    for file in ["--help", "-x"] {
+        let (code, out, err) = run(CART, &["validate", "--", file]);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
+        assert!(err.starts_with(&format!("cart: {file}: ")), "{err}");
+    }
+    let (code, text) = cart(&["diff", "--count", "0xa"]);
+    assert!(
+        code == Some(0) && text.starts_with("diff: 10 cartridges"),
+        "{text}"
+    );
 }
