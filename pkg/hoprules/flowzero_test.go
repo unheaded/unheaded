@@ -208,13 +208,24 @@ func TestCheckFlowZero_MalformedValue(t *testing.T) {
 	if err == nil || errors.Is(err, ErrNoFlowZero) || !strings.Contains(err.Error(), bpfschema.MapHMACKeys) {
 		t.Fatalf("err = %v, want a decode error naming the map", err)
 	}
+	// RETRY_TOKENS is walked, not looked up: an odd key or value refuses too,
+	// even beside a live entry.
+	for name, kv := range map[string][2]int{"key": {6, 48}, "value": {8, 40}} {
+		s := fakeState{maps: map[string]map[string][]byte{bpfschema.MapRetryTokens: {string(make([]byte, kv[0])): make([]byte, kv[1])}}}
+		s.put(t, bpfschema.MapRetryTokens, bpfschema.RetryTokenKey{SrcLow48: [6]byte{1}}, bpfschema.RetryTokenValue{})
+		_, err := CheckFlowZero(&File{Validators: []Validator{retryValidator(1)}}, &s, at(time.Second))
+		if err == nil || !strings.Contains(err.Error(), bpfschema.MapRetryTokens) || !strings.Contains(err.Error(), name) {
+			t.Errorf("odd %s: err = %v, want a decode error naming the map", name, err)
+		}
+	}
 }
 
 // The flow-0 entry that satisfies the check may itself lapse: a ttl on it is
 // the unattended failure FND-035 describes, so the caller gets a note.
 func TestCheckFlowZero_NotesATTLOnFlowZero(t *testing.T) {
+	// Two hops ask for the same key: one note, not two.
 	f := &File{
-		Validators: []Validator{hmacValidator(1), retryValidator(2)},
+		Validators: []Validator{hmacValidator(1), {Hop: 1, Namespace: 1, RequireHMAC: true}, retryValidator(2)},
 		HMACKeys:   []HMACKey{{Flow: 0, Namespace: 1, TTL: 24 * time.Hour}},
 		Retry:      []Retry{{Flow: 0, Source: src1, TTL: time.Hour}},
 	}

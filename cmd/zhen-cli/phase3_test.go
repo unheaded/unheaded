@@ -171,7 +171,6 @@ func TestConfirm_OutlivesTheSessionClientTimeout(t *testing.T) {
 	}
 }
 
-// A pending confirmation now names the command that redeems it.
 // /schedule is the way back from a pause: each change is schedule_update
 // through the gate as the typed action of the person at the terminal.
 func TestSchedule_GoesThroughTheGate(t *testing.T) {
@@ -214,6 +213,7 @@ func TestSchedule_GoesThroughTheGate(t *testing.T) {
 	}
 }
 
+// A pending confirmation names the command that redeems it.
 func TestPendingConfirmation_PointsAtConfirm(t *testing.T) {
 	a := newAgentdStub(t, map[string]func(capturedReq) (int, any){
 		"/api/v1/tool/exec": func(capturedReq) (int, any) {

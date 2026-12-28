@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// kinds is the tree as its nodes' kinds and literals, for a short compare.
+// collect lists the nodes of one kind.
 func collect(doc *Node, k Kind) []*Node {
 	var out []*Node
 	Walk(doc, func(n *Node, entering bool) WalkStatus {

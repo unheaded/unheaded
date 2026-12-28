@@ -260,7 +260,7 @@ func TestFederated_Deadline_AnswerAtTheDeadlineIsDropped(t *testing.T) {
 		"empty":   {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			for i := 0; i < 10; i++ {
+			synctest.Test(t, func(t *testing.T) {
 				var o outcomes
 				vor := &fake{name: "vor", run: func(ctx context.Context) ([]champion.Reference, []agent.TopicContent, error) {
 					<-ctx.Done()
@@ -276,43 +276,47 @@ func TestFederated_Deadline_AnswerAtTheDeadlineIsDropped(t *testing.T) {
 				if o.count("vor=timeout") != 1 {
 					t.Fatalf("outcomes %v", o.got)
 				}
-			}
+			})
 		})
 	}
 }
 
 func TestFederated_Deadline_AloneIsAnError(t *testing.T) {
-	var o outcomes
-	part := champion.Reference{Topic: "partial", Category: "c", SourceTrust: "canonical"}
-	vor := &fake{name: "vor", run: func(ctx context.Context) ([]champion.Reference, []agent.TopicContent, error) {
-		<-ctx.Done()
-		return []champion.Reference{part}, nil, nil
-	}}
-	refs, _, err := New([]Backend{vor}, 5*time.Millisecond, o.record).Retrieve(context.Background(), "q", 5)
-	if !errors.Is(err, context.DeadlineExceeded) || refs != nil {
-		t.Fatalf("refs %v err %v", refs, err)
-	}
-	if o.count("vor=timeout") != 1 {
-		t.Fatalf("outcomes %v", o.got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var o outcomes
+		part := champion.Reference{Topic: "partial", Category: "c", SourceTrust: "canonical"}
+		vor := &fake{name: "vor", run: func(ctx context.Context) ([]champion.Reference, []agent.TopicContent, error) {
+			<-ctx.Done()
+			return []champion.Reference{part}, nil, nil
+		}}
+		refs, _, err := New([]Backend{vor}, 5*time.Millisecond, o.record).Retrieve(context.Background(), "q", 5)
+		if !errors.Is(err, context.DeadlineExceeded) || refs != nil {
+			t.Fatalf("refs %v err %v", refs, err)
+		}
+		if o.count("vor=timeout") != 1 {
+			t.Fatalf("outcomes %v", o.got)
+		}
+	})
 }
 
 func TestFederated_Deadline_TwoSilentBackends(t *testing.T) {
-	var o outcomes
-	bs := []Backend{
-		answering("one", hit{"g1", "c", "local", 1}),
-		wedged(t, "wedged"),
-		answering("two", hit{"g2", "c", "local", 2}),
-		blocked("slow"),
-	}
-	refs, _, err := New(bs, 50*time.Millisecond, o.record).Retrieve(context.Background(), "q", 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantTopics(t, refs, "g2 g1 retrieval-unavailable/wedged retrieval-unavailable/slow")
-	if o.count("wedged=timeout") != 1 || o.count("slow=timeout") != 1 {
-		t.Fatalf("outcomes %v", o.got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var o outcomes
+		bs := []Backend{
+			answering("one", hit{"g1", "c", "local", 1}),
+			wedged(t, "wedged"),
+			answering("two", hit{"g2", "c", "local", 2}),
+			blocked("slow"),
+		}
+		refs, _, err := New(bs, 50*time.Millisecond, o.record).Retrieve(context.Background(), "q", 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantTopics(t, refs, "g2 g1 retrieval-unavailable/wedged retrieval-unavailable/slow")
+		if o.count("wedged=timeout") != 1 || o.count("slow=timeout") != 1 {
+			t.Fatalf("outcomes %v", o.got)
+		}
+	})
 }
 
 func TestFederated_UnavailableRefIsWhatTheGateNeeds(t *testing.T) {
@@ -392,31 +396,33 @@ func TestFederated_CancelledParentReturnsPromptly(t *testing.T) {
 }
 
 func TestFederated_ParallelCalls(t *testing.T) {
-	var o outcomes
-	f := New([]Backend{
-		answering("a", hit{"a1", "c", "local", 1}, hit{"e1", "c", "external", 1}),
-		answering("b", hit{"b1", "c", "canonical", 1}),
-		blocked("slow"),
-	}, 100*time.Millisecond, o.record)
-	var wg sync.WaitGroup
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			refs, _, err := f.Retrieve(context.Background(), "q", 2)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			if got := topics(refs); got != "b1 a1 e1 retrieval-unavailable/slow" {
-				t.Errorf("refs %q", got)
-			}
-		}()
-	}
-	wg.Wait()
-	if o.count("slow=timeout") != 50 {
-		t.Fatalf("outcomes %v", o.got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var o outcomes
+		f := New([]Backend{
+			answering("a", hit{"a1", "c", "local", 1}, hit{"e1", "c", "external", 1}),
+			answering("b", hit{"b1", "c", "canonical", 1}),
+			blocked("slow"),
+		}, 100*time.Millisecond, o.record)
+		var wg sync.WaitGroup
+		for i := 0; i < 50; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				refs, _, err := f.Retrieve(context.Background(), "q", 2)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if got := topics(refs); got != "b1 a1 e1 retrieval-unavailable/slow" {
+					t.Errorf("refs %q", got)
+				}
+			}()
+		}
+		wg.Wait()
+		if o.count("slow=timeout") != 50 {
+			t.Fatalf("outcomes %v", o.got)
+		}
+	})
 }
 
 func TestFederated_KNotPositive(t *testing.T) {
@@ -443,6 +449,24 @@ func TestFederated_TextWithNoReferenceIsDropped(t *testing.T) {
 	}
 	wantTopics(t, refs, "a1 b1")
 	wantTexts(t, contents, "a1 b1")
+}
+
+// A backend may put the digest on the text's copy of a reference alone, and
+// may send two texts for one: the first is served.
+func TestFederated_TextFindsItsReference(t *testing.T) {
+	a := answering("a", hit{"a1", "c", "local", 2})
+	again := a.contents[0]
+	again.Content = "another text"
+	a.contents[0].Ref.Digest, a.contents[0].Ref.Excerpt = "d", "e"
+	a.contents = append(a.contents, again)
+	_, contents, err := New([]Backend{a, answering("b", hit{"b1", "c", "local", 1})}, time.Second, nil).Retrieve(context.Background(), "q", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTexts(t, contents, "a1 b1")
+	if contents[0].Content != "text of a1" {
+		t.Fatalf("served %q", contents[0].Content)
+	}
 }
 
 func TestFederated_UntrustedRefsSurvivePastK(t *testing.T) {

@@ -178,8 +178,9 @@ func TestPolicyUpdate(t *testing.T) {
 		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 			t.Fatalf("failed to decode response: %v", err)
 		}
-		if resp["total"] == nil {
-			t.Error("expected total field in response")
+		// web-frontend, default-test and http-test-svc: no refused one.
+		if resp["total"] != float64(3) {
+			t.Errorf("total = %v, want 3", resp["total"])
 		}
 	})
 }
@@ -233,7 +234,9 @@ func TestQueueStatsAggregation(t *testing.T) {
 	// Nil and empty stats rejected.
 	svc.UpdateStats(nil)
 	svc.UpdateStats(&QueueStats{ServiceID: ""})
-	// Should not crash or add entries.
+	if len(svc.stats) != 1 {
+		t.Errorf("%d services have statistics, want 1", len(svc.stats))
+	}
 }
 
 func TestCongestionDetection(t *testing.T) {
@@ -504,11 +507,12 @@ func TestHTTPStatsAll(t *testing.T) {
 			t.Fatalf("status = %d, want 200", w.Code)
 		}
 
-		var resp map[string]interface{}
-		json.NewDecoder(w.Body).Decode(&resp)
-		total := int(resp["total"].(float64))
-		if total != 2 {
-			t.Errorf("total = %d, want 2", total)
+		var resp struct{ Stats []QueueStats }
+		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+			t.Fatal(err)
+		}
+		if s := resp.Stats; len(s) != 2 || s[0].ServiceID != "svc-1" || s[1].ServiceID != "svc-2" {
+			t.Errorf("stats = %+v, want svc-1 and svc-2", s)
 		}
 	})
 
@@ -560,11 +564,12 @@ func TestHTTPCongestion(t *testing.T) {
 			t.Fatalf("status = %d, want 200", w.Code)
 		}
 
-		var resp map[string]interface{}
-		json.NewDecoder(w.Body).Decode(&resp)
-		total := int(resp["total"].(float64))
-		if total != 2 {
-			t.Errorf("total = %d, want 2", total)
+		var resp struct{ Congestion []CongestionInfo }
+		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+			t.Fatal(err)
+		}
+		if c := resp.Congestion; len(c) != 2 || c[0].CircuitState != CircuitClosed || c[1].CircuitState != CircuitOpen {
+			t.Errorf("congestion = %+v, want svc-c1 closed and svc-c2 open", c)
 		}
 	})
 
@@ -659,6 +664,11 @@ func TestHTTPPolicyPostValidation(t *testing.T) {
 			name:       "negative rate limit",
 			body:       `{"weight": 5, "rate_limit_mbps": -1.0}`,
 			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "body over the bound",
+			body:       `{"weight": 5, "service_id": "` + strings.Repeat("x", 64<<10) + `"}`,
+			wantStatus: http.StatusRequestEntityTooLarge,
 		},
 		{
 			name:       "valid policy",

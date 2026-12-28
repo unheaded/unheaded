@@ -4,144 +4,75 @@
 package discovery
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 )
 
-func TestConfigWatcher_DetectsNewConfig(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	watcher := NewConfigWatcher(tmpDir, 50*time.Millisecond)
-
-	var events []ConfigEvent
-	var mu sync.Mutex
-
-	watcher.OnChange(func(e ConfigEvent) {
-		mu.Lock()
-		events = append(events, e)
-		mu.Unlock()
-	})
-
-	watcher.Start()
-	defer watcher.Stop()
-
-	// Create a valid service config directory
-	svcDir := filepath.Join(tmpDir, "test-svc")
-	if err := os.MkdirAll(svcDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	configYAML := `service:
-  name: test-svc
-  version: "1.0.0"
-network:
-  port: 19000
-  protocol: grpc
-deployment:
-  tier: presentation
-  replicas: 1
-runtime:
-  binary: test-svc
+func TestConfigWatcher(t *testing.T) {
+	const config = `service: {name: svc, version: "%s"}
+network: {port: 19000}
+deployment: {tier: presentation}
+runtime: {binary: svc}
 `
-	if err := os.WriteFile(filepath.Join(svcDir, "config.yaml"), []byte(configYAML), 0o644); err != nil {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "svc", "config.yaml")
+	if err := os.Mkdir(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	// Wait for watcher to pick it up
-	time.Sleep(200 * time.Millisecond)
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if len(events) == 0 {
-		t.Fatal("expected at least one event, got none")
-	}
-
-	if events[0].Type != ConfigAdded {
-		t.Errorf("expected ConfigAdded, got %v", events[0].Type)
-	}
-	if events[0].ServiceName != "test-svc" {
-		t.Errorf("expected service name test-svc, got %s", events[0].ServiceName)
-	}
-}
-
-func TestConfigWatcher_DetectsModification(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	// Pre-create a config
-	svcDir := filepath.Join(tmpDir, "mod-svc")
-	if err := os.MkdirAll(svcDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	v1 := `service:
-  name: mod-svc
-  version: "1.0.0"
-network:
-  port: 19001
-  protocol: http
-deployment:
-  tier: presentation
-  replicas: 1
-runtime:
-  binary: mod-svc
-`
-	if err := os.WriteFile(filepath.Join(svcDir, "config.yaml"), []byte(v1), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	watcher := NewConfigWatcher(tmpDir, 50*time.Millisecond)
-
-	var events []ConfigEvent
-	var mu sync.Mutex
-
-	watcher.OnChange(func(e ConfigEvent) {
-		mu.Lock()
-		events = append(events, e)
-		mu.Unlock()
-	})
-
-	watcher.Start()
-	defer watcher.Stop()
-
-	// Wait for initial scan
-	time.Sleep(150 * time.Millisecond)
-
-	// Modify the config
-	v2 := `service:
-  name: mod-svc
-  version: "2.0.0"
-network:
-  port: 19001
-  protocol: http
-deployment:
-  tier: presentation
-  replicas: 2
-runtime:
-  binary: mod-svc
-`
-	if err := os.WriteFile(filepath.Join(svcDir, "config.yaml"), []byte(v2), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Wait for detection
-	time.Sleep(200 * time.Millisecond)
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	found := false
-	for _, e := range events {
-		if e.Type == ConfigModified {
-			found = true
-			break
+	events := make(chan ConfigEvent, 16)
+	w := NewConfigWatcher(dir, time.Hour)
+	w.OnChange(func(e ConfigEvent) { events <- e })
+	for _, step := range []struct{ name, content, want string }{
+		{"no file", "", ""},
+		{"new", fmt.Sprintf(config, "1.0.0"), "added svc 1.0.0"},
+		{"the same", fmt.Sprintf(config, "1.0.0"), ""},
+		{"changed", fmt.Sprintf(config, "2.0.0"), "modified svc 2.0.0"},
+		{"broken", "service: {name: svc}", ""},
+		{"gone", "", "removed svc"},
+		{"still gone", "", ""},
+	} {
+		if step.content == "" {
+			_ = os.Remove(path)
+		} else if err := os.WriteFile(path, []byte(step.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		w.scan()
+		got := ""
+		for len(events) > 0 {
+			e := <-events
+			got += e.Type.String() + " " + e.ServiceName
+			if e.Config != nil {
+				got += " " + e.Config.Service.Version
+			}
+		}
+		if got != step.want {
+			t.Errorf("%s: events %q, want %q", step.name, got, step.want)
 		}
 	}
-	if !found {
-		t.Error("expected ConfigModified event, got none")
+
+	// Start scans at once and again every interval.
+	w.interval = time.Millisecond
+	w.Start()
+	defer w.Stop()
+	for i, v := range []string{"3.0.0", "4.0.0"} {
+		// By rename, so that the watcher never reads half a file.
+		if err := os.WriteFile(path+".new", []byte(fmt.Sprintf(config, v)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case e := <-events:
+			if e.Config == nil || e.Config.Service.Version != v {
+				t.Fatalf("event %d: %+v, want version %s", i, e, v)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("version %s not seen", v)
+		}
 	}
 }
 

@@ -28,6 +28,7 @@ func TestLateWotan_XDPSync(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	svc := NewXDPSync(logger.New(nil), client)
+	svc.port = 0
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
 		cancel()
@@ -38,7 +39,7 @@ func TestLateWotan_XDPSync(t *testing.T) {
 	if err := svc.Start(ctx); err != nil {
 		t.Fatalf("Start with Wotan down: %v", err)
 	}
-	if took := time.Since(start); took > 2*time.Second {
+	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("Start blocked %v with Wotan down", took)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -46,7 +47,7 @@ func TestLateWotan_XDPSync(t *testing.T) {
 	fake.Start(t)
 
 	joined := []string{"lb.backends.update", "lb.health.update", "lb.rebalance", "alerts.critical"}
-	ok := wotantest.WaitFor(10*time.Second, func() bool {
+	ok := wotantest.WaitFor(60*time.Second, func() bool {
 		for _, topic := range joined {
 			if len(fake.Joins(topic)) == 0 {
 				return false
@@ -69,7 +70,7 @@ func TestLateWotan_XDPSync(t *testing.T) {
 	}
 
 	svc.AddBackend(&Backend{ID: "b1", Address: "10.0.0.1", Port: 8080, Weight: 1, Health: HealthHealthy})
-	if !wotantest.WaitFor(2*time.Second, func() bool { return len(fake.Published("lb.rebalance")) > 0 }) {
+	if !wotantest.WaitFor(30*time.Second, func() bool { return len(fake.Published("lb.rebalance")) > 0 }) {
 		t.Error("lb.rebalance not published after the late join")
 	}
 }

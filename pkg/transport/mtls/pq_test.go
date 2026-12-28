@@ -75,7 +75,22 @@ func TestHandshakePQ_MTLSRefusesClassicalPeers(t *testing.T) {
 		t.Fatalf("ClientTLSConfig: %v", err)
 	}
 	cli.ServerName = "localhost"
+	refusesClassical(t, srv, cli)
+}
 
+func TestHandshakePQ_RotatingMTLSRefusesClassicalPeers(t *testing.T) {
+	rot, err := NewCertRotator(Config{PKIDir: pqPKI(t), ServiceName: "svc-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := RotatingClientTLSConfig(rot)
+	cli.ServerName = "localhost"
+	refusesClassical(t, RotatingServerTLSConfig(rot), cli)
+}
+
+// refusesClassical wants no session when either end offers X25519 alone.
+func refusesClassical(t *testing.T, srv, cli *tls.Config) {
+	t.Helper()
 	classicalCli := cli.Clone()
 	classicalCli.CurvePreferences = []tls.CurveID{tls.X25519}
 	if cs, err := pqtest.Handshake(t, srv, classicalCli); err == nil {

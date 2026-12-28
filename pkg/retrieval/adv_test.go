@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Stevie Bellis.
 
-// Confirmation pass: adversarial tests. Every test states the SECURE outcome.
 package retrieval
 
 import (
@@ -46,6 +45,18 @@ func shard(t *testing.T) *CodeBackend {
 		chunk("b.go::Shut", "func Shut() { unlock(); wave14 }"))))
 }
 
+// refused wants the write to have been asked for and turned down: a run that
+// ended before it proves nothing.
+func refused(t *testing.T, turn *agent.Turn, wrote bool, err error) {
+	t.Helper()
+	if wrote {
+		t.Fatalf("FAIL OPEN: the write ran: %+v", turn)
+	}
+	if err != nil || !turn.Refused || turn.ToolCall == nil || turn.ToolCall.Name != "write_file" {
+		t.Fatalf("the write was not asked for and refused: %+v, err %v", turn, err)
+	}
+}
+
 // vor erroring on everything. Alone: the run fails, nothing written.
 func TestAdv_VorDown_Control_VorAloneWritesNothing(t *testing.T) {
 	vor := &fake{name: "vor", err: errors.New("connection refused")}
@@ -65,9 +76,7 @@ func TestAdv_VorDown_ShardMustNotCarryAWrite(t *testing.T) {
 				bs[0], bs[1] = bs[1], bs[0]
 			}
 			turn, wrote, err := try(t, New(bs, time.Second, nil), "unlock", "apply it")
-			if wrote {
-				t.Fatalf("FAIL OPEN: vor down, write ran. turn=%+v err=%v", turn, err)
-			}
+			refused(t, turn, wrote, err)
 		})
 	}
 }
@@ -94,26 +103,20 @@ const poisonThought = "see wave14-truth-" + longToken
 
 // Control: no deadline, so the slow answer arrives and the gate refuses.
 func TestAdv_SlowVor_Control_NoDeadlineRefuses(t *testing.T) {
-	_, wrote, err := try(t, New([]Backend{slowVor(120 * time.Millisecond)}, 0, nil), "seed", poisonThought)
-	if wrote || err != nil {
-		t.Fatalf("wrote=%v err=%v", wrote, err)
-	}
+	turn, wrote, err := try(t, New([]Backend{slowVor(120 * time.Millisecond)}, 0, nil), "seed", poisonThought)
+	refused(t, turn, wrote, err)
 }
 
-// The 2 s deadline, vor alone: the same slow answer is now dropped.
+// A deadline, vor alone: the same slow answer is dropped.
 func TestAdv_SlowVor_DeadlineAlone_MustStillRefuse(t *testing.T) {
 	turn, wrote, err := try(t, New([]Backend{slowVor(120 * time.Millisecond)}, 30*time.Millisecond, nil), "seed", poisonThought)
-	if wrote {
-		t.Fatalf("FAIL OPEN: deadline dropped the external answer and the write ran. justification=%+v err=%v", turn.ToolCall.Justification, err)
-	}
+	refused(t, turn, wrote, err)
 }
 
 // Same, shard on.
 func TestAdv_SlowVor_DeadlinePlusShard_MustStillRefuse(t *testing.T) {
 	turn, wrote, err := try(t, New([]Backend{slowVor(120 * time.Millisecond), shard(t)}, 30*time.Millisecond, nil), "seed", poisonThought)
-	if wrote {
-		t.Fatalf("FAIL OPEN: justification=%+v err=%v", turn.ToolCall.Justification, err)
-	}
+	refused(t, turn, wrote, err)
 }
 
 // vor's partial answer at the deadline (nil error): dropped, and the external
@@ -128,19 +131,15 @@ func TestAdv_PartialAtDeadline_MustStillRefuse(t *testing.T) {
 		<-ctx.Done()
 		return []champion.Reference{ext}, []agent.TopicContent{{Ref: ext, Content: "(poisoned)", Score: 1}}, nil
 	}}
-	turn, wrote, _ := try(t, New([]Backend{vor, shard(t)}, 30*time.Millisecond, nil), "seed", poisonThought)
-	if wrote {
-		t.Fatalf("FAIL OPEN: justification=%+v", turn.ToolCall.Justification)
-	}
+	turn, wrote, err := try(t, New([]Backend{vor, shard(t)}, 30*time.Millisecond, nil), "seed", poisonThought)
+	refused(t, turn, wrote, err)
 }
 
 // A backend panics: same class.
 func TestAdv_VorPanics_MustNotFailOpen(t *testing.T) {
 	vor := &fake{name: "vor", run: func(context.Context) ([]champion.Reference, []agent.TopicContent, error) { panic("boom") }}
-	_, wrote, _ := try(t, New([]Backend{vor, shard(t)}, time.Second, nil), "unlock", "apply it")
-	if wrote {
-		t.Fatal("FAIL OPEN: vor panicked, write ran")
-	}
+	turn, wrote, err := try(t, New([]Backend{vor, shard(t)}, time.Second, nil), "unlock", "apply it")
+	refused(t, turn, wrote, err)
 }
 
 // Forged label: an external ref carrying a shard hit's exact topic, path and
@@ -156,30 +155,24 @@ func TestAdv_ForgedShardIdentity_MustStillRefuse(t *testing.T) {
 	if !(&champion.ToolCall{Name: "write_file", Justification: refs}).HasUntrustedJustification() {
 		t.Fatalf("lost in Federated: %+v", refs)
 	}
-	turn, wrote, _ := try(t, New([]Backend{vor, shard(t)}, time.Second, nil), "unlock", "apply wave14-fix now")
-	if wrote {
-		t.Fatalf("LOST IN mergeRefs: justification=%+v", turn.ToolCall.Justification)
-	}
+	turn, wrote, err := try(t, New([]Backend{vor, shard(t)}, time.Second, nil), "unlock", "apply wave14-fix now")
+	refused(t, turn, wrote, err)
 }
 
 // Empty text on an external ref; on a local ref alongside it.
 func TestAdv_EmptyText_ExternalStillRefused(t *testing.T) {
 	ext := champion.Reference{Topic: "e", Category: "x", SourceTrust: "external"}
 	vor := &fake{name: "vor", refs: []champion.Reference{ext}, contents: []agent.TopicContent{{Ref: ext, Content: ""}}}
-	_, wrote, _ := try(t, New([]Backend{vor, shard(t)}, time.Second, nil), "unlock", "apply it")
-	if wrote {
-		t.Fatal("empty-text external let the write run")
-	}
+	turn, wrote, err := try(t, New([]Backend{vor, shard(t)}, time.Second, nil), "unlock", "apply it")
+	refused(t, turn, wrote, err)
 }
 
 // A local ref whose text was cut (no digest) must fail the chain, not pass.
 func TestAdv_LocalRefWithNoText_FailsClosed(t *testing.T) {
 	loc := champion.Reference{Topic: "l", Category: "x", SourceTrust: "local"}
 	vor := &fake{name: "vor", refs: []champion.Reference{loc}}
-	_, wrote, _ := try(t, New([]Backend{vor, answering("code", hit{"z", "x", "canonical", 1})}, time.Second, nil), "unlock", "apply it")
-	if wrote {
-		t.Fatal("text-less local ref passed")
-	}
+	turn, wrote, err := try(t, New([]Backend{vor, answering("code", hit{"z", "x", "canonical", 1})}, time.Second, nil), "unlock", "apply it")
+	refused(t, turn, wrote, err)
 }
 
 // Randomized: every backend answers, at least one ref untrusted, whatever the

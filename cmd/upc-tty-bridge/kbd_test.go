@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,17 +87,21 @@ func TestKbdQueue_ConcurrentPushDrain(t *testing.T) {
 	t.Parallel()
 	q := newKbdQueue(1 << 20)
 	var wg sync.WaitGroup
+	var got atomic.Int64
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 100; j++ {
 				q.push(7, []byte("x"))
-				_ = q.drain(7, 3)
+				got.Add(int64(len(q.drain(7, 3))))
 			}
 		}()
 	}
 	wg.Wait()
+	if n := got.Load() + int64(len(q.drain(7, 1<<20))); n != 1600 {
+		t.Fatalf("%d bytes came out, want the 1600 that went in", n)
+	}
 }
 
 func drainReq(t *testing.T, h http.Handler, method, target, remote string) *httptest.ResponseRecorder {
@@ -196,7 +201,7 @@ func TestConsoleKeystrokesReachQueue(t *testing.T) {
 	if err := conn.WriteMessage(websocket.TextMessage, []byte("echo hi\n")); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var got []byte
 	for time.Now().Before(deadline) {
 		got = append(got, hub.kbd.drain(111, 64)...)

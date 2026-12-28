@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,52 @@ func hostileSession(t *testing.T) (*session, *bytes.Buffer) {
 	var out bytes.Buffer
 	return &session{out: &out, errOut: &out, vorURL: srv.URL, llamaURL: srv.URL, agentdURL: srv.URL,
 		client: srv.Client(), k: 1, maxChars: 200, histLimit: 2}, &out
+}
+
+// A turn sends the topic of the hit's own category, and no more earlier turns
+// than -history.
+func TestChatTurn_WhatTheModelIsSent(t *testing.T) {
+	var asked []chatRequest
+	send := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
+	topic := func(category string) map[string]any {
+		return map[string]any{"name": "wotan", "category": category, "content": "text of " + category}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/search", func(w http.ResponseWriter, _ *http.Request) {
+		send(w, []any{map[string]any{"topic": "wotan", "category": "b"}})
+	})
+	mux.HandleFunc("/api/topics", func(w http.ResponseWriter, _ *http.Request) { send(w, []any{topic("a"), topic("b")}) })
+	mux.HandleFunc("/api/topics/wotan", func(w http.ResponseWriter, r *http.Request) {
+		if c := r.URL.Query().Get("category"); c != "" {
+			send(w, topic(c))
+			return
+		}
+		send(w, topic("a"))
+	})
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		asked = append(asked, req)
+		send(w, map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": "answer " + strconv.Itoa(len(asked))}}}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	s := &session{out: io.Discard, errOut: io.Discard, vorURL: srv.URL, llamaURL: srv.URL, client: srv.Client(), k: 1, maxChars: 200, histLimit: 1}
+	for _, q := range []string{"wotan one", "wotan two", "wotan three"} {
+		s.chatTurn(q)
+	}
+	if len(asked) != 3 {
+		t.Fatalf("%d requests", len(asked))
+	}
+	m := asked[2].Messages
+	if len(m) != 4 || m[0].Role != "system" || m[1].Content != "wotan two" || m[2].Content != "answer 2" {
+		t.Fatalf("messages %+v", m[1:])
+	}
+	if p := m[3].Content; !strings.Contains(p, "text of b") || strings.Contains(p, "text of a") || !strings.HasSuffix(p, "Question: wotan three") {
+		t.Errorf("prompt %q", p)
+	}
 }
 
 func TestTextOfOthersCannotDriveTheTerminal(t *testing.T) {

@@ -27,6 +27,7 @@ type fakeEnforcer struct {
 	ids     []string
 	now     func() time.Time
 	err     error
+	journal error // AppliesSince cannot read it
 }
 
 func (f *fakeEnforcer) Apply(_ context.Context, fix remediation.Fix) (string, error) {
@@ -39,6 +40,9 @@ func (f *fakeEnforcer) Apply(_ context.Context, fix remediation.Fix) (string, er
 }
 
 func (f *fakeEnforcer) AppliesSince(fixID string, since time.Time) (int, error) {
+	if f.journal != nil {
+		return 0, f.journal
+	}
 	n := 0
 	for i, at := range f.applied {
 		if f.ids[i] == fixID && !at.Before(since) {
@@ -299,6 +303,38 @@ func TestEnforcing_FailedApplyIsCritical(t *testing.T) {
 	}
 }
 
+// The breaker is judged from the journal: unread, nothing is applied.
+func TestEnforcing_UnreadableJournalAppliesNothing(t *testing.T) {
+	f := newEnfFixture(t, "enforcing")
+	f.soakClean(t, 7)
+	f.setMode(t, "enforcing")
+	f.enf.journal = errors.New("bad line")
+	rep, err := f.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.enf.ids) != 0 || rep.Enforced != 0 || rep.CriticalDeviations != 3 || len(rep.CriticalEvents) != 1 {
+		t.Errorf("applies %v, rep %+v", f.enf.ids, rep)
+	}
+}
+
+// A fix that closes two deviations is applied once.
+func TestEnforcing_OneApplyForTwoDeviations(t *testing.T) {
+	f := newEnfFixture(t, "enforcing")
+	f.soakClean(t, 7)
+	f.setMode(t, "enforcing")
+	m := testModel()
+	m.Fixes[0].Closes = append(m.Fixes[0].Closes, "host-sshd:*:maxauthtries<=4")
+	f.opts.loadModel = func(string) (*remediation.Model, error) { return m, nil }
+	rep, err := f.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.enf.ids) != 1 || rep.Enforced != 1 || rep.CriticalDeviations != 1 {
+		t.Errorf("applies %v, enforced %d, critical deviations %d", f.enf.ids, rep.Enforced, rep.CriticalDeviations)
+	}
+}
+
 func TestNoModel_NoSoakNoEnforcing(t *testing.T) {
 	f := newEnfFixture(t, "audit")
 	f.opts.loadModel = func(string) (*remediation.Model, error) { return nil, errors.New("no snapshot") }
@@ -378,6 +414,33 @@ func TestTamper_SoakFileMovedBackIsCritical(t *testing.T) {
 	}
 }
 
+// State that is gone or unreadable restarts the soak as a forged one does.
+func TestTamper_StateGoneIsCritical(t *testing.T) {
+	for name, tamper := range map[string]func(dir string) error{
+		"soak.json gone":       func(dir string) error { return os.Remove(filepath.Join(dir, "soak.json")) },
+		"report.json gone":     func(dir string) error { return os.Remove(filepath.Join(dir, "report.json")) },
+		"soak.json unreadable": func(dir string) error { return os.WriteFile(filepath.Join(dir, "soak.json"), []byte("{"), 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newEnfFixture(t, "audit")
+			f.soakClean(t, 7)
+			if err := tamper(f.opts.stateDir); err != nil {
+				t.Fatal(err)
+			}
+			f.setMode(t, "enforcing")
+			f.logBuf.Reset()
+			rep, err := f.run(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep.ModeEffective != modeAudit || rep.SoakCleanSince != nil || len(f.enf.ids) != 0 || len(rep.CriticalEvents) != 1 ||
+				!strings.Contains(f.logBuf.String(), "CRITICAL host=east event=state-tamper") {
+				t.Errorf("rep %+v\n%s", rep, f.logBuf.String())
+			}
+		})
+	}
+}
+
 // The real model source: the host's sealed snapshot, trust-checked.
 func TestLoadSnapshotModel(t *testing.T) {
 	dir := t.TempDir()
@@ -432,6 +495,15 @@ func TestLoadSnapshotModel(t *testing.T) {
 	}
 	if _, err := loadSnapshotModel(snap, pub, "east", os.Getuid()); err == nil {
 		t.Error("a world-writable snapshot accepted")
+	}
+	if err := os.Chmod(snap, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(pub, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadSnapshotModel(snap, pub, "east", os.Getuid()); err == nil {
+		t.Error("a world-writable public key accepted")
 	}
 	if _, err := loadSnapshotModel("", pub, "east", os.Getuid()); err == nil {
 		t.Error("no snapshot configured, yet a model")

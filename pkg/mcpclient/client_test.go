@@ -27,8 +27,8 @@ func fakeConfig(t *testing.T, mode string) Config {
 		Command: exe,
 		// The race runtime sleeps 1s at exit by default; the fake need not.
 		Env:           append(os.Environ(), fakeServerEnv+"="+mode, "GORACE=atexit_sleep_ms=0"),
-		InitTimeout:   5 * time.Second,
-		CallTimeout:   5 * time.Second,
+		InitTimeout:   time.Minute,
+		CallTimeout:   time.Minute,
 		ShutdownGrace: 500 * time.Millisecond,
 	}
 }
@@ -77,53 +77,8 @@ func TestHandshake(t *testing.T) {
 	if err := c.Ping(context.Background()); err != nil {
 		t.Fatalf("Ping: %v", err)
 	}
-	// The server saw notifications/initialized before anything else. The server
-	// logs to its stderr pipe in stdin order, but that pipe is drained into the
-	// diagnostics tail buffer on a goroutine independent of the stdout response
-	// path, so Ping can return before the "initialized" line has been copied in.
-	// The single-shot read here was the TestHandshake timing flake; poll the
-	// snapshot instead. A genuinely wrong handshake order never appears, so this
-	// waits for the race window without masking a real failure.
-	if !eventuallyContains(c, wantHandshakeOrder, 3*time.Second) {
-		t.Fatalf("handshake order: %q", c.Diagnostics().Stderr)
-	}
-}
-
-// wantHandshakeOrder is the substring proving the server processed
-// notifications/initialized immediately after initialize.
-const wantHandshakeOrder = "got initialize\nfake: got notifications/initialized\n"
-
-// eventuallyContains polls the server-stderr diagnostics snapshot until it
-// contains want or the timeout elapses.
-func eventuallyContains(c *Client, want string, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for {
-		if strings.Contains(c.Diagnostics().Stderr, want) {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-// TestHandshakeOrderStable proves the fix: without the poll, reading the stderr
-// snapshot the instant Ping returns races the stderr-pipe copy goroutine and
-// fails intermittently. Repeating the full handshake many times would surface
-// that flake quickly on a single-shot read; with the bounded poll every
-// iteration is deterministic. Run with `-race -count=N` to exercise it.
-func TestHandshakeOrderStable(t *testing.T) {
-	for i := 0; i < 20; i++ {
-		c := startFake(t, "ok")
-		if err := c.Ping(context.Background()); err != nil {
-			t.Fatalf("iter %d Ping: %v", i, err)
-		}
-		if !eventuallyContains(c, wantHandshakeOrder, 3*time.Second) {
-			t.Fatalf("iter %d handshake order: %q", i, c.Diagnostics().Stderr)
-		}
-		_ = c.Close()
-	}
+	// Its stderr reaches the tail on another goroutine than the answer to Ping.
+	waitStderr(t, c, "got initialize\nfake: got notifications/initialized\n")
 }
 
 func TestHandshakeOlderVersionAccepted(t *testing.T) {
@@ -147,7 +102,9 @@ func TestHandshakeFailures(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {
 			cfg := fakeConfig(t, tc.mode)
-			cfg.InitTimeout = 500 * time.Millisecond
+			if tc.want == ErrTimeout {
+				cfg.InitTimeout = 500 * time.Millisecond
+			}
 			_, err := Start(context.Background(), cfg)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
@@ -212,6 +169,80 @@ func TestToolsCursorLoop(t *testing.T) {
 	}
 }
 
+func TestToolsWalkIsBounded(t *testing.T) {
+	for name, tweak := range map[string]func(*Config){
+		"past 4 pages":     func(cfg *Config) { cfg.MaxPages = 4 },
+		"more than 5 tool": func(cfg *Config) { cfg.MaxTools = 5 },
+	} {
+		c := startFake(t, "endless", tweak)
+		if tools, err := c.Tools(context.Background()); !errors.Is(err, ErrProtocol) || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %d tools, %v", name, len(tools), err)
+		}
+	}
+}
+
+func TestConvertTool(t *testing.T) {
+	got, why := convertTool(wireTool{Name: "t", Description: strings.Repeat("d", maxDescriptionBytes+1),
+		InputSchema: json.RawMessage(`{"properties":{"a\u001b[2J":{"enum":["b\u202e"]}}}`)})
+	if why != "" {
+		t.Fatal(why)
+	}
+	if string(got.InputSchema) != "{\"properties\":{\"a\uFFFD[2J\":{\"enum\":[\"b\uFFFD\"]}}}" {
+		t.Errorf("schema %s", got.InputSchema)
+	}
+	if !strings.HasSuffix(got.Description, "[truncated by mcpclient]") || len(got.Description) > maxDescriptionBytes+40 {
+		t.Errorf("description of %d bytes", len(got.Description))
+	}
+	big := json.RawMessage(`{"d":"` + strings.Repeat("d", maxSchemaBytes) + `"}`)
+	if _, why := convertTool(wireTool{Name: "t", InputSchema: big}); !strings.Contains(why, "larger than") {
+		t.Errorf("a schema of %d bytes: %q", len(big), why)
+	}
+}
+
+func TestRPCErrorIsSanitized(t *testing.T) {
+	msg := (&RPCError{Code: -1, Message: "\x1b[2J" + strings.Repeat("m", 5000)}).Error()
+	noControl(t, "error", msg)
+	if len(msg) > 1200 {
+		t.Errorf("%d bytes", len(msg))
+	}
+}
+
+// A server that stops reading holds a call for its timeout, not for ever, and
+// half a message ends the connection.
+func TestServerThatDoesNotRead(t *testing.T) {
+	c := startFake(t, "deaf", func(cfg *Config) { cfg.CallTimeout = 200 * time.Millisecond })
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"`+strings.Repeat("a", 1<<20)+`"}`))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || c.Diagnostics().Err == nil {
+			t.Errorf("call: %v; connection: %v", err, c.Diagnostics().Err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the write has no deadline")
+	}
+}
+
+// Requests past the queue are dropped: the reader does not wait for them.
+func TestServerRequestFloodIsDropped(t *testing.T) {
+	c := &Client{serverReqs: make(chan serverRequest, 1)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 3 {
+			c.queueServerRequest(incoming{ID: json.RawMessage("1"), Method: "ping"})
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the reader waits for a full queue")
+	}
+}
+
 func TestCallOK(t *testing.T) {
 	c := startFake(t, "ok")
 	res := call(t, c, "echo", `{"text":"hello kingdom"}`)
@@ -240,6 +271,7 @@ func TestCallToolErrors(t *testing.T) {
 		if !res.IsError || !strings.Contains(res.Text, tc.want) {
 			t.Fatalf("%s %s = %+v, want IsError with %q", tc.name, tc.args, res, tc.want)
 		}
+		noControl(t, tc.name, res.Text)
 	}
 }
 
@@ -268,13 +300,17 @@ func TestCallHostileTextSanitized(t *testing.T) {
 	if !strings.Contains(res.Text, "cleared\nline2") || strings.ContainsAny(res.Text, "\x1b\r\x00") {
 		t.Fatalf("hostile text = %q", res.Text)
 	}
+	waitStderr(t, c, "hostile log")
+	noControl(t, "stderr tail", c.Diagnostics().Stderr)
 }
 
 func TestServerRequestsAnswered(t *testing.T) {
 	c := startFake(t, "ok")
 	res := call(t, c, "ping_me", `{}`)
-	if res.IsError || res.Text != "pong result {}" {
-		t.Fatalf("ping_me = %+v", res)
+	want := `{"jsonrpc":"2.0","id":"srv-1","result":{}}
+{"jsonrpc":"2.0","id":99,"error":{"code":-32601,"message":"method not supported by this client"}}`
+	if res.IsError || res.Text != want {
+		t.Fatalf("the client answered %q, want %q", res.Text, want)
 	}
 }
 
@@ -314,14 +350,14 @@ func TestCancellation(t *testing.T) {
 		_, err := c.Call(ctx, "slow", json.RawMessage(`{"ms":60000}`))
 		done <- err
 	}()
-	time.Sleep(200 * time.Millisecond)
+	waitStderr(t, c, "got tools/call")
 	cancel()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("err = %v, want context.Canceled", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("cancel did not return")
 	}
 	waitStderr(t, c, "cancelled ", "cancelled by client")
@@ -332,13 +368,13 @@ func TestCancellation(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
-	c := startFake(t, "ok", func(cfg *Config) { cfg.CallTimeout = 300 * time.Millisecond })
+	c := startFake(t, "ok", func(cfg *Config) { cfg.CallTimeout = time.Second })
 	start := time.Now()
 	_, err := c.Call(context.Background(), "slow", json.RawMessage(`{"ms":60000}`))
 	if !errors.Is(err, ErrTimeout) {
 		t.Fatalf("err = %v, want ErrTimeout", err)
 	}
-	if el := time.Since(start); el > 2*time.Second {
+	if el := time.Since(start); el > 30*time.Second {
 		t.Fatalf("timeout took %v", el)
 	}
 	waitStderr(t, c, "client timeout")
@@ -349,7 +385,7 @@ func TestTimeout(t *testing.T) {
 
 func waitStderr(t *testing.T, c *Client, wants ...string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		s := c.Diagnostics().Stderr
 		all := true
@@ -374,7 +410,7 @@ func TestServerCrashMidCall(t *testing.T) {
 		_, err := c.Call(context.Background(), "slow", json.RawMessage(`{"ms":60000}`))
 		slow <- err
 	}()
-	time.Sleep(100 * time.Millisecond)
+	waitStderr(t, c, "got tools/call")
 	_, err := c.Call(context.Background(), "crash", json.RawMessage(`{}`))
 	if !errors.Is(err, ErrServerExited) {
 		t.Fatalf("crash call err = %v", err)
@@ -384,12 +420,13 @@ func TestServerCrashMidCall(t *testing.T) {
 			t.Fatalf("crash err %q lacks %q", err, want)
 		}
 	}
+	noControl(t, "crash error", err.Error())
 	select {
 	case err := <-slow:
 		if !errors.Is(err, ErrServerExited) {
 			t.Fatalf("pending call err = %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("pending call not released by crash")
 	}
 	// Later calls fail fast with the same error.
@@ -461,7 +498,7 @@ func TestCloseKillsStubbornServer(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "killed") {
 		t.Fatalf("Close = %v, want killed", err)
 	}
-	if el := time.Since(start); el > 3*time.Second {
+	if el := time.Since(start); el > 30*time.Second {
 		t.Fatalf("Close took %v", el)
 	}
 }

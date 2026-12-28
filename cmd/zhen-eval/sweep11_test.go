@@ -5,11 +5,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"unheaded/pkg/claudebridge"
 )
 
 // A run that a crash cut short leaves half a line. -skip-done must not take
@@ -37,6 +40,27 @@ func TestEvaluator_SkipDoneRefusesAResultsFileItCannotRead(t *testing.T) {
 	}
 	if len(b.prompts) != 1 {
 		t.Errorf("asked %d times, want 1: a finished task was paid for again", len(b.prompts))
+	}
+}
+
+type cappedBrain struct{ fakeBrain }
+
+func (b *cappedBrain) Ask(context.Context, string, string, int) (Answer, error) {
+	b.prompts = append(b.prompts, "")
+	return Answer{}, fmt.Errorf("claude: %w", claudebridge.ErrSpendCap)
+}
+
+// Past the day's cap nothing more is asked, the exit says so, and the task is
+// not taken for done.
+func TestEvaluator_StopsAtTheSpendCap(t *testing.T) {
+	b := &cappedBrain{fakeBrain{name: "claude"}}
+	e, _ := newEval(t, b, &fakeRunner{exit: passIfFixed}, t.TempDir())
+	e.o.skipDone = true
+	tasks := []Task{{ID: "k1", Family: "review", Judge: "key", Ref: "x#k1"}, {ID: "k2", Family: "review", Judge: "key", Ref: "x#k1"}}
+	for run := 1; run <= 2; run++ {
+		if code := e.runAll(context.Background(), tasks[:3-run], io.Discard); code != 3 || len(b.prompts) != run {
+			t.Fatalf("run %d: exit %d, %d asked", run, code, len(b.prompts))
+		}
 	}
 }
 

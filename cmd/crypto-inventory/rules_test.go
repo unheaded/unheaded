@@ -205,6 +205,14 @@ func TestClaimsOfThisRepository(t *testing.T) {
 	}
 }
 
+// An outbound link needs a row that describes one.
+func TestOutboundNeedsItsRow(t *testing.T) {
+	l := liveLink{"kev-poller", "outbound", "1.3", "X25519MLKEM768", "ok"}
+	if want, ok := (claims{}).expected(l); ok {
+		t.Errorf("covered by %q in an inventory without outbound rows", want)
+	}
+}
+
 func TestReconcileCommand(t *testing.T) {
 	answer := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

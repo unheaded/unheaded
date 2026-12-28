@@ -7,39 +7,15 @@ package zhenagent
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"os"
 	"testing"
-
-	_ "github.com/lib/pq"
 )
 
 // The SQLStore against a throwaway Well as app_zhen
 // (scripts/well/test-zhen-agent-runs.sh sets the DSNs; cards are created
 // as app_kanban, the board's own writer).
 func TestWellAgentRuns_Conformance(t *testing.T) {
-	// Since ADR-149 the runs are in unheaded_zhen (WELL_TEST_ZHEN_DSN) and
-	// the board in unheaded_app (WELL_TEST_APP_DSN), both as app_zhen.
-	dsn, zdsn, kdsn := os.Getenv("WELL_TEST_APP_DSN"), os.Getenv("WELL_TEST_ZHEN_DSN"), os.Getenv("WELL_TEST_KANBAN_DSN")
-	if dsn == "" || zdsn == "" || kdsn == "" {
-		t.Skip("WELL_TEST_APP_DSN / WELL_TEST_ZHEN_DSN / WELL_TEST_KANBAN_DSN not set (run scripts/well/test-zhen-agent-runs.sh)")
-	}
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	zdb, err := sql.Open("postgres", zdsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = zdb.Close() }()
-	kdb, err := sql.Open("postgres", kdsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = kdb.Close() }()
+	zdb, db, kdb := splitPools(t)
 	add := func(c Card) {
 		if _, err := kdb.ExecContext(context.Background(),
 			`INSERT INTO kanban_tasks (id, title, description, status, type, owner) VALUES ($1, $2, $3, $4, $5, $6)`,

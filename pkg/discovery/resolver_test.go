@@ -17,7 +17,9 @@ func TestResolver_ViaRegistry(t *testing.T) {
 	reg := New(mock)
 	reg.Register(ServiceEntry{Name: "timeguru", Address: "localhost:19000", Port: 19000, Health: "healthy"})
 
-	resolver := NewResolver(reg, nil, nil)
+	// What the service announced goes before what a file says of it.
+	static := &StaticConfig{Services: map[string]StaticEntry{"timeguru": {Port: 1}}}
+	resolver := NewResolver(reg, nil, static)
 	entry, err := resolver.Resolve(context.Background(), "timeguru")
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)

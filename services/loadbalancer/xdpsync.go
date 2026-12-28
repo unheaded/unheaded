@@ -38,13 +38,16 @@ const (
 const (
 	DefaultMaglevTableSize = 65537 // prime, standard Maglev choice
 	healthPollInterval     = 10 * time.Second
+
+	maxBackendBody = 64 << 10
+	maxWeight      = 1000 // each unit is an entry of the table's build
 )
 
-// Backend represents a load-balanced backend server.
 // wotanDisplayName is the name this service joins Wotan topics under; it is
 // on Wotan's auto_approve list (configs/wotan.yaml).
 const wotanDisplayName = "loadbalancer"
 
+// Backend represents a load-balanced backend server.
 type Backend struct {
 	ID          string    `json:"id"`
 	Address     string    `json:"address"`
@@ -72,11 +75,10 @@ type XDPSync struct {
 	table     []uint32
 	tableSize int
 
-	// Alert handling
-	alertsCh   chan *wotanClient.Message
 	wotanDrops int64
 
 	// HTTP server
+	port     int
 	server   *http.Server
 	listener net.Listener
 }
@@ -89,7 +91,7 @@ func NewXDPSync(log *logger.Logger, wotan *wotanClient.Client) *XDPSync {
 		backends:  make(map[string]*Backend),
 		table:     make([]uint32, 0),
 		tableSize: DefaultMaglevTableSize,
-		alertsCh:  make(chan *wotanClient.Message, 100),
+		port:      ports.Firewall + 100, // 19110 as a convention
 	}
 }
 
@@ -116,8 +118,7 @@ func (x *XDPSync) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 	x.registerRoutes(mux)
 
-	// A separate port for the XDP sync service (Firewall is 19010).
-	ln, err := listenLoopback(ports.Firewall + 100) // 19110 as a convention
+	ln, err := listenLoopback(x.port)
 	if err != nil {
 		return fmt.Errorf("xdpsync: listen: %w", err)
 	}
@@ -165,7 +166,6 @@ func (x *XDPSync) Stop() error {
 		}
 	}
 
-	close(x.alertsCh)
 	return nil
 }
 
@@ -198,9 +198,9 @@ func (x *XDPSync) handleBackends(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		x.mu.RLock()
-		backends := make([]*Backend, 0, len(x.backends))
+		backends := make([]Backend, 0, len(x.backends))
 		for _, b := range x.backends {
-			backends = append(backends, b)
+			backends = append(backends, *b)
 		}
 		x.mu.RUnlock()
 
@@ -215,8 +215,8 @@ func (x *XDPSync) handleBackends(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var b Backend
-		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-			http.Error(w, fmt.Sprintf(`{"error":"invalid backend: %s"}`, err.Error()), http.StatusBadRequest)
+		if code, err := httputil.ReadJSON(w, r, maxBackendBody, &b); err != nil {
+			writeJSON(w, code, map[string]string{"error": "invalid backend: " + err.Error()})
 			return
 		}
 		if b.ID == "" {
@@ -230,8 +230,17 @@ func (x *XDPSync) handleBackends(w http.ResponseWriter, r *http.Request) {
 		if b.Weight <= 0 {
 			b.Weight = 1
 		}
-		if b.Health == "" {
+		if b.Weight > maxWeight {
+			http.Error(w, fmt.Sprintf(`{"error":"weight is over %d"}`, maxWeight), http.StatusBadRequest)
+			return
+		}
+		switch b.Health {
+		case "":
 			b.Health = HealthHealthy
+		case HealthHealthy, HealthUnhealthy, HealthDraining:
+		default: // it would never get traffic, and nothing would say why
+			http.Error(w, `{"error":"health: want HEALTHY, UNHEALTHY or DRAINING"}`, http.StatusBadRequest)
+			return
 		}
 
 		x.mu.Lock()
@@ -279,10 +288,7 @@ func (x *XDPSync) handleBackendByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "removed", "id": id})
 
 	case http.MethodGet:
-		x.mu.RLock()
-		b, exists := x.backends[id]
-		x.mu.RUnlock()
-
+		b, exists := x.GetBackend(id)
 		if !exists {
 			http.Error(w, `{"error":"backend not found"}`, http.StatusNotFound)
 			return
@@ -303,9 +309,9 @@ func (x *XDPSync) handleDistribution(w http.ResponseWriter, r *http.Request) {
 
 	x.mu.RLock()
 	table := x.table
-	backends := make(map[string]*Backend)
-	for k, v := range x.backends {
-		backends[k] = v
+	health := make(map[string]string)
+	for id, b := range x.backends {
+		health[id] = b.Health
 	}
 	x.mu.RUnlock()
 
@@ -320,16 +326,21 @@ func (x *XDPSync) handleDistribution(w http.ResponseWriter, r *http.Request) {
 		slotCounts[idx]++
 	}
 
-	// Build an ordered list of backends matching index ordering.
-	backendIDs := make([]string, 0, len(backends))
-	for id := range backends {
+	// The table's indexes count the healthy backends only, by ID.
+	backendIDs := make([]string, 0, len(health))
+	for id := range health {
 		backendIDs = append(backendIDs, id)
 	}
 	sort.Strings(backendIDs)
 
 	dist := make([]Distribution, 0)
-	for i, id := range backendIDs {
-		count := slotCounts[uint32(i)]
+	next := uint32(0)
+	for _, id := range backendIDs {
+		count := 0
+		if health[id] == HealthHealthy {
+			count = slotCounts[next]
+			next++
+		}
 		dist = append(dist, Distribution{
 			BackendID:  id,
 			Percentage: float64(count) / float64(len(table)) * 100.0,
@@ -552,7 +563,8 @@ func isPrime(n int) bool {
 
 // bpfMaglevMapPath is the pinned BPF map path for the Maglev lookup table.
 // The XDP program reads this map to route packets to backends.
-const bpfMaglevMapPath = "/sys/fs/bpf/unheaded/maglev_table"
+// A variable, so that no test writes the map of the host it runs on.
+var bpfMaglevMapPath = "/sys/fs/bpf/unheaded/maglev_table"
 
 // SyncToBPF writes the Maglev lookup table to the pinned BPF map.
 // Each entry maps a table index (uint32) to a backend index (uint32).
@@ -614,12 +626,16 @@ func (x *XDPSync) RemoveBackend(id string) bool {
 	return exists
 }
 
-// GetBackend returns a backend by ID.
+// GetBackend returns a copy of a backend by ID.
 func (x *XDPSync) GetBackend(id string) (*Backend, bool) {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
 	b, ok := x.backends[id]
-	return b, ok
+	if !ok {
+		return nil, false
+	}
+	c := *b // the health poll writes to the one in the map
+	return &c, true
 }
 
 // SetBackendHealth updates a backend's health state.

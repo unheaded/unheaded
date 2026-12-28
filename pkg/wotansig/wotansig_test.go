@@ -8,12 +8,14 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"unheaded/pkg/crypto/mlsig"
 	"unheaded/pkg/crypto/mlsig/mlsigtest"
+	"unheaded/pkg/metrics"
 )
 
 // goldenCanonical is the same vector services/wotan/internal/signing pins:
@@ -193,6 +195,29 @@ func TestCheckKey(t *testing.T) {
 	}
 	if err := CheckKey(sg, [][]byte{newSigner(t).PublicKey()}); !errors.Is(err, ErrUntrustedKey) {
 		t.Fatalf("untrusted: %v", err)
+	}
+}
+
+// A message refused before its signature was looked at is counted too.
+func TestCheckKeyRefusalIsCounted(t *testing.T) {
+	refused := func() string {
+		var b bytes.Buffer
+		if err := metrics.DefaultRegistry.Gather(&b); err != nil {
+			t.Fatal(err)
+		}
+		for l := range strings.Lines(b.String()) {
+			if strings.HasPrefix(l, "unheaded_sig_operations_total") && strings.Contains(l, `purpose="topic"`) && strings.Contains(l, `result="refused"`) {
+				return l
+			}
+		}
+		return ""
+	}
+	before := refused()
+	if err := CheckKey(Signed{}, nil); err == nil {
+		t.Fatal("an unsigned message passed")
+	}
+	if after := refused(); after == before {
+		t.Errorf("not counted: %q", after)
 	}
 }
 

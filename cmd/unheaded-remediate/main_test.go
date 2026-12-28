@@ -96,6 +96,22 @@ func TestListPlanApplyUndo(t *testing.T) {
 	}
 }
 
+// A fix whose command fails is a failed run.
+func TestFailedApplyExitsOne(t *testing.T) {
+	model, root, state := setup(t)
+	bin, _, _ := strings.Cut(os.Getenv("PATH"), ":")
+	if err := os.WriteFile(filepath.Join(bin, "sysctl"), []byte("#!/bin/sh\necho no such key >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root+"/etc/sysctl.d", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := cli("-model", model, "-root", root, "-state", state, "-host", "east", "apply", "sysctl-cis")
+	if code != 1 || errs == "" {
+		t.Errorf("exit %d\n%s\n%s", code, out, errs)
+	}
+}
+
 func TestRefusesAWritableModel(t *testing.T) {
 	model, root, state := setup(t)
 	if err := os.Chmod(model, 0o666); err != nil {
@@ -188,5 +204,15 @@ func TestSnapshotMode(t *testing.T) {
 	}
 	if code, _, errs := cli(append(flags, "apply", "kmod-cis")...); code == 0 || !strings.Contains(errs, "refusing") {
 		t.Errorf("world-writable snapshot accepted: %s", errs)
+	}
+	// As is a key others can write: whoever changes it can seal a snapshot.
+	if err := os.Chmod(snap, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(pub, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := cli(append(flags, "apply", "kmod-cis")...); code == 0 || !strings.Contains(errs, "refusing") {
+		t.Errorf("world-writable public key accepted: %s", errs)
 	}
 }

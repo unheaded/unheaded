@@ -160,6 +160,7 @@ func TestParseSet_UnknownOption(t *testing.T) {
 		{"-bogus", "demo: unrecognized option '-bogus'\n"},
 		{"--bogus=1", "demo: unrecognized option '--bogus'\n"},
 		{"-?", "demo: unrecognized option '-?'\n"},
+		{"---x", "demo: unrecognized option '---x'\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.arg, func(t *testing.T) {
@@ -201,6 +202,13 @@ func TestParseSet_InvalidValue(t *testing.T) {
 	}
 	if !strings.HasPrefix(errOut, "demo: invalid argument 'abc' for '--port'") || !strings.HasSuffix(errOut, "Try 'demo --help' for more information.\n") {
 		t.Errorf("stderr = %q", errOut)
+	}
+}
+
+func TestParseSet_InvalidBoolean(t *testing.T) {
+	code, exit, _, errOut := parse(t, newSet(t), spec(), "--once=maybe")
+	if !exit || code != 2 || !strings.HasPrefix(errOut, "demo: invalid argument 'maybe' for '--once'") {
+		t.Errorf("exit=%v code=%d stderr=%q", exit, code, errOut)
 	}
 }
 

@@ -14,14 +14,16 @@ import (
 
 // mockSubConnection is a mock transport.Connection for subscriber tests.
 type mockSubConnection struct {
-	ch chan []byte
+	ch    chan []byte
+	topic string
 }
 
 func (m *mockSubConnection) Type() transport.Type { return "mock" }
 
 func (m *mockSubConnection) Publish(_ context.Context, _ string, _ []byte) error { return nil }
 
-func (m *mockSubConnection) Subscribe(_ context.Context, _ string) (<-chan []byte, error) {
+func (m *mockSubConnection) Subscribe(_ context.Context, topic string) (<-chan []byte, error) {
+	m.topic = topic
 	return m.ch, nil
 }
 
@@ -62,11 +64,9 @@ func TestSubscriber_ReceivesAndStores(t *testing.T) {
 		done <- sub.Start(ctx)
 	}()
 
-	// Wait for entries to be processed
-	time.Sleep(100 * time.Millisecond)
-
-	if buf.Len() != 2 {
-		t.Errorf("buffer.Len() = %d, want 2", buf.Len())
+	waitFor(t, func() bool { return buf.Len() == 2 })
+	if conn.topic != "logs.>" {
+		t.Errorf("subscribed to %q, want every log topic", conn.topic)
 	}
 
 	results := buf.Query(LogQuery{})
@@ -100,14 +100,12 @@ func TestSubscriber_SkipsMalformed(t *testing.T) {
 		done <- sub.Start(ctx)
 	}()
 
-	time.Sleep(100 * time.Millisecond)
-
-	if buf.Len() != 1 {
-		t.Errorf("buffer.Len() = %d, want 1 (malformed skipped)", buf.Len())
-	}
-
+	waitFor(t, func() bool { return buf.Len() > 0 })
 	cancel()
 	<-done
+	if got := buf.Query(LogQuery{}); len(got) != 1 || got[0].Message != "valid" {
+		t.Errorf("buffer = %+v, want the valid entry alone", got)
+	}
 }
 
 func TestSubscriber_StopsOnChannelClose(t *testing.T) {
@@ -121,13 +119,12 @@ func TestSubscriber_StopsOnChannelClose(t *testing.T) {
 		done <- sub.Start(context.Background())
 	}()
 
-	time.Sleep(50 * time.Millisecond)
 	close(ch)
 
 	select {
 	case <-done:
 		// expected
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("subscriber did not stop after channel close")
 	}
 }
@@ -142,21 +139,18 @@ func TestSubscriber_RunningStatus(t *testing.T) {
 		t.Error("should not be running before Start")
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- sub.Start(ctx)
+		done <- sub.Start(context.Background())
 	}()
+	waitFor(t, sub.Running)
 
-	time.Sleep(50 * time.Millisecond)
-	if !sub.Running() {
-		t.Error("should be running after Start")
+	sub.Stop()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("Stop did not end Start")
 	}
-
-	cancel()
-	<-done
-
-	time.Sleep(50 * time.Millisecond)
 	if sub.Running() {
 		t.Error("should not be running after Stop")
 	}

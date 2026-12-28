@@ -62,7 +62,7 @@ func TestPrometheusAdapter_Counter_Accumulates(t *testing.T) {
 	}
 
 	expo := a.Exposition()
-	if !strings.Contains(expo, "5") {
+	if !strings.HasSuffix(expo, "} 5\n") {
 		t.Errorf("counter should accumulate to 5, got: %s", expo)
 	}
 }
@@ -269,7 +269,7 @@ func TestPipeline_ConcurrentSafety(t *testing.T) {
 }
 
 func TestPipeline_EmitTrace(t *testing.T) {
-	// No adapter supports traces yet, but pipeline should not error
+	// An adapter that takes no traces is not asked.
 	p := NewPipeline(NewPrometheusAdapter())
 	ctx := context.Background()
 
@@ -283,7 +283,7 @@ func TestPipeline_EmitTrace(t *testing.T) {
 		Status:    SpanOK,
 	})
 	if err != nil {
-		t.Errorf("EmitTrace should succeed (no adapter handles it): %v", err)
+		t.Errorf("EmitTrace: %v", err)
 	}
 }
 

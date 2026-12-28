@@ -69,6 +69,30 @@ func TestScanConfig_EdgeIsDisabledByConfig(t *testing.T) {
 	}
 }
 
+// One peer's PSK does not cover the peer beside it.
+func TestScanWireGuard_EveryPeerNeedsItsPSK(t *testing.T) {
+	const peer, psk = "[Peer]\nPublicKey = x\n", "PresharedKey = x\n"
+	for text, want := range map[string]string{
+		peer + psk + peer + psk:        pqPSKStatic,
+		peer + psk + peer:              pqClassical,
+		peer:                           pqClassical,
+		"presharedKeyFile = \"/x\";\n": pqPSKStatic,
+		"nothing\n":                    "",
+	} {
+		if a, ok := scanWireGuard("scripts/wg.conf", []byte(text)); ok != (want != "") || a.PQStatus != want {
+			t.Errorf("%q: %v %q, want %q", text, ok, a.PQStatus, want)
+		}
+	}
+}
+
+func TestPostgresImageWithoutAVersion(t *testing.T) {
+	for _, tag := range []string{"latest", "alpine"} {
+		if a := postgresImageAsset("c.yml", 1, tag, pgFacts{tlsOn: true, hybrid: true}); a.PQStatus != pqUnknown {
+			t.Errorf("postgres:%s: %q, want %q", tag, a.PQStatus, pqUnknown)
+		}
+	}
+}
+
 func TestScanConfig_RecordsKexList(t *testing.T) {
 	a := one(t, scanConfigFixtures(t), "deploy/ssh/sshd_config", 2, kindSSHDKex)
 	if strings.Join(a.Groups, ",") != "mlkem768x25519-sha256,curve25519-sha256" {

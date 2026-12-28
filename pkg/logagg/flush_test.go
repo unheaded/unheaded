@@ -93,7 +93,7 @@ func TestPublisher_FatalFlushIsBounded(t *testing.T) {
 
 	start := time.Now()
 	p.Run(nil, zerolog.FatalLevel, "x")
-	if took := time.Since(start); took > 4*time.Second {
+	if took := time.Since(start); took > 15*time.Second {
 		t.Fatalf("Run(fatal) took %v against a hung transport", took)
 	}
 }

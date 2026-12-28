@@ -5,28 +5,17 @@ package observability
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // --- Grafana Adapter Tests ---
-
-func TestGrafanaAdapter_Backend(t *testing.T) {
-	a := NewGrafanaAdapter()
-	if a.Backend() != BackendGrafana {
-		t.Errorf("expected grafana, got %s", a.Backend())
-	}
-}
-
-func TestGrafanaAdapter_Supports(t *testing.T) {
-	a := NewGrafanaAdapter()
-	sigs := a.Supports()
-	if len(sigs) != 2 {
-		t.Fatalf("expected 2 signal types, got %d", len(sigs))
-	}
-}
 
 func TestGrafanaAdapter_EmitAlert_CreatesAnnotation(t *testing.T) {
 	a := NewGrafanaAdapter()
@@ -50,6 +39,9 @@ func TestGrafanaAdapter_EmitAlert_CreatesAnnotation(t *testing.T) {
 	}
 	if !strings.Contains(anns[0].Text, "high_latency") {
 		t.Error("annotation should contain alert name")
+	}
+	if anns[0].Time != now.UnixMilli() {
+		t.Errorf("annotation at %d, want %d", anns[0].Time, now.UnixMilli())
 	}
 	if !strings.Contains(anns[0].Text, "critical") {
 		t.Error("annotation should contain severity")
@@ -114,13 +106,6 @@ func TestGrafanaAdapter_UnsupportedSignals(t *testing.T) {
 
 // --- ELK Adapter Tests ---
 
-func TestELKAdapter_Backend(t *testing.T) {
-	a := NewELKAdapter("", 0)
-	if a.Backend() != BackendELK {
-		t.Errorf("expected elk, got %s", a.Backend())
-	}
-}
-
 func TestELKAdapter_EmitLog(t *testing.T) {
 	a := NewELKAdapter("test-logs", 100)
 	ctx := context.Background()
@@ -175,11 +160,23 @@ func TestELKAdapter_BulkPayload(t *testing.T) {
 	a.EmitLog(ctx, LogEntry{Message: "world", Service: "test"})
 
 	payload := a.BulkPayload()
-	if !strings.Contains(payload, `{"index":`) {
-		t.Error("bulk payload should contain index action")
+	lines := strings.Split(payload, "\n")
+	if len(lines) != 5 || lines[4] != "" {
+		t.Fatalf("%d lines, want an action and a document for each: %q", len(lines), payload)
 	}
-	if strings.Count(payload, `"index"`) < 2 {
-		t.Error("bulk payload should have 2 index actions")
+	for i, want := range []string{"hello", "world"} {
+		var action struct {
+			Index struct {
+				Name string `json:"_index"`
+			} `json:"index"`
+		}
+		var doc ElasticDocument
+		if err := errors.Join(json.Unmarshal([]byte(lines[2*i]), &action), json.Unmarshal([]byte(lines[2*i+1]), &doc)); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Message != want || !strings.HasPrefix(action.Index.Name, "test-") {
+			t.Errorf("document %d: %+v in %q", i, doc, action.Index.Name)
+		}
 	}
 }
 
@@ -224,13 +221,6 @@ func TestKibanaIndexPattern(t *testing.T) {
 }
 
 // --- Fluentd Adapter Tests ---
-
-func TestFluentdAdapter_Backend(t *testing.T) {
-	a := NewFluentdAdapter("", 0)
-	if a.Backend() != BackendFluentd {
-		t.Errorf("expected fluentd, got %s", a.Backend())
-	}
-}
 
 func TestFluentdAdapter_EmitLog(t *testing.T) {
 	a := NewFluentdAdapter("test.logs", 100)
@@ -333,21 +323,6 @@ func TestFluentBitConfig(t *testing.T) {
 }
 
 // --- Jaeger Adapter Tests ---
-
-func TestJaegerAdapter_Backend(t *testing.T) {
-	a := NewJaegerAdapter(0)
-	if a.Backend() != BackendJaeger {
-		t.Errorf("expected jaeger, got %s", a.Backend())
-	}
-}
-
-func TestJaegerAdapter_Supports(t *testing.T) {
-	a := NewJaegerAdapter(0)
-	sigs := a.Supports()
-	if len(sigs) != 1 || sigs[0] != SignalTrace {
-		t.Error("Jaeger should support only trace signal")
-	}
-}
 
 func TestJaegerAdapter_EmitTrace(t *testing.T) {
 	a := NewJaegerAdapter(100)
@@ -460,21 +435,6 @@ func TestJaegerCollectorConfig(t *testing.T) {
 }
 
 // --- Nagios Adapter Tests ---
-
-func TestNagiosAdapter_Backend(t *testing.T) {
-	a := NewNagiosAdapter()
-	if a.Backend() != BackendNagios {
-		t.Errorf("expected nagios, got %s", a.Backend())
-	}
-}
-
-func TestNagiosAdapter_Supports(t *testing.T) {
-	a := NewNagiosAdapter()
-	sigs := a.Supports()
-	if len(sigs) != 2 {
-		t.Fatalf("expected 2 signal types, got %d", len(sigs))
-	}
-}
 
 func TestNagiosAdapter_EmitAlert(t *testing.T) {
 	a := NewNagiosAdapter()
@@ -592,21 +552,6 @@ func TestNagiosServiceDefinition(t *testing.T) {
 
 // --- Loki Adapter Tests ---
 
-func TestLokiAdapter_Backend(t *testing.T) {
-	a := NewLokiAdapter(0)
-	if a.Backend() != BackendLoki {
-		t.Errorf("expected loki, got %s", a.Backend())
-	}
-}
-
-func TestLokiAdapter_Supports(t *testing.T) {
-	a := NewLokiAdapter(0)
-	sigs := a.Supports()
-	if len(sigs) != 1 || sigs[0] != SignalLog {
-		t.Error("Loki should support only log signal")
-	}
-}
-
 func TestLokiAdapter_EmitLog(t *testing.T) {
 	a := NewLokiAdapter(100)
 	ctx := context.Background()
@@ -654,8 +599,8 @@ func TestLokiAdapter_MultipleStreams(t *testing.T) {
 	a.EmitLog(ctx, LogEntry{Service: "wotan", Level: "info", Message: "c"})
 
 	// Different service+level combos = different streams
-	if a.StreamCount() < 2 {
-		t.Errorf("expected at least 2 streams, got %d", a.StreamCount())
+	if a.StreamCount() != 3 {
+		t.Errorf("expected 3 streams, got %d", a.StreamCount())
 	}
 	if a.EntryCount() != 3 {
 		t.Errorf("expected 3 total entries, got %d", a.EntryCount())
@@ -719,6 +664,10 @@ func TestLokiAdapter_UnsupportedSignals(t *testing.T) {
 
 func TestPromtailConfig(t *testing.T) {
 	cfg := PromtailConfig("timeguru", "http://loki.internal:3100")
+	var v map[string]any
+	if err := yaml.Unmarshal([]byte(cfg), &v); err != nil {
+		t.Errorf("the config does not parse: %v", err)
+	}
 	if !strings.Contains(cfg, "timeguru") {
 		t.Error("config should contain service name")
 	}

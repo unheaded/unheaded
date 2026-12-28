@@ -5,12 +5,11 @@ package observability
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 )
-
-// --- Task 4: Integration tests for Prometheus + ELK adapters ---
 
 func TestPipeline_PrometheusELK_FanOut(t *testing.T) {
 	prom := NewPrometheusAdapter()
@@ -199,9 +198,8 @@ func TestPipeline_ConcurrentMetrics_Prometheus(t *testing.T) {
 	wg.Wait()
 
 	// All 200 increments should be counted (same label set = same metric key)
-	expo := prom.Exposition()
-	if expo == "" {
-		t.Error("exposition should not be empty")
+	if expo := prom.Exposition(); !strings.HasSuffix(expo, "} 200\n") {
+		t.Errorf("200 increments give %q", expo)
 	}
 	if prom.MetricCount() != 1 {
 		t.Errorf("expected 1 metric key, got %d", prom.MetricCount())

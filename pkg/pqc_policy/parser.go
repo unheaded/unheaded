@@ -4,6 +4,7 @@
 package pqc_policy
 
 import (
+	"encoding/hex"
 	"fmt"
 	"os"
 
@@ -30,6 +31,16 @@ func ParsePolicyBytes(data []byte) (*PolicyFile, error) {
 	var pf PolicyFile
 	if err := yaml.Unmarshal(data, &pf); err != nil {
 		return nil, fmt.Errorf("pqc_policy: parse yaml: %w", err)
+	}
+	for i := range pf.Policies {
+		p := &pf.Policies[i]
+		for _, h := range p.PinnedKeysHex {
+			b, err := hex.DecodeString(h)
+			if err != nil || len(b) != 4 {
+				return nil, fmt.Errorf("pqc_policy: service %d: pinned key %q is not 4 bytes in hex", p.ServiceID, h)
+			}
+			p.PinnedKeys = append(p.PinnedKeys, [4]byte(b))
+		}
 	}
 	if pf.Version == "" {
 		pf.Version = "1.0"

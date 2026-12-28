@@ -6,6 +6,8 @@ package iac
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // multiServiceConfigs returns a realistic set of Unheaded service configs
@@ -57,8 +59,6 @@ func multiServiceConfigs() []ServiceConfig {
 		DefaultServiceConfig("micromanager", 19003),
 	}
 }
-
-// --- Task 3: Integration tests for Ansible + Terraform renderers ---
 
 func TestAnsibleRenderer_RenderAll_MultiService(t *testing.T) {
 	configs := multiServiceConfigs()
@@ -213,21 +213,109 @@ func TestAllRenderers_Validate_InvalidConfig(t *testing.T) {
 	}
 }
 
-func TestAnsibleRenderer_Validate_ContentCheck(t *testing.T) {
-	cfg := DefaultServiceConfig("sophia", 19005)
-	r := &AnsibleRenderer{}
+// parsed is a rendered file as a YAML reader sees it.
+func parsed(t *testing.T, out *RenderOutput, name string) map[string]any {
+	t.Helper()
+	var v map[string]any
+	if err := yaml.Unmarshal([]byte(out.Files[name]), &v); err != nil || len(v) == 0 {
+		t.Fatalf("%s: %v\n%s", name, err, out.Files[name])
+	}
+	return v
+}
 
-	if err := r.Validate(cfg); err != nil {
-		t.Errorf("Validate sophia: %v", err)
+// at walks maps and lists: at(v, "spec", 0, "name").
+func at(v any, path ...any) any {
+	for _, p := range path {
+		switch k := p.(type) {
+		case string:
+			m, _ := v.(map[string]any)
+			v = m[k]
+		case int:
+			l, _ := v.([]any)
+			if k >= len(l) {
+				return nil
+			}
+			v = l[k]
+		}
+	}
+	return v
+}
+
+// What the hardening asks for is where Kubernetes reads it, and a config that
+// does not ask gets none of it.
+func TestKubernetesHardeningAndPolicy(t *testing.T) {
+	r := &KubernetesRenderer{}
+	cfg := testServiceConfig()
+	out, err := r.Render(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := at(parsed(t, out, "timeguru/deployment.yaml"), "spec", "template", "spec")
+	c := at(pod, "containers", 0)
+	for what, pair := range map[string][2]any{
+		"non-root":        {at(pod, "securityContext", "runAsNonRoot"), true},
+		"user":            {at(pod, "securityContext", "runAsUser"), 1000},
+		"read-only root":  {at(c, "securityContext", "readOnlyRootFilesystem"), true},
+		"no escalation":   {at(c, "securityContext", "allowPrivilegeEscalation"), false},
+		"dropped caps":    {at(c, "securityContext", "capabilities", "drop", 0), "ALL"},
+		"allowed caps":    {at(c, "securityContext", "capabilities", "add", 0), "NET_BIND_SERVICE"},
+		"seccomp":         {at(c, "securityContext", "seccompProfile", "type"), "RuntimeDefault"},
+		"memory limit":    {at(c, "resources", "limits", "memory"), "256Mi"},
+		"liveness":        {at(c, "livenessProbe", "httpGet", "path"), "/health"},
+		"readiness":       {at(c, "readinessProbe", "httpGet", "path"), "/ready"},
+		"grpc port":       {at(c, "ports", 1, "containerPort"), 19001},
+		"first env value": {at(c, "env", 0, "value"), "json"},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s: %v, want %v", what, pair[0], pair[1])
+		}
+	}
+	np := parsed(t, out, "timeguru/networkpolicy.yaml")
+	if at(np, "spec", "policyTypes", 0) != "Ingress" || at(np, "spec", "policyTypes", 1) != "Egress" ||
+		at(np, "spec", "ingress", 0, "from", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") != "unheaded" ||
+		at(np, "spec", "ingress", 0, "ports", 0, "port") != 19000 || at(np, "spec", "ingress", 0, "ports", 1, "port") != 19001 {
+		t.Errorf("network policy: %v", np["spec"])
+	}
+	cfg.Hardening = HardeningSpec{}
+	if out, err = r.Render(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if sc := at(parsed(t, out, "timeguru/deployment.yaml"), "spec", "template", "spec", "containers", 0, "securityContext"); sc != nil {
+		t.Errorf("hardening nobody asked for: %v", sc)
 	}
 }
 
-func TestTerraformRenderer_Validate_ContentCheck(t *testing.T) {
-	cfg := DefaultServiceConfig("dashboard-backend", 16667)
-	r := &TerraformRenderer{}
-
-	if err := r.Validate(cfg); err != nil {
-		t.Errorf("Validate dashboard-backend: %v", err)
+func TestSystemdUnitsAreHardened(t *testing.T) {
+	cfg := testServiceConfig()
+	ansible, err := (&AnsibleRenderer{}).Render(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := ansible.Files["roles/timeguru/templates/timeguru.service.j2"]
+	for _, want := range []string{"\nNoNewPrivileges=true\n", "\nProtectSystem=strict\n", "\nProtectHome=true\n", "\nUser=unheaded\n",
+		"\nEnvironment=LOG_LEVEL=info\n", "\nExecStart=/opt/unheaded/bin/timeguru\n"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("the unit lacks %q:\n%s", want, unit)
+		}
+	}
+	salt, err := (&SaltRenderer{}).Render(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := parsed(t, salt, "salt/timeguru/init.sls")
+	var contents string
+	for _, x := range at(state, "timeguru_systemd_unit", "file.managed").([]any) {
+		if c, ok := x.(map[string]any)["contents"].(string); ok {
+			contents = c
+		}
+	}
+	for _, want := range []string{"NoNewPrivileges=true\n", "ProtectSystem=strict\n", "Environment=LOG_LEVEL=info\n", "[Install]\n"} {
+		if !strings.Contains(contents, want) {
+			t.Errorf("the Salt unit lacks %q:\n%s", want, contents)
+		}
+	}
+	if parsed(t, salt, "pillar/timeguru/init.sls")["timeguru"].(map[string]any)["port"] != 19000 {
+		t.Error("the pillar has another port")
 	}
 }
 
@@ -310,49 +398,6 @@ func TestAllRenderers_Diff_InvalidConfig(t *testing.T) {
 	}
 }
 
-// --- Factory pattern tests ---
-
-func TestNewRenderer_FactoryReturnsCorrectType(t *testing.T) {
-	tests := []struct {
-		backend  Backend
-		typeName string
-	}{
-		{BackendAnsible, "ansible"},
-		{BackendTerraform, "terraform"},
-		{BackendPuppet, "puppet"},
-		{BackendKubernetes, "kubernetes"},
-		{BackendChef, "chef"},
-		{BackendSalt, "salt"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.typeName, func(t *testing.T) {
-			r, err := NewRenderer(tt.backend)
-			if err != nil {
-				t.Fatalf("NewRenderer(%s): %v", tt.backend, err)
-			}
-			if r.Backend() != tt.backend {
-				t.Errorf("expected Backend() == %s, got %s", tt.backend, r.Backend())
-			}
-
-			// Ensure Render, RenderAll, Validate, Diff all work
-			cfg := DefaultServiceConfig("test-svc", 9999)
-			if _, err := r.Render(cfg); err != nil {
-				t.Errorf("Render failed: %v", err)
-			}
-			if _, err := r.RenderAll([]ServiceConfig{cfg}); err != nil {
-				t.Errorf("RenderAll failed: %v", err)
-			}
-			if err := r.Validate(cfg); err != nil {
-				t.Errorf("Validate failed: %v", err)
-			}
-			if _, err := r.Diff(cfg, cfg); err != nil {
-				t.Errorf("Diff failed: %v", err)
-			}
-		})
-	}
-}
-
 // --- ValidateRenderedOutput tests ---
 
 func TestValidateRenderedOutput_NilOutput(t *testing.T) {
@@ -375,6 +420,19 @@ func TestValidateRenderedOutput_EmptyContent(t *testing.T) {
 	}
 	if err := ValidateRenderedOutput(out, ServiceConfig{Name: "test"}); err == nil {
 		t.Error("expected error for whitespace-only content")
+	}
+}
+
+// A main file without what its backend needs is refused.
+func TestValidateRenderedOutput_WrongContent(t *testing.T) {
+	for b, file := range map[Backend]string{
+		BackendAnsible: "roles/x/tasks/main.yml", BackendTerraform: "modules/x/main.tf", BackendKubernetes: "x/deployment.yaml",
+		BackendPuppet: "modules/x/manifests/init.pp", BackendChef: "cookbooks/x/recipes/default.rb", BackendSalt: "salt/x/init.sls",
+	} {
+		out := &RenderOutput{Backend: b, Files: map[string]string{file: "x"}}
+		if err := ValidateRenderedOutput(out, ServiceConfig{Name: "x"}); err == nil {
+			t.Errorf("%s: %s of nothing accepted", b, file)
+		}
 	}
 }
 

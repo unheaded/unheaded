@@ -138,9 +138,22 @@ func TestRingBuffer_QuerySearch(t *testing.T) {
 	rb.Push(LogEntry{Timestamp: now, Service: "svc", Level: "info", Message: "other",
 		Fields: map[string]interface{}{"detail": "connection reset"}})
 
-	results := rb.Query(LogQuery{Search: "connection"})
-	if len(results) != 2 {
-		t.Fatalf("got %d results, want 2", len(results))
+	for _, s := range []string{"connection", "CONNection"} {
+		if results := rb.Query(LogQuery{Search: s}); len(results) != 2 {
+			t.Fatalf("%s: got %d results, want 2", s, len(results))
+		}
+	}
+}
+
+func TestRingBuffer_QueryLimits(t *testing.T) {
+	rb := NewRingBuffer(MaxLimit + 5)
+	fill(rb, MaxLimit+5)
+	for _, newest := range []bool{false, true} {
+		for limit, want := range map[int]int{0: DefaultLimit, -1: DefaultLimit, MaxLimit + 1: MaxLimit} {
+			if got := len(rb.Query(LogQuery{Limit: limit, Newest: newest})); got != want {
+				t.Errorf("limit %d, newest %v: %d entries, want %d", limit, newest, got, want)
+			}
+		}
 	}
 }
 

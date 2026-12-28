@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +21,16 @@ import (
 	"unheaded/pkg/ports"
 )
 
+// The tests write no BPF map of the host, though they may run as root.
+func TestMain(m *testing.M) {
+	bpfMaglevMapPath = "/nonexistent/maglev_table"
+	os.Exit(m.Run())
+}
+
 func newTestSvc() *XDPSync {
-	return NewXDPSync(logger.New(io.Discard), nil)
+	x := NewXDPSync(logger.New(io.Discard), nil)
+	x.port = 0
+	return x
 }
 
 // ---------------------------------------------------------------------------
@@ -117,6 +127,24 @@ func TestHandleBackends_POST_InvalidJSON(t *testing.T) {
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", rr.Code)
+	}
+}
+
+func TestHandleBackends_POST_Refused(t *testing.T) {
+	for name, c := range map[string]struct {
+		body string
+		want int
+	}{
+		"weight":         {`{"id":"b1","address":"10.0.0.1","weight":1001}`, http.StatusBadRequest},
+		"unknown health": {`{"id":"b1","address":"10.0.0.1","health":"healthy"}`, http.StatusBadRequest},
+		"body":           {`{"id":"b1","address":"` + strings.Repeat("x", maxBackendBody) + `"}`, http.StatusRequestEntityTooLarge},
+	} {
+		svc := newTestSvc()
+		rr := httptest.NewRecorder()
+		svc.handleBackends(rr, httptest.NewRequest(http.MethodPost, "/api/v1/backends", strings.NewReader(c.body)))
+		if _, ok := svc.GetBackend("b1"); rr.Code != c.want || ok {
+			t.Errorf("%s: %d, added %v, want %d", name, rr.Code, ok, c.want)
+		}
 	}
 }
 
@@ -283,6 +311,43 @@ func TestHandleDistribution_WithBackends(t *testing.T) {
 	if len(resp.Distribution) != 2 {
 		t.Errorf("expected 2 entries in distribution, got %d", len(resp.Distribution))
 	}
+}
+
+// The slots are the healthy backend's, though an unhealthy one sorts first.
+func TestHandleDistribution_UnhealthyHasNone(t *testing.T) {
+	svc := newTestSvc()
+	svc.AddBackend(&Backend{ID: "a", Address: "10.0.0.1", Port: 80, Weight: 1, Health: HealthUnhealthy})
+	svc.AddBackend(&Backend{ID: "b", Address: "10.0.0.2", Port: 80, Weight: 1, Health: HealthHealthy})
+	rr := httptest.NewRecorder()
+	svc.handleDistribution(rr, httptest.NewRequest(http.MethodGet, "/api/v1/distribution", nil))
+	var resp struct {
+		Distribution []Distribution `json:"distribution"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	want := []Distribution{{BackendID: "a"}, {BackendID: "b", Percentage: 100, Slots: DefaultMaglevTableSize}}
+	if !slices.Equal(resp.Distribution, want) {
+		t.Errorf("%+v, want %+v", resp.Distribution, want)
+	}
+}
+
+// Under -race: the poll writes the backends that the handlers read.
+func TestBackendsReadDuringThePoll(t *testing.T) {
+	svc := newTestSvc()
+	svc.AddBackend(&Backend{ID: "a", Address: "10.0.0.1", Port: 80, Weight: 1, Health: HealthHealthy})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			svc.pollHealth()
+		}
+	}()
+	for range 200 {
+		svc.handleBackends(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/backends", nil))
+		svc.handleBackendByID(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/backends/a", nil))
+	}
+	<-done
 }
 
 func TestHandleDistribution_MethodNotAllowed(t *testing.T) {
@@ -477,9 +542,13 @@ func TestSetBackendHealth_SameState(t *testing.T) {
 	svc.AddBackend(&Backend{ID: "b1", Address: "10.0.0.1", Port: 80, Weight: 1, Health: HealthHealthy})
 
 	// Set to same state should not trigger rebuild but should return true.
+	before := svc.WotanDrops() // one for each rebuild
 	ok := svc.SetBackendHealth("b1", HealthHealthy)
 	if !ok {
 		t.Error("expected true for existing backend")
+	}
+	if n := svc.WotanDrops(); n != before {
+		t.Errorf("%d rebuilds", n-before)
 	}
 }
 
@@ -515,14 +584,10 @@ func TestHandleCriticalAlert_Nil(t *testing.T) {
 	svc.handleCriticalAlert(nil)
 }
 
-// ---------------------------------------------------------------------------
-// SyncToBPF test
-// ---------------------------------------------------------------------------
-
-func TestSyncToBPF(t *testing.T) {
-	err := SyncToBPF([]uint32{0, 1, 2})
-	if err != nil {
-		t.Errorf("expected nil error from stub, got %v", err)
+// With no map pinned the table lives in memory only.
+func TestSyncToBPF_NoMap(t *testing.T) {
+	if err := SyncToBPF([]uint32{0, 1, 2}); err != nil {
+		t.Errorf("SyncToBPF: %v", err)
 	}
 }
 

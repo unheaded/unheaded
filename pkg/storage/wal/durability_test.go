@@ -5,9 +5,11 @@ package wal
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -120,6 +122,119 @@ func TestNew_TornLastEntry(t *testing.T) {
 				t.Errorf("torn tail kept: %v, %v", torn, err)
 			}
 		})
+	}
+}
+
+// held lists the sequence numbers a scan gives.
+func held(t *testing.T, w *WAL) []uint64 {
+	t.Helper()
+	var got []uint64
+	if err := w.Scan(t.Context(), 0, func(seq uint64, _ []byte) error { got = append(got, seq); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// Truncate takes the segments whose every entry is older, with their files,
+// and no entry from beforeSeq on.
+func TestTruncate_KeepsFromTheSequenceOn(t *testing.T) {
+	dir := t.TempDir()
+	w := openWAL(t, dir, 5000) // two entries to a segment
+	put(t, w, 1, 9)
+	if err := w.Truncate(t.Context(), 4); err != nil {
+		t.Fatal(err)
+	}
+	if got := held(t, w); !slices.Equal(got, []uint64{3, 4, 5, 6, 7, 8, 9}) {
+		t.Errorf("after Truncate(4): %v", got)
+	}
+	if n := len(segmentFiles(t, dir)); n != 4 || w.Segments() != 4 {
+		t.Errorf("%d files, %d segments, want 4", n, w.Segments())
+	}
+	if err := w.Truncate(t.Context(), 100); err != nil { // the current one stays
+		t.Fatal(err)
+	}
+	put(t, w, 10, 10)
+	if got := held(t, w); !slices.Equal(got, []uint64{9, 10}) {
+		t.Errorf("after Truncate(100): %v", got)
+	}
+}
+
+func TestCheckpoint_KeepsMaxSegments(t *testing.T) {
+	for limit, first := range map[int]uint64{0: 1, 2: 7, 5: 1} {
+		w, err := New(Config{Path: t.TempDir(), SegmentSize: 5000, MaxSegments: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = w.Close() })
+		put(t, w, 1, 9)
+		if err := w.Checkpoint(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := held(t, w); got[0] != first || got[len(got)-1] != 9 || len(got) != int(10-first) {
+			t.Errorf("limit %d: %v, want %d to 9", limit, got, first)
+		}
+	}
+}
+
+// With SyncWrites an entry is in the file when Write returns; without it, once
+// Sync or Close does.
+func TestWrite_ReachesTheFile(t *testing.T) {
+	size := func(dir string) int64 {
+		fi, err := os.Stat(segmentFiles(t, dir)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.Size()
+	}
+	const entry = 3000 + entryHeaderSize
+	dir := t.TempDir()
+	put(t, openWAL(t, dir, 1<<20), 1, 1)
+	if got := size(dir); got != entry {
+		t.Errorf("SyncWrites: %d bytes in the file, want %d", got, entry)
+	}
+	dir = t.TempDir()
+	w, err := New(Config{Path: dir, SegmentSize: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, w, 1, 1)
+	if err := w.Sync(); err != nil || size(dir) != entry {
+		t.Errorf("Sync: %v, %d bytes in the file, want %d", err, size(dir), entry)
+	}
+	put(t, w, 2, 2)
+	if err := w.Close(); err != nil || size(dir) != 2*entry {
+		t.Errorf("Close: %v, %d bytes in the file, want %d", err, size(dir), 2*entry)
+	}
+}
+
+// A changed byte is an error, never data.
+func TestRead_ChangedByteIsCorruption(t *testing.T) {
+	dir := t.TempDir()
+	w := openWAL(t, dir, 1<<20)
+	put(t, w, 1, 3)
+	_ = w.Close()
+	f, err := os.OpenFile(segmentFiles(t, dir)[0], os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte{0xff}, 3000+2*entryHeaderSize+50); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	w = openWAL(t, dir, 1<<20)
+	if data, err := w.Read(t.Context(), 2); !errors.Is(err, ErrCorruptedEntry) {
+		t.Errorf("Read: %d bytes, %v", len(data), err)
+	}
+	if data, err := w.Read(t.Context(), 3); err != nil || !bytes.Equal(data, payload(3)) {
+		t.Errorf("the entry after it: %d bytes, %v", len(data), err)
+	}
+	last := uint64(0)
+	err = w.Scan(t.Context(), 0, func(seq uint64, _ []byte) error { last = seq; return nil })
+	if !errors.Is(err, ErrCorruptedEntry) || last != 1 {
+		t.Errorf("Scan reached %d, %v", last, err)
+	}
+	if entries, err := w.segments[0].ReadAll(); !errors.Is(err, ErrCorruptedEntry) {
+		t.Errorf("ReadAll: %d entries, %v", len(entries), err)
 	}
 }
 

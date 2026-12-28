@@ -5,6 +5,7 @@ package shield
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,27 +69,22 @@ func TestTierVerifier_STANDARD_Verifies(t *testing.T) {
 }
 
 func TestTierVerifier_SOVEREIGN_RequiresMultiSig(t *testing.T) {
-	v := NewPQCVerifier()
+	v := newTestVerifier()
+	sig, _ := loadTestData(v)
 	sv := NewSovereignVerifier(v)
 	pe := NewLayer2PolicyEngine()
 	sm := wotan.NewPQCStateManager()
 
 	tv := NewTierVerifier(v, sv, pe, sm)
-	tv.TransitionTier(policy.TierSovereign)
-
-	pkt := &PQCPacketInfo{
-		Flags:    0x0A,
-		SigRef:   1,
-		KeyRef:   1,
-		SeqNum:   1,
-		SrcSvcID: 10,
-		DstSvcID: 11,
+	pkt := makePacket(sig)
+	if !tv.VerifyPacket(pkt, nil).Passed() {
+		t.Fatal("STANDARD refused the packet: the test shows nothing")
 	}
-
-	// Without sovereign sig, should fail.
+	tv.TransitionTier(policy.TierSovereign)
+	pkt.SeqNum++
 	result := tv.VerifyPacket(pkt, nil)
-	if result.Passed() {
-		t.Fatal("SOVEREIGN without multi-sig should fail")
+	if result.Passed() || !strings.Contains(result.PQCResult.FailMsg, "requires multi-sig") {
+		t.Fatalf("a valid single signature at SOVEREIGN: %+v", result.PQCResult)
 	}
 }
 

@@ -74,4 +74,7 @@ func TestRun_ScanOutOutsideRepoRefused(t *testing.T) {
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatal("scan wrote outside the repository")
 	}
+	if rc, _, errs := runCLI("check", "-root", root, "-cbom", out); rc != 2 {
+		t.Errorf("check --cbom outside the repo: rc=%d err=%q, want 2 (cannot tell), not stale", rc, errs)
+	}
 }

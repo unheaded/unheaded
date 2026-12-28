@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"net"
 
 	"unheaded/pkg/protocol/encoding"
 	pb "unheaded/proto/unheaded/v1"
@@ -145,14 +144,13 @@ func (s *monadServer) Encode(ctx context.Context, req *pb.EncodeRequest) (*pb.En
 	// Allocate 20 bytes
 	data := make([]byte, MonadPayloadSize)
 
-	// Field layout (18 bytes payload):
-	// Bytes 0-2: flow_label (20-bit, left-aligned in 24-bit field)
-	// Bytes 3: kingdom_mode (2-bit) + reserved bits
-	// Bytes 4-7: timestamp (32-bit milliseconds, upper bits)
-	// Bytes 8-11: timestamp (32-bit milliseconds, lower bits)
-	// Bytes 12-15: sophia_dict_id (32-bit)
-	// Bytes 16-17: wotan_sequence (16-bit, upper bits)
-	// Bytes 18-19: CRC-16/CCITT-FALSE (computed)
+	// Bytes 0-2: flow_label (20 bits, left-aligned)
+	// Byte 3: kingdom_mode (bits 3 and 2)
+	// Bytes 4-8: timestamp (40 bits, milliseconds)
+	// Bytes 9-10: sophia_dict_id (16 bits)
+	// Bytes 11-12: wotan_sequence (16 bits)
+	// Bytes 13-17: reserved, 0
+	// Bytes 18-19: CRC-16/CCITT-FALSE over bytes 0-17
 
 	// Encode flow_label (20 bits)
 	// Mask to 20 bits and shift left to align in 3 bytes
@@ -177,7 +175,7 @@ func (s *monadServer) Encode(ctx context.Context, req *pb.EncodeRequest) (*pb.En
 	sophiaDictIDMasked := uint16(req.SophiaDictId & 0xFFFF)
 	binary.BigEndian.PutUint16(data[9:11], sophiaDictIDMasked)
 
-	// Encode wotan_sequence (32-bit, but only use upper bits in available space)
+	// Encode wotan_sequence (its low 16 bits)
 	wotanSeqMasked := req.WotanSequence & 0xFFFF // 16-bit for compact encoding
 	binary.BigEndian.PutUint16(data[11:13], uint16(wotanSeqMasked))
 
@@ -231,7 +229,7 @@ func (s *monadServer) Decode(ctx context.Context, req *pb.DecodeRequest) (*pb.De
 	// Decode sophia_dict_id (16-bit)
 	resp.SophiaDictId = uint32(binary.BigEndian.Uint16(data[9:11]))
 
-	// Decode wotan_sequence (16-bit, upper bits)
+	// Decode wotan_sequence (16-bit)
 	resp.WotanSequence = uint32(binary.BigEndian.Uint16(data[11:13]))
 
 	// Reserved fields
@@ -252,39 +250,4 @@ func (s *monadServer) Decode(ctx context.Context, req *pb.DecodeRequest) (*pb.De
 func (s *monadServer) Validate(ctx context.Context, req *pb.DecodeRequest) (*pb.DecodeResponse, error) {
 	// Simply decode and return CRC validation result
 	return s.Decode(ctx, req)
-}
-
-// EncodeBytesWithIPv6 encodes a Monad register from IPv6 source/dest addresses
-// The source and destination addresses are stored as 128-bit IPv6 addresses
-func EncodeBytesWithIPv6(
-	flowLabel uint32,
-	kingdomMode pb.KingdomMode,
-	timestamp uint64,
-	sourceAddr net.IP,
-	destAddr net.IP,
-	sophiaDictID uint32,
-	wotanSeq uint32,
-) ([]byte, error) {
-	if len(sourceAddr) != net.IPv6len || len(destAddr) != net.IPv6len {
-		return nil, fmt.Errorf("IPv6 addresses must be 128 bits")
-	}
-
-	// For now, store only the essential address info
-	// Full implementation would include IPv6 addresses in flow state
-	return nil, nil
-}
-
-// ComputeInverseMask computes the bitwise NOT of an IPv6 address
-// This gives the valid second address in the same /48 network
-func ComputeInverseMask(addr net.IP) net.IP {
-	if len(addr) != net.IPv6len {
-		return nil
-	}
-
-	result := make(net.IP, net.IPv6len)
-	for i := 0; i < net.IPv6len; i++ {
-		result[i] = ^addr[i]
-	}
-
-	return result
 }

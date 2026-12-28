@@ -221,18 +221,6 @@ func TestClose_Idempotent(t *testing.T) {
 	}
 }
 
-func TestSync(t *testing.T) {
-	w := newTestWAL(t)
-	ctx := context.Background()
-
-	if _, err := w.Write(ctx, []byte("sync-me")); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	if err := w.Sync(); err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-}
-
 func TestSize(t *testing.T) {
 	w := newTestWAL(t)
 	ctx := context.Background()
@@ -271,75 +259,6 @@ func TestSegmentRotation(t *testing.T) {
 
 	if segs := w.Segments(); segs < 2 {
 		t.Errorf("segments = %d, want >= 2 (rotation should have occurred)", segs)
-	}
-}
-
-func TestTruncate(t *testing.T) {
-	dir := t.TempDir()
-	w, err := New(Config{
-		Path:        dir,
-		SegmentSize: 64, // small to get multiple segments
-		SyncWrites:  false,
-		MaxSegments: 100,
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer w.Close()
-	ctx := context.Background()
-
-	bigPayload := make([]byte, 40)
-	for i := 0; i < 10; i++ {
-		if _, err := w.Write(ctx, bigPayload); err != nil {
-			t.Fatalf("Write: %v", err)
-		}
-	}
-
-	segsBefore := w.Segments()
-	if segsBefore < 2 {
-		t.Skipf("not enough segments for truncation test (%d)", segsBefore)
-	}
-
-	lastSeq := w.LastSequence()
-	// Truncate everything before the last sequence.
-	if err := w.Truncate(ctx, lastSeq); err != nil {
-		t.Fatalf("Truncate: %v", err)
-	}
-
-	segsAfter := w.Segments()
-	if segsAfter >= segsBefore {
-		t.Errorf("Truncate did not remove segments: before=%d, after=%d", segsBefore, segsAfter)
-	}
-}
-
-func TestCheckpoint(t *testing.T) {
-	dir := t.TempDir()
-	w, err := New(Config{
-		Path:        dir,
-		SegmentSize: 64,
-		SyncWrites:  false,
-		MaxSegments: 3,
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer w.Close()
-	ctx := context.Background()
-
-	bigPayload := make([]byte, 40)
-	for i := 0; i < 20; i++ {
-		if _, err := w.Write(ctx, bigPayload); err != nil {
-			t.Fatalf("Write: %v", err)
-		}
-	}
-
-	if err := w.Checkpoint(ctx); err != nil {
-		t.Fatalf("Checkpoint: %v", err)
-	}
-
-	// After checkpoint, segments should be <= MaxSegments.
-	if segs := w.Segments(); segs > 3 {
-		t.Errorf("segments after checkpoint = %d, want <= 3", segs)
 	}
 }
 
@@ -668,17 +587,6 @@ func TestSegment_Close_Idempotent(t *testing.T) {
 	}
 }
 
-func TestSegment_Sync(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "test.wal")
-	seg, _ := CreateSegment(path, false)
-	defer seg.Close()
-
-	seg.Write(1, []byte("data"))
-	if err := seg.Sync(); err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-}
-
 func TestSegment_Truncate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.wal")
 	seg, _ := CreateSegment(path, false)
@@ -687,6 +595,12 @@ func TestSegment_Truncate(t *testing.T) {
 	seg.Write(1, []byte("first"))
 	seg.Write(2, []byte("second"))
 
+	if err := seg.Truncate(entryHeaderSize + 5); err != nil {
+		t.Fatalf("Truncate: %v", err)
+	}
+	if seg.FirstSequence() != 1 || seg.LastSequence() != 1 {
+		t.Errorf("sequences %d to %d, want 1 to 1", seg.FirstSequence(), seg.LastSequence())
+	}
 	if err := seg.Truncate(0); err != nil {
 		t.Fatalf("Truncate: %v", err)
 	}
@@ -735,40 +649,6 @@ func TestSegment_Repair(t *testing.T) {
 	}
 	if len(entries) != 2 {
 		t.Errorf("entries after repair = %d, want 2", len(entries))
-	}
-}
-
-func TestSegment_Repair_CorruptedCRC(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "test.wal")
-	seg, _ := CreateSegment(path, true)
-	seg.Write(1, []byte("good"))
-	seg.Close()
-
-	// Overwrite the file with a valid header but bad CRC for a second entry.
-	f, _ := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0644)
-	badData := []byte("bad!")
-	buf := make([]byte, entryHeaderSize+len(badData))
-	binary.BigEndian.PutUint64(buf[0:8], 2)
-	binary.BigEndian.PutUint32(buf[8:12], uint32(len(badData)))
-	binary.BigEndian.PutUint32(buf[12:16], 0xDEADBEEF) // wrong CRC
-	copy(buf[16:], badData)
-	f.Write(buf)
-	f.Close()
-
-	seg2, _ := OpenSegment(path, false)
-	defer seg2.Close()
-
-	if err := seg2.Repair(); err != nil {
-		t.Fatalf("Repair: %v", err)
-	}
-
-	entries, err := seg2.ReadAll()
-	if err != nil {
-		t.Fatalf("ReadAll after repair: %v", err)
-	}
-	// Only the first valid entry should remain.
-	if len(entries) != 1 {
-		t.Errorf("entries after CRC repair = %d, want 1", len(entries))
 	}
 }
 
@@ -861,6 +741,9 @@ func TestWrite_LargeData(t *testing.T) {
 func TestScan_FromZero(t *testing.T) {
 	w := newTestWAL(t)
 	ctx := context.Background()
+	if err := w.Scan(ctx, 0, func(seq uint64, _ []byte) error { t.Errorf("entry %d of an empty log", seq); return nil }); err != nil {
+		t.Fatal(err)
+	}
 
 	for i := 0; i < 3; i++ {
 		w.Write(ctx, []byte{byte(i)})
@@ -876,23 +759,6 @@ func TestScan_FromZero(t *testing.T) {
 	}
 	if count != 3 {
 		t.Errorf("scanned %d entries from 0, want 3", count)
-	}
-}
-
-func TestScan_Empty(t *testing.T) {
-	w := newTestWAL(t)
-	ctx := context.Background()
-
-	var count int
-	err := w.Scan(ctx, 0, func(seq uint64, data []byte) error {
-		count++
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("Scan empty: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("scanned %d entries from empty WAL, want 0", count)
 	}
 }
 
@@ -920,27 +786,5 @@ func TestNew_InvalidPath(t *testing.T) {
 	})
 	if err == nil {
 		t.Error("New with invalid path should fail")
-	}
-}
-
-func TestSegment_SyncWrites(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sync.wal")
-	seg, err := CreateSegment(path, true)
-	if err != nil {
-		t.Fatalf("CreateSegment: %v", err)
-	}
-	defer seg.Close()
-
-	// Write with sync enabled should not error.
-	if err := seg.Write(1, []byte("synced")); err != nil {
-		t.Fatalf("Write with sync: %v", err)
-	}
-
-	got, err := seg.Read(1)
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	if string(got) != "synced" {
-		t.Errorf("Read = %q, want %q", got, "synced")
 	}
 }

@@ -356,23 +356,30 @@ func scanSSHDKex(rel string, data []byte) []Asset {
 
 // scanWireGuard reports one asset per file that configures WireGuard peers.
 func scanWireGuard(rel string, data []byte) (Asset, bool) {
-	pskLine, peerLine := 0, 0
+	pskLine, peerLine, psks, peers := 0, 0, 0, 0
 	eachLine(data, rel, func(_ string, n int, line string) {
-		if pskLine == 0 && reWGPSK.MatchString(line) {
-			pskLine = n
+		if reWGPSK.MatchString(line) {
+			if psks++; psks == 1 {
+				pskLine = n
+			}
 		}
-		if peerLine == 0 && reWGPeer.MatchString(line) {
-			peerLine = n
+		if reWGPeer.MatchString(line) {
+			if peers++; peers == 1 {
+				peerLine = n
+			}
 		}
 	})
 	a := Asset{Path: rel, Kind: kindWireGuard, Name: "WireGuard peer", AssetType: assetProtocol, Protocol: protoOther}
 	switch {
-	case pskLine != 0:
+	case psks > 0 && psks >= peers: // Nix has no [Peer] line
 		a.Line, a.PQStatus = pskLine, pqPSKStatic
 		a.Detail = "a pre-shared key is mixed into the Noise handshake: post-quantum only while the PSK stays secret, and it is static until rotated"
 	case peerLine != 0:
 		a.Line, a.PQStatus = peerLine, pqClassical
 		a.Detail = "Noise IK over X25519 with no pre-shared key"
+		if psks > 0 {
+			a.Detail += " on every peer"
+		}
 	default:
 		return Asset{}, false
 	}

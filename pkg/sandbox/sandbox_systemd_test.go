@@ -64,12 +64,12 @@ func TestSystemd_NoNetwork(t *testing.T) {
 
 func TestSystemd_HomeHiddenAndUnwritable(t *testing.T) {
 	home, _ := os.UserHomeDir()
-	r := run(t, Config{}, `ls -A "$HOME" 2>/dev/null | wc -l; echo x > "$HOME/zhen-sbx-probe" 2>/dev/null; ls -A `+home+` 2>/dev/null | wc -l`)
+	r := run(t, Config{}, `echo x > "$HOME/zhen-sbx-probe"; for d in "$HOME" `+home+`; do echo "seen=$(ls -A "$d" 2>/dev/null | wc -l)"; done`)
 	if _, err := os.Stat(filepath.Join(home, "zhen-sbx-probe")); err == nil {
 		_ = os.Remove(filepath.Join(home, "zhen-sbx-probe"))
 		t.Fatal("the sandbox wrote into the real home")
 	}
-	if !strings.HasPrefix(strings.TrimSpace(r.Output), "0") {
+	if strings.Count(r.Output, "seen=0\n") != 2 {
 		t.Errorf("home visible: %q", r.Output)
 	}
 }
@@ -77,14 +77,13 @@ func TestSystemd_HomeHiddenAndUnwritable(t *testing.T) {
 func TestSystemd_OnlyDirWritable(t *testing.T) {
 	dir := t.TempDir()
 	outside := t.TempDir()
-	r := run(t, Config{Dir: dir}, `echo ok > inside.txt; echo bad > `+outside+`/outside.txt 2>/dev/null; ls /tmp | wc -l`)
+	run(t, Config{Dir: dir}, `echo ok > inside.txt; echo bad > `+outside+`/outside.txt 2>/dev/null; true`)
 	if _, err := os.Stat(filepath.Join(dir, "inside.txt")); err != nil {
 		t.Error("the working dir is not writable")
 	}
 	if _, err := os.Stat(filepath.Join(outside, "outside.txt")); err == nil {
 		t.Error("a path outside the sandbox was writable")
 	}
-	_ = r
 }
 
 func TestSystemd_ExitCodePropagates(t *testing.T) {

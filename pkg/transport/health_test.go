@@ -125,8 +125,8 @@ func TestHealthServer_HTTPHealthEndpoint_Degraded(t *testing.T) {
 	}
 	var resp healthResponse
 	json.Unmarshal(w.Body.Bytes(), &resp)
-	if resp.Status != "DEGRADED" {
-		t.Errorf("resp.Status = %q, want %q", resp.Status, "DEGRADED")
+	if resp.Status != "DEGRADED" || resp.GRPC == nil || *resp.GRPC || !resp.HTTP {
+		t.Errorf("body %s, want DEGRADED with grpc false and http true", w.Body)
 	}
 }
 

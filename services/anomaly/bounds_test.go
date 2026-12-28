@@ -120,6 +120,9 @@ func TestMetrics_AlertsCountOnAndTheBridgeShows(t *testing.T) {
 		s.handleMetrics(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 		return w.Body.String()
 	}
+	if n := len(s.GetAlerts()); n != 10000 {
+		t.Errorf("%d alerts kept, want 10000", n)
+	}
 	if p := page(); !strings.Contains(p, "\nanomaly_alerts_total 10005\n") || strings.Contains(p, "bridge_up") {
 		t.Errorf("alerts or bridge wrong:\n%s", p)
 	}
