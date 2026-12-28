@@ -915,6 +915,7 @@ func TestTFTPServer_CacheSize(t *testing.T) {
 	srv.cache = map[string]*cachedFile{"old": {size: 60, lastAccess: now.Add(-time.Minute)}, "new": {size: 30, lastAccess: now}}
 	srv.cacheSize = 90
 	srv.addToCache("c", make([]byte, 20))
+	srv.addToCache("c", make([]byte, 20)) // two readers that both missed
 	if srv.cache["old"] != nil || srv.cache["new"] == nil || srv.cacheSize != 50 {
 		t.Errorf("after eviction: %v, %d bytes", srv.cache, srv.cacheSize)
 	}
