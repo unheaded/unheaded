@@ -43,3 +43,8 @@ sinks:
 # file of another account they are dropped and counted. Default: 16766
 # (unheaded-warden, pkg/uids).
 # textfile_warden_uid: 16766
+
+# textfile_planned_stop_uid: the same for the marks of a planned stop
+# (unheaded_planned_stop_*, scripts/monitoring/planned-stop.sh), which excuse a
+# stopped container and a burnt SLO. Default: 0 (root).
+# textfile_planned_stop_uid: 0

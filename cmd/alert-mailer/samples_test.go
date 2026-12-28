@@ -40,6 +40,7 @@ func newSampleRig(t *testing.T, hosts ...string) *sampleRig {
 		t.Fatal(err)
 	}
 	cfg.BootEventsFile, cfg.HostStateFile = filepath.Join(r.dir, "boots.jsonl"), filepath.Join(r.dir, "host_state.prom")
+	cfg.HostStateUID = uint32(os.Getuid())
 	r.m.cfg, r.m.registry = cfg, files
 	if len(hosts) > 1 {
 		r.m.st.GapsNamed = "2026-12-28" // yesterday, a Monday

@@ -172,6 +172,11 @@ run_copy 1 "a listed evaluator whose test exists now" "TestProvoke_Fixture can b
 sed -i '/^TestProvoke_Fixture/d' "${root}/docs/policy/monitors-unprovoked.txt"
 run_copy 1 "a line taken off the list and left in the gate" "TestProvoke_Fixture is gone from docs/policy/monitors-unprovoked.txt and still in STILL_TO_BUILD"
 
+# The mailer's evaluator is a series: its tests name it with its labels.
+fresh
+sed -i 's/unheaded_beat_state{/unheaded_beat_states{/g; s/"unheaded_beat_state"/"another"/g' "${root}"/cmd/alert-mailer/*_test.go
+run 1 "the mailer's evaluator that no test of the mailer names" "unheaded_beat_state (InMailer) is an evaluator of the registry and nothing provokes it"
+
 fresh
 rm "${root}/docs/policy/monitors-unprovoked.txt"
 run 2 "no list at all"

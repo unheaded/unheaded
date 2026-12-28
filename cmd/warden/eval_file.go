@@ -15,9 +15,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
+	"unheaded/pkg/boundedfile"
 	"unheaded/pkg/expectations"
 )
 
@@ -52,8 +52,7 @@ type textfile struct {
 // it, and none of them can give a file to another account: the owner is what
 // tells the collector's own file from one put in its place.
 func ownedBy(info fs.FileInfo, uid uint32) bool {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == uid
+	return boundedfile.OwnedBy(info, uid)
 }
 
 // textfile reads one file of the textfile directory. A file older than

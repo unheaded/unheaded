@@ -34,6 +34,10 @@ type Config struct {
 	// the warden's series (unheaded_expectation_*, unheaded_warden_*): the
 	// warden's own. From any other file those lines are dropped.
 	TextfileWardenUID uint32 `yaml:"textfile_warden_uid"`
+	// TextfilePlannedStopUID is the same for the marks of a planned stop
+	// (unheaded_planned_stop_*): the account planned-stop.sh writes as, root
+	// unless set.
+	TextfilePlannedStopUID uint32 `yaml:"textfile_planned_stop_uid"`
 }
 
 type CollectionConfig struct {

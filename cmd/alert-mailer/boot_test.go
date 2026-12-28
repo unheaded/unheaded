@@ -71,7 +71,7 @@ func newBootTest(t *testing.T, mode string) *bootTest {
 		events: filepath.Join(dir, "boots.jsonl"), state: filepath.Join(dir, "host_state.prom")}
 	bt.cfg = Settings{Mode: mode, MaxPerDay: 6, Reminder: 12 * time.Hour, DigestH: 9, Loc: chicago,
 		Delivery: "digest", PipelineSilentAfter: 20 * time.Minute,
-		BootEventsFile: bt.events, HostStateFile: bt.state, BootStateMaxAge: 5 * time.Minute}
+		BootEventsFile: bt.events, HostStateFile: bt.state, HostStateUID: uint32(os.Getuid()), BootStateMaxAge: 5 * time.Minute}
 	bt.restart(t)
 	return bt
 }
@@ -83,6 +83,7 @@ func (bt *bootTest) restart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.noSync = true
 	bt.m = m
 }
 
@@ -383,14 +384,14 @@ func TestBootRecordsAreChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	bt.at(t, digestAt)
-	if len(bt.f.sent) != 0 {
-		t.Fatalf("a record was read through a symlink out of its directory: %q", bt.f.sent[0].Subject)
+	if len(bt.f.sent) != 1 || strings.Contains(bt.f.sent[0].Body, "booted") || !strings.Contains(bt.f.sent[0].Body, "refuses the host's boots.jsonl") {
+		t.Fatalf("a symlink out of the directory: want one digest that says it was refused, got %+v", bt.f.sent)
 	}
 	// A file past the size bound is not read at all.
 	bt = newBootTest(t, "send")
 	bt.write(t, bt.events, good, strings.Repeat("x", bootFileMax))
 	bt.at(t, digestAt)
-	if len(bt.f.sent) != 0 {
+	if len(bt.f.sent) != 1 || strings.Contains(bt.f.sent[0].Body, "booted") {
 		t.Fatalf("an oversized record file was read: %q", bt.f.sent[0].Subject)
 	}
 }
@@ -442,13 +443,22 @@ func TestLoadSettingsBoot(t *testing.T) {
 func TestBootFilesFromEnv(t *testing.T) {
 	env := map[string]string{"BOOT_EVENTS_FILE": "/run/host/boot-event/boots.jsonl", "HOST_STATE_FILE": "/run/host/textfile/host_state.prom"}
 	var s Settings
-	bootFilesFromEnv(&s, func(k string) string { return env[k] })
+	if err := bootFilesFromEnv(&s, func(k string) string { return env[k] }); err != nil || s.HostStateUID != 0 {
+		t.Fatalf("uid %d, %v: want root's", s.HostStateUID, err)
+	}
 	if s.BootEventsFile != env["BOOT_EVENTS_FILE"] || s.HostStateFile != env["HOST_STATE_FILE"] {
 		t.Fatalf("settings %+v", s)
 	}
 	s = Settings{}
-	bootFilesFromEnv(&s, func(string) string { return "" })
+	if err := bootFilesFromEnv(&s, func(string) string { return "" }); err != nil {
+		t.Fatal(err)
+	}
 	if s.BootEventsFile != "" || s.HostStateFile != "" {
 		t.Fatalf("unset must be off: %+v", s)
+	}
+	for v, ok := range map[string]bool{"16700": true, "root": false, "-1": false, "4294967296": false} {
+		if err := bootFilesFromEnv(&s, func(k string) string { return map[string]string{"HOST_STATE_UID": v}[k] }); (err == nil) != ok {
+			t.Errorf("HOST_STATE_UID=%s: %v", v, err)
+		}
 	}
 }

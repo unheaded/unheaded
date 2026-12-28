@@ -671,11 +671,18 @@ func TestAHostileRuleStillParses(t *testing.T) {
 // does not: a series born at 1 is no rise to it, and the mailer makes each
 // counter at its first mail. The row says increase(); the rule reads the last
 // value of the window less the last value of the window before, where a
-// missing past is nothing and a restart is not a negative burst.
+// missing past is nothing and a restart is not a negative burst; or
+// increase(), series by series, where a counter that began again hides a rise
+// from that.
 func TestOverSeesAFirstCount(t *testing.T) {
 	r := findRule(t, all(generate(t, "series")), "west/series/mail-refused", "over")
 	x := `unheaded_alert_mailer_messages_total{outcome="failed"}`
-	want := "sum(((last_over_time(" + x + "[1h]) - last_over_time(" + x + "[1h] offset 1h) >= 0) or last_over_time(" + x + "[1h]))) > 0"
+	// counted is what a rule reads for increase(series[window]).
+	counted := func(x, w string) string {
+		rise := "((last_over_time(" + x + "[" + w + "]) - last_over_time(" + x + "[" + w + "] offset " + w + ") >= 0) or last_over_time(" + x + "[" + w + "]))"
+		return "((increase(" + x + "[" + w + "]) > " + rise + ") or " + rise + ")"
+	}
+	want := "sum(" + counted(x, "1h") + ") > 0"
 	if r.Expr != want {
 		t.Errorf("mail-refused:\n%s\nwant\n%s", r.Expr, want)
 	}
@@ -685,8 +692,8 @@ func TestOverSeesAFirstCount(t *testing.T) {
 	for in, want := range map[string]string{
 		`rate(a_total{x="1"}[5m]) > 0.1`:                `rate(a_total{x="1"}[5m]) > 0.1`,
 		`max(a_bytes{job="v"}) / 5 > 0.8`:               `max(a_bytes{job="v"}) / 5 > 0.8`,
-		`sum(increase(a_total[15m])) > 0`:               `sum(((last_over_time(a_total[15m]) - last_over_time(a_total[15m] offset 15m) >= 0) or last_over_time(a_total[15m]))) > 0`,
-		`sum( increase( a_total{x="a[1]"} [ 5m ] ) )>1`: `sum( ((last_over_time(a_total{x="a[1]"}[5m]) - last_over_time(a_total{x="a[1]"}[5m] offset 5m) >= 0) or last_over_time(a_total{x="a[1]"}[5m])) )>1`,
+		`sum(increase(a_total[15m])) > 0`:               "sum(" + counted("a_total", "15m") + ") > 0",
+		`sum( increase( a_total{x="a[1]"} [ 5m ] ) )>1`: "sum( " + counted(`a_total{x="a[1]"}`, "5m") + " )>1",
 	} {
 		if got, err := firstCount(in); err != nil || got != want {
 			t.Errorf("firstCount(%s) = %s, %v\nwant %s", in, got, err, want)
@@ -694,6 +701,7 @@ func TestOverSeesAFirstCount(t *testing.T) {
 	}
 	for _, in := range []string{
 		`sum(increase(a_total[15m] offset 1h)) > 0`, `increase(a_total[1h:5m]) > 0`, `sum(increase(rate(a_total[5m])[1h:])) > 0`, `increase(a_total[15m] @ 5) > 0`,
+		`sum(increase(a_total[15m])) + increase(a_total[15m] offset 5m) > 0`,
 	} {
 		if got, err := firstCount(in); err == nil {
 			t.Errorf("firstCount(%s) = %s: an increase() it cannot read is left blind to a first count", in, got)

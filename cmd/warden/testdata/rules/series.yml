@@ -123,7 +123,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]))) > 0
+          sum(((increase(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]) > ((last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]))) or ((last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h])))) > 0
         for: 1m
         labels:
           severity: warning
@@ -138,7 +138,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesOver
         expr: |
-          sum(((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]))) >= 3
+          sum(((increase(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]) > ((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]))) or ((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h])))) >= 3
         for: 1m
         labels:
           severity: warning

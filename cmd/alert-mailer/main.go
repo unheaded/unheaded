@@ -24,7 +24,8 @@
 //
 // With BOOT_EVENTS_FILE set (boots.jsonl of unheaded-boot-event.service,
 // through a read-only mount) each boot of the host is one line in the next
-// digest, with the stack's state from HOST_STATE_FILE (host_state.prom);
+// digest, with the stack's state from HOST_STATE_FILE (host_state.prom,
+// believed only as HOST_STATE_UID's, root unless set);
 // nothing is mailed for a boot on its own (boot.go).
 //
 // With WOTAN_ADDR set it also publishes each critical alert, and a snapshot

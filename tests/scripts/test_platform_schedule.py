@@ -100,11 +100,56 @@ def test_series_that_cannot_be_written_is_a_failure(env, rc, want):
     assert run(env).returncode == 0
     f = env["dir"] / "schedule_ioc-audit.prom"
     before = f.read_text()
-    (env["dir"] / ".schedule_ioc-audit.tmp").mkdir()
-    r = run(env, rc=rc)
+    stub = pathlib.Path(env["env"]["PLATFORM_SCHEDULE_RUNNER"])
+    stub.write_text(f"#!/bin/sh\nchmod 0555 '{env['dir']}'\nexit ${{STUB_RC:-0}}\n")
+    try:
+        r = run(env, rc=rc)
+    finally:
+        env["dir"].chmod(0o755)
     assert r.returncode == want
     assert "cannot write" in r.stderr
     assert f.read_text() == before
+
+
+FORGED = f"{OK} 4000000000\n"
+
+
+@pytest.mark.parametrize("kind", ["pipe", "link", "another account's"])
+def test_what_another_account_put_there_is_not_believed(env, kind, tmp_path):
+    f = env["dir"] / "schedule_ioc-audit.prom"
+    if kind == "pipe":
+        os.mkfifo(f)
+    elif kind == "link":
+        (tmp_path / "forged").write_text(FORGED)
+        f.symlink_to(tmp_path / "forged")
+    else:
+        f.write_text(FORGED)
+        # stat says what it says of a file of another account's
+        bin_ = tmp_path / "bin"
+        bin_.mkdir()
+        (bin_ / "stat").write_text("#!/bin/sh\necho regular file 4294967\n")
+        (bin_ / "stat").chmod(0o755)
+        env["env"]["PATH"] = f"{bin_}:{env['env']['PATH']}"
+    r = run(env, rc=1)
+    assert r.returncode == 1
+    assert "not this account's own file" in r.stderr
+    assert f.is_file() and not f.is_symlink()
+    s = samples(f)
+    assert s[OK] == s[RUN]
+    no_temp_left(env)
+
+
+@pytest.mark.parametrize("kind", ["pipe", "link"])
+def test_the_new_file_is_written_under_a_name_nobody_could_take(env, kind, tmp_path):
+    old = env["dir"] / ".schedule_ioc-audit.tmp"
+    if kind == "pipe":
+        os.mkfifo(old)
+    else:
+        old.symlink_to(tmp_path / "victim")
+    r = run(env)
+    assert r.returncode == 0, r.stderr
+    assert samples(env["dir"] / "schedule_ioc-audit.prom")[CODE] == 0
+    assert not (tmp_path / "victim").exists()
 
 
 @pytest.mark.parametrize("name", ["a b", "x" * 65, "", "A", "a/b"])

@@ -397,6 +397,29 @@ tests:
         alertname: ExpectedSeriesOver
         exp_alerts: *refused
 
+  # The mailer starts again at 1h32m with two refusals counted before and is
+  # refused twice in the next six minutes: now and an hour ago read the same
+  # 2. increase() sees the counter fall in between: firing at 2h10m. Before
+  # the restart, and once the hour has passed: quiet.
+  - interval: 1m
+    input_series:
+      - *board
+      - *state
+      - *boot
+      - *feed
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="ticket",outcome="failed"}'
+        values: '2x89 _x2 1x5 2x200'
+    alert_rule_test:
+      - eval_time: 1h28m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: ExpectedSeriesOver
+        exp_alerts: *refused
+      - eval_time: 3h
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+
   # The 12-22 case: the mailer starts and sends three mails in three minutes,
   # a ticket at 45m, a page at 46m and another at 48m. Each counter is born
   # at its first mail. That is the hourly cap; increase() read 1.09. Quiet at

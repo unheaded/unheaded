@@ -104,13 +104,33 @@ checked() {
     echo "$secs"
 }
 
+# as_writer: the command the file is written through, "" for none.
+as_writer() {
+    if [[ "$(id -u)" -ne 0 ]]; then
+        echo "${PLANNED_STOP_SUDO-sudo -n}"
+    fi
+}
+
 # marks: "scope until" per line, from the current file, past ones dropped. A
 # file that cannot be read is an error: written over, its marks would be gone.
+# Other accounts write in the directory too. What is no regular file of the
+# writer's own holds no mark: copied from it, a forged one would become root's.
 marks() {
-    local now
+    local now writer=0 is
     now="$(date +%s)"
-    [[ -f "$file" ]] || return 0
-    sed -n "s/^${metric}{scope=\"\\([a-z0-9][a-z0-9_.-]*\\)\"} \\([0-9][0-9]*\\)\$/\\1 \\2/p" "$file" |
+    [[ -n "$(as_writer)" ]] || writer="$(id -u)"
+    is="$(stat -c '%F %u' -- "$file" 2>/dev/null || true)"
+    case "$is" in
+        "") return 0 ;;
+        "regular file ${writer}" | "regular empty file ${writer}") ;;
+        *)
+            echo "planned-stop: ${file} is not uid ${writer}'s own file (${is}): its marks do not count" >&2
+            return 0
+            ;;
+    esac
+    [[ -r "$file" ]] || return 1
+    timeout 10 dd if="$file" iflag=nonblock,nofollow bs=65536 count=16 2>/dev/null |
+        sed -n "s/^${metric}{scope=\"\\([a-z0-9][a-z0-9_.-]*\\)\"} \\([0-9][0-9]*\\)\$/\\1 \\2/p" |
         awk -v now="$now" '$2 > now'
 }
 
@@ -124,13 +144,9 @@ write() {
         echo "# TYPE ${metric} gauge"
         [[ -n "$1" ]] && awk -v m="$metric" '{ printf "%s{scope=\"%s\"} %s\n", m, $1, $2 }' <<<"$1"
     } >"$tmp"
-    if [[ "$(id -u)" -eq 0 ]]; then
-        sudo=""
-    else
-        sudo="${PLANNED_STOP_SUDO-sudo -n}"
-    fi
+    sudo="$(as_writer)"
     # shellcheck disable=SC2086 # sudo is "" or a command and its flag
-    if ! $sudo install -m 0644 "$tmp" "${dir}/.planned_stop.tmp" || ! $sudo mv -f "${dir}/.planned_stop.tmp" "$file"; then
+    if ! $sudo install -T -m 0644 "$tmp" "${dir}/.planned_stop.tmp" || ! $sudo mv -fT "${dir}/.planned_stop.tmp" "$file"; then
         echo "planned-stop: cannot write ${file}: run with sudo" >&2
         exit 1
     fi

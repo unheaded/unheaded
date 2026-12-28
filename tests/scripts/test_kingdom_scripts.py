@@ -71,6 +71,19 @@ def test_a_monitoring_stack_that_does_not_start_is_red(rig):
     assert p.returncode == 1 and "monitoring stack did not start" in p.stdout
 
 
+def test_the_monitoring_stack_is_the_one_its_env_names(rig):
+    """monitoring/.env names the overlay of a host whose mailer is a unit
+    (COMPOSE_FILE); a -f, or this stack's own COMPOSE_FILE, would hide it and
+    start a second mailer in a container."""
+    (rig.root / "monitoring").mkdir()
+    (rig.root / "monitoring/docker-compose.yml").touch()
+    rig.stub("docker", 'echo "at $PWD COMPOSE_FILE=${COMPOSE_FILE-unset} docker $*" >>"$LOG"')
+    rig.stub("jq", "echo 1")
+    rig.run("startup", "--docker-only", COMPOSE_FILE="the-stack-of-the-caller.yml")
+    ups = [l for l in rig.logged().splitlines() if l.startswith(f"at {rig.root}/monitoring ") and " up " in l]
+    assert ups and set(ups) == {f"at {rig.root}/monitoring COMPOSE_FILE=unset docker compose up -d"}
+
+
 def test_an_installed_copy_finds_the_checkout_or_says_so(rig, tmp_path):
     """/opt/unheaded/bin holds no docker-compose.yml: the boot unit started
     nothing and was green."""

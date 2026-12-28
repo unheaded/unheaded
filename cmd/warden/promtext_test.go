@@ -92,7 +92,7 @@ func TestReadCapped(t *testing.T) {
 	if raw, info, err := readCapped(h.path("textfile"), "a.prom", 10); err != nil || string(raw) != "0123456789" || info.Size() != 10 {
 		t.Errorf("a file of exactly the cap: %q %v", raw, err)
 	}
-	if raw, _, err := readCapped(h.path("textfile"), "a.prom", 9); err != errTooLarge || raw != nil {
+	if raw, _, err := readCapped(h.path("textfile"), "a.prom", 9); !errors.Is(err, errTooLarge) || raw != nil {
 		t.Errorf("a file one byte over the cap: %q %v, want it refused whole", raw, err)
 	}
 	if _, _, err := readCapped(h.path("textfile"), "../registry.yaml", 1<<20); err == nil {

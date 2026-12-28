@@ -237,6 +237,8 @@ tests:
         values: "1x70"
       - series: "up{job=\"alertmanager\"}"
         values: "1x70"
+      - series: "up{job=\"chaos-controller\"}"
+        values: "1x70"
       - series: "up{job=\"dashboard-backend\",instance=\"[fd00:dead:beef::1]:20000\"}"
         values: "1x70"
       - series: "up{job=\"dashboard-backend\",instance=\"[fd00:dead:beef::2]:20000\"}"
@@ -1019,6 +1021,18 @@ tests:
             exp_annotations:
               summary: "job alertmanager on west is not among the targets: whether Alertmanager could hand an alert to the mailer is not known"
               description: "west/scrape/alertmanager: no sample of up{job=\"alertmanager\"} for 5m: the target is gone from the scrape configuration, or was never there"
+              runbook_url: "wiki/Expectations.md#scrape"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              job: "chaos-controller"
+              kind: "scrape"
+              severity: "warning"
+              signal: "west/scrape/chaos-controller"
+              urgency: "none"
+            exp_annotations:
+              summary: "job chaos-controller on west is not among the targets: a chaos fault that could not be taken back raises no alert"
+              description: "west/scrape/chaos-controller: no sample of up{job=\"chaos-controller\"} for 5m while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job"
               runbook_url: "wiki/Expectations.md#scrape"
           - exp_labels:
               finding: "absent"

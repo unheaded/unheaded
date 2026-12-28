@@ -1571,8 +1571,6 @@ expectations:
     absence: a chaos fault that could not be taken back raises no alert
     owner: stevie
     runbook: wiki/Expectations.md#scrape
-    status: "planned: the listener comes with the next chaos-controller and its drop-in west-metrics.conf"
-    since: "2026-12-28"
   - signal: west/scrape/unheaded-auth
     host: west
     kind: scrape

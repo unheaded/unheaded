@@ -476,7 +476,7 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 		}
 		return 0
 	}
-	h := &health{stale: w.stale(), now: w.now, started: w.now()}
+	h := &health{stale: w.stale(), skew: w.cfg.clockSkew, now: w.now, started: w.now()}
 	ln, err := net.Listen("tcp", w.cfg.listen)
 	if err != nil {
 		w.log.Error().Err(err).Str("listen", w.cfg.listen).Msg("cannot listen")
@@ -543,6 +543,7 @@ func (w *warden) watch(ctx context.Context, ln net.Listener, h *health, once fun
 // for /ready one must have ended and been written down.
 type health struct {
 	stale   time.Duration
+	skew    time.Duration
 	now     func() time.Time
 	started time.Time
 
@@ -565,6 +566,14 @@ func (h *health) end(written bool) {
 	h.ended, h.everEnded, h.written = h.now(), true, written
 }
 
+// recent reports whether at is no longer than stale ago. One further ahead
+// than skew is not: the clock was set back, and it would be recent for as
+// long as the step was.
+func recent(at, now time.Time, stale, skew time.Duration) bool {
+	age := now.Sub(at)
+	return age <= stale && age >= -skew
+}
+
 // alive: a cycle began inside the stale limit.
 func (h *health) alive() bool {
 	h.mu.Lock()
@@ -573,7 +582,7 @@ func (h *health) alive() bool {
 	if last.IsZero() {
 		last = h.started
 	}
-	return h.now().Sub(last) <= h.stale
+	return recent(last, h.now(), h.stale, h.skew)
 }
 
 // ready: a whole cycle has ended, was written down, and is not old.
@@ -585,8 +594,8 @@ func (h *health) ready() (bool, string) {
 		return false, "no cycle has ended yet"
 	case !h.written:
 		return false, "the last cycle could not be written down"
-	case h.now().Sub(h.ended) > h.stale:
-		return false, "the last cycle ended too long ago"
+	case !recent(h.ended, h.now(), h.stale, h.skew):
+		return false, "the last cycle ended too long ago, or its end lies ahead of the clock"
 	}
 	return true, ""
 }

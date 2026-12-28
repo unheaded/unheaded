@@ -186,6 +186,8 @@ curl -s 127.0.0.1:19130/v1/outbox    # last 50 mails: sent, dry-run, capped, fai
 curl -s 127.0.0.1:19130/v1/line | jq -r .text   # the daily line as it would be sent now
 ```
 
+The words of an alert are not the mailer's own: a label may hold what somebody typed at a login prompt. So every label value, annotation and fingerprint is one line before anything reads it, from the webhook and from the state alike: each run of white space, control characters, line and paragraph separators, direction marks and characters that show as nothing is one space, a label value has at most 512 bytes and an annotation 900 (a cut one ends in `…`), and a label whose name is not plain text is left out. An alert cannot write a line of a mail by itself. A subject has at most 200 bytes, and a body line longer than a relay must take is broken and indented.
+
 Its state (cap count, open tickets, outbox) lives in the `alert_mailer_data` volume, or for the host unit in `/var/lib/unheaded/alert-mailer`, and survives restarts.
 
 **Mode (2026-11-15):** `dry-run` on west since 2026-11-10 (Stevie: while the kingdom ran as a test cut); `send` again in `policy.yaml` on Stevie's ADR-147 decision 2, live once S-SEE-AND-SURVIVE Phase 15 restarts the mailer with a test mail. On a date listed in `mailer.run_days.dates` the caps are 24 a day and 6 an hour (a load run's stop marks late in the day still mail); add the date before the run, delete it after. **Since 2026-11-22 06:04Z the mailer is in `send`** (S-SEE-AND-SURVIVE Step 320; the first digest went out 15:00:07Z; the run day of 2026-11-22 was taken out at Step 371).
@@ -368,6 +370,8 @@ west booted Nov 20 19:44 CST; stack down; previous shutdown: not clean
 
 "Now" comes from `host_state.prom` (`HOST_STATE_FILE`), which `unheaded-host-state.timer` writes every 30 s whether the stack runs or not. "The stack" is the compose projects in `BOOT_EVENT_STACK_PROJECTS` (default `unheaded-dev`, [[Host-Settings]]); the monitoring project is left out, so with only the mailer started to get the digest out the line still reads `stack down`. The services in `BOOT_EVENT_ONESHOT` never count: one-shots (`volume-init`, `clickhouse-schema`, the default) and, once listed, services that run only on demand; a service stopped by design and not listed there makes the line read `stack partly up`.
 
+`host_state.prom` lies in the textfile directory, where every collector may replace every file, so the mailer believes it only as a regular file owned by the account that writes it (`HOST_STATE_UID`, root): not a link, not a pipe, at most 1 MiB. `boots.jsonl` must be a regular file of at most 256 KiB. A file that is there and is refused, or cannot be read, stops nothing: it is a warning in the log at once, the next digest goes out for it and says `The mailer refuses the host's host_state.prom since <time>: <why>. What it says is not known.` (subject: `a host file refused`), every day while it lasts and once more when it is over; the boot line reads as if the file were missing; and it is no proof that nobody has started the stack, so a silent alert path is then mailed at once after a planned night too. Both files are read before the mailer takes its lock, so a slow disk keeps no page waiting.
+
 | `previous shutdown` | Means |
 |---|---|
 | `planned` | an orderly shutdown with a planned-stop mark for `all` open at that time (`kingdom-shutdown.sh` and `maintenance.sh --planned` write one) |
@@ -451,6 +455,7 @@ A flag wins over its variable. The relay's and Wotan's settings are above; the p
 | `ALERT_MAILER_RELAY_PROBE_INTERVAL` | `10m` | how often the relay's port is asked; 1m to 6h |
 | `ALERT_MAILER_RELAY_PROBE_TIMEOUT` | `5s` | how long that may take; 1s to 30s |
 | `ALERT_MAILER_BIND_RETRY` | `15s` | how often an address the host does not hold yet is tried; 1s to 10m |
+| `HOST_STATE_UID` | `0` | the account that writes `HOST_STATE_FILE`; a file of any other is refused and told ([A boot of the host](#a-boot-of-the-host)). In a container with a user namespace of its own, root's files there may show another number |
 | `ALERT_STACK_PROJECT` | `monitoring` | the compose project of Prometheus and Alertmanager, looked up in `HOST_STATE_FILE`: tells a stack that was started after a planned boot and is broken from one nobody has started |
 | `ALERT_MAILER_HOST` | unset | this mailer's own host; needed with `BEAT_HOSTS` |
 | `ALERT_MAILER_ROLE` | `primary` | `primary` or `standby` ([The standby](#the-standby)); with `ALERT_MAILER_PEER` it must be set |
@@ -660,7 +665,9 @@ Alertmanager says "resolved" once. An alert that ended while the stack was off w
   - urgency none mails no one;
   - a page is mailed once;
   - a ticket waits for the digest;
-  - the cap holds.
+  - the cap holds;
+  - the delivery canary comes by the ticket route, is listed nowhere, and is in the receipt of the digest the relay took;
+  - two signals a warden finds missing are named in that digest, and a mailer whose warden was killed, or never spoke, does not say "all present".
 
-  The meta-gate (`check-gates-can-fail.sh`) proves it fails when the default route pages.
+  The meta-gate (`check-gates-can-fail.sh`) proves it fails when the default route pages, when the mailer takes the canary for a ticket, and when the line believes an old beat.
 - `scripts/monitoring/test-boot-event.sh`: the boot record against a fake `/proc`, Docker and systemd: planned, clean, unclean and unknown; the stamp only at a shutdown; one record per boot; the bounded history.

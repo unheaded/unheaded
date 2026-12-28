@@ -34,7 +34,8 @@ package main
 //     clock (File.HostUpLimit).
 //   - A rule on too much of a counter sees its first count: increase() in a
 //     row's expression is read as the last value of the window less the last
-//     value of the window before (firstCount).
+//     value of the window before, or as increase() where that is more: it
+//     knows a counter that began again (firstCount).
 //   - "For 5m" is said of a series that was there when the 5m began, never of
 //     the first sample after a gap.
 //   - A planned stop (planned-stop.sh) quiets what it stops until its mark
@@ -1206,13 +1207,16 @@ var firstCountRe = regexp.MustCompile(`increase\(\s*([a-zA-Z_:][a-zA-Z0-9_:]*(?:
 // last value of the window less the last value of the window before it; where
 // there is no window before, nothing is taken off, and where the counter
 // began again and stands lower, its whole value is the rise, never a negative
-// one. An increase() of any other shape is refused: it would stay blind.
+// one. A counter that began again and has reached its old value or passed it
+// has too much taken off; increase() sees the fall in between, so a series
+// counts by it where it says more, and only there: of a series born at 1 it
+// says less. An increase() of any other shape is refused: it would stay blind.
 func firstCount(expr string) (string, error) {
-	out := firstCountRe.ReplaceAllString(expr, "((last_over_time($1[$2]) - last_over_time($1[$2] offset $2) >= 0) or last_over_time($1[$2]))")
-	if strings.Contains(promStrings.ReplaceAllString(out, ""), "increase") {
+	if strings.Contains(promStrings.ReplaceAllString(firstCountRe.ReplaceAllString(expr, ""), ""), "increase") {
 		return "", errors.New("its expression holds an increase() that is not of one selector over one window (an offset, an @ or a subquery): such a rule does not see a counter's first count; write increase(series[window])")
 	}
-	return out, nil
+	const rise = "((last_over_time($1[$2]) - last_over_time($1[$2] offset $2) >= 0) or last_over_time($1[$2]))"
+	return firstCountRe.ReplaceAllString(expr, "((increase($1[$2]) > "+rise+") or "+rise+")"), nil
 }
 
 // ruleDoc is a rule file read back.

@@ -161,7 +161,7 @@ func (m *Mailer) dailyLine(now time.Time) dailyLine {
 		}
 		return dailyLine{subject: ", nothing checked", text: "No warden reports to this mailer (BEAT_HOSTS is not set): nothing is known about the expected signals.\n"}
 	}
-	reg, err := m.registry.load()
+	reg, err := m.loadedRegistry()
 	if err != nil {
 		log.Error().Err(err).Msg("the registry of expected signals cannot be read: the daily line names nothing")
 	}
@@ -467,11 +467,7 @@ func (m *Mailer) bootedText(host, id string) string {
 	if host != m.role.host || m.cfg.BootEventsFile == "" {
 		return ""
 	}
-	events, _, err := readBootEvents(m.cfg.BootEventsFile)
-	if err != nil {
-		return ""
-	}
-	for _, e := range events {
+	for _, e := range m.hostFiles().events {
 		if e.BootID == id {
 			return " " + time.Unix(e.BootedAt, 0).In(m.cfg.Loc).Format(bootTimeLayout)
 		}
@@ -524,8 +520,11 @@ type LineView struct {
 
 // Line is the daily line as it would be sent now. It changes nothing.
 func (m *Mailer) Line() LineView {
+	look := m.lookAtHost(m.beats != nil)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.look = look
+	defer func() { m.look = nil }()
 	l := m.dailyLine(m.now())
 	return LineView{m.cfg.DailyLine, strings.TrimPrefix(l.subject, ", "), l.text}
 }
