@@ -126,14 +126,19 @@ func runMkfs(ctx *Context, output, mapPinPath string, dryRun bool) error {
 			upc.RamdiskBase>>2)
 
 		ramdiskBaseWord := upc.RamdiskBase >> 2
-		written := 0
+		written, total := 0, 0
+		for _, word := range fs {
+			if word != 0 {
+				total++
+			}
+		}
 		for i, word := range fs {
 			if word == 0 {
 				continue // Skip zero words for speed
 			}
 			addr := uint32(ramdiskBaseWord) + uint32(i)
 			if err := ramMap.Update(addr, word); err != nil {
-				return fmt.Errorf("RAM_MAP update at word 0x%X: %w", addr, err)
+				return stopped(written, total, "non-zero words", fmt.Errorf("RAM_MAP update at word 0x%X: %w", addr, err))
 			}
 			written++
 		}

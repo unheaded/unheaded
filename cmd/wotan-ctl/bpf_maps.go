@@ -47,6 +47,12 @@ func openForWrite(dir string, names ...string) ([]*BPFMap, error) {
 	return maps, nil
 }
 
+// stopped is the error of a command whose live map refused an update: how much
+// of what it was writing is in the map now.
+func stopped(done, total int, what string, err error) error {
+	return fmt.Errorf("stopped after %d of %d %s, the map holds only those: %w", done, total, what, err)
+}
+
 func closeAll(maps []*BPFMap) {
 	for _, m := range maps {
 		_ = m.Close()

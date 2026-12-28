@@ -149,7 +149,7 @@ func runBoot(ctx *Context, kernelPath, ramdiskPath, bootArgs, mapPinPath string,
 	written := 0
 	for addr, val := range mem {
 		if err := ramMap.Update(addr, val); err != nil {
-			return fmt.Errorf("RAM_MAP update at word 0x%X: %w", addr, err)
+			return stopped(written, len(mem), "words (CPU state not set)", fmt.Errorf("RAM_MAP update at word 0x%X: %w", addr, err))
 		}
 		written++
 	}
@@ -163,7 +163,7 @@ func runBoot(ctx *Context, kernelPath, ramdiskPath, bootArgs, mapPinPath string,
 	cpu.ProgramBreak = 0x0040_0000
 
 	if err := cpuMap.Update(uint32(0), cpu); err != nil {
-		return fmt.Errorf("CPU_MAP update: %w", err)
+		return fmt.Errorf("the memory is written but the CPU state is not set: CPU_MAP update: %w", err)
 	}
 
 	fmt.Println()

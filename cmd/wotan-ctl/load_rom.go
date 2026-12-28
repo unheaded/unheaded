@@ -112,12 +112,12 @@ func loadRom(ctx *Context, flowLabel uint64, filePath string, mapPinPath string,
 		defer closeAll(maps)
 		for i, insn := range instructions {
 			if err := maps[0].Update(uint32(i), insn); err != nil {
-				return fmt.Errorf("rom_map update at index %d: %w", i, err)
+				return stopped(i, len(instructions), "instructions (CPU state not set)", fmt.Errorf("rom_map update at index %d: %w", i, err))
 			}
 		}
 		fmt.Printf("Loaded %d instructions into rom_map\n", len(instructions))
 		if err := maps[1].Update(label, defaultCpuState(flowLabel)); err != nil {
-			return fmt.Errorf("cpu_map update: %w", err)
+			return fmt.Errorf("the program is loaded but the CPU state is not set: cpu_map update: %w", err)
 		}
 		fmt.Printf("Initialized CPU state for flow label 0x%06X\n", label)
 	}
