@@ -4,14 +4,18 @@
 package integration
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc/credentials"
 
 	unheadedtls "unheaded/pkg/tls"
 )
@@ -75,6 +79,18 @@ func buildClient(t *testing.T, tlsCfg *tls.Config) *http.Client {
 			TLSClientConfig: tlsCfg,
 		},
 	}
+}
+
+// refusedFor wants the server's own alert: a client that fails for a reason of
+// its own proves nothing about the server.
+func refusedFor(t *testing.T, err error, alerts ...string) {
+	t.Helper()
+	for _, a := range alerts {
+		if strings.Contains(err.Error(), "remote error: tls: "+a) {
+			return
+		}
+	}
+	t.Errorf("refused with %q, want the server's alert %q", err, alerts)
 }
 
 func TestMTLS_ValidCerts_Returns200(t *testing.T) {
@@ -143,10 +159,11 @@ func TestMTLS_NoCert_Rejected(t *testing.T) {
 		_ = resp.Body.Close()
 		t.Fatal("expected error when client presents no certificate")
 	}
+	refusedFor(t, err, "certificate required")
 }
 
 func TestMTLS_WrongCA_Rejected(t *testing.T) {
-	addr, _, _ := setupMTLSServer(t)
+	addr, ca, _ := setupMTLSServer(t)
 
 	// Create a completely different CA and issue a client cert from it.
 	wrongCA, err := unheadedtls.NewCA()
@@ -165,7 +182,7 @@ func TestMTLS_WrongCA_Rejected(t *testing.T) {
 	tlsCfg, err := unheadedtls.NewClientTLSConfig(unheadedtls.ClientConfig{
 		CertPEM: wrongCert.CertPEM,
 		KeyPEM:  wrongCert.KeyPEM,
-		CAPEM:   wrongCA.CertPEM(), // trust the wrong CA
+		CAPEM:   ca.CertPEM(), // it trusts the server: the refusal is the server's
 	})
 	if err != nil {
 		t.Fatalf("NewClientTLSConfig: %v", err)
@@ -177,6 +194,7 @@ func TestMTLS_WrongCA_Rejected(t *testing.T) {
 		_ = resp.Body.Close()
 		t.Fatal("expected error when client cert is signed by wrong CA")
 	}
+	refusedFor(t, err, "unknown certificate authority", "bad certificate")
 }
 
 func TestMTLS_ExpiredCert_Rejected(t *testing.T) {
@@ -209,6 +227,7 @@ func TestMTLS_ExpiredCert_Rejected(t *testing.T) {
 		_ = resp.Body.Close()
 		t.Fatal("expected error when client cert is expired")
 	}
+	refusedFor(t, err, "expired certificate")
 }
 
 func TestMTLS_TLS12Rejected(t *testing.T) {
@@ -244,6 +263,7 @@ func TestMTLS_TLS12Rejected(t *testing.T) {
 		_ = resp.Body.Close()
 		t.Fatal("expected error when client uses TLS 1.2 (server requires 1.3)")
 	}
+	refusedFor(t, err, "protocol version")
 }
 
 func TestMTLS_ServerConfigFactory(t *testing.T) {
@@ -339,10 +359,6 @@ func TestMTLS_GRPCCredentials(t *testing.T) {
 		t.Fatalf("NewServerTransportCredentials: %v", err)
 	}
 
-	if creds == nil {
-		t.Fatal("server credentials are nil")
-	}
-
 	clientCert, err := ca.IssueCert(unheadedtls.CertRequest{
 		ServiceName: "grpc-client",
 		TTL:         1 * time.Hour,
@@ -360,8 +376,43 @@ func TestMTLS_GRPCCredentials(t *testing.T) {
 		t.Fatalf("NewClientTransportCredentials: %v", err)
 	}
 
-	if clientCreds == nil {
-		t.Fatal("client credentials are nil")
+	anonymous, err := unheadedtls.NewClientTransportCredentials(unheadedtls.ClientConfig{CAPEM: ca.CertPEM()})
+	if err != nil {
+		t.Fatalf("NewClientTransportCredentials(no certificate): %v", err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	served := make(chan error, 1)
+	for _, c := range []struct {
+		name  string
+		creds credentials.TransportCredentials
+		ok    bool
+	}{{"with a certificate", clientCreds, true}, {"without", anonymous, false}} {
+		go func() {
+			raw, err := ln.Accept()
+			if err != nil {
+				served <- err
+				return
+			}
+			_, _, err = creds.ServerHandshake(raw)
+			_ = raw.Close()
+			served <- err
+		}()
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		raw, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, cerr := c.creds.ClientHandshake(ctx, "localhost", raw)
+		if err := <-served; (err == nil) != c.ok || c.ok && cerr != nil {
+			t.Errorf("%s: server says %v, client %v", c.name, err, cerr)
+		}
+		_ = raw.Close()
+		cancel()
 	}
 }
 
@@ -458,6 +509,3 @@ func TestMTLS_EndToEnd_MultipleServices(t *testing.T) {
 		})
 	}
 }
-
-// Ensure unused import is referenced.
-var _ = net.IPv4
