@@ -22,7 +22,7 @@ text: a comment, a quote, an alias or the order of keys changes nothing.
        InStack   the alert has a firing case (1 or 2)
        InWarden  func <name>( is in cmd/warden/*_test.go
        InCI      the script exists and check-gates-can-fail.sh provokes it
-       InMailer  a test of cmd/alert-mailer names it
+       InMailer  a test of cmd/alert-mailer names it, alone or with its labels
      or it stands in docs/policy/monitors-unprovoked.txt. That list only
      shrinks: it is held to STILL_TO_BUILD below, name for name. A line that
      is not there fails, so a new evaluator cannot be excused by a new line,
@@ -48,7 +48,6 @@ import yaml
 
 # What a later phase of S-MONITOR-MONITORS builds. Only ever made shorter.
 STILL_TO_BUILD = (
-    "unheaded_beat_state",                    # Phase 5, the mailer's judgement of a beat
 )
 
 ROOT = pathlib.Path(os.environ.get("MONITORS_ROOT") or pathlib.Path(__file__).resolve().parent.parent)
@@ -194,7 +193,7 @@ def main():
         elif where == "InCI":
             can = (ROOT / name).is_file() and re.search(rf"^{re.escape(pathlib.Path(name).stem)}\|", meta_gate, re.MULTILINE) is not None
         elif where == "InMailer":
-            can = f'"{name}"' in mailer_tests
+            can = re.search(rf"[\"`]{re.escape(name)}[\"`{{]", mailer_tests) is not None
         else:
             bad(f"{TABLE}: {name} is evaluated {where}, which this check does not know")
             continue
