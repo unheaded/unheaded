@@ -19,7 +19,6 @@ func newLoadRomCmd() *Command {
 		file       string
 		showStats  bool
 		showDisasm bool
-		doReset    bool
 		mapPinPath string
 		verbose    bool
 	)
@@ -30,7 +29,7 @@ func newLoadRomCmd() *Command {
 	flags.StringVar(&file, "file", "", "Path to .mbc binary file (required)")
 	flags.BoolVar(&showStats, "stats", false, "Print instruction count + estimated runtime")
 	flags.BoolVar(&showDisasm, "disasm", false, "Disassemble and print each instruction")
-	flags.BoolVar(&doReset, "reset", false, "Reset cpu_map entry (restart from PC=0)")
+	flags.Bool("reset", false, "No effect: loading always resets the cpu_map entry to PC=0")
 	flags.StringVar(&mapPinPath, "map-pin", "/sys/fs/bpf", "BPF map pin directory")
 	flags.BoolVar(&verbose, "verbose", false, "Enable verbose logging")
 
@@ -69,7 +68,7 @@ Examples:
 				ctx.Logger.SetLevel(logger.DebugLevel)
 			}
 
-			return loadRom(ctx, flowLabel, file, mapPinPath, showStats, showDisasm, doReset)
+			return loadRom(ctx, flowLabel, file, mapPinPath, showStats, showDisasm)
 		},
 	}
 
@@ -77,7 +76,7 @@ Examples:
 }
 
 // loadRom loads MBC bytecode into the rom_map.
-func loadRom(ctx *Context, flowLabel uint64, filePath string, mapPinPath string, stats bool, disasm bool, reset bool) error {
+func loadRom(ctx *Context, flowLabel uint64, filePath string, mapPinPath string, stats bool, disasm bool) error {
 	// 1. Read .mbc file (sequence of little-endian u32 instruction words)
 	data, err := os.ReadFile(filePath) // #nosec G304 -- build/ROM artifact path from a configured or CLI-supplied location
 	if err != nil {
@@ -105,6 +104,7 @@ func loadRom(ctx *Context, flowLabel uint64, filePath string, mapPinPath string,
 
 	// 3. Write instructions to rom_map[i]
 	if romMap != nil {
+		defer func() { _ = romMap.Close() }()
 		for i, insn := range instructions {
 			key := uint32(i)
 			if err := romMap.Update(key, insn); err != nil {
@@ -116,24 +116,18 @@ func loadRom(ctx *Context, flowLabel uint64, filePath string, mapPinPath string,
 		fmt.Printf("[DRY-RUN] Would load %d instructions into rom_map\n", len(instructions))
 	}
 
-	// 4. Initialize or reset cpu_map entry
-	if romMap != nil || true {
-		// Even in dry-run, show what would happen
-		if romMap != nil {
-			cpuMap, err := openBPFMap(mapPinPath + "/CPU_MAP")
-			if err == nil && cpuMap != nil {
-				cpu := defaultCpuState(flowLabel)
-				if reset || true {
-					// Always initialize/reset on load
-					if err := cpuMap.Update(uint32(flowLabel&0xFFFFFF), cpu); err != nil {
-						ctx.Logger.Warn().Err(err).Msg("Failed to update cpu_map")
-					} else {
-						fmt.Printf("Initialized CPU state for flow label 0x%06X\n", uint32(flowLabel&0xFFFFFF))
-					}
-				}
-			}
+	// 4. Reset the flow's cpu_map entry
+	label := uint32(flowLabel & 0xFFFFFF)
+	if romMap == nil {
+		fmt.Printf("[DRY-RUN] Would initialize CPU state for flow label 0x%06X\n", label)
+	} else if cpuMap, err := openBPFMap(mapPinPath + "/CPU_MAP"); err != nil {
+		ctx.Logger.Warn().Err(err).Msg("CPU state not initialized: cannot open cpu_map")
+	} else {
+		defer func() { _ = cpuMap.Close() }()
+		if err := cpuMap.Update(label, defaultCpuState(flowLabel)); err != nil {
+			ctx.Logger.Warn().Err(err).Msg("Failed to update cpu_map")
 		} else {
-			fmt.Printf("[DRY-RUN] Would initialize CPU state for flow label 0x%06X\n", uint32(flowLabel&0xFFFFFF))
+			fmt.Printf("Initialized CPU state for flow label 0x%06X\n", label)
 		}
 	}
 
@@ -214,7 +208,7 @@ func disassembleMBC(insn uint32) string {
 
 // CpuState represents the CPU state stored in BPF cpu_map.
 // Field order must match MbcCpuState in ebpf/monad-common/src/lib.rs.
-// Total size: 128 bytes.
+// 144 bytes with ascend-linux, cpuStateSizeNoAscend without.
 type CpuState struct {
 	Regs              [16]uint32
 	PC                uint32
