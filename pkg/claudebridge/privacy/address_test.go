@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package privacy
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// The addresses here are documentation ranges (RFC 3849, RFC 5737) and made-up
+// locally administered MACs.
+func TestRedactAddresses(t *testing.T) {
+	const v4, v6, mac = "[REDACTED:ipv4#1]", "[REDACTED:ipv6#1]", "[REDACTED:mac#1]"
+	for in, want := range map[string]string{
+		// An IPv4 address inside an IPv6 one.
+		"from ::ffff:192.0.2.17 ok":     "from " + v4 + " ok",
+		"::FFFF:192.0.2.17":             v4,
+		"::ffff:c000:0211":              v4,
+		"0:0:0:0:0:ffff:192.0.2.17":     v4,
+		"[::ffff:192.0.2.17]:443":       "[" + v4 + "]:443",
+		"::ffff:192.0.2.17:443":         v4 + ":443",
+		"::ffff:192.0.2.17.443 >":       v4 + ".443 >",
+		"::ffff:192.0.2.17%eth0 up":     v4 + " up",
+		"64:ff9b::192.0.2.17.":          v6 + ".",
+		"::192.0.2.17":                  v6,
+		"64:ff9b:1:2:3:4:192.0.2.17/96": v6 + "/96",
+		"client:::ffff:192.0.2.17,":     "client:" + v4 + ",",
+		// Zones, brackets, ports, text in front.
+		"fe80::1%eth0":                  v6,
+		"fe80::1%enx020000000001 x":     v6 + " x",
+		"http://[fe80::1%25br-lan]:80/": "http://[" + v6 + "]:80/",
+		"by fe80::1%eth0.":              "by " + v6 + ".",
+		"[2001:db8::5]:443":             "[" + v6 + "]:443",
+		"client:2001:db8::5":            "client:" + v6,
+		"peer...2001:db8::5":            "peer..." + v6,
+		"2001:db8:0:0:0:0:0:5:443":      v6 + ":443",
+		"2001:db8:11:22:33:44:55:66":    v6,
+		"addr_2001:db8::5_x":            "addr_" + v6 + "_x",
+		"192.0.2.17:2001:db8::5":        v4 + ":" + v6,
+		"ip_192.0.2.17 192.0.2.17:80":   "ip_" + v4 + " " + v4 + ":80",
+		"192.0.2.17.":                   v4 + ".",
+		// MACs in every common spelling.
+		"02:00:00:aB:cd:01":                mac,
+		"02-00-00-AB-CD-01.":               mac + ".",
+		"02.00.00.ab.cd.01":                mac,
+		"2:0:0:ab:cd:1":                    mac,
+		"0200.00ab.cd01":                   mac,
+		"0200-00ab-cd01":                   mac,
+		"020000-abcd01":                    mac,
+		"enx020000abcd01: up":              mac + ": up",
+		"02:00:00:ab:cd:01: dropped":       mac + ": dropped",
+		"02:00:00:ab:cd:01:443":            mac + ":443",
+		"port-02-00-00-ab-cd-01-x":         "port-" + mac + "-x",
+		"dev_02:00:00:ab:cd:01":            "dev_" + mac,
+		"02-00-00-ff-fe-ab-cd-01":          mac,
+		"02:00:00:ff:fe:ab:cd:01":          v6,
+		"02:00:00:ab:cd:01 0200.00ab.cd01": mac + " " + mac,
+	} {
+		if got := redactAddresses(in, newTagger()); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+func TestRedactAddresses_LeavesTheRest(t *testing.T) {
+	for _, in := range []string{
+		"", ":", "::x"[2:], "10:20:30", "2026-12-28T10:20:30Z", "2026-12-28", "v1.2.3.4", "1.2.3", "300.1.1.1",
+		"123e4567-e89b-12d3-a456-426614174000", "f31e299c2 deadbeef", "sha256:0011223344556677",
+		"key: value: other", "4111-1111-1111-1111", "a.b.c.d", "é:é:é",
+	} {
+		if got := redactAddresses(in, newTagger()); got != in {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}
+
+// One line of colons must not take the walk out of proportion.
+func TestRedactAddresses_LongRun(t *testing.T) {
+	in := strings.Repeat("1:", 200_000)
+	if got := redactAddresses(in, newTagger()); strings.Contains(got, "1:1:1:1:1:1:1:1") {
+		t.Fatal("an address survived")
+	}
+}
+
+func FuzzRedactAddresses(f *testing.F) {
+	f.Add("a", "b")
+	f.Add("1", ":80")
+	f.Add("[", "]:443")
+	f.Add("x.", ".1")
+	f.Fuzz(func(t *testing.T, before, after string) {
+		got := redactAddresses(before+" ::ffff:192.0.2.217 02-00-00-ab-cd-01 "+after, newTagger())
+		if strings.Contains(got, "192.0.2.217 ") || strings.Contains(got, "ab-cd-01 ") {
+			t.Fatalf("an address survived: %q", got)
+		}
+	})
+}
+
+func TestRedact_OpsTierTakesEveryAddressForm(t *testing.T) {
+	r := scannerSaying(t, "[]")
+	got, _, err := r.Redact(context.Background(), "::ffff:192.0.2.17 02-00-00-ab-cd-01 fe80::1%enx020000abcd01", TierOps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"0.2.17", "ab-cd", "abcd"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("%q survived: %s", leak, got)
+		}
+	}
+}
