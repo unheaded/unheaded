@@ -121,9 +121,9 @@ def test_the_ci_gate_is_not_ok_when_nothing_answered(tree):  # noqa: F811
 
 def test_the_webui_run_reads_an_error_as_one(tree):  # noqa: F811
     gate_tree(tree, "exit 0")
-    tree.write("pw", "x")
+    tree.write("login", "x")
     tree.stub("curl", 'case "$*" in *auth/login*) cat >/dev/null ;; *api/v1/query*) echo "{}"; exit 22 ;; esac\n')
-    rc, out = run(tree, "run-coding-gate-via-webui.sh", ZHEN_UI_USER="u", ZHEN_UI_PASSWORD_FILE="pw")
+    rc, out = run(tree, "run-coding-gate-via-webui.sh", ZHEN_UI_USER="u", ZHEN_UI_PASSWORD_FILE=str(tree.root / "login"))
     assert rc == 1 and "1 of 1 prompts got no answer" in out, out
     (res,) = (tree.root / "eval/coding-gate").glob("results-via-webui-*.md")
     assert "status: FAILED" in res.read_text(encoding="utf-8")

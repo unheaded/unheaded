@@ -31,9 +31,13 @@ check() {
 	-v "$R/config/clickhouse/schema:/schema:ro" -v "$R/config/clickhouse/dashboard-logs-user.sh:/dashboard-logs-user.sh:ro" "$IMG" >/dev/null
 admin() { "${DOCKER[@]}" exec -i "$C" clickhouse-client --host 127.0.0.1 --user unheaded --password "$ADMIN" --multiquery; }
 ready=0
+# With CLICKHOUSE_DB set the entrypoint first runs a server of its own on the
+# container's 127.0.0.1, makes the database there and stops it: asked over
+# loopback alone, that one passes for the real one and is gone at the next
+# statement. The published port is answered by the real one only.
+PORT="$("${DOCKER[@]}" port "$C" 8123/tcp | head -1 | sed 's/.*://')"
 for _ in $(seq 1 120); do
-	# Over TCP: the entrypoint's first server listens on nothing else of ours.
-	if echo 'SELECT 1 FROM system.databases WHERE name = '"'unheaded_logs'" | admin 2>/dev/null | grep -q 1; then ready=1; break; fi
+	if curl -fsS -m 2 "http://127.0.0.1:$PORT/ping" >/dev/null 2>&1 && echo 'SELECT 1 FROM system.databases WHERE name = '"'unheaded_logs'" | admin 2>/dev/null | grep -q 1; then ready=1; break; fi
 	sleep 1
 done
 ((ready)) || { "${DOCKER[@]}" logs "$C" 2>&1 | tail -20; echo "clickhouse did not become ready" >&2; exit 1; }
@@ -92,7 +96,6 @@ check "over its memory is refused" refused 241 -q 'SELECT length(groupArray(conc
 out="$("${DOCKER[@]}" logs "$C" 2>&1; echo 'SYSTEM FLUSH LOGS; SELECT query FROM system.query_log' | admin)"
 check "the password is in no log" bash -c '! grep -qF "$1" <<<"$2"' _ "$PW" "$out"
 
-PORT="$("${DOCKER[@]}" port "$C" 8123/tcp | head -1 | sed 's/.*://')"
 check "the reader against it (go test)" env DASHBOARD_LOGS_TEST_URL="http://127.0.0.1:$PORT" DASHBOARD_LOGS_TEST_PASSWORD="$PW" \
 	go -C "$R" test -count=1 -run TestAgainstAClickHouse ./cmd/dashboard-backend/internal/logsource
 

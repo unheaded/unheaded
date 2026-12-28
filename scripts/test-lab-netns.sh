@@ -18,7 +18,10 @@
 #
 # Where unprivileged user namespaces are off (Ubuntu's AppArmor setting, which
 # CI's runners have) it makes the same namespaces through sudo -n, when that
-# needs no password; the script still runs inside them.
+# needs no password; the script still runs inside them. That root owns no file
+# of the caller's: only uid 0 is mapped, so it has no right over a directory of
+# another user, and cannot pass a home that others may not enter (0750, a
+# runner's). It therefore runs copies, in a directory anyone may enter.
 #
 # Exit 0 all cases pass, 1 a case failed, 77 this host cannot make the
 # namespaces either way: a skip, said as one.
@@ -32,7 +35,20 @@ if [[ ${1:-} != --inside ]]; then
         exec unshare -Urnm "$0" --inside
     fi
     if sudo -n unshare -Urnm true 2>/dev/null; then
-        exec sudo -n env "PATH=$PATH" "LAB_NETNS_SCRIPT=$SCRIPT" "STEEL_ECHO=${STEEL_ECHO:-}" unshare -Urnm "$0" --inside
+        # Not under TMPDIR: that may lie in the home that cannot be entered.
+        copies="$(mktemp -d /tmp/lab-netns-test.XXXXXX)" || exit 1
+        trap 'rm -rf "$copies"' EXIT
+        echo_copy=""
+        cp "$0" "$copies/test.sh" && cp "$SCRIPT" "$copies/lab-netns.sh" || exit 1
+        if [[ -n ${STEEL_ECHO:-} ]]; then
+            echo_copy="$copies/steel-echo"
+            cp "$STEEL_ECHO" "$echo_copy" || exit 1
+        fi
+        chmod 0755 "$copies" "$copies"/*
+        cd / || exit 1
+        sudo -n env "PATH=$PATH" "LAB_NETNS_SCRIPT=$copies/lab-netns.sh" "STEEL_ECHO=$echo_copy" \
+            unshare -Urnm "$copies/test.sh" --inside
+        exit $?
     fi
     echo "SKIP: unshare -Urnm is not allowed here (unprivileged user namespaces off, no sudo without a password)"
     exit 77
