@@ -408,7 +408,7 @@ func metrics(ctx context.Context, h *hub.Hub, name string, log func(string)) {
 		var b bytes.Buffer
 		err := h.Metrics(&b)
 		if err == nil {
-			err = statefile.WriteFile(name, b.Bytes(), 0o644)
+			err = statefile.WriteShared(name, b.Bytes(), 0o644)
 		}
 		if err != nil && err.Error() != said {
 			said = err.Error()

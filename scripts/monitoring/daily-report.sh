@@ -73,17 +73,24 @@ retry_wait="${DAILY_REPORT_RETRY_WAIT:-300}"
 push_timeout="${DAILY_REPORT_PUSH_TIMEOUT:-120}"
 kex="${DAILY_REPORT_SSH_KEX:-mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com}"
 
-work="" configured=0 pushed="" checked=""
+work="" tmp="" configured=0 pushed="" checked=""
 
-# old NAME: the value the last run left, if it is a number.
+# old NAME: the value the last run left, if it is a number. Every collector
+# may write in that directory: what is no regular file of this account's own is
+# not read, and a pipe put there after the look holds nobody.
 old() {
-	[[ -r "$metrics/daily_report.prom" ]] || return 0
-	awk -v n="$1" '$1 == n && $2 ~ /^[0-9]+$/ { v = $2 } END { print v }' "$metrics/daily_report.prom"
+	local f="$metrics/daily_report.prom"
+	[[ "$(stat -c '%F %u' -- "$f" 2>/dev/null)" == "regular file $(id -u)" ]] || return 0
+	timeout 10 dd if="$f" iflag=nonblock,nofollow bs=65536 count=1 2>/dev/null |
+		awk -v n="$1" '$1 == n && $2 ~ /^[0-9]+$/ { v = $2 } END { print v }'
 }
 
 write_metrics() {
 	[[ -n "$metrics" ]] || return 0
-	local tmp="$metrics/.daily_report.tmp"
+	# A name nobody could take before; finish removes it.
+	# What a killed run of this account left there goes after an hour.
+	find "$metrics/" -maxdepth 1 -type f -user "$(id -u)" -name ".daily_report.*" -mmin +60 -delete 2>/dev/null || true
+	tmp="$(mktemp "$metrics/.daily_report.prom.XXXXXXXX")" || return 1
 	[[ -n "$pushed" ]] || { pushed="$(old unheaded_daily_report_last_push_timestamp_seconds)"; [[ "$counts" != on ]] || checked="$(old unheaded_daily_report_checked)"; }
 	{
 		echo "# HELP unheaded_daily_report_configured 1 when the daily report has somewhere to go (DAILY_REPORT_REMOTE), 0 when none is sent."
@@ -99,7 +106,7 @@ write_metrics() {
 			echo "# TYPE unheaded_daily_report_checked gauge"
 			echo "unheaded_daily_report_checked $checked"
 		fi
-	} >"$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$metrics/daily_report.prom"
+	} >"$tmp" && chmod 0644 "$tmp" && mv -fT "$tmp" "$metrics/daily_report.prom"
 }
 
 # shellcheck disable=SC2317,SC2329  # the EXIT trap
@@ -108,6 +115,7 @@ finish() {
 	[[ -z "$work" ]] || rm -rf -- "$work"
 	if ! write_metrics; then
 		echo "daily-report: $metrics/daily_report.prom could not be written" >&2
+		[[ -z "$tmp" ]] || rm -f -- "$tmp"
 		[[ $rc -ne 0 ]] || rc=1
 	fi
 	exit "$rc"

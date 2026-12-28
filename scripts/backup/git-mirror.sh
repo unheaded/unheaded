@@ -92,9 +92,17 @@ cmd_push() {
 		exit 1
 	fi
 	if [[ -n "$METRICS" ]]; then
-		printf '# HELP unheaded_git_mirror_last_success_timestamp_seconds Last push of every repository ref to east (FND-005).\n# TYPE unheaded_git_mirror_last_success_timestamp_seconds gauge\nunheaded_git_mirror_last_success_timestamp_seconds %s\n' "$now" >"$METRICS/.git_mirror.prom.tmp"
-		chmod 0644 "$METRICS/.git_mirror.prom.tmp"
-		mv -f "$METRICS/.git_mirror.prom.tmp" "$METRICS/git_mirror.prom"
+		# Other accounts write in that directory: a name nobody could take before.
+		local tmp
+		# What a killed run of this account left there goes after an hour.
+		find "$METRICS/" -maxdepth 1 -type f -user "$(id -u)" -name ".git_mirror.prom.*" -mmin +60 -delete 2>/dev/null || true
+		tmp="$(mktemp "$METRICS/.git_mirror.prom.XXXXXXXX")"
+		# shellcheck disable=SC2064 # the name is fixed now, on purpose
+		trap "rm -f -- '$tmp'" EXIT
+		printf '# HELP unheaded_git_mirror_last_success_timestamp_seconds Last push of every repository ref to east (FND-005).\n# TYPE unheaded_git_mirror_last_success_timestamp_seconds gauge\nunheaded_git_mirror_last_success_timestamp_seconds %s\n' "$now" >"$tmp"
+		chmod 0644 "$tmp"
+		mv -fT "$tmp" "$METRICS/git_mirror.prom"
+		trap - EXIT
 	fi
 }
 

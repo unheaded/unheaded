@@ -17,7 +17,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,7 +24,9 @@ import (
 	"strings"
 	"time"
 
+	"unheaded/pkg/boundedfile"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/statefile"
 	"unheaded/pkg/threatfeed/feedhttp"
 	"unheaded/pkg/threatfeed/osvfeed"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
@@ -218,7 +219,9 @@ func metricsText(at time.Time, code int, rs []ecoResult) string {
 func writeTextfile(dir, text string) error {
 	path := filepath.Join(dir, "osv_poller.prom")
 	if strings.Contains(text, "unheaded_schedule_last_exit_code{schedule=\"osv-poller\"} 1") {
-		if old, err := fs.ReadFile(os.DirFS(dir), "osv_poller.prom"); err == nil {
+		// Only this account's own regular file: others write in there too, and
+		// a pipe in its place would hold a plain read for ever.
+		if old, info, err := boundedfile.Read(path, boundedfile.Options{Max: 1 << 20}); err == nil && boundedfile.Mine(info) {
 			for _, l := range strings.Split(string(old), "\n") {
 				if m := successLine.FindStringSubmatch(l); m != nil {
 					if _, err := strconv.ParseInt(m[1], 10, 64); err == nil {
@@ -228,23 +231,7 @@ func writeTextfile(dir, text string) error {
 			}
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".osv_poller.prom.")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(text); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return statefile.WriteShared(path, []byte(text), 0o644)
 }
 
 func replaceSuccess(text, ts string) string {

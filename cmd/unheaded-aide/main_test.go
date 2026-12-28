@@ -8,10 +8,12 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -574,5 +576,32 @@ func TestReviewOfALongDiff(t *testing.T) {
 	_, out, _ := f.run("review")
 	if n := strings.Count(out, "\nadded    /usr/bin/"); n != maxKeptEntries || !strings.Contains(out, "(7 more entries") || !strings.Contains(out, "added 1007,") {
 		t.Errorf("%d entries shown:\n%s", n, out[len(out)-300:])
+	}
+}
+
+// Other accounts write in the textfile directory: a link under the name of
+// the temporary file must not lead the write into another writer's file.
+func TestWriteAtomicFollowsNoPlantedLink(t *testing.T) {
+	dir := t.TempDir()
+	other := filepath.Join(dir, "other.prom")
+	planted := filepath.Join(dir, "."+metricsFile+"."+strconv.Itoa(os.Getpid())+".tmp")
+	if err := errors.Join(os.WriteFile(other, []byte("theirs"), 0o644), os.Symlink("other.prom", planted)); err != nil {
+		t.Fatal(err)
+	}
+	left, old := filepath.Join(dir, "."+metricsFile+".killed"), time.Now().Add(-2*time.Hour)
+	if err := errors.Join(os.WriteFile(left, nil, 0o600), os.Chtimes(left, old, old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAtomic(dir, metricsFile, []byte("ours"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a killed run's file is still there (%v)", err)
+	}
+	if b, err := os.ReadFile(other); err != nil || string(b) != "theirs" {
+		t.Errorf("the other writer's file holds %q (%v)", b, err)
+	}
+	if st, err := os.Lstat(filepath.Join(dir, metricsFile)); err != nil || !st.Mode().IsRegular() {
+		t.Errorf("ours is %v (%v)", st, err)
 	}
 }

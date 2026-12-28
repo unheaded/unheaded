@@ -588,6 +588,9 @@ promote:
 # service is good this minute and 0 when not. A missing result counts as
 # bad, so a scrape target that disappears does not look healthy.
 window: 28d
+# hosts: whose planned-stop marks (scripts/monitoring/planned-stop.sh, one
+# host's huginn each) excuse the whole SLO. Where a part of it belongs to one
+# host, good reads $planned_<host> instead: 1 under that host's mark, else 0.
 slos:
   # East's Wotan is off until S-E1-LIVE Evening 10B; plan 6 adds its target and says "both hosts" again.
   - name: wotan
@@ -595,6 +598,7 @@ slos:
     description: The message bus answers on west
     objective: 99.5
     page: true
+    hosts: [west]
     good: avg(up{job="wotan"})
     checks: >-
       up{job="wotan"} in Prometheus says which host; docker ps / systemctl
@@ -605,7 +609,10 @@ slos:
     description: The dashboard answers on both hosts
     objective: 99.5
     page: true
-    good: avg(up{job="dashboard-backend"})
+    # Each host's half is excused by its own mark alone.
+    good: >-
+      (clamp_max((max(up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}) or on() vector(0)) + $planned_west, 1)
+       + clamp_max((max(up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}) or on() vector(0)) + $planned_east, 1)) / 2
     checks: >-
       up{job="dashboard-backend"} says which host; curl :20000/health there;
       it needs Wotan, so check the wotan SLO first.
@@ -618,6 +625,7 @@ slos:
     description: Wotan answers 99% of requests in under 0.005 s (ADR-147 SS4, 3x idle p99)
     objective: 99.0
     page: false
+    hosts: [west]
     good: >-
       (sum(rate(unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}[5m]))
        / (sum(rate(unheaded_http_request_duration_seconds_count{job="wotan"}[5m])) > 0))
@@ -630,6 +638,7 @@ slos:
     description: Wotan answers 99.9% of requests without a 5xx
     objective: 99.9
     page: false
+    hosts: [west]
     good: >-
       (1 - (sum(rate(unheaded_http_requests_total{job="wotan",status=~"5.."}[5m])) or on() vector(0))
            / (sum(rate(unheaded_http_requests_total{job="wotan"}[5m])) > 0))
@@ -645,6 +654,7 @@ slos:
     description: The dashboard on west answers 99% of requests in under 0.005 s (ADR-147 SS4, 3x idle p99)
     objective: 99.0
     page: false
+    hosts: [west]
     good: >-
       (sum(rate(unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}[5m]))
        / (sum(rate(unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0))
@@ -657,6 +667,7 @@ slos:
     description: The dashboard on west answers 99.9% of requests without a 5xx
     objective: 99.9
     page: false
+    hosts: [west]
     good: >-
       (1 - (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status=~"5.."}[5m])) or on() vector(0))
            / (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0))
@@ -669,6 +680,7 @@ slos:
     description: The Well accepts connections for every database
     objective: 99.5
     page: true
+    hosts: [west]
     good: min(huginn_pg_up)
     checks: >-
       huginn_pg_up by db; docker ps -a | grep postgres; docker logs
@@ -679,9 +691,10 @@ slos:
     description: A restorable copy of The Well is under a day old, on west and on east
     objective: 99.0
     page: false
+    hosts: [west]
     good: >-
       (time() - max(unheaded_well_backup_last_success_timestamp_seconds) < bool 26 * 3600)
-      * (time() - max(unheaded_well_offsite_last_success_timestamp_seconds) < bool 26 * 3600)
+      * clamp_max((time() - max(unheaded_well_offsite_last_success_timestamp_seconds) < bool 26 * 3600) + $planned_east, 1)
       * (time() - max(unheaded_well_drill_last_success_timestamp_seconds) < bool 8 * 86400)
     checks: >-
       journalctl -u unheaded-well-backup / -offsite / -drill on west; the
@@ -692,6 +705,7 @@ slos:
     description: West reaches east over the WireGuard overlay
     objective: 99.0
     page: false
+    hosts: [west, east]
     good: max(up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"})
     checks: >-
       ping -c3 fd00:dead:beef::2; sudo wg show; sudo vtysh -c 'show bfd peers
@@ -702,6 +716,7 @@ slos:
     description: Journal lines reach ClickHouse
     objective: 99.0
     page: false
+    hosts: [west]
     good: sum(increase(vector_component_sent_events_total{job="vector",component_id="clickhouse"}[30m])) > bool 0
     checks: >-
       docker logs unheaded-vector | tail; vector_component_errors_total by
@@ -712,7 +727,8 @@ slos:
     description: The CISA KEV catalog is under six hours old on at least one host
     objective: 99.0
     page: false
-    good: time() - max(unheaded_kev_last_success_timestamp_seconds) < bool 6 * 3600
+    # One host is enough, so only both marks together excuse it.
+    good: (time() - max(unheaded_kev_last_success_timestamp_seconds) < bool 6 * 3600) + $planned_west * $planned_east
     checks: >-
       systemctl status unheaded-kev-poller on each host; curl :19120/health;
       CISA's feed itself may be down.
@@ -728,6 +744,7 @@ slos:
     objective: 99.0
     page: false
     notify: false
+    hosts: [west]
     good: >-
       min(unheaded_ci_run_success)
       * (time() - max(unheaded_ci_run_checked_timestamp_seconds) < bool 7200)
@@ -743,6 +760,7 @@ slos:
     description: A restorable copy of ClickHouse and of VictoriaMetrics is under a day old
     objective: 99.0
     page: false
+    hosts: [west]
     good: >-
       (time() - max(unheaded_store_backup_last_success_timestamp_seconds{store="clickhouse"}) < bool 26 * 3600)
       * (time() - max(unheaded_store_backup_last_success_timestamp_seconds{store="victoria"}) < bool 26 * 3600)

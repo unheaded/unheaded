@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"unheaded/pkg/statefile"
 	"unheaded/pkg/vmquery"
 )
 
@@ -209,29 +209,8 @@ func readNamed(path string) ([]byte, error) {
 	return root.ReadFile(filepath.Base(path))
 }
 
-// replaceFile writes a textfile through one beside it, inside its directory,
-// so huginn never reads half of it.
+// replaceFile writes a textfile in one step, so huginn, which reads it as its
+// own user, never reads half of it.
 func replaceFile(path, text string) error {
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	name := filepath.Base(path)
-	// A name nobody can have taken before: other accounts write in this
-	// directory too.
-	tmp := "." + name + "." + rand.Text()
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	err = errors.Join(err, f.Chmod(0o644), f.Close()) // huginn reads it as its own user
-	if err == nil {
-		err = root.Rename(tmp, name)
-	}
-	if err != nil {
-		_ = root.Remove(tmp)
-	}
-	return err
+	return statefile.WriteShared(path, []byte(text), 0o644)
 }

@@ -176,6 +176,15 @@ sed -i 's/^\(unheaded_host_state_last_run_timestamp_seconds\) .*/\1 1700000000/'
 FAKE_SYSTEMD_FAIL=1 run 2>"$T/err" && st=0 || st=$?
 check "19 systemd down: exit 1, said, containers still written, the last run keeps its old time" bash -c "[[ $st == 1 ]] && grep -q 'systemctl does not answer' '$T/err' &&
     grep -q '^unheaded_container_running{name=.unheaded-wotan' '$F' && ! grep -q '^unheaded_unit_' '$F' && grep -qxF 'unheaded_host_state_last_run_timestamp_seconds 1700000000' '$F'"
+# Others write in that directory: a pipe there must not hold root's run, and
+# the time in a link's target is nobody's word.
+rm "$F"; mkfifo "$F"
+st=0; PATH="$T/bin:$PATH" FAKE_SYSTEMD_FAIL=1 timeout 20 bash "$SCRIPT" "$T/out" 2>/dev/null || st=$?
+check "20 a pipe in its place does not hold it, and is replaced" bash -c "[[ $st == 1 && -f '$F' ]] && grep -qxF 'unheaded_host_state_last_run_timestamp_seconds 0' '$F'"
+rm "$F"; echo 'unheaded_host_state_last_run_timestamp_seconds 4000000000' >"$T/forged"; ln -s "$T/forged" "$F"
+FAKE_SYSTEMD_FAIL=1 run 2>/dev/null || true
+check "20 nor is a link believed" has 'unheaded_host_state_last_run_timestamp_seconds 0'
+
 rm "$F"
 FAKE_SYSTEMD_FAIL=1 run 2>/dev/null || true
 check "19 with no run before it: 0, which is stale at once" has 'unheaded_host_state_last_run_timestamp_seconds 0'

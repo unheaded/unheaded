@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
@@ -324,7 +325,7 @@ func renderedRules(t *testing.T, edit func(*Policy)) []rule {
 // ADR-147 decision 4: a minute under a planned-stop mark for the SLO, or
 // for all, counts as good.
 func TestGoodHonoursPlannedStop(t *testing.T) {
-	want := `clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)`
+	want := `clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{host=~"west",scope=~"all|wotan"} <= time() + 2592000) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)`
 	for _, r := range renderedRules(t, func(*Policy) {}) {
 		if r.Record == "slo:good" && r.Labels["slo"] == "wotan" {
 			if r.Expr != want {
@@ -334,6 +335,69 @@ func TestGoodHonoursPlannedStop(t *testing.T) {
 		}
 	}
 	t.Fatal("no slo:good for wotan")
+}
+
+// A planned stop of one host must not excuse the other's part of an SLO, and
+// every mark an SLO reads names its host.
+func TestPlannedStopExcusesItsOwnHost(t *testing.T) {
+	mark := func(host, slo string) string {
+		return `((max(unheaded_planned_stop_until_timestamp_seconds{host=~"` + host + `",scope=~"all|` + slo + `"} <= time() + 2592000) > bool time()) or on() vector(0))`
+	}
+	want := map[string][]string{
+		"dashboard":    {`::1]:20000"}) or on() vector(0)) + ` + mark("west", "dashboard") + ", 1)", `::2]:20000"}) or on() vector(0)) + ` + mark("east", "dashboard") + ", 1)"},
+		"kev-feed":     {mark("west", "kev-feed") + " * " + mark("east", "kev-feed")},
+		"well-backups": {"< bool 26 * 3600) + " + mark("east", "well-backups") + ", 1)", " + " + mark("west", "well-backups")},
+		"overlay":      {" + " + mark("west|east", "overlay")},
+	}
+	reads := map[string]int{"dashboard": 2, "kev-feed": 2, "well-backups": 2}
+	seen := 0
+	for _, r := range renderedRules(t, func(*Policy) {}) {
+		if r.Record != "slo:good" {
+			continue
+		}
+		slo := r.Labels["slo"]
+		seen++
+		if n := strings.Count(r.Expr, plannedSeries); n != cmp.Or(reads[slo], 1) || n != strings.Count(r.Expr, plannedSeries+`{host=~"`) {
+			t.Errorf("%s reads %d marks, or one with no host: %s", slo, n, r.Expr)
+		}
+		if strings.Contains(r.Expr, "$") {
+			t.Errorf("%s: a $ is left: %s", slo, r.Expr)
+		}
+		if _, ok := want[slo]; !ok {
+			want[slo] = []string{" + " + mark("west", slo)}
+		}
+		for _, w := range want[slo] {
+			if !strings.Contains(r.Expr, w) {
+				t.Errorf("%s:\n got %s\nwant %s", slo, r.Expr, w)
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("%d SLOs, want %d", seen, len(want))
+	}
+}
+
+func TestSLOHostsRefused(t *testing.T) {
+	for name, tc := range map[string]struct{ old, new, want string }{
+		"none":            {"    hosts: [west]\n    good: avg(up{job=\"wotan\"})", "    good: avg(up{job=\"wotan\"})", `"wotan": hosts: name the hosts`},
+		"unknown":         {"    hosts: [west, east]", "    hosts: [west, eest]", `slo overlay: host "eest" is not in`},
+		"unknown in good": {"$planned_west * $planned_east", "$planned_west * $planned_eest", `slo kev-feed: host "eest" is not in`},
+		"another macro":   {"$planned_west * $planned_east", "$planned_west * $planed_east", `"kev-feed": good: $ stands only`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := tree(t, func(s string) string {
+				if strings.Count(s, tc.old) != 1 {
+					t.Fatalf("%q is not in the policy once", tc.old)
+				}
+				return strings.Replace(s, tc.old, tc.new, 1)
+			}, "")
+			copyHandRules(t, root)
+			errs := run(root, false)
+			if len(errs) == 0 || !strings.Contains(errors.Join(errs...).Error(), tc.want) {
+				t.Errorf("got %v, want %q", errs, tc.want)
+			}
+		})
+	}
 }
 
 // A start of the stack counts as good for start_grace. The rule that counts

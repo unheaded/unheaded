@@ -87,7 +87,7 @@ var hostCommands = struct {
 }{
 	// What unheaded-crypto-facts left for huginn: world-readable, so it needs
 	// no sudo. Where it is there, sshd -T is not run.
-	facts:    "cat /var/lib/unheaded/textfile/crypto_facts.prom 2>/dev/null",
+	facts:    factsCommand("/var/lib/unheaded/textfile/crypto_facts.prom", 0),
 	sshV:     "ssh -V 2>&1",
 	sshdT:    "sudo -n sshd -T 2>/dev/null | grep -iE '^(kexalgorithms|hostkeyalgorithms|ciphers) '",
 	openssl:  "openssl version 2>/dev/null",
@@ -95,6 +95,13 @@ var hostCommands = struct {
 	wgPSK:    `sudo -n wg show all preshared-keys 2>/dev/null | awk '{print $1, ($3=="(none)")?"none":"set"}'`,
 	pskDates: "sudo -n find /etc/wireguard -maxdepth 1 -name '*preshared*' -printf '%TY-%Tm-%Td\\n' 2>/dev/null",
 	postgres: "postgres --version 2>/dev/null || true",
+}
+
+// factsCommand prints file if it is a regular file of uid's. Other accounts
+// write in its directory too: a pipe there would hold a plain cat for ever.
+func factsCommand(file string, uid int) string {
+	return fmt.Sprintf(`f='%s'; [ "$(stat -c '%%F %%u' -- "$f" 2>/dev/null)" = "regular file %d" ] && `+
+		`timeout 10 dd if="$f" iflag=nonblock,nofollow bs=65536 count=16 2>/dev/null`, file, uid)
 }
 
 var (

@@ -106,7 +106,6 @@ cmd/upc-tty-bridge/unix.go 1
 cmd/vulnmatch/main.go 1
 cmd/warden/eval_unit.go 1
 cmd/well-retention/main.go 2
-cmd/well-retention/metrics.go 4
 cmd/wiki-server/main.go 1
 cmd/wotan-ctl/bpf_maps.go 3
 cmd/wotan-ctl/load_rom.go 3

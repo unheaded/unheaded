@@ -37,6 +37,7 @@ import secrets
 import shutil
 import stat
 import sys
+import time
 
 SET_NAME = re.compile(r"(ch|vm)-[0-9]{8}T[0-9]{6}Z\Z", re.ASCII)
 META_LINE = re.compile(r"[A-Z]+=[A-Za-z0-9_:./@-]*\Z", re.ASCII)
@@ -225,7 +226,7 @@ def give(fd, gid, mode):
 
 def put(dir_fd, name, data, mode):
     """name in dir_fd, made anew under a name nobody can guess and renamed in."""
-    tmp = f".{secrets.token_hex(8)}.tmp"
+    tmp = f".{name}.{secrets.token_hex(8)}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
     try:
         with os.fdopen(fd, "wb") as f:
@@ -422,7 +423,24 @@ def cmd_put(a):
     data = sys.stdin.buffer.read(MAX_META + 1)
     if len(data) > MAX_META:
         raise Refused("put: more than a side file holds")
-    put(open_root(a.dir), a.name, data, int(a.mode, 8))
+    d = open_root(a.dir)
+    sweep(d, a.name)
+    put(d, a.name, data, int(a.mode, 8))
+
+
+def sweep(dir_fd, name):
+    """What a killed put of this name left goes after an hour: this account's
+    regular files alone, for others write in huginn's textfile directory."""
+    left = re.compile(re.escape(f".{name}.") + r"[0-9a-f]{16}\.tmp")
+    for n in os.listdir(dir_fd):
+        if not left.fullmatch(n):
+            continue
+        try:
+            st = os.stat(n, dir_fd=dir_fd, follow_symlinks=False)
+            if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and st.st_mtime < time.time() - 3600:
+                os.unlink(n, dir_fd=dir_fd)
+        except OSError:
+            pass
 
 
 def cmd_key(a):

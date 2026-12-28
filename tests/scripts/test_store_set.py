@@ -272,7 +272,7 @@ def test_put_makes_the_file_anew(dirs):
     assert stat.S_IMODE((src / "x.prom").stat().st_mode) == 0o644
     assert secret.read_text(encoding="utf-8") == SECRET
     assert tool("put", src, "../x", "0644", stdin=b"x").returncode == 1
-    assert not [n for n in left(src) if re.search(r"^\.[0-9a-f]{16}\.tmp$", n)]
+    assert not [n for n in left(src) if re.search(r"^\.x\.prom\.[0-9a-f]{16}\.tmp$", n)]
 
 
 def test_key(dirs):

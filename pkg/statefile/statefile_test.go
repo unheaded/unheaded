@@ -7,8 +7,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type state struct {
@@ -106,5 +108,41 @@ func TestWriteFileSyncsBeforeItRenames(t *testing.T) {
 	}
 	if err := WriteFile(filepath.Join(dir, "none", "x"), nil, 0o600); err == nil {
 		t.Error("wrote into a directory that is not there")
+	}
+}
+
+// A killed run leaves its temporary file; the next write takes this account's
+// own away, and nothing else.
+func TestWriteSharedRemovesOldLeftovers(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-2 * time.Hour)
+	put := func(name string, at time.Time) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := errors.Join(os.WriteFile(p, []byte("x"), 0o600), os.Chtimes(p, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(".a.prom.123", old)
+	put(".a.prom.456", time.Now().Add(-50*time.Minute)) // may still be written
+	put(".b.prom.123", old)
+	put("a.prom.123", old)
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, ".a.prom.dir"), 0o700), os.Symlink("a.prom.123", filepath.Join(dir, ".a.prom.link")),
+		os.Chtimes(filepath.Join(dir, ".a.prom.dir"), old, old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteShared(filepath.Join(dir, "a.prom"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if want := []string{".a.prom.456", ".a.prom.dir", ".a.prom.link", ".b.prom.123", "a.prom", "a.prom.123"}; !slices.Equal(got, want) {
+		t.Errorf("left are %q, want %q", got, want)
 	}
 }

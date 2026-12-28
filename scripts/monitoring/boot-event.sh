@@ -94,6 +94,8 @@ write_textfile() {
     booted="$(jq -r '.booted_at' <<<"$rec")"
     previous="$(jq -r '.previous' <<<"$rec")"
     stack="$(jq -r '.stack' <<<"$rec")"
+    # What a killed run of this account left there goes after an hour.
+    find "${dir}/" -maxdepth 1 -type f -user "$(id -u)" -name ".host_boot.*" -mmin +60 -delete 2>/dev/null || true
     tmp="$(mktemp "${dir}/.host_boot.XXXXXX")"
     # shellcheck disable=SC2064 # the name is fixed now, on purpose
     trap "rm -f '$tmp'" EXIT
@@ -113,7 +115,7 @@ write_textfile() {
         fi
     } >"$tmp"
     chmod 0644 "$tmp"
-    mv -f "$tmp" "${dir}/host_boot.prom"
+    mv -fT "$tmp" "${dir}/host_boot.prom"
     trap - EXIT
 }
 
