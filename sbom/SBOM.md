@@ -1,6 +1,6 @@
 # Unheaded Software Bill of Materials (SBOM)
 
-**Generated:** 2026-12-26
+**Generated:** 2026-12-28
 **Format:** summary of SPDX-2.3 compatible files
 **Main License:** GPL-3.0-or-later
 
@@ -11,7 +11,7 @@ outside these lists are in `THIRD_PARTY.md`.
 
 | Ecosystem | Total | Direct | Licenses not read | Detail file |
 |-----------|-------|--------|-------------------|-------------|
-| Go | 169 | 16 | 33 | `sbom/go-dependencies.json` |
+| Go | 169 | 16 | 32 | `sbom/go-dependencies.json` |
 | Rust | 317 external, 40 workspace | | 0 | `sbom/rust-dependencies.json` |
 | Python | 62 | | 2 | `sbom/python-dependencies.json`, from the manifests below; no venv is read (PYTHON_VENV unset) |
 | JavaScript | 4 | | 4 | `sbom/javascript-dependencies.json`, CDN-loaded files; nothing is installed |
@@ -34,8 +34,8 @@ means the files name each of these; they may be alternatives.
 | BSD-3-Clause | 39 |
 | Apache-2.0 | 38 |
 | MIT | 38 |
-| Unknown | 32 |
-| Apache-2.0 AND BSD-3-Clause | 8 |
+| Unknown | 31 |
+| Apache-2.0 AND BSD-3-Clause | 9 |
 | Apache-2.0 AND MIT | 5 |
 | BSD-2-Clause | 4 |
 | BSD-3-Clause AND MIT | 2 |
@@ -169,7 +169,6 @@ file may only quote such a license, or cover one bundled binary.
 | Go | github.com/spiffe/go-spiffe/v2 | v2.8.1 | no source in the module cache; compiled into no package here |
 | Go | github.com/vbatts/tar-split | v0.12.1 | no source in the module cache; compiled into no package here |
 | Go | go.opentelemetry.io/contrib/detectors/gcp | v1.44.0 | no source in the module cache; compiled into no package here |
-| Go | go.opentelemetry.io/otel/sdk/metric | v1.47.0 | no source in the module cache; compiled into no package here |
 | Go | go.uber.org/goleak | v1.3.0 | no source in the module cache; compiled into no package here |
 | Go | google.golang.org/genproto/googleapis/api | v0.0.0-20260706201446-f0a921348800 | no source in the module cache; compiled into no package here |
 | Go | gotest.tools/v3 | v3.5.0 | no source in the module cache; compiled into no package here |
@@ -183,7 +182,7 @@ file may only quote such a license, or cover one bundled binary.
 
 ## GPL boundary
 
-REVIEW: Stevie ruled 2026-11-06: GPL-family CI tools are fine because they do not ship, and NVIDIA's proprietary wheels stay out of anything shipped. A package below that ships, or that is new since that ruling, is still for a person to rule on. Licenses that name the GPL family: r-efi 5.3.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), r-efi 6.0.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), ansible-core 2.22.1 (GPL-3.0-or-later), psycopg2-binary 2.9.11 (GNU Library or Lesser General Public License (LGPL)), yamllint 1.38.0 (GPL-3.0-or-later). Named in a package's own license files, not its license field: cyclonedx-python-lib 11.12.0 (GPL), pip 26.2.1 (GPL). 33 of 169 Go modules, 0 of 317 Rust crates, 2 of 62 Python packages and 4 of 4 JavaScript files are not read. 60 Python licenses are carried from an earlier read of the same versions (no venv here holds them).
+REVIEW: Stevie ruled 2026-11-06: GPL-family CI tools are fine because they do not ship, and NVIDIA's proprietary wheels stay out of anything shipped. A package below that ships, or that is new since that ruling, is still for a person to rule on. Licenses that name the GPL family: r-efi 5.3.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), r-efi 6.0.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), ansible-core 2.22.1 (GPL-3.0-or-later), psycopg2-binary 2.9.11 (GNU Library or Lesser General Public License (LGPL)), yamllint 1.38.0 (GPL-3.0-or-later). Named in a package's own license files, not its license field: cyclonedx-python-lib 11.12.0 (GPL), pip 26.2.1 (GPL). 32 of 169 Go modules, 0 of 317 Rust crates, 2 of 62 Python packages and 4 of 4 JavaScript files are not read. 60 Python licenses are carried from an earlier read of the same versions (no venv here holds them).
 
 This report reads licenses. It does not rule on whether they fit with
 GPL-3.0-or-later. "Name the GPL family" includes a crate offering the LGPL as

@@ -3708,7 +3708,7 @@ scripts/check-ebpf-loads.sh	SWEPT	TRIMMED	d4b204c6	mended: --locked; a compariso
 scripts/check-ebpf-size-pin.sh	SWEPT	CLEAN		
 scripts/check-evidence-pack.sh	SWEPT	TRIMMED	d4b204c6	mended: an empty invalid/ fixture directory passed
 scripts/check-expectations.sh	SWEPT	CLEAN		
-scripts/check-gates-can-fail.sh	SWEPT	TRIMMED	a8849146	mended: a failed provocation left its change for the next row; a row without its script, a failed git status and a run of nothing passed
+scripts/check-gates-can-fail.sh	SWEPT	TRIMMED	cbd634893	mended: a failed provocation left its change for the next row; a row without its script, a failed git status and a run of nothing passed. a row that is not clean is an annotation on a runner
 scripts/check-gitleaks.sh	SWEPT	CLEAN		
 scripts/check-go-env.sh	SWEPT	CLEAN		
 scripts/check-gosec-ratchet.sh	SWEPT	TRIMMED	d4b204c6	mended: missing python or git passed; other forms of -exclude and names with spaces unseen
@@ -3736,7 +3736,7 @@ scripts/check-no-client-golang.sh	SWEPT	TRIMMED	d4b204c6	mended: a search that f
 scripts/check-nosec-ratchet.sh	SWEPT	TRIMMED	d4b204c6	mended: -exclude-rules, -include, -severity, -confidence and -no-fail were ways round it
 scripts/check-perf-regression.sh	SWEPT	TRIMMED	d4b204c6	mended: nothing compared passed; a missing error_ratio passed
 scripts/check-pq-kex.sh	SWEPT	CLEAN		
-scripts/check-prometheus-rules.sh	SWEPT	CLEAN		
+scripts/check-prometheus-rules.sh	SWEPT	TRIMMED	3f3b8119d	rule test files run side by side
 scripts/check-python-audit.sh	SWEPT	TRIMMED	d4b204c6	mended: skipped packages and an unreadable report passed
 scripts/check-python-syntax.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed; deleted every __pycache__ of the checkout; 5.3 s to 0.2 s
 scripts/check-root-in-container-dirs.sh	SWEPT	CLEAN		
@@ -3763,6 +3763,7 @@ scripts/check-version-flag.sh	SWEPT	TRIMMED	d4b204c6	mended: a failed go list pa
 scripts/check-well-lint.sh	SWEPT	TRIMMED	d4b204c6	mended: no file passed
 scripts/check-well-migrations.sh	SWEPT	CLEAN		
 scripts/check-zhen-mcp.sh	SWEPT	TRIMMED	d4b204c6	mended: a fixed name in /tmp, now a directory of its own
+scripts/ci-annotate.sh	PENDING			
 scripts/ci-fetch-doomgeneric.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/ci-install-tools.sh	SWEPT	CLEAN		
 scripts/ci-local.sh	SWEPT	TRIMMED	5048c318	mended: a gosec that does not build, a lost workspace and a lost GPL script were skips; cargo not --locked
@@ -3818,6 +3819,7 @@ scripts/firewall/setup-opnsense.sh	SWEPT	FLAGGED	e204c21c	proposed for removal w
 scripts/flamegraph.sh	SWEPT	CLEAN		
 scripts/forge-train.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/forge-watchdog.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
+scripts/fuzz-go-targets.sh	PENDING			
 scripts/gemma4-decode-tokens.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/gemma4-encode-prompt.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/gen-dev-certs.sh	SWEPT	CLEAN		
@@ -3852,6 +3854,7 @@ scripts/kingdom-shutdown.sh	SWEPT	TRIMMED	dec5b370	mended: LXD containers are st
 scripts/kingdom-startup.sh	SWEPT	TRIMMED	dec5b370	mended: a stack that does not start, or no compose file, is red; TLS health; east's unit names; installed copy is of 2026-03
 scripts/lab-netns.sh	SWEPT	CLEAN		
 scripts/lab-two-node.sh	SWEPT	CLEAN		
+scripts/lib/annotate.sh	PENDING			
 scripts/lib/deb-maintscripts.sh	SWEPT	CLEAN		
 scripts/lib/deb-packages.sh	SWEPT	CLEAN		
 scripts/lib/evidence_docs_test.go	SWEPT	CLEAN		
@@ -3950,7 +3953,7 @@ scripts/test-check-ci-verdicts.sh	SWEPT	CLEAN
 scripts/test-check-compose-pids.sh	SWEPT	CLEAN		
 scripts/test-check-compose-publish-bind.sh	SWEPT	CLEAN		
 scripts/test-check-compose-secrets.sh	SWEPT	CLEAN		
-scripts/test-check-gates-can-fail.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository, a reset --hard among them
+scripts/test-check-gates-can-fail.sh	SWEPT	TRIMMED	67acdc61a	mended: run from a git hook its git calls went to the caller's repository, a reset --hard among them. holds the annotation
 scripts/test-check-gitleaks-history.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository; three cases took any failure
 scripts/test-check-host-settings.sh	SWEPT	CLEAN		
 scripts/test-check-http-auth.sh	SWEPT	TRIMMED	5048c318	mended: run from a git hook its git calls went to the caller's repository
@@ -3959,15 +3962,15 @@ scripts/test-check-nosec-ratchet.sh	SWEPT	TRIMMED	5048c318	mended: run from a gi
 scripts/test-check-perf-regression.sh	SWEPT	CLEAN		
 scripts/test-check-test-scripts-run.sh	SWEPT	CLEAN		
 scripts/test-check-unit-flags.sh	SWEPT	CLEAN		
-scripts/test-dashboard-logs-user.sh	SWEPT	CLEAN		
+scripts/test-dashboard-logs-user.sh	SWEPT	TRIMMED	ee5ac38f2	mended: took the entrypoint's first server for the real one
 scripts/test-deb-maintscripts.sh	SWEPT	CLEAN		
 scripts/test-fetch-tool.sh	SWEPT	CLEAN		
 scripts/test-generate-sbom.sh	SWEPT	CLEAN		
-scripts/test-go-root.sh	SWEPT	TRIMMED	5048c318	mended: a package in which no test ran passed
+scripts/test-go-root.sh	SWEPT	TRIMMED	67acdc61a	mended: a package in which no test ran passed. mended: hid why check-ebpf-loads.sh failed
 scripts/test-gpl-boundary-classifier.sh	SWEPT	CLEAN		
 scripts/test-honeypot-personas.sh	SWEPT	FLAGGED		'stdio forwarding refused' asks a port nothing listens on, so it passes either way: aim it at the 8080 listener; needs root to prove
 scripts/test-kanban-git-link.sh	SWEPT	TRIMMED	33c5ba96	case K8 added: a failing git log
-scripts/test-lab-netns.sh	SWEPT	CLEAN		
+scripts/test-lab-netns.sh	SWEPT	TRIMMED	fe08d1e9f	mended: under sudo it could not read a checkout below a 0750 home
 scripts/test-logstore-measure.sh	SWEPT	CLEAN		
 scripts/test-observability.sh	SWEPT	DELETED	acaeec23	removed outside the sweep
 scripts/test-pihole-history.sh	SWEPT	CLEAN		
@@ -4530,14 +4533,17 @@ tests/scripts/test_cerydwyn_url_scheme.py	SWEPT	CLEAN
 tests/scripts/test_check_argv_secrets.py	SWEPT	TRIMMED	a107a9380	mended: two tests always skipped, the list being empty
 tests/scripts/test_check_gates.py	SWEPT	CLEAN		
 tests/scripts/test_check_module_binds.py	SWEPT	CLEAN		
+tests/scripts/test_check_prometheus_rules.py	PENDING			
 tests/scripts/test_check_root_in_container_dirs.py	SWEPT	CLEAN		
 tests/scripts/test_check_scrape_publish.py	SWEPT	CLEAN		
+tests/scripts/test_ci_annotate.py	PENDING			
 tests/scripts/test_compose_host_values.py	SWEPT	CLEAN		
 tests/scripts/test_db_backup.py	SWEPT	CLEAN		
 tests/scripts/test_deb_objects.py	SWEPT	TRIMMED	a107a9380	mended: architecture-independent packages were not looked at
 tests/scripts/test_doc_links.py	SWEPT	CLEAN		
 tests/scripts/test_east_flake_urls.py	SWEPT	CLEAN		
 tests/scripts/test_ebpf_host_ci.py	SWEPT	CLEAN		
+tests/scripts/test_fuzz_go_targets.py	PENDING			
 tests/scripts/test_gen_dev_keys.py	SWEPT	CLEAN		
 tests/scripts/test_go_root_ci.py	SWEPT	CLEAN		
 tests/scripts/test_host_lab_scripts.py	SWEPT	TRIMMED	a107a9380	mended: a refused login did not have to fail the script
@@ -4561,7 +4567,7 @@ tests/scripts/test_person_run_scripts.py	SWEPT	CLEAN
 tests/scripts/test_platform_schedule.py	SWEPT	TRIMMED	a64ab5ce9	added: a pipe, a link, another account's file; mended: times within 5 s
 tests/scripts/test_pqc_slow_ci.py	SWEPT	CLEAN		
 tests/scripts/test_raft_ci.py	SWEPT	CLEAN		
-tests/scripts/test_repo_scripts.py	SWEPT	TRIMMED	a107a9380	mended: passed when cross-compile did nothing
+tests/scripts/test_repo_scripts.py	SWEPT	TRIMMED	ee9fe636b	mended: passed when cross-compile did nothing. mended: bandit B106 on a stand-in path
 tests/scripts/test_rust_ci.py	SWEPT	CLEAN		
 tests/scripts/test_sbom_trend.py	SWEPT	CLEAN		
 tests/scripts/test_set_role_limits.py	SWEPT	CLEAN		

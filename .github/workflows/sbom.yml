@@ -20,6 +20,16 @@ jobs:
         sbom: sbom.spdx.json
         fail-build: true
         severity-cutoff: medium
+        output-format: json
+        output-file: grype.json
+    # The scan's own log needs a login, and its error names no package.
+    - name: Name the findings
+      if: failure() && hashFiles('grype.json') != ''
+      run: |
+        jq -r '.matches[]
+          | select(.vulnerability.severity | IN("Medium", "High", "Critical"))
+          | "::error title=\(.vulnerability.severity): \(.artifact.name) \(.artifact.version)::\(.vulnerability.id), fixed in \(.vulnerability.fix.versions | join(", ") | if . == "" then "no release" else . end)"' \
+          grype.json | sort -u
     - name: Upload SBOM
       uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
       with:

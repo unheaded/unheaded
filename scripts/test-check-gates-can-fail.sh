@@ -18,6 +18,8 @@ git_clone() { command git -C "$C" -c user.name=t -c user.email=t@example.invalid
 
 command git clone -q --shared --no-tags "$REPO_ROOT" "$C" || exit 1
 cp "$REPO_ROOT/scripts/check-gates-can-fail.sh" "$C/scripts/check-gates-can-fail.sh"
+cp "$REPO_ROOT/scripts/lib/annotate.sh" "$C/scripts/lib/annotate.sh"
+git_clone add scripts/lib/annotate.sh
 git_clone commit -qam "the meta-gate under test" --allow-empty
 
 fail=0
@@ -44,6 +46,11 @@ row_diagnosed() { # row_diagnosed WORD TEXT OUT: its row names a file with TEXT 
 	ok "$1: the row shows its tail, for a run whose disk is gone" grep -q "| .*$2" "$3"
 }
 row_diagnosed INCONCLUSIVE 'wotan has no flag -no-such-flag' "$T/red.out"
+annotated() { grep '^::error title=gate check-unit-flags%2C ' "$1" | grep -q 'wotan has no flag -no-such-flag'; }
+env GITHUB_ACTIONS=true GATE_LOG_DIR="$T/ci-logs" "$C/scripts/check-gates-can-fail.sh" --only check-unit-flags >"$T/ci.out" 2>&1
+ok "on a GitHub runner the row's reason is an annotation" annotated "$T/ci.out"
+env -u GITHUB_ACTIONS GATE_LOG_DIR="$T/no-ci-logs" "$C/scripts/check-gates-can-fail.sh" --only check-unit-flags >"$T/no-ci.out" 2>&1
+ok "and nowhere else" [ "$(grep -c '^::' "$T/no-ci.out")" -eq 0 ]
 
 # ERROR: the provocation's anchor is gone, and the gate still passes clean.
 git_clone reset -q --hard HEAD~1
