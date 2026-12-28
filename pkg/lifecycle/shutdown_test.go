@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -42,18 +43,29 @@ func newTestServer(t *testing.T) (*http.Server, string) {
 		}
 	}()
 
-	// Wait until the server is accepting connections.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 50*time.Millisecond)
-		if err == nil {
-			conn.Close()
-			return srv, addr
+	return srv, addr
+}
+
+// stopWith signals this process until done closes. The test holds the signal
+// too: one that comes before WaitForShutdown listens would end the process.
+func stopWith(t *testing.T, sig syscall.Signal, done <-chan struct{}) {
+	t.Helper()
+	held := make(chan os.Signal, 1)
+	signal.Notify(held, sig)
+	defer signal.Stop(held)
+	deadline := time.After(30 * time.Second)
+	for {
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-done:
+			return
+		case <-deadline:
+			t.Fatalf("WaitForShutdown did not return after %v", sig)
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
-	t.Fatalf("server did not start within 2s")
-	return nil, ""
 }
 
 func TestWaitForShutdown_SIGINT(t *testing.T) {
@@ -79,24 +91,7 @@ func TestWaitForShutdown_SIGINT(t *testing.T) {
 		close(done)
 	}()
 
-	// Give WaitForShutdown time to register the signal handler.
-	time.Sleep(50 * time.Millisecond)
-
-	// Send SIGINT to this process.
-	p, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("FindProcess: %v", err)
-	}
-	if err := p.Signal(syscall.SIGINT); err != nil {
-		t.Fatalf("Signal SIGINT: %v", err)
-	}
-
-	select {
-	case <-done:
-		// success
-	case <-time.After(10 * time.Second):
-		t.Fatal("WaitForShutdown did not return within 10s")
-	}
+	stopWith(t, syscall.SIGINT, done)
 
 	if got := cleanupCalled.Load(); got != 1 {
 		t.Errorf("expected cleanup called 1 time, got %d", got)
@@ -119,22 +114,7 @@ func TestWaitForShutdown_SIGTERM(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
-
-	p, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("FindProcess: %v", err)
-	}
-	if err := p.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("Signal SIGTERM: %v", err)
-	}
-
-	select {
-	case <-done:
-		// success
-	case <-time.After(10 * time.Second):
-		t.Fatal("WaitForShutdown did not return within 10s after SIGTERM")
-	}
+	stopWith(t, syscall.SIGTERM, done)
 }
 
 func TestWaitForShutdown_MultipleCleanupFuncs(t *testing.T) {
@@ -165,21 +145,7 @@ func TestWaitForShutdown_MultipleCleanupFuncs(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
-
-	p, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("FindProcess: %v", err)
-	}
-	if err := p.Signal(syscall.SIGINT); err != nil {
-		t.Fatalf("Signal: %v", err)
-	}
-
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("WaitForShutdown did not return within 10s")
-	}
+	stopWith(t, syscall.SIGINT, done)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -204,28 +170,15 @@ func TestWaitForShutdown_NoCleanup(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
-
-	p, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("FindProcess: %v", err)
-	}
-	if err := p.Signal(syscall.SIGINT); err != nil {
-		t.Fatalf("Signal: %v", err)
-	}
-
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("WaitForShutdown did not return within 10s")
-	}
+	stopWith(t, syscall.SIGINT, done)
 }
 
 func TestWaitForShutdown_TimeoutExceeded(t *testing.T) {
 	// Create a server with a handler that blocks longer than the shutdown timeout.
 	mux := http.NewServeMux()
-	holdOpen := make(chan struct{})
+	holdOpen, inHandler := make(chan struct{}), make(chan struct{})
 	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
+		close(inHandler)
 		<-holdOpen // block until test releases
 	})
 
@@ -242,17 +195,6 @@ func TestWaitForShutdown_TimeoutExceeded(t *testing.T) {
 		}
 	}()
 
-	// Wait for server to be ready.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, dialErr := net.DialTimeout("tcp", addr, 50*time.Millisecond)
-		if dialErr == nil {
-			conn.Close()
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
 	// Start a long-running request to keep a connection active during shutdown.
 	go func() {
 		client := &http.Client{Timeout: 0}
@@ -264,8 +206,7 @@ func TestWaitForShutdown_TimeoutExceeded(t *testing.T) {
 			_ = resp.Body.Close()
 		}
 	}()
-	// Give the request time to reach the handler.
-	time.Sleep(100 * time.Millisecond)
+	<-inHandler
 
 	var cleanupRan atomic.Int32
 	done := make(chan struct{})
@@ -277,21 +218,7 @@ func TestWaitForShutdown_TimeoutExceeded(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
-
-	p, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("FindProcess: %v", err)
-	}
-	if err := p.Signal(syscall.SIGINT); err != nil {
-		t.Fatalf("Signal: %v", err)
-	}
-
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("WaitForShutdown did not return within 10s")
-	}
+	stopWith(t, syscall.SIGINT, done)
 
 	// Cleanup should still run even when shutdown times out.
 	if cleanupRan.Load() != 1 {
@@ -321,21 +248,7 @@ func TestWaitForShutdown_AlreadyShutdownServer(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
-
-	p, err := os.FindProcess(os.Getpid())
-	if err != nil {
-		t.Fatalf("FindProcess: %v", err)
-	}
-	if err := p.Signal(syscall.SIGINT); err != nil {
-		t.Fatalf("Signal: %v", err)
-	}
-
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("WaitForShutdown did not return within 10s")
-	}
+	stopWith(t, syscall.SIGINT, done)
 
 	// Cleanup runs regardless of server state.
 	if cleanupRan.Load() != 1 {

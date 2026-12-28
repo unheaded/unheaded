@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -57,8 +58,8 @@ func TestLevelSampler(t *testing.T) {
 	if infoCalled != 3 {
 		t.Errorf("expected 3 info samples, got %d", infoCalled)
 	}
-	if warnCalled < 2 {
-		t.Errorf("expected at least 2 warn samples, got %d", warnCalled)
+	if warnCalled != 3 {
+		t.Errorf("expected 3 warn samples, got %d", warnCalled)
 	}
 	if errorCalled != 2 {
 		t.Errorf("expected 2 error samples, got %d", errorCalled)
@@ -92,7 +93,7 @@ func TestLevelSamplerFatalPanic(t *testing.T) {
 func TestBurstSamplerWithNextSampler(t *testing.T) {
 	sampler := &BurstSampler{
 		Burst:       2,
-		Period:      1 * time.Second,
+		Period:      time.Hour,
 		NextSampler: &BasicSampler{N: 3},
 	}
 
@@ -106,14 +107,10 @@ func TestBurstSamplerWithNextSampler(t *testing.T) {
 		t.Error("expected first 2 burst samples to pass")
 	}
 	// After burst, NextSampler handles it.
-	afterBurst := 0
 	for i := 2; i < 10; i++ {
-		if results[i] {
-			afterBurst++
+		if want := (i-2)%3 == 0; results[i] != want {
+			t.Errorf("sample %d after the burst: %v, want %v", i, results[i], want)
 		}
-	}
-	if afterBurst == 0 {
-		t.Error("expected NextSampler to allow some samples after burst")
 	}
 }
 
@@ -144,22 +141,15 @@ func TestNewWriter(t *testing.T) {
 
 func TestAsyncWriterBufferFull(t *testing.T) {
 	buf := &bytes.Buffer{}
-	// Buffer size 1 so it fills quickly.
-	w := NewAsyncWriter(buf, 1)
-
-	// Fill the buffer channel.
-	w.Write([]byte("first\n"))
-
-	// This should fallback to synchronous write since channel is full.
-	n, err := w.Write([]byte("sync-fallback\n"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	w := &Writer{w: buf, async: true, buffer: make(chan []byte, 1)} // nobody reads the channel
+	for _, line := range []string{"first\n", "second\n"} {
+		if n, err := w.Write([]byte(line)); err != nil || n != len(line) {
+			t.Fatalf("%q: %d, %v", line, n, err)
+		}
 	}
-	if n != 14 {
-		t.Errorf("expected 14 bytes, got %d", n)
+	if got := <-w.buffer; buf.String() != "second\n" || string(got) != "first\n" {
+		t.Errorf("written at once %q, waiting %q", buf, got)
 	}
-
-	w.Close()
 }
 
 // --- NewWithConfig ---
@@ -462,24 +452,6 @@ func TestDisabledEventMethods(t *testing.T) {
 	log.Debug().Send()
 	if buf.Len() != 0 {
 		t.Error("expected no output for disabled Send")
-	}
-}
-
-// --- FilteredWriter ---
-
-func TestFilteredWriter(t *testing.T) {
-	buf := &bytes.Buffer{}
-	fw := &FilteredWriter{Writer: buf, Level: ErrorLevel}
-
-	n, err := fw.Write([]byte("test data"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if n != 9 {
-		t.Errorf("expected 9 bytes, got %d", n)
-	}
-	if buf.String() != "test data" {
-		t.Errorf("expected 'test data', got '%s'", buf.String())
 	}
 }
 
@@ -822,5 +794,59 @@ func TestConsoleWriterUnparseableTime(t *testing.T) {
 	// Should fall back to raw time string.
 	if !strings.Contains(output, "not-a-time") {
 		t.Errorf("expected raw time string in output, got '%s'", output)
+	}
+}
+
+// N 0 and 1 mean every line: 1 let none through and 0 divided by it.
+func TestBasicSamplerOfOneTakesAll(t *testing.T) {
+	for _, n := range []uint32{0, 1} {
+		s := &BasicSampler{N: n}
+		for range 3 {
+			if !s.Sample(InfoLevel) {
+				t.Errorf("N %d dropped a line", n)
+			}
+		}
+	}
+}
+
+type noSampler struct{}
+
+func (noSampler) Sample(Level) bool { return false }
+
+// A sampler that drops a panic's line would drop the panic too.
+func TestSamplerNeverTakesAPanic(t *testing.T) {
+	buf := &bytes.Buffer{}
+	log := New(buf).SetSampler(noSampler{})
+	log.Error().Msg("dropped")
+	defer func() {
+		if recover() == nil || !strings.Contains(buf.String(), "the end") || strings.Contains(buf.String(), "dropped") {
+			t.Errorf("no panic, or not its line only: %q", buf)
+		}
+	}()
+	log.Panic().Msg("the end")
+}
+
+// A string somebody else chose cannot begin a line of its own on the console
+// or drive the terminal, through either console path.
+func TestConsoleKeepsAHostileStringOnItsLine(t *testing.T) {
+	const hostile = "a\n12:00:00 error forged\x1b[2J"
+	for name, log := range map[string]func(*bytes.Buffer) *Logger{
+		"mode":   func(b *bytes.Buffer) *Logger { return New(b).ConsoleMode().DisableColor() },
+		"writer": func(b *bytes.Buffer) *Logger { return New(&ConsoleWriter{Out: b, NoColor: true}) },
+	} {
+		buf := &bytes.Buffer{}
+		log(buf).Info().Str("path", hostile).Msg(hostile)
+		if got := buf.String(); strings.Count(got, "\n") != 1 || strings.Contains(got, "\x1b") || strings.Count(got, `a\n12:00:00 error forged`) != 2 {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestFloatsWithoutAJSONNumber(t *testing.T) {
+	buf := &bytes.Buffer{}
+	New(buf).Info().Float64("a", math.NaN()).Float32("b", float32(math.Inf(-1))).Msg("m")
+	var line map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil || line["a"] != "NaN" || line["b"] != "-Inf" {
+		t.Errorf("%v: %s", err, buf)
 	}
 }

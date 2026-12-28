@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -151,7 +152,7 @@ type BasicSampler struct {
 // Sample implements Sampler.
 func (s *BasicSampler) Sample(level Level) bool {
 	n := atomic.AddUint32(&s.counter, 1)
-	return n%s.N == 1
+	return s.N <= 1 || n%s.N == 1
 }
 
 // BurstSampler allows a burst of messages then samples.
@@ -585,7 +586,8 @@ func (l *Logger) newEvent(level Level) *Event {
 		return &Event{disabled: true}
 	}
 
-	if l.config.Sampler != nil && !l.config.Sampler.Sample(level) {
+	// Never a fatal or a panic: the event is what ends the program.
+	if l.config.Sampler != nil && level < FatalLevel && !l.config.Sampler.Sample(level) {
 		return &Event{disabled: true}
 	}
 
@@ -928,8 +930,7 @@ func (e *Event) formatConsole(config Config) []byte {
 	// Parse JSON to get fields.
 	var data map[string]interface{}
 	if err := json.Unmarshal(e.buf.Bytes(), &data); err != nil {
-		buf.Write(e.buf.Bytes())
-		return buf.Bytes()
+		return bytes.Clone(e.buf.Bytes())
 	}
 
 	// Format timestamp.
@@ -977,7 +978,7 @@ func (e *Event) formatConsole(config Config) []byte {
 		if config.ColorEnabled && e.level >= ErrorLevel {
 			buf.WriteString(colorRed)
 		}
-		buf.WriteString(msg)
+		buf.WriteString(oneLine(msg))
 		if config.ColorEnabled && e.level >= ErrorLevel {
 			buf.WriteString(colorReset)
 		}
@@ -1001,7 +1002,7 @@ func (e *Event) formatConsole(config Config) []byte {
 		buf.WriteByte('=')
 		switch v := val.(type) {
 		case string:
-			buf.WriteString(v)
+			buf.WriteString(oneLine(v))
 		case float64:
 			if v == float64(int64(v)) {
 				buf.WriteString(strconv.FormatInt(int64(v), 10))
@@ -1268,6 +1269,17 @@ func (e *Event) Fields(fields map[string]interface{}) *Event {
 	return e
 }
 
+// oneLine is s for the console, quoted when it holds a character that would
+// begin another line or drive the terminal.
+func oneLine(s string) string {
+	for _, r := range s {
+		if !strconv.IsPrint(r) {
+			return strconv.Quote(s)
+		}
+	}
+	return s
+}
+
 // Append helpers - these build JSON field representations.
 
 func appendString(dst []byte, key, val string) []byte {
@@ -1323,6 +1335,10 @@ func appendFloat(dst []byte, key string, val float64, bitSize int) []byte {
 	dst = append(dst, '"')
 	dst = append(dst, key...)
 	dst = append(dst, `":`...)
+	// JSON has no number for these.
+	if math.IsNaN(val) || math.IsInf(val, 0) {
+		return strconv.AppendQuote(dst, strconv.FormatFloat(val, 'f', -1, bitSize))
+	}
 	dst = strconv.AppendFloat(dst, val, 'f', -1, bitSize)
 	return dst
 }
@@ -1385,17 +1401,6 @@ func (mw *MultiWriter) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
-// FilteredWriter filters log entries by level.
-type FilteredWriter struct {
-	Writer io.Writer
-	Level  Level
-}
-
-// Write implements io.Writer.
-func (fw *FilteredWriter) Write(p []byte) (n int, err error) {
-	return fw.Writer.Write(p)
-}
-
 // ConsoleWriter provides human-readable output.
 type ConsoleWriter struct {
 	Out        io.Writer
@@ -1454,7 +1459,7 @@ func (cw *ConsoleWriter) Write(p []byte) (n int, err error) {
 
 	// Format message.
 	if msg, ok := data["message"].(string); ok {
-		buf.WriteString(msg)
+		buf.WriteString(oneLine(msg))
 	}
 
 	// Format other fields.
@@ -1473,7 +1478,7 @@ func (cw *ConsoleWriter) Write(p []byte) (n int, err error) {
 		buf.WriteByte('=')
 		switch v := val.(type) {
 		case string:
-			buf.WriteString(v)
+			buf.WriteString(oneLine(v))
 		case float64:
 			if v == float64(int64(v)) {
 				buf.WriteString(strconv.FormatInt(int64(v), 10))
