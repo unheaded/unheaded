@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func (f *fakeTopics) snapshot() (joins int, published [][]byte) {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -138,6 +139,26 @@ func TestStartAnnouncesAndDoesNotStream(t *testing.T) {
 	}
 }
 
+func TestStart_AnnouncesDISCOVERY_ADDR(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Skip(err)
+	}
+	for env, want := range map[string]string{"10.10.20.7": "10.10.20.7", "": host} {
+		t.Setenv("DISCOVERY_ADDR", env)
+		ctx, cancel := context.WithCancel(context.Background())
+		f := &fakeTopics{up: true}
+		Start(ctx, f, "sword", 19011)
+		waitFor(t, "an announcement", func() bool { _, p := f.snapshot(); return len(p) > 0 })
+		cancel()
+		_, p := f.snapshot()
+		var got ServiceEntry
+		if err := json.Unmarshal(p[0], &got); err != nil || got.Address != want || got.Port != 19011 {
+			t.Errorf("DISCOVERY_ADDR=%q: announced %+v (%v), want %s", env, got, err, want)
+		}
+	}
+}
+
 // TestStart_NilClientIsQuiet: a process without a Wotan client announces
 // nothing and does not panic.
 func TestStart_NilClientIsQuiet(t *testing.T) {
@@ -166,12 +187,12 @@ func TestStart_StopsWithContext(t *testing.T) {
 	start(ctx, f, ServiceEntry{Name: "timeguru", Address: "west", Port: 19000}, time.Millisecond, 4*time.Millisecond, time.Hour)
 	waitFor(t, "a join attempt", func() bool { j, _ := f.snapshot(); return j >= 1 })
 	cancel()
-	time.Sleep(20 * time.Millisecond)
-	before, _ := f.snapshot()
-	time.Sleep(30 * time.Millisecond)
-	if after, _ := f.snapshot(); after != before {
-		t.Errorf("join attempts continued after cancel: %d -> %d", before, after)
-	}
+	waitFor(t, "50 ms without a join attempt", func() bool {
+		before, _ := f.snapshot()
+		time.Sleep(50 * time.Millisecond) // a dozen of its retries
+		after, _ := f.snapshot()
+		return after == before
+	})
 }
 
 // A new stream starts at seq 0 and replays system.discovery's retained
@@ -195,10 +216,15 @@ func TestStart_ReplayedAnnouncementsAreNotSightings(t *testing.T) {
 	stream := f.streams[0]
 	f.mu.Unlock()
 	stream <- &wotanClient.Message{Payload: string(ghost), CreatedAt: time.Now().Add(-time.Hour)}
+	gone, _ := json.Marshal(ServiceEntry{Name: "gone", Address: "east", Port: 19004})
+	stream <- &wotanClient.Message{Payload: string(gone), CreatedAt: time.Now(), Deleted: true}
 	stream <- &wotanClient.Message{Payload: string(live), CreatedAt: time.Now()}
 
 	waitFor(t, "the live announcement", func() bool { _, err := reg.Resolve("live"); return err == nil })
 	if e, err := reg.Resolve("ghost"); err == nil {
 		t.Fatalf("an hour-old announcement resolved as live: %+v", e)
+	}
+	if e, err := reg.Resolve("gone"); err == nil {
+		t.Fatalf("a deleted announcement resolved as live: %+v", e)
 	}
 }

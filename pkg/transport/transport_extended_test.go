@@ -189,8 +189,8 @@ func TestHealthServer_HTTPHealthEndpoint_DegradedFields(t *testing.T) {
 
 func TestConfigFromEnv_PartialOverride(t *testing.T) {
 	cfg := DefaultConfig()
+	clearEnv(t)
 	t.Setenv("TRANSPORT_TYPE", "grpc")
-	// Leave other vars unset
 
 	ConfigFromEnv(&cfg)
 
@@ -208,38 +208,6 @@ func TestConfigFromEnv_PartialOverride(t *testing.T) {
 		t.Errorf("ConnectTimeout = %v, want default 5s", cfg.ConnectTimeout)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Connection interface compliance
-// ---------------------------------------------------------------------------
-
-func TestHTTPConnectionImplementsConnection(t *testing.T) {
-	var _ Connection = (*httpConnection)(nil)
-}
-
-func TestHTTPConnection_Publish_CancelledContext_NilClient(t *testing.T) {
-	hc := &httpConnection{}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	err := hc.Publish(ctx, "t", []byte("d"))
-	if err != ErrNotConnected {
-		t.Errorf("got %v, want ErrNotConnected", err)
-	}
-}
-
-func TestHTTPConnection_Subscribe_CancelledContext_NilClient(t *testing.T) {
-	hc := &httpConnection{}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err := hc.Subscribe(ctx, "t")
-	if err != ErrNotConnected {
-		t.Errorf("got %v, want ErrNotConnected", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// newHTTPConnection error path: empty addr triggers wotan-client error
-// ---------------------------------------------------------------------------
 
 // wrapForTest is WrapHTTPClient over a client for addr, as logagg.Connect
 // builds it (the HTTP and gRPC connection constructors went with ADR-147

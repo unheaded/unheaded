@@ -4,6 +4,7 @@
 package mtls
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	pqtls "unheaded/pkg/tls"
+	"unheaded/pkg/tls/pqtest"
 )
 
 func TestGenerateRootCA(t *testing.T) {
@@ -147,10 +149,14 @@ func TestWritePKI(t *testing.T) {
 		}
 	}
 
-	// Verify permissions.
-	info, _ := os.Stat(filepath.Join(dir, "root-ca.key"))
-	if info.Mode().Perm() != 0600 {
-		t.Errorf("CA key permissions: got %o, want 0600", info.Mode().Perm())
+	for _, name := range append([]string{"root-ca"}, services...) {
+		info, err := os.Stat(filepath.Join(dir, name+".key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Errorf("%s.key: mode %o, want 0600", name, info.Mode().Perm())
+		}
 	}
 }
 
@@ -241,15 +247,25 @@ func TestCertRotator(t *testing.T) {
 		t.Error("CAPool returned nil")
 	}
 
-	// Start and stop should not panic.
-	rotator.Start(100 * time.Millisecond)
-	time.Sleep(250 * time.Millisecond)
-	rotator.Stop()
+	// A new pair on disk is served without a restart.
+	rotator.Start(5 * time.Millisecond)
+	defer rotator.Stop()
+	writeService(t, dir, caCert, caKey, "test", 12*time.Hour)
+	want, err := tls.LoadX509KeyPair(filepath.Join(dir, "test.crt"), filepath.Join(dir, "test.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		s, _ := rotator.GetCertificate(nil)
+		c, _ := rotator.GetClientCertificate(nil)
+		if bytes.Equal(s.Certificate[0], want.Certificate[0]) && bytes.Equal(c.Certificate[0], want.Certificate[0]) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the new certificate is never served")
+		}
+	}
 }
-
-// ============================================================================
-// PHASE 6: mTLS INTEGRATION TESTS
-// ============================================================================
 
 // TestMTLSServiceConnection verifies two services can connect via mTLS.
 func TestMTLSServiceConnection(t *testing.T) {
@@ -363,43 +379,65 @@ func TestMTLSRejectWithoutCert(t *testing.T) {
 	}
 }
 
-// TestMTLSRejectExpiredCert verifies expired certificates are rejected.
-func TestMTLSRejectExpiredCert(t *testing.T) {
-	dir := t.TempDir()
+// writeService puts a certificate for svc, signed by the CA, into dir.
+func writeService(t *testing.T, dir string, caCert, caKey []byte, svc string, validity time.Duration) {
+	t.Helper()
+	cert, key, err := GenerateServiceCert(caCert, caKey, svc, validity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, svc+".crt"), cert, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, svc+".key"), key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
+// An expired certificate, or one from another CA, gets no session, whichever
+// end presents it.
+func TestMTLSRejectsExpiredAndForeignCerts(t *testing.T) {
+	dir, foreign := t.TempDir(), t.TempDir()
 	caCert, caKey, err := GenerateRootCA(24 * time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Create already-expired certificate (validity of -1 hour)
-	expiredCert, expiredKey, err := GenerateServiceCert(caCert, caKey, "alice", -1*time.Hour)
+	if err := WritePKI(dir, caCert, caKey, []string{"good"}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	writeService(t, dir, caCert, caKey, "expired", -time.Hour)
+	otherCert, otherKey, err := GenerateRootCA(24 * time.Hour)
 	if err != nil {
-		t.Fatalf("GenerateServiceCert: %v", err)
-	}
-
-	// Write the expired cert
-	if err := os.WriteFile(filepath.Join(dir, "alice.crt"), expiredCert, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "alice.key"), expiredKey, 0600); err != nil {
+	writeService(t, foreign, otherCert, otherKey, "foreign", time.Hour)
+	// It trusts our CA; ours does not know the one that signed it.
+	if err := os.WriteFile(filepath.Join(foreign, "root-ca.crt"), caCert, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "root-ca.crt"), caCert, 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	aliceCfg := Config{PKIDir: dir, ServiceName: "alice"}
-
-	// Loading an expired cert should still work (the OS validates expiry on use)
-	// but we can detect it by parsing
-	tlsCfg, err := ServerTLSConfig(aliceCfg)
-	if err != nil {
-		t.Fatalf("ServerTLSConfig: %v", err)
-	}
-
-	// Verify the certificate is detected as expired
-	if tlsCfg == nil {
-		t.Error("expected ServerTLSConfig to return a config")
+	good, expired, other := Config{PKIDir: dir, ServiceName: "good"}, Config{PKIDir: dir, ServiceName: "expired"}, Config{PKIDir: foreign, ServiceName: "foreign"}
+	for _, c := range []struct {
+		name           string
+		server, client Config
+		ok             bool
+	}{
+		{"both good", good, good, true},
+		{"expired client", good, expired, false},
+		{"expired server", expired, good, false},
+		{"client of another CA", good, other, false},
+		{"server of another CA", other, good, false},
+	} {
+		srv, err := ServerTLSConfig(c.server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli, err := ClientTLSConfig(c.client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli.ServerName = "localhost"
+		if _, err := pqtest.Handshake(t, srv, cli); (err == nil) != c.ok {
+			t.Errorf("%s: handshake err = %v, want a session: %v", c.name, err, c.ok)
+		}
 	}
 }

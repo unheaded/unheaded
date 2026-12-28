@@ -170,9 +170,6 @@ func TestResolveUnknownService(t *testing.T) {
 func TestStaleServiceExpiration(t *testing.T) {
 	w := newMockWotan()
 	reg := New(w)
-	// Use a very short TTL for the test.
-	reg.ttl = 50 * time.Millisecond
-
 	// Inject a remote service via the handler.
 	announcement, _ := json.Marshal(ServiceEntry{
 		Name:    "remote-svc",
@@ -188,8 +185,11 @@ func TestStaleServiceExpiration(t *testing.T) {
 		t.Fatalf("expected remote-svc to be resolvable: %v", err)
 	}
 
-	// Wait for TTL to expire, then reap.
-	time.Sleep(100 * time.Millisecond)
+	reg.reapStale()
+	if _, err := reg.Resolve("remote-svc"); err != nil {
+		t.Fatalf("reaped inside its TTL: %v", err)
+	}
+	reg.age("remote-svc", DefaultTTL+time.Second)
 	reg.reapStale()
 
 	// Should now be gone.
@@ -199,10 +199,16 @@ func TestStaleServiceExpiration(t *testing.T) {
 	}
 }
 
+// age makes name last seen d ago.
+func (r *Registry) age(name string, d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.services[name].LastSeen = time.Now().Add(-d)
+}
+
 func TestSelfNotReaped(t *testing.T) {
 	w := newMockWotan()
 	reg := New(w)
-	reg.ttl = 10 * time.Millisecond
 
 	err := reg.Register(ServiceEntry{
 		Name:    "myself",
@@ -213,8 +219,7 @@ func TestSelfNotReaped(t *testing.T) {
 		t.Fatalf("Register failed: %v", err)
 	}
 
-	// Wait past TTL and reap.
-	time.Sleep(50 * time.Millisecond)
+	reg.age("myself", 2*DefaultTTL)
 	reg.reapStale()
 
 	// Self should still be present.
@@ -351,7 +356,6 @@ func TestWatchOnRemoteAnnouncement(t *testing.T) {
 func TestReAnnounceKeepsAlive(t *testing.T) {
 	w := newMockWotan()
 	reg := New(w)
-	reg.ttl = 80 * time.Millisecond
 
 	// Inject a remote service.
 	announcement, _ := json.Marshal(ServiceEntry{
@@ -362,12 +366,8 @@ func TestReAnnounceKeepsAlive(t *testing.T) {
 	})
 	reg.handleAnnouncement(announcement)
 
-	// Wait partway through the TTL, then re-announce.
-	time.Sleep(50 * time.Millisecond)
+	reg.age("remote-svc", 2*DefaultTTL)
 	reg.handleAnnouncement(announcement) // refreshes LastSeen
-
-	// Wait a bit more (total ~80ms from re-announce) and reap.
-	time.Sleep(50 * time.Millisecond)
 	reg.reapStale()
 
 	// Should still be alive because the re-announce reset LastSeen.
@@ -456,9 +456,6 @@ func TestAnnouncementViaWotan(t *testing.T) {
 		Health:  "healthy",
 	})
 	w.inject(DiscoveryTopic, announcement)
-
-	// Give the handler a moment to process.
-	time.Sleep(50 * time.Millisecond)
 
 	got, err := reg.Resolve("external-svc")
 	if err != nil {

@@ -143,6 +143,9 @@ func TestWatchBounded(t *testing.T) {
 		f.announce(n, n, "10.10.20."+strconv.Itoa(i+1), 19000)
 	}
 	waitFor(t, "the fourth refused", func() bool { return refusedCount(t, "full")-before == 1 })
+	// A full registry still takes news of a service it knows.
+	f.announce("svc0", "svc0", "10.10.20.200", 19000)
+	waitFor(t, "a known service's new address", func() bool { e, err := reg.Resolve("svc0"); return err == nil && e.Address == "10.10.20.200" })
 	if n := len(reg.ResolveAll()); n != 3 {
 		t.Fatalf("%d entries, want 3", n)
 	}
@@ -159,11 +162,62 @@ func TestWatchReaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	admitted := make(chan struct{}, 1)
+	reg.Watch(func(ServiceEntry) { admitted <- struct{}{} })
 	f.announce("sword", "sword", "10.10.20.7", 19011)
-	waitFor(t, "admitted", func() bool { _, err := reg.Resolve("sword"); return err == nil })
-	time.Sleep(3 * 30 * time.Millisecond)
-	if _, err := reg.Resolve("sword"); err == nil {
-		t.Fatal("an entry not announced for 3 TTLs is still there")
+	<-admitted
+	waitFor(t, "an entry nobody announces again dropped", func() bool { _, err := reg.Resolve("sword"); return err != nil })
+}
+
+// What an announcement must be to count: a live message with a port a peer
+// can dial. History is refused here as in wotanTopics.
+func TestWatchIgnoresHistoryAndBadPorts(t *testing.T) {
+	reg, f := startWatch(t, admitLab())
+	before := refusedCount(t, "decode")
+	put := func(name string, port int, change func(*wotanClient.Message)) {
+		b, _ := json.Marshal(ServiceEntry{Name: name, Address: "10.10.20.7", Port: port})
+		m := &wotanClient.Message{Payload: string(b), VerifiedSender: name, CreatedAt: time.Now()}
+		if change != nil {
+			change(m)
+		}
+		f.ch <- m
+	}
+	put("old", 1, func(m *wotanClient.Message) { m.CreatedAt = time.Now().Add(-time.Hour) })
+	put("deleted", 1, func(m *wotanClient.Message) { m.Deleted = true })
+	put("port-0", 0, nil)
+	put("port-minus", -1, nil)
+	put("port-over", 65536, nil)
+	put("not-json", 1, func(m *wotanClient.Message) { m.Payload = "x" })
+	put("live", 65535, nil)
+	waitFor(t, "the live one", func() bool { _, err := reg.Resolve("live"); return err == nil })
+	for _, n := range []string{"old", "deleted", "port-0", "port-minus", "port-over", "not-json"} {
+		if _, err := reg.Resolve(n); err == nil {
+			t.Errorf("%s admitted", n)
+		}
+	}
+	if n := refusedCount(t, "decode") - before; n != 4 {
+		t.Errorf("%v counted as decode, want 4", n)
+	}
+}
+
+// Of a name's addresses the first one inside the subnets is kept, and an IPv4
+// address in its IPv6 form is the same address.
+func TestCheckedAddr(t *testing.T) {
+	a := admitLab()
+	a.Resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("192.0.2.7"), netip.MustParseAddr("::ffff:10.10.20.9")}, nil
+	}
+	for addr, want := range map[string]string{
+		"two-addresses":          "10.10.20.9",
+		"::ffff:10.10.20.7":      "10.10.20.7",
+		"::ffff:192.0.2.7":       "",
+		"fd00::7":                "",
+		strings.Repeat("a", 254): "",
+	} {
+		ip, ok := checkedAddr(context.Background(), a, addr)
+		if ok != (want != "") || ok && ip.String() != want {
+			t.Errorf("%.20s: %v %v, want %q", addr, ip, ok, want)
+		}
 	}
 }
 

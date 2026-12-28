@@ -23,6 +23,7 @@ func TestStartCallersDoNotAnnounceLiteralPorts(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
 	var offenders []string
+	calls := 0
 	for _, dir := range []string{"cmd", "services"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -53,6 +54,7 @@ func TestStartCallersDoNotAnnounceLiteralPorts(t *testing.T) {
 				if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "discovery" {
 					return true
 				}
+				calls++
 				if lit, ok := call.Args[3].(*ast.BasicLit); ok && lit.Kind == token.INT {
 					offenders = append(offenders, fset.Position(call.Pos()).String()+" announces "+lit.Value)
 				}
@@ -63,6 +65,9 @@ func TestStartCallersDoNotAnnounceLiteralPorts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if calls == 0 {
+		t.Error("no discovery.Start call found: this test looks for a shape nobody uses")
 	}
 	for _, o := range offenders {
 		t.Error(o)
