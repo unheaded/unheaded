@@ -555,6 +555,7 @@ func TestAStackStartedAndBrokenIsMailedAtOnce(t *testing.T) {
 			x.m.started, x.m.st.PipelineLast = x.c.t, x.c.t.Add(-9*time.Hour)
 			dir := t.TempDir()
 			x.m.cfg.BootEventsFile, x.m.cfg.HostStateFile = filepath.Join(dir, "boots.jsonl"), filepath.Join(dir, "host_state.prom")
+			x.m.cfg.HostStateUID = uint32(os.Getuid())
 			writeBoot(t, x.m.cfg.BootEventsFile, 1, onDay(25, 7, 0), "unclean") // an older boot is not the one asked about (N20)
 			writeBoot(t, x.m.cfg.BootEventsFile, 2, x.c.t.Add(-time.Minute), "clean")
 			up := onDay(26, 8, 30)

@@ -90,7 +90,8 @@ Environment=WEBHOOK_TOKEN_FILE=%d/webhook-token
 # wardens' keys. BEAT_HOSTS and AUTH_ALLOW_CALLERS are the host's (drop-in).
 Environment=AUTH_TRUST_DIR=/etc/unheaded/trust.d
 # The host's own record of its boots and of what runs, for the digest's boot
-# line (wiki/Alerting.md "A boot of the host").
+# line (wiki/Alerting.md "A boot of the host"). The second is believed only as
+# root's own file (HOST_STATE_UID, default 0).
 Environment=BOOT_EVENTS_FILE=/var/lib/unheaded/boot-event/boots.jsonl
 Environment=HOST_STATE_FILE=/var/lib/unheaded/textfile/host_state.prom
 # The registry of expected signals, the warden's installed copy, for the daily

@@ -177,7 +177,9 @@ func loadConfig(args []string, getenv func(string) string, now func() time.Time,
 	if cfg.settings, err = loadSettings(cfg.policyPath); err != nil {
 		return fail(fmt.Errorf("alert policy: %w", err))
 	}
-	bootFilesFromEnv(&cfg.settings, getenv)
+	if err := bootFilesFromEnv(&cfg.settings, getenv); err != nil {
+		return fail(err)
+	}
 	// A deadline that is none is refused in every mode, never replaced.
 	if _, err := durationFromEnv(getenv, "SMTP_TIMEOUT", 30*time.Second, time.Second, 2*time.Minute); err != nil {
 		return fail(err)

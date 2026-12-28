@@ -23,7 +23,6 @@ import (
 	"math"
 	"net/netip"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -37,6 +36,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"unheaded/pkg/boundedfile"
 	"unheaded/pkg/logsources"
 )
 
@@ -397,24 +397,8 @@ func readBounded(file string) ([]byte, error) {
 }
 
 func readIn(dir, name string) ([]byte, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	r, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = r.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(r, maxFile+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > maxFile {
-		return nil, fmt.Errorf("%s: larger than %d bytes", name, maxFile)
-	}
-	return raw, nil
+	raw, _, err := boundedfile.ReadIn(dir, name, boundedfile.Options{Max: maxFile, Follow: true})
+	return raw, err
 }
 
 // fill gives a row the values it leaves out: its window from the defaults and

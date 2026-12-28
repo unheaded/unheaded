@@ -200,6 +200,7 @@ func (w *world) start(s *side) {
 		ImmediatePastCap: defaultImmediatePastCap, PipelineSilentAfter: s.pipeline, DailyLine: s.daily}
 	if s.pipeline > 0 {
 		cfg.BootEventsFile, cfg.HostStateFile = filepath.Join(s.dir, "boots.jsonl"), filepath.Join(s.dir, "host_state.prom")
+		cfg.HostStateUID = uint32(os.Getuid())
 		cfg.BootStateMaxAge, cfg.AlertStackProject = defaultBootStateMaxAge, defaultAlertStackProject
 	}
 	m, err := NewMailer(cfg, s.mail, s.dir, clk)

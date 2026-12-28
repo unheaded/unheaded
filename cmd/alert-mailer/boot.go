@@ -30,7 +30,8 @@ package main
 //
 // Both files are another process's output, read through read-only mounts
 // (BOOT_EVENTS_FILE, HOST_STATE_FILE): sizes are bounded, every field is
-// checked, and a line that is not a record is skipped.
+// checked, and a line that is not a record is skipped. A file that is there
+// and is not to be believed is refused and told (hostfiles.go).
 
 import (
 	"bufio"
@@ -38,15 +39,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/boundedfile"
 )
 
 const (
@@ -114,12 +115,14 @@ func (e BootEvent) valid() bool {
 }
 
 // bootFilesFromEnv takes the two paths from the environment; unset is off.
-func bootFilesFromEnv(s *Settings, getenv func(string) string) {
+func bootFilesFromEnv(s *Settings, getenv func(string) string) (err error) {
 	s.BootEventsFile = getenv("BOOT_EVENTS_FILE")
 	s.HostStateFile = getenv("HOST_STATE_FILE")
 	if s.AlertStackProject = strings.TrimSpace(getenv("ALERT_STACK_PROJECT")); s.AlertStackProject == "" {
 		s.AlertStackProject = defaultAlertStackProject
 	}
+	s.HostStateUID, err = hostStateUIDFromEnv(getenv)
+	return err
 }
 
 // defaultAlertStackProject is the compose project of Prometheus and
@@ -141,9 +144,10 @@ func (m *Mailer) notStartedSinceBoot(now time.Time) bool {
 	if m.cfg.BootEventsFile == "" || m.st.PipelineLast.IsZero() {
 		return false
 	}
-	events, _, err := readBootEvents(m.cfg.BootEventsFile)
-	if err != nil || len(events) == 0 {
-		return false
+	look := m.hostFiles()
+	events := look.events
+	if look.stateErr != nil || len(events) == 0 {
+		return false // a refused host_state.prom may hide a stack that was started
 	}
 	last := events[len(events)-1]
 	if last.BootedAt <= m.st.PipelineLast.Unix() || (last.Previous != "planned" && last.Previous != "clean") {
@@ -153,7 +157,7 @@ func (m *Mailer) notStartedSinceBoot(now time.Time) bool {
 		m.st.StackSeen = time.Time{} // of an earlier boot
 	}
 	if m.st.StackSeen.IsZero() {
-		if since, started := m.stackStarted(last, now); started {
+		if since, started := m.stackStarted(look, last, now); started {
 			m.st.StackSeen = since
 		}
 	}
@@ -164,7 +168,7 @@ func (m *Mailer) notStartedSinceBoot(now time.Time) bool {
 // and since when: any container of the alert stack's own project runs (but
 // for this mailer), or more than half of the main stack does. A container or
 // two that start by themselves at boot are no started stack.
-func (m *Mailer) stackStarted(boot BootEvent, now time.Time) (since time.Time, started bool) {
+func (m *Mailer) stackStarted(look *hostLook, boot BootEvent, now time.Time) (since time.Time, started bool) {
 	for _, s := range []struct {
 		projects, skip []string
 		share          int // the stack is started when running * share > total
@@ -172,7 +176,7 @@ func (m *Mailer) stackStarted(boot BootEvent, now time.Time) (since time.Time, s
 		{[]string{m.cfg.AlertStackProject}, []string{"alert-mailer"}, maxContainers},
 		{boot.StackProjects, boot.StackOneshot, 2},
 	} {
-		is := readStackNow(m.cfg.HostStateFile, s.projects, s.skip, boot.BootedAt, now, m.cfg.BootStateMaxAge)
+		is := readStackNow(look.state, s.projects, s.skip, boot.BootedAt, now, m.cfg.BootStateMaxAge)
 		if is.known && is.running > 0 && is.running*s.share > is.total {
 			// The oldest of them: one that starts over and over does not make
 			// the stack a new one each time.
@@ -186,28 +190,12 @@ func (m *Mailer) stackStarted(boot BootEvent, now time.Time) (since time.Time, s
 // enough of the alert stack.
 const maxContainers = 1 << 20
 
-// readBounded reads path, refusing a file over limit bytes. The file is
-// opened inside its directory (os.Root): a symlink planted in the mounted
-// directory cannot lead the read anywhere else.
+// readBounded reads path, refusing a file over limit bytes and one that is no
+// regular file (pkg/boundedfile). It is for files of this mailer's own or of
+// root's directories: a link inside the directory is followed, none out of it.
 func readBounded(path string, limit int64) ([]byte, error) {
-	dir, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = dir.Close() }()
-	f, err := dir.Open(filepath.Base(path))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%s: over %d bytes", path, limit)
-	}
-	return data, nil
+	data, _, err := boundedfile.Read(path, boundedfile.Options{Max: limit, Follow: true})
+	return data, err
 }
 
 // readBootEvents returns the newest bootsConsidered valid records of path,
@@ -250,18 +238,11 @@ type stackNow struct {
 	first          int64 // oldest start among them
 }
 
-// readStackNow reads host_state.prom for the containers of the given
-// compose projects, leaving out the services in skip. known is false when the file is missing, was last
+// readStackNow reads the text of host_state.prom for the containers of the given
+// compose projects, leaving out the services in skip. known is false when the file is missing (no text), was last
 // written before bootedAt or more than maxAge ago, or Docker did not answer.
-func readStackNow(path string, projects, skip []string, bootedAt int64, now time.Time, maxAge time.Duration) stackNow {
+func readStackNow(data []byte, projects, skip []string, bootedAt int64, now time.Time, maxAge time.Duration) stackNow {
 	var s stackNow
-	if path == "" {
-		return s
-	}
-	data, err := readBounded(path, hostStateFileMax)
-	if err != nil {
-		return s
-	}
 	stack := map[string]bool{}
 	for _, p := range projects {
 		stack[p] = true
@@ -366,21 +347,18 @@ func (p pendingBoots) subject() string {
 	return fmt.Sprintf(", %s booted %d times", p.host, len(p.ids))
 }
 
-// pendingBoots reads the boot record and returns a line for every boot not
+// pendingBoots takes the boot record and returns a line for every boot not
 // yet reported, oldest first. A record that cannot be read is logged and is
-// no boots: the digest must still go out. Called with m.mu held.
+// no boots: the digest must still go out, and says so (refusedText). Called with m.mu held.
 func (m *Mailer) pendingBoots() pendingBoots {
 	var p pendingBoots
 	if m.cfg.BootEventsFile == "" {
 		return p
 	}
-	events, skipped, err := readBootEvents(m.cfg.BootEventsFile)
-	if err != nil {
-		log.Warn().Err(err).Str("file", m.cfg.BootEventsFile).Msg("boot record not read; the digest carries no boot line")
-		return p
-	}
-	if skipped > 0 {
-		log.Warn().Int("lines", skipped).Str("file", m.cfg.BootEventsFile).Msg("boot record: lines that are not records skipped")
+	look := m.hostFiles()
+	events := look.events
+	if look.skipped > 0 {
+		log.Warn().Int("lines", look.skipped).Str("file", m.cfg.BootEventsFile).Msg("boot record: lines that are not records skipped")
 	}
 	reported := map[string]bool{}
 	for _, id := range m.st.BootsReported {
@@ -397,7 +375,7 @@ func (m *Mailer) pendingBoots() pendingBoots {
 		latest := i == len(events)-1
 		var now stackNow
 		if latest {
-			now = readStackNow(m.cfg.HostStateFile, e.StackProjects, e.StackOneshot, e.BootedAt, m.now(), maxAge)
+			now = readStackNow(look.state, e.StackProjects, e.StackOneshot, e.BootedAt, m.now(), maxAge)
 		}
 		p.ids = append(p.ids, e.BootID)
 		p.lines = append(p.lines, bootLine(e, latest, now, m.cfg.Loc))

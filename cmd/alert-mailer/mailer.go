@@ -97,8 +97,11 @@ type Settings struct {
 	// state now; "" leaves the line with what the boot recorded.
 	// BootStateMaxAge (boot.state_max_age) is how old host_state.prom may be
 	// and still be "now"; 0 is the default, 5m.
+	// HostStateUID (HOST_STATE_UID) is the account that writes
+	// host_state.prom; 0 is root. A file of any other account is refused.
 	BootEventsFile  string
 	HostStateFile   string
+	HostStateUID    uint32
 	BootStateMaxAge time.Duration
 	// AlertStackProject (ALERT_STACK_PROJECT): the compose project Prometheus
 	// and Alertmanager run in, to tell a stack that was started after a boot
@@ -235,6 +238,9 @@ type state struct {
 	GapsNamed string `json:"gaps_named,omitempty"`
 	// HandBoots is, by host, the boot whose manual starts a digest has named.
 	HandBoots map[string]string `json:"hand_boots,omitempty"`
+	// FilesRefused is the host's files that were there and were not read, by
+	// name, until a digest has told of them (hostfiles.go).
+	FilesRefused map[string]refusedFile `json:"files_refused,omitempty"`
 }
 
 // digestTry counts the tries at one day's digest that began and left no
@@ -275,6 +281,7 @@ type Mailer struct {
 	noSync       bool         // tests: the state is written without waiting for the disk
 	conflictSaid bool         // the role conflict is in the log
 	registry     registryFiles
+	look         *hostLook              // the host's files as read before the lock was taken; nil outside a tick
 	receipts     []expectations.Receipt // of the digests the relay accepted, the newest last
 }
 
@@ -925,8 +932,11 @@ func (m *Mailer) pipelineLastText() string {
 // silent alert path is its first line. A boot of the host not yet reported
 // is one plain line after that, under either delivery (boot.go).
 func (m *Mailer) Tick() error {
+	look := m.lookAtHost(m.registrySoon())
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.look = look
+	defer func() { m.look = nil }()
 	defer m.publish()
 	err := m.tick()
 	m.lastTick.Store(m.now().UnixNano())
@@ -1001,6 +1011,7 @@ func (m *Mailer) tick() error {
 	// Each leg is tried whatever the one before it did: a mail at once that
 	// the relay refuses must not keep the digest's own rules from running.
 	var errs []error
+	errs = append(errs, m.noteRefused(m.hostFiles()))
 	if !m.refusesAlerts() {
 		errs = append(errs, m.pipelineCheck())
 	}
@@ -1048,7 +1059,7 @@ func (m *Mailer) digest() error {
 	boots := m.pendingBoots()
 	beatBits, beatLines := m.beatDigest(now)
 	canaryBroken, canaryOldLine := m.canaryNote(now)
-	quiet := m.cfg.DailyLine != lineAlways && canaryBroken == "" && len(m.st.Tickets) == 0 && len(m.st.OwedPages) == 0 && len(m.st.StillDown) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 && len(beatLines) == 0
+	quiet := m.cfg.DailyLine != lineAlways && canaryBroken == "" && len(m.st.Tickets) == 0 && len(m.st.OwedPages) == 0 && len(m.st.StillDown) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 && len(beatLines) == 0 && len(m.st.FilesRefused) == 0
 	// Two mailers set to the same role: the one whose host name sorts first
 	// says so every day, the other whenever it writes anyway.
 	if conflict && m.role.host < m.role.peer {
@@ -1151,6 +1162,10 @@ func (m *Mailer) digest() error {
 		}
 		b.WriteString("\n")
 	}
+	if text := m.refusedText(); text != "" {
+		subject += ", a host file refused"
+		b.WriteString(text)
+	}
 	if n := len(owed); n > 0 {
 		subject += fmt.Sprintf(", %d owed", n)
 		b.WriteString("Urgent, and no mail at once has told of them yet:\n\n")
@@ -1218,6 +1233,7 @@ func (m *Mailer) digest() error {
 			m.st.DigestUnanswered = ""
 			m.bootsReported(boots)
 			m.lineDelivered(line)
+			m.refusedTold()
 			if m.cfg.Canary != "" && m.st.CanaryFrom.IsZero() {
 				m.st.CanaryFrom = m.now().Round(0)
 			}

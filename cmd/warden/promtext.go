@@ -5,14 +5,11 @@ package main
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
-	"io"
 	"io/fs"
-	"os"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"unheaded/pkg/boundedfile"
 )
 
 // sample is one line of the Prometheus text format.
@@ -181,66 +178,19 @@ func seriesName(s string) string {
 }
 
 var (
-	errTooLarge   = errors.New("larger than the cap")
-	errNotRegular = errors.New("not a regular file")
+	errTooLarge   = boundedfile.ErrTooLarge
+	errNotRegular = boundedfile.ErrNotRegular
 )
 
-// readCapped reads one regular file of a directory, at most max bytes of it.
-// A longer file is an error, not a short read: half a file would be judged as
-// if it were whole. Nothing it opens can hold the warden: the open does not
-// wait (a named pipe with no writer would, for ever, inside a system call no
-// deadline reaches), a link is not followed, wherever it leads, and what the
-// open descriptor turns out to be is asked of the descriptor itself before a
-// byte is read.
+// readCapped reads one regular file of a directory, at most max bytes of it
+// (pkg/boundedfile). Half a file would be judged as if it were whole, so a
+// longer one is an error. A link is not followed, wherever it leads.
 func readCapped(dir, name string, max int64) ([]byte, fs.FileInfo, error) {
-	return readFile(dir, name, max, syscall.O_NOFOLLOW)
+	return boundedfile.ReadIn(dir, name, boundedfile.Options{Max: max})
 }
 
 // readFollow is readCapped for a file that only root can put in place and
 // that may be a link inside its own directory (the deployment CA).
 func readFollow(dir, name string, max int64) ([]byte, fs.FileInfo, error) {
-	return readFile(dir, name, max, 0)
-}
-
-func readFile(dir, name string, max int64, flag int) ([]byte, fs.FileInfo, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|flag, 0)
-	if err != nil {
-		if errors.Is(err, syscall.ELOOP) {
-			return nil, nil, fmt.Errorf("%s: %w", name, errNotRegular)
-		}
-		return nil, nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s: %w", name, errNotRegular)
-	}
-	if flag&syscall.O_NOFOLLOW != 0 {
-		// os.Root follows a link that stays inside the directory whatever the
-		// flag says. So the name is asked once more without following: it must
-		// be the very file that is open, and no link to it.
-		at, err := root.Lstat(name)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !os.SameFile(at, info) {
-			return nil, nil, fmt.Errorf("%s: %w", name, errNotRegular)
-		}
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, nil, err
-	}
-	if int64(len(raw)) > max {
-		return nil, nil, errTooLarge
-	}
-	return raw, info, nil
+	return boundedfile.ReadIn(dir, name, boundedfile.Options{Max: max, Follow: true})
 }
