@@ -197,6 +197,15 @@ func TestHasDestructiveVerb(t *testing.T) {
 		},
 		{"mkfs.ext4 in args", map[string]any{"cmd": "mkfs.ext4 /dev/sda"}, true},
 		{"git reset --hard", map[string]any{"command": "git reset --hard origin/main"}, true},
+		{"argv slice is one command", map[string]any{"args": []any{"rm", "-v", "/etc/hosts"}}, true},
+		{"argv slice with a number", map[string]any{"args": []any{"kill", "-s", 9, 1}}, true},
+		{"argv of strings", map[string]any{"args": []string{"chmod", "0000", "x"}}, true},
+		{"command in a key", map[string]any{"kill -KILL 1": true}, true},
+		{"SIGKILL by name", map[string]any{"command": "kill -KILL 1"}, true},
+		{"no permissions", map[string]any{"command": "chmod 0000 x"}, true},
+		{"one system file", map[string]any{"command": "sudo rm -v /etc/hosts"}, true},
+		{"clean argv slice", map[string]any{"args": []any{"rm", "scratch.txt"}}, false},
+		{"list of words", map[string]any{"tags": []any{"kill", "chmod", nil, 0.5, true}}, false},
 		{"clean file write", map[string]any{"path": "src/foo.go", "content": "package foo\n"}, false},
 	}
 	for _, tc := range cases {

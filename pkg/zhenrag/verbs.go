@@ -17,7 +17,9 @@ import (
 //   - The gate (Champion Rule 3) refuses a tool call outright, even after a
 //     human confirms, so it matches only unambiguous forms: "delete" and
 //     "format" appear in harmless arguments every day, and "rm" alone would
-//     refuse removing a scratch file. Those rows have no Pattern.
+//     refuse removing a scratch file. Those rows have no Pattern. After the
+//     patterns, FindDestructive (shellread.go) reads the text as commands and
+//     judges the programs whose options decide: rm, kill, chmod, git, dd, find.
 type Verb struct {
 	// Chat is the verb as listed in the Chat and Web prompts ("" = not listed).
 	Chat string
@@ -74,9 +76,9 @@ var Verbs = []Verb{
 }
 
 // DestructivePattern matches any destructive shell-verb form in a string.
-// pkg/champion applies it to every string-valued tool-call argument (Rule 3:
-// refused regardless of source trust, even after confirmation). (?i) makes
-// it case-insensitive.
+// It is the first half of FindDestructive, which pkg/champion applies to every
+// tool-call argument (Rule 3: refused regardless of source trust, even after
+// confirmation). (?i) makes it case-insensitive.
 var DestructivePattern = regexp.MustCompile(destructivePatternSource())
 
 func destructivePatternSource() string {
