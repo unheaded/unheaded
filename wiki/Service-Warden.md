@@ -130,7 +130,7 @@ Each is a flag of `warden run` and a variable; the flag wins. A variable set to 
 | `--max-out-bytes` | `WARDEN_MAX_OUT_BYTES` | `61440` | huginn forwards 64 KiB of a file |
 | `--lxd-cgroup-root` | `WARDEN_LXD_CGROUP_ROOT` | `/sys/fs/cgroup` | |
 | `--read-timeout` | `WARDEN_READ_TIMEOUT` | `5s` | how long one read of a file, a textfile or a cgroup may take before its row is cut |
-| `--clock-skew` | `WARDEN_CLOCK_SKEW` | `5m` | how far ahead of the clock a time in a file, of a timer or of the relay may be |
+| `--clock-skew` | `WARDEN_CLOCK_SKEW` | `5m` | how far ahead of the clock a time in a file, of a timer or of the relay may be; and the end of the last cycle, for `/health`, `/ready` and the beat: after the clock was set back by more, that cycle is told no more |
 | `--beat-to` | `WARDEN_BEAT_TO` | none: no beat | the mailers that are told, `west=127.0.0.1:19133,east=192.168.13.1:19133`: this host's own at an address of its own, the others' at one that is not. Needs `--ca`. Another host's address also needs `IPAddressAllow=` in the drop-in |
 | `--beat-interval` | `WARDEN_BEAT_INTERVAL` | `2m` | how often; the mailers' `BEAT_INTERVAL` says the same. A round that could outlast it is refused at the start |
 | `--beat-timeout` | `WARDEN_BEAT_TIMEOUT` | `5s` | for one post, answer included |

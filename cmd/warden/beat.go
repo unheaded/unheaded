@@ -124,6 +124,7 @@ type beater struct {
 	now      func() time.Time
 	interval time.Duration
 	stale    time.Duration // a cycle that ended longer ago is not told
+	skew     time.Duration // nor one that ended further ahead
 	stopping func(context.Context) bool
 	budget   time.Duration // of a goodbye
 
@@ -177,7 +178,7 @@ func newBeater(cfg config, w *warden, stale time.Duration) (*beater, error) {
 
 // newBeaterWith is newBeater with its sender given.
 func newBeaterWith(cfg config, s *wardenbeat.Sender, w *warden, stale time.Duration) *beater {
-	b := &beater{sender: s, log: w.log, now: w.now, interval: cfg.beatInterval, stale: stale, budget: cfg.goodbyeBudget(),
+	b := &beater{sender: s, log: w.log, now: w.now, interval: cfg.beatInterval, stale: stale, skew: cfg.clockSkew, budget: cfg.goodbyeBudget(),
 		first: make(chan struct{}), said: map[string]string{}}
 	b.stopping = func(ctx context.Context) bool {
 		ctx, cancel := context.WithTimeout(ctx, stoppingWait)
@@ -267,7 +268,7 @@ func (b *beater) newest(leaving bool) (snapshot, bool) {
 	if b.latest == nil {
 		return snapshot{}, false
 	}
-	return *b.latest, leaving || b.now().Sub(time.Unix(b.latest.Ended, 0)) <= b.stale
+	return *b.latest, leaving || recent(time.Unix(b.latest.Ended, 0), b.now(), b.stale, b.skew)
 }
 
 // run sends a beat after the first finished cycle and one an interval after
