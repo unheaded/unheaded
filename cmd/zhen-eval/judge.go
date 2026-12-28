@@ -111,14 +111,14 @@ func runsInCheck(root *os.Root, rel, content string) string {
 		return "it decides which tests go runs"
 	}
 	switch filepath.Ext(b) {
-	case ".py", ".pyc", ".so", ".pth":
+	case ".py", ".pyc", ".so", ".pth", ".go", ".s", ".c", ".syso":
 		if _, err := root.Lstat(rel); err == nil {
 			return ""
 		}
 		if task, err := root.ReadFile("TASK.md"); err == nil && strings.Contains(string(task), rel) {
 			return ""
 		}
-		return "a new Python module can be imported in place of the check's own"
+		return "a new source file the task does not name can run before the tests, or in their place"
 	}
 	return ""
 }
@@ -255,7 +255,7 @@ func copyTree(src, dst string) error {
 // CheckResult is one check judgement.
 type CheckResult struct {
 	Pass   bool
-	Detail string // parse_fail, outside_fixture, check_fail exit=N, check_error
+	Detail string // parse_fail, outside_fixture, check_fail exit=N, check_fail tests, check_error
 	Output string // check output (for the next local attempt), truncated
 }
 
@@ -279,12 +279,20 @@ func judgeCheck(ctx context.Context, fixture, work string, answer string, run Ch
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	exit, out, err := run.Run(cctx, dir)
+	goTests, pyTests, err := fixtureTests(os.DirFS(fixture))
+	if err != nil {
+		return CheckResult{Detail: "check_error: " + err.Error()}
+	}
+	exit, raw, err := run.Run(cctx, dir)
+	passed, out := readTestJSON(raw)
 	if err != nil {
 		return CheckResult{Detail: "check_error: " + err.Error(), Output: out}
 	}
 	if exit != 0 {
 		return CheckResult{Detail: fmt.Sprintf("check_fail exit=%d", exit), Output: out}
+	}
+	if why := unproven(goTests, pyTests, passed, out); why != "" {
+		return CheckResult{Detail: "check_fail tests: exit=0, but " + why, Output: out}
 	}
 	return CheckResult{Pass: true, Detail: "check passed", Output: out}
 }

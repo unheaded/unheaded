@@ -42,7 +42,7 @@ python3 scripts/two-brains/thresholds.py --table eval/two-brains/RESULTS-<date>.
 python3 scripts/two-brains/thresholds.py --verify-holdout configs/zhen-routing.yaml --table eval/two-brains/RESULTS-<date>.md eval/two-brains/results-<date>-*.jsonl
 ```
 
-`zhen-eval` exits 1 when no question was answered (the model is down, or no task is in the chosen `-split` and `-family`), 3 at the daily cap. An answer fails, and the detail names the file, when it writes one that would run in the check's place: `check.sh` or `conftest.py` in any directory, a tool's settings, a hidden file, a changed `go.mod`, or a new Python module that the task does not name.
+`zhen-eval` exits 1 when no question was answered (the model is down, or no task is in the chosen `-split` and `-family`), 3 at the daily cap. An answer fails, and the detail names the file, when it writes one that would run in the check's place: `check.sh` or `conftest.py` in any directory, a tool's settings, a hidden file, a changed `go.mod`, or a new Go, C or Python file that the task does not name. Exit 0 of the check is not enough either: the output must show that each of the fixture's Go tests passed, and that its Python tests ran to the end, so code that ends the process early is a failure.
 
 Never hand-edit the config; change PREREG.md first (in its own commit, before new results) to change the rule.
 
