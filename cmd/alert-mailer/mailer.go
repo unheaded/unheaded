@@ -364,6 +364,9 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 			delete(m.st.Tickets, key) // a version that did not know it took it for a ticket
 		}
 	}
+	for i, l := range m.st.Resolved {
+		m.st.Resolved[i] = oneLine(l, annotationMax) // a version that kept an alert's text as it came
+	}
 	m.loadReceipts()
 	m.publish()
 	return m, nil
@@ -381,9 +384,11 @@ func (m *Mailer) migrateTold(data []byte) {
 	}
 	m.st.Told = map[string]toldAlert{}
 	for n, at := range old.Mailed {
+		n = oneLine(n, labelValueMax)
 		m.st.Told[toldByName+n] = toldAlert{Key: n, At: at}
 	}
 	for _, n := range old.Firing {
+		n = oneLine(n, labelValueMax)
 		m.st.Told[toldByName+n] = toldAlert{Key: n, At: m.st.PageMailedAt, Fires: true}
 	}
 }
@@ -435,6 +440,7 @@ func (m *Mailer) write() error {
 }
 
 func (m *Mailer) record(msg Message, outcome string) {
+	msg.Subject = oneLine(msg.Subject, subjectMax)
 	log.Info().Str("urgency", msg.Urgency).Str("outcome", outcome).Str("subject", msg.Subject).Msg("alert-mail")
 	m.count(msg.Urgency, outcome)
 	// The same mail failing the same way every minute is one entry: fifty of
@@ -553,6 +559,7 @@ func (m *Mailer) hand(p parcel) (string, error) {
 		return "stopping", errStopping
 	}
 	msg := p.msg
+	msg.Subject = oneLine(msg.Subject, subjectMax)
 	way, outcome := m.way(p.allow)
 	if way == wayHeld {
 		m.st.Held++

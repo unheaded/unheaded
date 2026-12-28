@@ -170,10 +170,7 @@ func (s *smtpSender) Send(msg Message) error {
 // format builds the RFC 5322 message. Subjects are built from alert labels,
 // so CR/LF are stripped (no header injection) and non-ASCII is Q-encoded.
 func format(from string, to []string, msg Message, now time.Time) []byte {
-	subject := strings.Join(strings.Fields(msg.Subject), " ")
-	if len(subject) > 200 {
-		subject = subject[:200]
-	}
+	subject := oneLine(msg.Subject, subjectMax)
 	id := msg.ID
 	if id == "" {
 		id = newMessageID()
@@ -192,6 +189,6 @@ func format(from string, to []string, msg Message, now time.Time) []byte {
 	b.WriteString("Auto-Submitted: auto-generated\r\n")
 	b.WriteString("X-Auto-Response-Suppress: All\r\n")
 	fmt.Fprintf(&b, "X-Unheaded-Urgency: %s\r\n\r\n", msg.Urgency)
-	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(msg.Body, "\r\n", "\n"), "\n", "\r\n"))
+	b.WriteString(strings.ReplaceAll(shortLines(strings.ReplaceAll(msg.Body, "\r\n", "\n")), "\n", "\r\n"))
 	return []byte(b.String())
 }

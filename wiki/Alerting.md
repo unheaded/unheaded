@@ -186,6 +186,8 @@ curl -s 127.0.0.1:19130/v1/outbox    # last 50 mails: sent, dry-run, capped, fai
 curl -s 127.0.0.1:19130/v1/line | jq -r .text   # the daily line as it would be sent now
 ```
 
+The words of an alert are not the mailer's own: a label may hold what somebody typed at a login prompt. So every label value, annotation and fingerprint is one line before anything reads it, from the webhook and from the state alike: each run of white space, control characters, line and paragraph separators, direction marks and characters that show as nothing is one space, a label value has at most 512 bytes and an annotation 900 (a cut one ends in `…`), and a label whose name is not plain text is left out. An alert cannot write a line of a mail by itself. A subject has at most 200 bytes, and a body line longer than a relay must take is broken and indented.
+
 Its state (cap count, open tickets, outbox) lives in the `alert_mailer_data` volume, or for the host unit in `/var/lib/unheaded/alert-mailer`, and survives restarts.
 
 **Mode (2026-11-15):** `dry-run` on west since 2026-11-10 (Stevie: while the kingdom ran as a test cut); `send` again in `policy.yaml` on Stevie's ADR-147 decision 2, live once S-SEE-AND-SURVIVE Phase 15 restarts the mailer with a test mail. On a date listed in `mailer.run_days.dates` the caps are 24 a day and 6 an hour (a load run's stop marks late in the day still mail); add the date before the run, delete it after. **Since 2026-11-22 06:04Z the mailer is in `send`** (S-SEE-AND-SURVIVE Step 320; the first digest went out 15:00:07Z; the run day of 2026-11-22 was taken out at Step 371).
