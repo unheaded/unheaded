@@ -17,6 +17,10 @@
 //	lich-security -campaign all          # Run all campaigns
 //	lich-security -campaign d1,d3        # Run specific campaigns
 //	lich-security -report /tmp/report.md # Set report output path
+//
+//	# D1's token tests, signed as a service the tested one lets call it
+//	lich-security -campaign d1 -token-key k/kanban-app.key -token-caller kanban-app \
+//	    -token-audience timeguru -token-url https://localhost:19000/api/v1/status
 package main
 
 import (
@@ -40,6 +44,10 @@ func main() {
 	gatewayAddr := flag.String("gateway", "http://localhost:21000", "Gateway base URL")
 	wotanAddr := flag.String("wotan", "localhost:18001", "Wotan gRPC address")
 	dashboardAddr := flag.String("dashboard", "http://localhost:20000", "Dashboard base URL")
+	tokenKey := flag.String("token-key", "", "Private key `FILE` of a service the tested one trusts; D1 signs its token tests with it")
+	tokenCaller := flag.String("token-caller", "", "Name of the service that -token-key belongs to")
+	tokenAudience := flag.String("token-audience", "", "Name of the tested service, the audience of its tokens")
+	tokenURL := flag.String("token-url", "", "Guarded URL of the tested service (default: the gateway's /api/v1/status)")
 	timeout := flag.Duration("timeout", 5*time.Minute, "Campaign timeout")
 	cmdline.Parse(cmdline.Spec{
 		Name:     "lich-security",
@@ -54,6 +62,10 @@ func main() {
 		GatewayAddr:   *gatewayAddr,
 		WotanAddr:     *wotanAddr,
 		DashboardAddr: *dashboardAddr,
+		TokenKeyFile:  *tokenKey,
+		TokenCaller:   *tokenCaller,
+		TokenAudience: *tokenAudience,
+		TokenURL:      *tokenURL,
 	}
 
 	runner := campaigns.NewRunner(cfg)
@@ -105,6 +117,9 @@ func printSummary(w io.Writer, results []campaigns.CampaignResult) bool {
 			status, r.Campaign, r.Description, len(r.Findings), r.Duration.Round(time.Millisecond))
 		if len(r.NotTested) > 0 {
 			fmt.Fprintf(w, "  not tested, nothing to look at: %s\n", strings.Join(r.NotTested, ", "))
+		}
+		for _, n := range r.Notes {
+			fmt.Fprintf(w, "  note: %s\n", n)
 		}
 		findings += len(r.Findings)
 	}

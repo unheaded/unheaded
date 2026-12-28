@@ -23,6 +23,18 @@ Report output path (default /tmp/lich\-reports/S39\-SECURITY\-AUDIT.md)
 .B \-\-timeout \fIDURATION\fR
 Campaign timeout (default 5m0s)
 .TP
+.B \-\-token\-audience \fISTRING\fR
+Name of the tested service, the audience of its tokens
+.TP
+.B \-\-token\-caller \fISTRING\fR
+Name of the service that \-token\-key belongs to
+.TP
+.B \-\-token\-key \fIFILE\fR
+Private key FILE of a service the tested one trusts; D1 signs its token tests with it
+.TP
+.B \-\-token\-url \fISTRING\fR
+Guarded URL of the tested service (default: the gateway's /api/v1/status)
+.TP
 .B \-\-wotan \fISTRING\fR
 Wotan gRPC address (default localhost:18001)
 .TP

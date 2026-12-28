@@ -16,6 +16,13 @@ type Config struct {
 	GatewayAddr   string
 	WotanAddr     string
 	DashboardAddr string
+
+	// What the token checks of D1 sign with: the private key of a service that
+	// the tested service trusts and lets call it. Without it they do not run.
+	TokenKeyFile  string
+	TokenCaller   string // that service's name
+	TokenAudience string // the tested service's name
+	TokenURL      string // a guarded URL of it; empty: the gateway's /api/v1/status
 }
 
 // Finding represents a security issue discovered during a campaign.
@@ -37,6 +44,7 @@ type CampaignResult struct {
 	TestsRun    int           `json:"tests_run"`
 	TestsPassed int           `json:"tests_passed"`
 	NotTested   []string      `json:"not_tested,omitempty"` // tests that had nothing to look at
+	Notes       []string      `json:"notes,omitempty"`      // what is not tested by design, and why
 	Findings    []Finding     `json:"findings"`
 	Error       string        `json:"error,omitempty"`
 }
@@ -161,6 +169,9 @@ func GenerateReport(results []CampaignResult) string {
 		}
 		if len(r.NotTested) > 0 {
 			fmt.Fprintf(&b, "- **%s did not test:** %s\n", r.Campaign, strings.Join(r.NotTested, ", "))
+		}
+		for _, n := range r.Notes {
+			fmt.Fprintf(&b, "- **%s:** %s\n", r.Campaign, n)
 		}
 	}
 	b.WriteString("\n")
