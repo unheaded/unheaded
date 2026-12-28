@@ -44,7 +44,9 @@ Through the MCP server (`cmd/lich-mcp`) a harness runs in a sandbox, whose limit
 | D5 | Privilege escalation |
 | D6 | Denial of service |
 
-A campaign that could not run (an unknown name; D1, D2, D5 and D6 when the gateway does not answer) is `[ERROR]`, not a pass. The exit code is 1 for an error or a finding.
+A campaign that could not run (an unknown name; D1, D2, D5 and D6 when the gateway does not answer) is `[ERROR]`, not a pass. A test that had nothing to look at is named and its campaign is `[INCOMPLETE]`: D3 when Wotan does not answer or the gateway speaks no TLS, D4 without a source tree or a gateway. The exit code is 1 for an error, an incomplete campaign or a finding.
+
+No module tests these; until 2026-12-28 they were counted as passed: expired, wrongly signed, altered and replayed tokens, a missing service token (D1); log and header injection (D2); a missing client certificate, the redirect to HTTPS (D3); altered role claims, one user reaching another's data (D5); a slow client, rate limits (D6).
 
 ## Workflow
 

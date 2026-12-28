@@ -85,7 +85,7 @@ func main() {
 }
 
 // printSummary prints a line per campaign and reports whether one found
-// something or could not run.
+// something, could not run or could not run all its tests.
 func printSummary(w io.Writer, results []campaigns.CampaignResult) bool {
 	findings, failed := 0, false
 	for _, r := range results {
@@ -95,11 +95,17 @@ func printSummary(w io.Writer, results []campaigns.CampaignResult) bool {
 			continue
 		}
 		status := "PASS"
+		if len(r.NotTested) > 0 {
+			status, failed = "INCOMPLETE", true
+		}
 		if len(r.Findings) > 0 {
 			status, failed = "FAIL", true
 		}
 		fmt.Fprintf(w, "[%s] %s: %s (%d findings, %s)\n",
 			status, r.Campaign, r.Description, len(r.Findings), r.Duration.Round(time.Millisecond))
+		if len(r.NotTested) > 0 {
+			fmt.Fprintf(w, "  not tested, nothing to look at: %s\n", strings.Join(r.NotTested, ", "))
+		}
 		findings += len(r.Findings)
 	}
 	fmt.Fprintf(w, "\nTotal findings: %d\n", findings)

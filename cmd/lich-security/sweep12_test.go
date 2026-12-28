@@ -35,6 +35,10 @@ func TestPrintSummaryErrorFails(t *testing.T) {
 	if printSummary(&b, []campaigns.CampaignResult{{Campaign: "d1", TestsRun: 1, TestsPassed: 1}}) {
 		t.Error("a clean campaign failed")
 	}
+	b.Reset()
+	if !printSummary(&b, []campaigns.CampaignResult{{Campaign: "d3", NotTested: []string{"hsts_header"}}}) || !strings.Contains(b.String(), "hsts_header") {
+		t.Errorf("a campaign that looked at nothing is a success:\n%s", b.String())
+	}
 	if !printSummary(&b, []campaigns.CampaignResult{{Campaign: "d1", Findings: []campaigns.Finding{{}}}}) {
 		t.Error("a finding is a success")
 	}

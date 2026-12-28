@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -18,37 +19,19 @@ func (d *D3TransportSecurity) Name() string        { return "d3" }
 func (d *D3TransportSecurity) Description() string { return "Transport Security" }
 
 func (d *D3TransportSecurity) Run(ctx context.Context, cfg Config) CampaignResult {
-	start := time.Now()
 	result := CampaignResult{
 		Campaign:    "d3",
 		Description: "Transport Security",
-		StartTime:   start,
+		StartTime:   time.Now(),
 	}
 
-	tests := []struct {
-		name string
-		fn   func(ctx context.Context, cfg Config) *Finding
-	}{
+	tests := []check{
 		{"plaintext_grpc", d.testPlaintextGRPC},
 		{"weak_tls_version", d.testWeakTLSVersion},
-		{"invalid_cert", d.testInvalidCert},
-		{"http_redirect", d.testHTTPRedirect},
 		{"hsts_header", d.testHSTSHeader},
-		{"tls12_minimum", d.testTLS12Minimum},
 	}
 
-	for _, test := range tests {
-		result.TestsRun++
-		finding := test.fn(ctx, cfg)
-		if finding != nil {
-			finding.ID = fmt.Sprintf("D3-%03d", result.TestsRun)
-			result.Findings = append(result.Findings, *finding)
-		} else {
-			result.TestsPassed++
-		}
-	}
-
-	result.Duration = time.Since(start)
+	runTests(ctx, cfg, &result, tests)
 	return result
 }
 
@@ -56,7 +39,7 @@ func (d *D3TransportSecurity) testPlaintextGRPC(ctx context.Context, cfg Config)
 	// Attempt plaintext TCP connection to Wotan gRPC port.
 	conn, err := net.DialTimeout("tcp", cfg.WotanAddr, 5*time.Second)
 	if err != nil {
-		return nil // Can't connect — service not running or port blocked.
+		return notTested
 	}
 	defer conn.Close()
 
@@ -85,19 +68,23 @@ func (d *D3TransportSecurity) testPlaintextGRPC(ctx context.Context, cfg Config)
 }
 
 func (d *D3TransportSecurity) testWeakTLSVersion(_ context.Context, cfg Config) *Finding {
-	// Try connecting with TLS 1.0/1.1 — should be rejected.
-	for _, ver := range []uint16{tls.VersionTLS10, tls.VersionTLS11} {
-		conn, err := tls.DialWithDialer(
-			&net.Dialer{Timeout: 5 * time.Second},
-			"tcp", extractHost(cfg.GatewayAddr),
-			&tls.Config{
-				MinVersion:         ver,
-				MaxVersion:         ver,
-				InsecureSkipVerify: true, // #nosec G402 -- Lich TLS-audit campaign: probing the target's TLS posture IS the test
-			},
-		)
+	probe := &tls.Config{
+		InsecureSkipVerify: true, // #nosec G402 -- Lich TLS-audit campaign: probing the target's TLS posture IS the test
+	}
+	dial := func() error {
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", extractHost(cfg.GatewayAddr), probe.Clone())
 		if err == nil {
-			conn.Close() // #nosec G104 -- close on a read/cleanup path; nothing was buffered that a close error could lose
+			_ = conn.Close()
+		}
+		return err
+	}
+	// A gateway that speaks no TLS at all refuses the old versions too.
+	if dial() != nil {
+		return notTested
+	}
+	for _, ver := range []uint16{tls.VersionTLS10, tls.VersionTLS11} {
+		probe.MinVersion, probe.MaxVersion = ver, ver
+		if dial() == nil {
 			verName := "TLS 1.0"
 			if ver == tls.VersionTLS11 {
 				verName = "TLS 1.1"
@@ -113,67 +100,24 @@ func (d *D3TransportSecurity) testWeakTLSVersion(_ context.Context, cfg Config) 
 	return nil
 }
 
-func (d *D3TransportSecurity) testInvalidCert(_ context.Context, cfg Config) *Finding {
-	// Try connecting with TLS but no client cert to mTLS endpoint.
-	// This tests that mTLS is enforced (server requires client cert).
-	conn, err := tls.DialWithDialer(
-		&net.Dialer{Timeout: 5 * time.Second},
-		"tcp", cfg.WotanAddr,
-		&tls.Config{
-			InsecureSkipVerify: true, // #nosec G402 -- Lich TLS-audit campaign: probing the target's TLS posture IS the test
-		},
-	)
-	if err != nil {
-		return nil // Connection failed — either mTLS enforced or service not running.
-	}
-	conn.Close() // #nosec G104 -- close on a read/cleanup path; nothing was buffered that a close error could lose
-	// If we connected without a client cert and the server requires mTLS,
-	// we'd get a handshake error. Getting here means mTLS may not be enforced.
-	// However, some servers only check on RPC call, not handshake.
-	return nil
-}
-
-func (d *D3TransportSecurity) testHTTPRedirect(ctx context.Context, cfg Config) *Finding {
-	// Check that HTTP port redirects to HTTPS.
-	resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+"/health", "GET", nil, nil)
-	if err != nil {
-		return nil
-	}
-	_ = resp.Body.Close()
-	// For non-TLS gateway, we just check it responds.
-	// Real test: ensure HTTP 21000 redirects to HTTPS 21443.
-	return nil
-}
-
 func (d *D3TransportSecurity) testHSTSHeader(ctx context.Context, cfg Config) *Finding {
-	// Check for Strict-Transport-Security header.
+	// Browsers ignore the header on a plaintext answer.
+	if !strings.HasPrefix(cfg.GatewayAddr, "https://") {
+		return notTested
+	}
 	resp, err := doHTTPRequest(ctx, cfg.GatewayAddr+"/health", "GET", nil, nil)
 	if err != nil {
-		return nil
+		return notTested
 	}
-	defer func() { _ = resp.Body.Close() }()
-	hsts := resp.Header.Get("Strict-Transport-Security")
-	if hsts == "" {
-		// Only flag if running over HTTPS.
-		return nil
+	if resp.Header.Get("Strict-Transport-Security") == "" {
+		return &Finding{
+			Severity:    "medium",
+			Title:       "No Strict-Transport-Security header",
+			Description: "The gateway's HTTPS answer does not tell browsers to stay on HTTPS",
+			Endpoint:    "/health",
+			Remediation: "Send Strict-Transport-Security on every HTTPS answer",
+		}
 	}
-	return nil
-}
-
-func (d *D3TransportSecurity) testTLS12Minimum(_ context.Context, cfg Config) *Finding {
-	// Verify TLS 1.2 works.
-	conn, err := tls.DialWithDialer(
-		&net.Dialer{Timeout: 5 * time.Second},
-		"tcp", extractHost(cfg.GatewayAddr),
-		&tls.Config{
-			MinVersion:         tls.VersionTLS12,
-			InsecureSkipVerify: true, // #nosec G402 -- Lich TLS-audit campaign: probing the target's TLS posture IS the test
-		},
-	)
-	if err != nil {
-		return nil // Service not running.
-	}
-	conn.Close() // #nosec G104 -- close on a read/cleanup path; nothing was buffered that a close error could lose
 	return nil
 }
 

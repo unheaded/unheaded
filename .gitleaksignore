@@ -3,7 +3,6 @@
 # See docs/security/PRE-PUBLIC-BLOCKERS.md. This file may only SHRINK.
 # A new leak is NOT to be added here — rotate the credential and remove it.
 
-cmd/lich-security/campaigns/d1_auth_bypass.go:generic-api-key:143
 docs/bare-metal/BOOT_SEQUENCE_HOST_A.md:curl-auth-user:283
 docs/bare-metal/BOOT_SEQUENCE_HOST_A.md:curl-auth-user:298
 docs/bare-metal/BOOT_SEQUENCE_HOST_A.md:curl-auth-user:304
