@@ -21,7 +21,8 @@ import (
 //     patterns, FindDestructive (shellread.go) reads the text as commands and
 //     judges the programs whose arguments decide: rm, kill, chmod, git, dd,
 //     find; those that stop the machine (poweroff, halt, init, systemctl); and
-//     tee, cp, mv, install, ln or a redirection into a system directory.
+//     tee, cp, mv, install, ln or a redirection into a system directory, and
+//     mv out of one.
 type Verb struct {
 	// Chat is the verb as listed in the Chat and Web prompts ("" = not listed).
 	Chat string

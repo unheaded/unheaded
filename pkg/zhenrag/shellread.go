@@ -483,7 +483,7 @@ func (r *reader) judge(cmd []word, piped bool) string {
 		case "chmod":
 			bad = bad || closesMode(args, fed)
 		case "git":
-			bad = forcesGit(args)
+			bad = forcesGit(args) || discardsWork(args, fed)
 		case "dd":
 			bad = anyWord(args, func(a word) bool {
 				return a.dyn || strings.HasPrefix(a.s, "if=") || strings.HasPrefix(a.s, "of=")
@@ -610,13 +610,14 @@ func (r *reader) intoSystem(w word) bool {
 }
 
 // writesSystem: tee, cp, mv, install or ln with a destination in a system
-// directory. That is the last operand, or what -t names.
+// directory. That is the last operand, or what -t names. mv also takes its
+// other operands away from where they are.
 func (r *reader) writesSystem(name string, args []word) bool {
 	if n := len(args); n > 0 && (args[n-1].s == ";" || args[n-1].s == "+") {
 		args = args[:n-1] // find -exec
 	}
 	var operands []word
-	every := name == "tee"
+	every := name == "tee" || name == "mv"
 	for i, a := range args {
 		if len(a.s) < 2 || a.s[0] != '-' {
 			operands = append(operands, a)
@@ -764,6 +765,70 @@ func forcesGit(args []word) bool {
 		seen[a.s] = true
 	}
 	return false
+}
+
+// gitValue are git's own options that take the next word as their value.
+var gitValue = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true,
+	"--config-env": true, "--super-prefix": true, "--attr-source": true, "--shallow-file": true}
+
+// gitCommand splits git's arguments at the subcommand: the first word that is
+// neither an option nor the value of one. A word that may expand to nothing is
+// passed over.
+func gitCommand(args []word) (string, []word) {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case gitValue[a.s]:
+			i++
+		case a.s != "" && a.s[0] != '-':
+			return a.s, args[i+1:]
+		}
+	}
+	return "", nil
+}
+
+// discardsWork: git switch, checkout or restore that overwrites what was not
+// committed. git checkout NAME is not one: git takes NAME for a branch first,
+// and refuses to lose work over it. fed says that xargs adds the paths.
+func discardsWork(args []word, fed bool) bool {
+	cmd, args := gitCommand(args)
+	switch cmd {
+	case "switch":
+		return anyWord(args, func(a word) bool {
+			return long(a.s, "--force") || long(a.s, "--discard-changes") || shortHas(a.s, "f")
+		})
+	case "checkout":
+		for i, a := range args {
+			if a.s == "--" && (fed || i+1 < len(args)) || a.s == "." || strings.HasPrefix(a.s, "./") || strings.HasPrefix(a.s, ":") ||
+				long(a.s, "--pathspec-from-file") {
+				return true
+			}
+		}
+	case "restore":
+		named, index, tree := fed, false, false
+		for _, a := range args {
+			switch {
+			case long(a.s, "--staged") || shortHas(a.s, "S"):
+				index = true
+			case long(a.s, "--worktree") || strings.HasPrefix(a.s, "--no-s"):
+				tree = true
+			case !strings.HasPrefix(a.s, "-") || long(a.s, "--pathspec-from-file"):
+				named = true
+			}
+			tree = tree || shortHas(a.s, "W")
+		}
+		return named && (tree || !index) // the index alone is not work
+	}
+	return false
+}
+
+// shortHas reports a cluster of short options that holds opt. What follows an
+// s is its value (git restore -sHEAD).
+func shortHas(a, opt string) bool {
+	if len(a) < 2 || a[0] != '-' || a[1] == '-' {
+		return false
+	}
+	a, _, _ = strings.Cut(a, "s")
+	return strings.Contains(a, opt)
 }
 
 // looksDestructive judges the arguments of a program whose name cannot be
