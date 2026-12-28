@@ -54,6 +54,7 @@ tests:
       - &up35 {series: 'unheaded_service_ready{job="trace-collector",instance="t:1",service="trace-collector"}', values: '1x110'}
       - &up36 {series: 'unheaded_service_ready{job="timeguru",instance="t:1",service="timeguru"}', values: '_x80 1x30'}
       - &up37 {series: 'unheaded_service_ready{job="logstore-writer",instance="t:1",service="logstore-writer"}', values: '_x80 1x30'}
+      - &up38 {series: 'up{job="chaos-controller",instance="[fd00:dead:beef::1]:19021"}', values: '_x80 1x30'}
       - &start {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x110'}
       - series: 'unheaded_service_ready{job="huginn",instance="[fd00:dead:beef::1]:9110",service="huginn"}'
         values: '0x82 1x27'
@@ -120,6 +121,7 @@ tests:
       - *up35
       - *up36
       - *up37
+      - *up38
       - *start
       - series: 'unheaded_service_ready{job="huginn",instance="[fd00:dead:beef::1]:9110",service="huginn"}'
         values: '0x110'
