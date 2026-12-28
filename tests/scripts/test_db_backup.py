@@ -89,7 +89,7 @@ def test_a_version_that_cannot_be_read_fails(rig):
     assert not rig.sets() and not (rig.root / "LATEST").exists()
 
 
-@pytest.mark.parametrize("cmd,arg", [("chmod", ".LATEST.tmp"), ("chmod", ".prom.tmp"), ("find", "well-[0-9]")])
+@pytest.mark.parametrize("cmd,arg", [("chmod", ".LATEST.tmp"), ("chmod", ".well_backup.prom."), ("find", "well-[0-9]")])
 def test_a_late_step_that_fails_is_red(rig, cmd, arg):
     """LATEST left as it was, a metric not written, retention that did not run."""
     real = subprocess.run(["sh", "-c", f"command -v {cmd}"], capture_output=True, text=True, check=True).stdout.strip()

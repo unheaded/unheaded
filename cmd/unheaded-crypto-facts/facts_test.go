@@ -483,6 +483,13 @@ func TestParseClassesRefusals(t *testing.T) {
 func TestWriteAtomicAndList(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "crypto_facts.prom")
+	// A killed run's, under the names of before 2026-12-28 and of now.
+	for _, n := range []string{".crypto-facts-3632371718", ".crypto_facts.prom.94142730"} {
+		f, old := filepath.Join(dir, n), time.Now().Add(-2*time.Hour)
+		if err := errors.Join(os.WriteFile(f, nil, 0o600), os.Chtimes(f, old, old)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, text := range []string{"a 1\n", "b 2\n"} {
 		if err := writeAtomic(p, text); err != nil {
 			t.Fatal(err)
@@ -494,7 +501,7 @@ func TestWriteAtomicAndList(t *testing.T) {
 	if info, err := os.Stat(p); err != nil || info.Mode().Perm() != 0o644 {
 		t.Errorf("mode %v, %v", info.Mode(), err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".crypto-facts-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(dir, ".crypto*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
 	if err := writeAtomic(filepath.Join(dir, "no", "such", "dir"), "x"); err == nil {

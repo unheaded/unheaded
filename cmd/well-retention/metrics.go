@@ -5,10 +5,11 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"unheaded/pkg/statefile"
 )
 
 // metricsText renders one run for node_exporter's textfile collector
@@ -74,22 +75,5 @@ func b2i(b bool) int {
 
 // writeMetrics replaces dir/well_retention.prom atomically.
 func writeMetrics(dir, text string) error {
-	tmp, err := os.CreateTemp(dir, ".well_retention.prom.")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // #nosec G703 -- our CreateTemp in the textfile dir; best effort, gone after the rename
-	if _, err := tmp.WriteString(text); err != nil {
-		tmp.Close() // #nosec G104 -- the write error is the one returned
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close() // #nosec G104 -- the chmod error is the one returned
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	// #nosec G703 -- dir is the operator's textfile-collector directory; the file name is a constant
-	return os.Rename(tmp.Name(), filepath.Join(dir, "well_retention.prom"))
+	return statefile.WriteShared(filepath.Join(dir, "well_retention.prom"), []byte(text), 0o644)
 }

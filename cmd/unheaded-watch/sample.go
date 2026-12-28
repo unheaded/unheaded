@@ -10,12 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"unheaded/pkg/statefile"
 )
 
 const (
@@ -224,24 +224,7 @@ func b2i(b bool) int {
 
 // writeFile replaces path in one step.
 func writeFile(path, s string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".watch.prom.")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // gone after the rename
-	if _, err := tmp.WriteString(s); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Sync(); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return statefile.WriteShared(path, []byte(s), 0o644)
 }
 
 // sample samples until ctx ends. A failed write is said and tried again.

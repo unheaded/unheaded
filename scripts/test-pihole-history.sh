@@ -199,8 +199,13 @@ docker run -d --pull=never --network none --name "$server" \
 	-e CLICKHOUSE_DB=unheaded_logs -e CLICKHOUSE_USER=unheaded -e CLICKHOUSE_PASSWORD=placeholder \
 	-e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 "$IMAGE" >/dev/null || { echo "[FAIL] cannot start $IMAGE" >&2; exit 1; }
 up=0
+# With CLICKHOUSE_DB set the entrypoint first runs a server of its own on
+# 127.0.0.1 alone, makes the database there and stops it: asked over localhost,
+# that one passes for the real one and is gone at the next statement. The real
+# one listens on every address. No port is published here (--network none), so
+# ask by another loopback address, which only the real one answers.
 for _ in $(seq 1 60); do
-	if db --query 'SELECT 1' >/dev/null 2>&1; then up=1; break; fi
+	if db --host 127.0.0.2 --query 'SELECT 1' >/dev/null 2>&1; then up=1; break; fi
 	sleep 1
 done
 [[ $up -eq 1 ]] || { echo "[FAIL] ClickHouse did not come up: $(docker logs "$server" 2>&1 | tail -5)" >&2; exit 1; }

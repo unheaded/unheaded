@@ -14,6 +14,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
+
+	"unheaded/pkg/boundedfile"
 )
 
 // ErrNoDir is returned when a service has no state directory configured:
@@ -97,4 +101,39 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	}
 	defer func() { _ = d.Close() }()
 	return syncFile(d)
+}
+
+// oldAfter is when a temporary file is a killed run's: no writer takes this
+// long over one.
+const oldAfter = time.Hour
+
+// WriteShared is WriteFile for a file in a directory other accounts write in
+// too (huginn's textfile directory), where a killed run's temporary files
+// would stay for ever: it removes this account's old ones first.
+func WriteShared(path string, data []byte, mode os.FileMode) error {
+	RemoveOld(filepath.Dir(path), "."+filepath.Base(path)+".")
+	return WriteFile(path, data, mode)
+}
+
+// RemoveOld removes from dir the regular files that are this account's, have
+// this prefix and were last written over an hour ago. The best it can: what
+// it cannot remove stays, and is no reason not to write.
+func RemoveOld(dir, prefix string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil || prefix == "" {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), prefix) || !e.Type().IsRegular() {
+			continue
+		}
+		if info, err := root.Lstat(e.Name()); err == nil && info.Mode().IsRegular() && boundedfile.Mine(info) && time.Since(info.ModTime()) > oldAfter {
+			_ = root.Remove(e.Name()) // gone already, or it stays
+		}
+	}
 }

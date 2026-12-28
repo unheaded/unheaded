@@ -6,7 +6,8 @@
 #
 # Install (west):
 #   sudo install -d -m 0700 /etc/unheaded/well-offsite
-#   sudo install -d -m 0755 /var/lib/unheaded/textfile   # huginn (user unheaded) reads it
+#   sudo install -m 0644 deploy/tmpfiles.d/unheaded-textfile.conf /etc/tmpfiles.d/   # /var/lib/unheaded/textfile, huginn reads it
+#   sudo systemd-tmpfiles --create /etc/tmpfiles.d/unheaded-textfile.conf
 #   sudo ssh-keygen -t ed25519 -N '' -C well-offsite@west -f /etc/unheaded/well-offsite/id_ed25519
 #   ssh-keyscan -t ed25519 192.168.13.1 | sudo tee /etc/unheaded/well-offsite/known_hosts
 #     (compare with `ssh govan@east ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`)

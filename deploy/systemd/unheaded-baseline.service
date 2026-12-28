@@ -12,7 +12,7 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-baseline.timer unheaded-baseline.path
 #
 # -textfile-dir: each run writes unheaded_baseline.prom into the directory
-# huginn's textfile collector reads (/var/lib/unheaded/textfile, root 0755),
+# huginn's textfile collector reads (/var/lib/unheaded/textfile, root 1775),
 # which the 09_compliance dashboard reads from VictoriaMetrics. The account
 # gets in through a per-user ACL, like unheaded-ci-status.service. Set the
 # ACL before this unit is installed: without it the run fails on the write.

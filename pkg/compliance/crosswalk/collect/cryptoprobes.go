@@ -35,6 +35,11 @@ const (
 	cryptoFactsFile     = "/var/lib/unheaded/textfile/crypto_facts.prom"
 	cryptoInventoryFile = "/var/lib/unheaded/textfile/crypto_inventory.prom"
 
+	// The accounts of the units that write them: unheaded-crypto-facts.service
+	// has no User=, unheaded-crypto-reconcile.service has its own.
+	cryptoFactsAccount     = "root"
+	cryptoInventoryAccount = "unheaded-crypto-reconcile"
+
 	// cryptoFactsMaxAge and cryptoInventoryMaxAge are the ages at which the
 	// alerts CryptoFactsStale and CryptoInventoryStale call the same files
 	// old (cmd/crypto-inventory/rules.go): three runs of the 15-minute
@@ -51,6 +56,8 @@ const (
 	cryptoPolicyBytes = 64 << 10
 	// cryptoFactLines bounds what one probe prints.
 	cryptoFactLines = 2000
+	// cryptoFactBlocks of 64 KiB are read of a file at most.
+	cryptoFactBlocks = 16
 )
 
 // cryptoPolicyCommand prints "policy=file <bytes>" and the host's policy
@@ -65,30 +72,33 @@ var cryptoPolicyCommand = fmt.Sprintf(`if [ -r %[1]s ]; then echo "policy=file $
 	`else echo "policy=unreadable"; fi`, cryptopolicy.DefaultPath, cryptoPolicyBytes)
 
 // cryptoFactsCommand prints the host's clock and the named series of file,
-// as written. Nothing else of the file leaves the host.
-func cryptoFactsCommand(file string, series ...string) string {
+// as written. Nothing else of the file leaves the host. Other accounts write
+// in that directory too, so what is no regular file of account's gives no
+// facts, which fails the probe; dd and timeout as in expectationsCommandFor.
+func cryptoFactsCommand(file, account string, series ...string) string {
 	var b strings.Builder
-	b.WriteString(`echo "now=$(date +%s)"; sed -n`)
+	fmt.Fprintf(&b, `echo "now=$(date +%%s)"; f=%s; if [ "$(stat -c '%%F %%U' -- "$f")" = "regular file "%s ]; then `+
+		`timeout %d dd if="$f" iflag=nonblock,nofollow bs=65536 count=%d status=none | sed -n`, shQuote(file), shQuote(account), wardenReadSeconds, cryptoFactBlocks)
 	for _, s := range series {
 		fmt.Fprintf(&b, ` -e '/^%s[{ ]/p'`, s)
 	}
-	fmt.Fprintf(&b, ` %s | head -n %d`, file, cryptoFactLines)
+	fmt.Fprintf(&b, ` | head -n %d; fi`, cryptoFactLines)
 	return b.String()
 }
 
 func init() {
 	Probes["crypto-cert-not-urgent"] = Probe{
-		Command: cryptoFactsCommand(cryptoFactsFile, "unheaded_crypto_facts_last_run_seconds",
+		Command: cryptoFactsCommand(cryptoFactsFile, cryptoFactsAccount, "unheaded_crypto_facts_last_run_seconds",
 			"unheaded_crypto_files_over_limit", "unheaded_crypto_cert_not_after_seconds") + "; " + cryptoPolicyCommand,
 		Judge: judgeCertNotUrgent,
 	}
 	Probes["crypto-key-age"] = Probe{
-		Command: cryptoFactsCommand(cryptoFactsFile, "unheaded_crypto_facts_last_run_seconds",
+		Command: cryptoFactsCommand(cryptoFactsFile, cryptoFactsAccount, "unheaded_crypto_facts_last_run_seconds",
 			"unheaded_crypto_files_over_limit", "unheaded_crypto_key_oldest_seconds") + "; " + cryptoPolicyCommand,
 		Judge: judgeKeyAge,
 	}
 	Probes["crypto-links-reconciled"] = Probe{
-		Command: cryptoFactsCommand(cryptoInventoryFile, "unheaded_crypto_inventory_checked_seconds", "unheaded_crypto_inventory_drift"),
+		Command: cryptoFactsCommand(cryptoInventoryFile, cryptoInventoryAccount, "unheaded_crypto_inventory_checked_seconds", "unheaded_crypto_inventory_drift"),
 		Judge:   judgeLinksReconciled,
 	}
 }

@@ -142,7 +142,7 @@ COUNTS="SELECT format('%I.%I', n.nspname, c.relname),
  WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
    AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp%'
  ORDER BY 1;"
-got="$(mktemp)"; trap 'cleanup; rm -f "$got"' EXIT
+got="$(mktemp)" m=""; trap 'cleanup; rm -f -- "$got" ${m:+"$m"}' EXIT
 printf 'db\ttable\trows\n' >"$got"
 for d in "${DUMPS[@]}"; do
 	db="${d%.dump}"
@@ -161,7 +161,10 @@ if [[ -n "$VOL" ]]; then
 fi
 # ERDA 1.4: on a pass only, so a failing drill shows as a stale timestamp.
 if [[ -n "${WELL_METRICS_DIR:-}" ]]; then
-	m="$WELL_METRICS_DIR/.well_drill.prom.tmp"
+	# Other accounts write in that directory: a name nobody could take before.
+	# What a killed run of this account left there goes after an hour.
+	find "$WELL_METRICS_DIR/" -maxdepth 1 -type f -user "$(id -u)" -name ".well_drill.prom.*" -mmin +60 -delete 2>/dev/null || true
+	m="$(mktemp "$WELL_METRICS_DIR/.well_drill.prom.XXXXXXXX")"
 	{
 		echo "# HELP unheaded_well_drill_last_success_timestamp_seconds Last passing restore drill of The Well."
 		echo "# TYPE unheaded_well_drill_last_success_timestamp_seconds gauge"
@@ -169,5 +172,7 @@ if [[ -n "${WELL_METRICS_DIR:-}" ]]; then
 		echo "unheaded_well_drill_restore_seconds $((restored - start))"
 		echo "unheaded_well_drill_tables $tables"
 		echo "unheaded_well_drill_rows $rows"
-	} >"$m" && chmod 0644 "$m" && mv -f "$m" "$WELL_METRICS_DIR/well_drill.prom"
+	} >"$m"
+	chmod 0644 "$m"
+	mv -fT "$m" "$WELL_METRICS_DIR/well_drill.prom"
 fi

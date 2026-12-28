@@ -461,7 +461,10 @@ if [[ -n "${expect_swaps}" ]]; then
 fi
 
 if [[ -n "${TEXTFILE}" ]]; then
+	# What a killed run of this account left there goes after an hour.
+	find "${TEXTFILE}/" -maxdepth 1 -type f -user "$(id -u)" -name ".unheaded_host_settings.prom.*" -mmin +60 -delete 2>/dev/null || true
 	tmp="$(mktemp "${TEXTFILE}/.unheaded_host_settings.prom.XXXXXX")"
+	trap 'rm -f -- "${tmp}"' EXIT
 	{
 		echo '# HELP unheaded_host_settings_drift_files Host settings that differ from their file in the repository (scripts/check-host-settings.sh).'
 		echo '# TYPE unheaded_host_settings_drift_files gauge'
@@ -474,7 +477,7 @@ if [[ -n "${TEXTFILE}" ]]; then
 		printf 'unheaded_host_settings_checked_timestamp_seconds{host="%s"} %d\n' "${HOST}" "$(date +%s)"
 	} >"${tmp}"
 	chmod 0644 "${tmp}"
-	mv -f "${tmp}" "${TEXTFILE}/unheaded_host_settings.prom"
+	mv -fT "${tmp}" "${TEXTFILE}/unheaded_host_settings.prom"
 fi
 
 if ((DRIFTS > 0)); then

@@ -13,7 +13,9 @@ tests:
         values: '1x4500'
       - series: 'up{job="wotan",instance="east"}'
         values: '1x4500'
-      - series: 'up{job="dashboard-backend",instance="west"}'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '1x4500'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
         values: '1x4500'
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
         values: '0+10x4500'
@@ -65,7 +67,9 @@ tests:
         values: '1x4500'
       - series: 'up{job="wotan",instance="east"}'
         values: '1x4400 0x30 1x69'
-      - series: 'up{job="dashboard-backend",instance="west"}'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '1x4500'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
         values: '1x4500'
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
         values: '0+10x4500'
@@ -143,7 +147,9 @@ tests:
         values: '1x4500'
       - series: 'up{job="wotan",instance="east"}'
         values: '1x4500'
-      - series: 'up{job="dashboard-backend",instance="west"}'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '1x4500'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
         values: '1x4500'
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
         values: '0+10x4500'
@@ -210,7 +216,9 @@ tests:
     input_series:
       - series: 'up{job="wotan",instance="west"}'
         values: '1x4500'
-      - series: 'up{job="dashboard-backend",instance="west"}'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '1x4500'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
         values: '1x4500'
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
         values: '0+10x4500'
@@ -315,6 +323,229 @@ tests:
         eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan",service="wotan"}'
+            value: 1
+  # A planned stop of one host excuses that host's part alone. East's mark
+  # does nothing for an SLO of west's.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="wotan",instance="west"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="wotan"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="wotan",service="wotan"}'
+            value: 0
+  - interval: 1m
+    input_series:
+      - series: 'up{job="wotan",instance="west"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="wotan"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="wotan"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="wotan",service="wotan"}'
+            value: 0
+  # The dashboard is one half per host.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '1x40'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: slo:good{slo="dashboard"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="dashboard",service="dashboard-backend"}'
+            value: 0.5
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '1x40'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="dashboard"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="dashboard",service="dashboard-backend"}'
+            value: 1
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '0x40'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
+        values: '1x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="dashboard"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="dashboard",service="dashboard-backend"}'
+            value: 0.5
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '0x40'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="dashboard"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="dashboard",service="dashboard-backend"}'
+            value: 0.5
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '0x40'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
+        values: '2592000x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="dashboard"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="dashboard"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="dashboard",service="dashboard-backend"}'
+            value: 1
+  # A copy to east is excused by east's stop, a backup of west's is not.
+  # (Read past 26 h: a timestamp of 0 is late by then.)
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_well_backup_last_success_timestamp_seconds'
+        values: '0+60x1700'
+      - series: 'unheaded_well_offsite_last_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'unheaded_well_drill_last_success_timestamp_seconds'
+        values: '0+60x1700'
+    promql_expr_test:
+      - expr: slo:good{slo="well-backups"}
+        eval_time: 1600m
+        exp_samples:
+          - labels: 'slo:good{slo="well-backups",service="postgres"}'
+            value: 0
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_well_backup_last_success_timestamp_seconds'
+        values: '0+60x1700'
+      - series: 'unheaded_well_offsite_last_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'unheaded_well_drill_last_success_timestamp_seconds'
+        values: '0+60x1700'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}'
+        values: '2592000x1700'
+    promql_expr_test:
+      - expr: slo:good{slo="well-backups"}
+        eval_time: 1600m
+        exp_samples:
+          - labels: 'slo:good{slo="well-backups",service="postgres"}'
+            value: 1
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_well_backup_last_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'unheaded_well_offsite_last_success_timestamp_seconds'
+        values: '0+60x1700'
+      - series: 'unheaded_well_drill_last_success_timestamp_seconds'
+        values: '0+60x1700'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}'
+        values: '2592000x1700'
+    promql_expr_test:
+      - expr: slo:good{slo="well-backups"}
+        eval_time: 1600m
+        exp_samples:
+          - labels: 'slo:good{slo="well-backups",service="postgres"}'
+            value: 0
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_well_backup_last_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'unheaded_well_offsite_last_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'unheaded_well_drill_last_success_timestamp_seconds'
+        values: '0+60x1700'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
+        values: '2592000x1700'
+    promql_expr_test:
+      - expr: slo:good{slo="well-backups"}
+        eval_time: 1600m
+        exp_samples:
+          - labels: 'slo:good{slo="well-backups",service="postgres"}'
+            value: 1
+  # One host's KEV feed is enough, so it takes both marks; the overlay has
+  # two ends, so either will do.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_kev_last_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
+        values: '2592000x1700'
+    promql_expr_test:
+      - expr: slo:good{slo="kev-feed"}
+        eval_time: 1600m
+        exp_samples:
+          - labels: 'slo:good{slo="kev-feed",service="kev-poller"}'
+            value: 0
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_kev_last_success_timestamp_seconds'
+        values: '0x1700'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
+        values: '2592000x1700'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}'
+        values: '2592000x1700'
+    promql_expr_test:
+      - expr: slo:good{slo="kev-feed"}
+        eval_time: 1600m
+        exp_samples:
+          - labels: 'slo:good{slo="kev-feed",service="kev-poller"}'
+            value: 1
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: slo:good{slo="overlay"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="overlay",service="wireguard"}'
+            value: 0
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="overlay"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="overlay",service="wireguard"}'
+            value: 1
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}'
+        values: '0x40'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
+        values: '2592000x40'
+    promql_expr_test:
+      - expr: slo:good{slo="overlay"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:good{slo="overlay",service="wireguard"}'
             value: 1
   # A mark that ends later than any may (30 days, planned_stop_max of the
   # registry) counts for nothing; one at the limit does (above).
@@ -517,7 +748,9 @@ tests:
     input_series:
       - series: 'up{job="wotan",instance="west"}'
         values: '_x3 1x120'
-      - series: 'up{job="dashboard-backend",instance="west"}'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '_x3 1x120'
+      - series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}'
         values: '_x3 1x120'
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
         values: '_x3 0+10x120'

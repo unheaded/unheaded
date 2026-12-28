@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -39,6 +40,7 @@ import (
 	"time"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/statefile"
 )
 
 const (
@@ -443,8 +445,11 @@ func writeAtomic(dir, name string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	tmp := "." + name + "." + strconv.Itoa(os.Getpid()) + ".tmp"
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	statefile.RemoveOld(dir, "."+name+".")
+	// Other accounts write in the textfile directory too: a name nobody could
+	// take before, and never a file that is there.
+	tmp := "." + name + "." + rand.Text()
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}

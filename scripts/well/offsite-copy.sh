@@ -30,8 +30,8 @@ day="${SET%%/*}"
 
 # LATEST on east names the set copied here: a backup that ends meanwhile
 # rewrites $DIR/LATEST, and east holds no copy of that one yet.
-LATEST="$(mktemp)"
-trap 'rm -f -- "$LATEST"' EXIT
+LATEST="$(mktemp)" m=""
+trap 'rm -f -- "$LATEST" ${m:+"$m"}' EXIT
 printf '%s\n' "$SET" >"$LATEST"
 chmod 0644 "$LATEST"
 
@@ -49,8 +49,12 @@ printf 'set=%s\ntime=%s\n' "$SET" "$now" >"$DIR/.OFFSITE.tmp"
 chmod 0644 "$DIR/.OFFSITE.tmp"
 mv -f "$DIR/.OFFSITE.tmp" "$DIR/OFFSITE"
 if [[ -n "$METRICS" ]]; then
-	printf '# HELP unheaded_well_offsite_last_success_timestamp_seconds Last backup set copied to east.\n# TYPE unheaded_well_offsite_last_success_timestamp_seconds gauge\nunheaded_well_offsite_last_success_timestamp_seconds %s\n' "$now" >"$METRICS/.well_offsite.prom.tmp"
-	chmod 0644 "$METRICS/.well_offsite.prom.tmp"
-	mv -f "$METRICS/.well_offsite.prom.tmp" "$METRICS/well_offsite.prom"
+	# Other accounts write in that directory: a name nobody could take before.
+	# What a killed run of this account left there goes after an hour.
+	find "$METRICS/" -maxdepth 1 -type f -user "$(id -u)" -name ".well_offsite.prom.*" -mmin +60 -delete 2>/dev/null || true
+	m="$(mktemp "$METRICS/.well_offsite.prom.XXXXXXXX")"
+	printf '# HELP unheaded_well_offsite_last_success_timestamp_seconds Last backup set copied to east.\n# TYPE unheaded_well_offsite_last_success_timestamp_seconds gauge\nunheaded_well_offsite_last_success_timestamp_seconds %s\n' "$now" >"$m"
+	chmod 0644 "$m"
+	mv -fT "$m" "$METRICS/well_offsite.prom"
 fi
 echo "[offsite] $SET -> $DEST"
