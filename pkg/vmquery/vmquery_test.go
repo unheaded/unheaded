@@ -99,7 +99,7 @@ func TestAnswerCapped(t *testing.T) {
 		_, _ = w.Write([]byte(big))
 	})
 	got, err := c.Instant(context.Background(), "x")
-	if err == nil || got != nil {
+	if err == nil || got != nil || !strings.Contains(err.Error(), "answer over") {
 		t.Fatalf("answer over %d bytes decoded: %d samples, err %v", MaxAnswer, len(got), err)
 	}
 }
@@ -115,8 +115,37 @@ func TestNon200(t *testing.T) {
 	c = fakeVictoria(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"status":"error","error":"bad query"}`))
 	})
-	if _, err := c.Instant(context.Background(), "up"); err == nil {
-		t.Fatal("status error accepted")
+	if _, err := c.Instant(context.Background(), "up"); err == nil || !strings.Contains(err.Error(), "bad query") {
+		t.Fatalf("status error: %v, want the reason in it", err)
+	}
+}
+
+// An answer of another shape is an error, not an empty or a zero result; a
+// value that is no number is one bad series only.
+func TestMalformedAnswer(t *testing.T) {
+	var body string
+	c := fakeVictoria(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
+	ask := func(inner string) (error, error) {
+		body = `{"status":"success","data":` + inner + `}`
+		_, ierr := c.Instant(context.Background(), "x")
+		_, rerr := c.Range(context.Background(), "x", time.Unix(1, 0), time.Unix(2, 0), time.Second)
+		return ierr, rerr
+	}
+	if i, r := ask(`"text"`); i == nil || r == nil {
+		t.Errorf("data that is a string: %v, %v", i, r)
+	}
+	for _, sample := range []string{`[]`, `[1]`, `[1,"2",3]`, `["1","2"]`, `[1,2]`} {
+		i, r := ask(`{"result":[{"metric":{},"value":` + sample + `,"values":[` + sample + `]}]}`)
+		if i == nil || r == nil {
+			t.Errorf("sample %s: %v, %v", sample, i, r)
+		}
+	}
+	if i, r := ask(`{"result":[{"metric":{},"value":[1,"x"],"values":[[1,"x"]]}]}`); i != nil || r != nil {
+		t.Errorf("a value that is no number: %v, %v", i, r)
+	}
+	body = "<html>"
+	if _, err := c.Instant(context.Background(), "x"); err == nil {
+		t.Error("an answer that is no JSON: no error")
 	}
 }
 

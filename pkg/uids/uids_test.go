@@ -21,9 +21,12 @@ func TestValidate_RejectsRoot(t *testing.T) {
 	orig := Registry
 	t.Cleanup(func() { Registry = orig })
 
-	Registry = map[string]int{"grafana": 0}
-	if err := Validate(); err == nil {
-		t.Fatal("expected UID 0 to be rejected")
+	// postgres too: its UID is the image's, and still never root.
+	for _, service := range []string{"grafana", "postgres"} {
+		Registry = map[string]int{service: 0}
+		if err := Validate(); err == nil || !strings.Contains(err.Error(), "root") {
+			t.Errorf("%s with UID 0: %v", service, err)
+		}
 	}
 }
 
@@ -32,13 +35,14 @@ func TestValidate_RejectsSharedUID(t *testing.T) {
 	t.Cleanup(func() { Registry = orig })
 
 	// This is exactly the state being replaced: several services on one
-	// account. If Validate ever accepts it, the regression is silent.
+	// account. If Validate ever accepts it, the regression is silent. The UID
+	// is inside the range, or the range check would answer for this one.
 	Registry = map[string]int{
-		"grafana":    65534,
-		"prometheus": 65534,
+		"grafana":    RangeStart,
+		"prometheus": RangeStart,
 	}
-	if err := Validate(); err == nil {
-		t.Fatal("expected a shared UID across services to be rejected")
+	if err := Validate(); err == nil || !strings.Contains(err.Error(), "shared by") {
+		t.Fatalf("a shared UID across services: %v", err)
 	}
 }
 
@@ -46,9 +50,11 @@ func TestValidate_RejectsOutOfRange(t *testing.T) {
 	orig := Registry
 	t.Cleanup(func() { Registry = orig })
 
-	Registry = map[string]int{"grafana": 1000}
-	if err := Validate(); err == nil {
-		t.Fatal("expected a UID outside the reserved range to be rejected")
+	for uid, ok := range map[int]bool{1000: false, RangeStart - 1: false, RangeStart: true, RangeEnd: true, RangeEnd + 1: false, 65534: false} {
+		Registry = map[string]int{"grafana": uid}
+		if err := Validate(); (err == nil) != ok {
+			t.Errorf("UID %d: %v", uid, err)
+		}
 	}
 }
 

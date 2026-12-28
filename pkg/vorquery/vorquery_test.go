@@ -563,3 +563,20 @@ func TestSelect_Failures(t *testing.T) {
 		t.Errorf("dead listing: Select = %q, warn=%v err=%v; want no names and a warning", names, warn, err)
 	}
 }
+
+// The second pass is bounded too: in what it reads and in what it answers.
+func TestSelect_SecondPassIsBounded(t *testing.T) {
+	t.Parallel()
+	f := &fakeVor{}
+	for i := range 2 * MaxFetches {
+		f.corpus = append(f.corpus, fakeTopic{"junos-" + string(rune('a'+i)), "c", "Junos routing for an associate"})
+	}
+	terms := []string{"junos", "associate", "routing", "steps"} // no topic has them all
+	names, warn, err := f.index(t).Select(context.Background(), terms, 5, f.search, f.fetch)
+	if err != nil || warn != nil || len(names) != 5 {
+		t.Errorf("Select = %q, warn=%v err=%v; want 5 names", names, warn, err)
+	}
+	if len(f.fetches) != MaxFetches {
+		t.Errorf("fetched %d topics, want the cap %d", len(f.fetches), MaxFetches)
+	}
+}
