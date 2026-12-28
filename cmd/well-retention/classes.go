@@ -69,6 +69,9 @@ func parseClasses(r io.Reader) (*File, error) {
 		}
 		return nil, fmt.Errorf("classes: %w", err)
 	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("classes: more than one document: only the first would hold")
+	}
 	if f.Version != 1 {
 		return nil, fmt.Errorf("classes: version %d, want 1", f.Version)
 	}

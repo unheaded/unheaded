@@ -51,9 +51,8 @@ func TestParseClassesAccepts(t *testing.T) {
 	}
 }
 
-// The repo's own file is the one the timer runs: it must parse, audit and
-// compliance history must never be deleting classes, and it stays
-// unratified until Stevie says otherwise (E-C).
+// The repo's own file is the one the timer runs: it must parse, and audit
+// and compliance history must never be deleting classes.
 func TestRepoClassesFile(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "compliance", "retention", "classes.yaml"))
 	if err != nil {
@@ -129,6 +128,7 @@ func TestParseClassesRefuses(t *testing.T) {
 		"captures age drift": strings.Replace(goodClasses, "online_days: 180", "online_days: 365", 1),
 		"zero age on purge":  strings.Replace(goodClasses, "action: purge\n    online_days: 90", "action: purge\n    online_days: 0", 1),
 		"negative age":       strings.Replace(goodClasses, "online_days: 90\n  - name: audit", "online_days: -1\n  - name: audit", 1),
+		"a second document":  goodClasses + "---\n" + goodClasses,
 		"duplicate name":     goodClasses + "  - name: audit-events\n    table: llm_requests\n    action: partition-check\n",
 		"table twice":        goodClasses + "  - name: audit-events-2\n    table: audit_events\n    action: partition-check\n",
 		"bad name":           strings.Replace(goodClasses, "name: zhen-conversations", "name: Zhen Conversations", 1),
@@ -386,12 +386,15 @@ func TestRedactRow(t *testing.T) {
 // (a count of tokens, a key's id) keeps its value.
 func TestRedactRow_ByTheKey(t *testing.T) {
 	out, n := redactRow(map[string]any{
-		"meta":         map[string]any{"password": "hunter2222", "pins": []any{"x"}, "session": map[string]any{"cookie": []any{"abc", float64(7)}}},
+		"meta":         map[string]any{"password": "hunter2222", "pins": []any{"x"}, "session": map[string]any{"cookie": []any{"abc", float64(7)}}, "credentials": map[string]any{"password": map[string]any{"was": "x"}}},
 		"tokens_input": float64(120), "key_id": "k-7", "title": "the token question", "secret": "", "authorization": nil,
 	})
 	meta := out["meta"].(map[string]any)
 	cookie := meta["session"].(map[string]any)["cookie"].([]any)
-	if meta["password"] != keyedTag || cookie[0] != keyedTag || cookie[1] != keyedTag || n != 3 {
+	if was := meta["credentials"].(map[string]any)["password"].(map[string]any)["was"]; was != keyedTag {
+		t.Errorf("a value inside a secret one was kept: %v", was)
+	}
+	if meta["password"] != keyedTag || cookie[0] != keyedTag || cookie[1] != keyedTag || n != 4 {
 		t.Errorf("%d replaced: %v", n, out)
 	}
 	if out["tokens_input"] != float64(120) || out["key_id"] != "k-7" || out["title"] != "the token question" || out["secret"] != "" || out["authorization"] != nil || meta["pins"].([]any)[0] != "x" {
