@@ -798,7 +798,14 @@ func (g *goFile) tlsSettings(f *ast.File, consumed map[ast.Node]bool) {
 		}
 	}
 	emit := func(field string, value ast.Expr, pos token.Pos) {
-		if !g.mentionsTLS(value) {
+		id, isName := value.(*ast.Ident)
+		switch {
+		case g.mentionsTLS(value):
+		case field != "CurvePreferences" && g.version(value) != dynamic: // the wire value, 0x0303
+		case field == "CurvePreferences" && !(isName && id.Name == "nil") && path.Dir(g.rel) != dirPQTLS:
+			// A list this file does not show is unknown, not absent. pkg/tls's
+			// own are the profiles (TestStrictGroupsMatchPkgTLS).
+		default:
 			return
 		}
 		ln := g.line(pos)

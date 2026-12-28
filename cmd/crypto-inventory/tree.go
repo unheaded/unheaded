@@ -79,6 +79,9 @@ func gitTree(root string) (*Tree, error) {
 		}
 		files = append(files, rel)
 	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s: git lists no file that is there: nothing to look at", topDir)
+	}
 	sort.Strings(files)
 	return &Tree{Root: topDir, Files: files}, nil
 }
