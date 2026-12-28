@@ -36,6 +36,9 @@ func redactAddresses(s string, tg *tagger) string {
 // addressAt reads an address that starts at s[i]: its kind, a value that is
 // the same for every spelling of it, and where it ends (0: none starts here).
 func addressAt(s string, i int) (kind, value string, end int) {
+	if value, end = ifaceMACAt(s, i); end > 0 {
+		return "mac", value, end
+	}
 	if !isHex(s[i]) && s[i] != ':' {
 		return "", "", 0
 	}
@@ -51,42 +54,96 @@ func addressAt(s string, i int) (kind, value string, end int) {
 	// A MAC with a port or other text behind another colon.
 	if e, n := hexGroups(s, i, ':', 1, 2); n >= 6 {
 		return "mac", macValue(s[i:e], ':'), e
+	} else if e = gluedEnd(s, e, ':', 2); n == 5 && e > 0 {
+		return "mac", macValue(s[i:e], ':'), e
 	}
-	if a, e := ipv4At(s, i); e > 0 {
-		return "ipv4", a.String(), e
+	for _, sep := range []byte{'.', '-', '_'} {
+		if a, e := ipv4At(s, i, sep); e > 0 {
+			return "ipv4", a.String(), e
+		}
 	}
 	return "", "", 0
 }
 
-// macAt reads a hardware address of six or more octets: 02:00:.., 2:0:..,
-// 02-00-.., 02.00.., 0200.0000.0001, 0200-0000-0001, 020000-000001, and the
-// interface name made from one (enx020000000001).
-func macAt(s string, i int) (string, int) {
-	if i > 0 && isHex(s[i-1]) {
+// ifaceMACAt reads the interface name udev makes from a MAC: enx020000000001.
+func ifaceMACAt(s string, i int) (string, int) {
+	e := i + 15
+	if e > len(s) || s[i+2]|0x20 != 'x' || !allHex(s[i+3:e]) || hexAt(s, e) {
 		return "", 0
 	}
-	if e := i + 15; e <= len(s) && strings.EqualFold(s[i:i+3], "enx") && allHex(s[i+3:e]) && !hexAt(s, e) {
+	switch strings.ToLower(s[i : i+2]) {
+	case "en", "wl", "ww", "sl", "ib":
 		return strings.ToLower(s[i+3 : e]), e
 	}
-	// Eight groups are an IPv6 address as well; ipv6At takes those.
-	if e, n := hexGroups(s, i, ':', 1, 2); n >= 6 && n != 8 && !goesOn(s, e, ':') {
-		return macValue(s[i:e], ':'), e
+	return "", 0
+}
+
+// macAt reads a hardware address of six or more octets: 02:00:.., 2:0:..,
+// 02-00-.., 02.00.., 02_00_.., 0200.0000.0001, 0200-0000-0001 and
+// 020000-000001.
+func macAt(s string, i int) (string, int) {
+	// Eight groups are an IPv6 address as well; ipv6At takes those. After a hex
+	// digit the earlier start was the better one, and addressAt has the rest.
+	if i == 0 || !isHex(s[i-1]) {
+		if e, n := hexGroups(s, i, ':', 1, 2); n >= 6 && n != 8 && !goesOn(s, e, ':') {
+			return macValue(s[i:e], ':'), e
+		}
 	}
-	for _, sep := range []byte{'-', '.'} {
-		if e, n := hexGroups(s, i, sep, 2, 2); n >= 6 {
+	for _, sep := range []byte{'-', '.', '_'} {
+		e, n := hexGroups(s, i, sep, 2, 2)
+		if n == 5 {
+			if e = gluedEnd(s, e, sep, 2); e > 0 {
+				n = 6
+			}
+		}
+		if n >= 6 && nameEnds(s, i, false) {
 			return macValue(s[i:e], sep), e
 		}
-		if i > 0 && s[i-1] == sep { // a piece of something longer, as in a UUID
-			continue
-		}
-		if e, n := hexGroups(s, i, sep, 4, 4); n == 3 && !goesOn(s, e, sep) {
-			return macValue(s[i:e], sep), e
+	}
+	if i > 0 && (s[i-1] == '-' || s[i-1] == '.') { // a piece of something longer, as in a UUID
+		return "", 0
+	}
+	e, n := hexGroups(s, i, '.', 4, 4)
+	if n == 2 {
+		if e = gluedEnd(s, e, '.', 4); e > 0 {
+			n = 3
 		}
 	}
-	if e, n := hexGroups(s, i, '-', 6, 6); n == 2 && !goesOn(s, e, '-') && (i == 0 || s[i-1] != '-') {
+	if n == 3 && !goesOn(s, e, '.') && nameEnds(s, i, false) {
+		return macValue(s[i:e], '.'), e
+	}
+	if e, n := hexGroups(s, i, '-', 4, 4); n == 3 && !goesOn(s, e, '-') && nameEnds(s, i, true) {
+		return macValue(s[i:e], '-'), e
+	}
+	if e, n := hexGroups(s, i, '-', 6, 6); n == 2 && !goesOn(s, e, '-') && nameEnds(s, i, true) {
 		return macValue(s[i:e], '-'), e
 	}
 	return "", 0
+}
+
+// nameEnds reports whether a MAC may start at s[i]: not after a hex digit,
+// unless that ends an escape or a name (mac02-00-..). A name has a letter;
+// with strict, one that is no hex digit, so that no UUID is taken for one.
+func nameEnds(s string, i int, strict bool) bool {
+	if i == 0 || !isHex(s[i-1]) || escapeEnds(s, i) {
+		return true
+	}
+	for j := i; j > 0 && isAlnum(s[j-1]); j-- {
+		if !isDigit(s[j-1]) && !(strict && isHex(s[j-1])) {
+			return true
+		}
+	}
+	return false
+}
+
+// gluedEnd is the end of a last group of size hex digits behind s[end] that a
+// word follows without a space (..-cd-01dropped), or 0.
+func gluedEnd(s string, end int, sep byte, size int) int {
+	e := end + 1 + size
+	if e < len(s) && s[end] == sep && allHex(s[end+1:e]) && isHex(s[e]) && !isDigit(s[e]) {
+		return e
+	}
+	return 0
 }
 
 // ipv6At reads the longest IPv6 address at s[i], with its zone. The zone is
@@ -110,6 +167,16 @@ func ipv6At(s string, i int) (netip.Addr, int) {
 		if end == i+2 && end < len(s) && s[end] == ':' { // ":::1" is ":" and "::1"
 			return netip.Addr{}, 0
 		}
+		if !strings.Contains(s[i:end], ".") {
+			// The IPv4 address inside has leading zeros, which netip refuses.
+			if e, n := octetsBehind(s, end, '.', 3); n == 3 {
+				end = e
+			}
+		} else {
+			for end < len(s) && isDigit(s[end]) {
+				end++
+			}
+		}
 		if end < len(s) && s[end] == '%' {
 			z := end + 1
 			for z < len(s) && isZone(s[z]) {
@@ -127,32 +194,72 @@ func ipv6At(s string, i int) (netip.Addr, int) {
 	return netip.Addr{}, 0
 }
 
-// ipv4At reads a dotted IPv4 address at s[i], wherever text or an escape stands
-// before it, but not a version (v1.2.3.4) or the end of a longer number.
-func ipv4At(s string, i int) (netip.Addr, int) {
-	var octets [4]byte
-	j := i
-	for g := range octets {
-		k, n := j, 0
-		for ; k < len(s) && isDigit(s[k]) && k-j <= 3; k++ {
-			n = n*10 + int(s[k]-'0')
-		}
-		if k == j || k-j > 3 || n > 255 || k-j > 1 && s[j] == '0' {
-			return netip.Addr{}, 0
-		}
-		octets[g] = byte(n)
-		if g == 3 {
-			j = k
-		} else if k == len(s) || s[k] != '.' {
-			return netip.Addr{}, 0
-		} else {
-			j = k + 1
-		}
-	}
-	if !ipv4Starts(s, i) {
+// ipv4At reads an IPv4 address at s[i], dotted or with the sep of a host name
+// (ip-192-0-2-17), wherever text or an escape stands before it, but not a
+// version (v1.2.3.4) or the end of a longer number. More octets behind it go
+// with it: which four of 1.192.0.2.17 are the address is not known.
+func ipv4At(s string, i int, sep byte) (netip.Addr, int) {
+	first, j := octetAt(s, i)
+	if j == 0 {
 		return netip.Addr{}, 0
 	}
-	return netip.AddrFrom4(octets), j
+	octets := [4]byte{first}
+	for g := 1; g < 4; g++ {
+		if j >= len(s) || s[j] != sep {
+			return netip.Addr{}, 0
+		}
+		if octets[g], j = octetAt(s, j+1); j == 0 {
+			return netip.Addr{}, 0
+		}
+	}
+	if !ipv4Starts(s, i) || sep != '.' && numberBefore(s, i, sep) {
+		return netip.Addr{}, 0
+	}
+	end, more := octetsBehind(s, j, sep, len(s))
+	if sep != '.' && more > 0 && i > 0 && isAlnum(s[i-1]) && !escapeEnds(s, i) {
+		return netip.Addr{}, 0 // the 2 of ec2-192-0-2-17: the address starts behind it
+	}
+	return netip.AddrFrom4(octets), end
+}
+
+// octetAt reads a decimal octet of one to three digits, leading zeros included,
+// and returns where it ends (0: there is none).
+func octetAt(s string, i int) (byte, int) {
+	k, n := i, 0
+	for ; k < len(s) && isDigit(s[k]) && k-i <= 3; k++ {
+		n = n*10 + int(s[k]-'0')
+	}
+	if k == i || k-i > 3 || n > 255 {
+		return 0, 0
+	}
+	return byte(n), k
+}
+
+// octetsBehind reads up to most octets behind s[:end], each after a sep, and
+// returns where the last one ends and how many there are.
+func octetsBehind(s string, end int, sep byte, most int) (int, int) {
+	n := 0
+	for n < most && end < len(s) && s[end] == sep {
+		_, e := octetAt(s, end+1)
+		if e == 0 {
+			break
+		}
+		end, n = e, n+1
+	}
+	return end, n
+}
+
+// numberBefore reports whether a group of digits alone and a sep stand before
+// s[i], as in a date and time (2026-12-28-10-20-30).
+func numberBefore(s string, i int, sep byte) bool {
+	if i == 0 || s[i-1] != sep {
+		return false
+	}
+	j := i - 1
+	for j > 0 && isDigit(s[j-1]) {
+		j--
+	}
+	return j < i-1 && (j == 0 || !isAlnum(s[j-1]))
 }
 
 // ipv4Starts reports whether an address may start at s[i]. Digits in front of

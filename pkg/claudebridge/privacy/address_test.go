@@ -53,6 +53,25 @@ func TestRedactAddresses(t *testing.T) {
 		`\n2001:db8::5 \u003c2001:db8::5`:                                  `\n` + v6 + ` \u003c` + v6,
 		`%5B2001:db8::5 eth02001:db8::5`:                                   `%5B` + v6 + ` eth0` + v6,
 		`\n02:00:00:ab:cd:01 mac02:00:00:ab:cd:01 \u002002:00:00:ab:cd:01`: `\n` + mac + ` mac` + mac + ` \u0020` + mac,
+		// Other spellings of an IPv4 address, and more numbers around it.
+		"192.0.2.017 192.000.002.017":       v4 + " " + v4,
+		"::ffff:192.0.2.017 x":              v4 + " x",
+		"::ffff:192.0.02.17 x":              v6 + " x",
+		"ip-192-0-2-17.ec2 ip_192_0_2_17":   "ip-" + v4 + ".ec2 ip_" + v4,
+		"192-0-2-17.example ec2-192-0-2-17": v4 + ".example ec2-" + v4,
+		"1.192.0.2.17 to":                   v4 + " to",
+		"1.1.192.0.2.17.443":                v4 + ".443",
+		"1-192-0-2-17":                      v4,
+		// A MAC behind a word, and before one.
+		"mac02-00-00-ab-cd-01 nic02-00-00-ab-cd-01":         "mac" + mac + " nic" + mac,
+		"cafe02-00-00-ab-cd-01 eth002.00.00.ab.cd.01":       "cafe" + mac + " eth0" + mac,
+		"mac0200.00ab.cd01 face0200.00ab.cd01":              "mac" + mac + " face" + mac,
+		"nic0200-00ab-cd01 mac020000-abcd01":                "nic" + mac + " mac" + mac,
+		`\u002002-00-00-ab-cd-01 %3A0200-00ab-cd01`:         `\u0020` + mac + ` %3A` + mac,
+		"02_00_00_ab_cd_01 dev_02_00_00_ab_cd_01":           mac + " dev_" + mac,
+		"wlx020000abcd01: ENX020000abcd01 -wwx020000abcd01": mac + ": " + mac + " -" + mac,
+		"02-00-00-ab-cd-01dropped 02:00:00:ab:cd:01down":    mac + "dropped " + mac + "down",
+		"0200.00ab.cd01down":                                mac + "down",
 		// MACs in every common spelling.
 		"02:00:00:aB:cd:01":                mac,
 		"02-00-00-AB-CD-01.":               mac + ".",
@@ -78,7 +97,8 @@ func TestRedactAddresses(t *testing.T) {
 
 func TestRedactAddresses_LeavesTheRest(t *testing.T) {
 	for _, in := range []string{
-		"", ":", "::x"[2:], "10:20:30", "2026-12-28T10:20:30Z", "2026-12-28", "v1.2.3.4", "V10.1.2.3", `a\nv1.2.3.4`, "-v1.2.3.4", "1.2.3", "20261.2.3.4", "300.1.1.1",
+		"", ":", "::x"[2:], "10:20:30", "2026-12-28T10:20:30Z", "2026-12-28", "v1.2.3.4", "V10.1.2.3", `a\nv1.2.3.4`, "-v1.2.3.4", "1.2.3", "20261.2.3.4",
+		"2026-12-28-10-20-30", "2026_12_28_10_20", "x-12-28-2026-1", "020000abcd01", "123e4567-e89b-12d3", "br-020000abcd01", "300.1.1.1",
 		"123e4567-e89b-12d3-a456-426614174000", "f31e299c2 deadbeef", "sha256:0011223344556677",
 		"key: value: other", "4111-1111-1111-1111", "a.b.c.d", "é:é:é",
 	} {
@@ -107,8 +127,8 @@ func FuzzRedactAddresses(f *testing.F) {
 				t.Fatalf("an address survived %s: %q", esc, got)
 			}
 		}
-		got := redactAddresses(before+" ::ffff:192.0.2.217 02-00-00-ab-cd-01 "+after, newTagger())
-		if strings.Contains(got, "192.0.2.217 ") || strings.Contains(got, "ab-cd-01 ") {
+		got := redactAddresses(before+" ::ffff:192.0.2.217 02-00-00-ab-cd-01 nic02-00-00-ab-cd-01 mac0200.00ab.cd01 ip-192-0-2-217 "+after, newTagger())
+		if strings.Contains(got, "192.0.2.217 ") || strings.Contains(got, "ab-cd-01 ") || strings.Contains(got, "ab.cd01 ") || strings.Contains(got, "2-217 ") {
 			t.Fatalf("an address survived: %q", got)
 		}
 	})
