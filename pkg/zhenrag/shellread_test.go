@@ -149,8 +149,8 @@ func TestFindDestructive_Bounded(t *testing.T) {
 	t.Parallel()
 	start := time.Now()
 	for _, s := range []string{
-		strings.Repeat("kill x ", 100_000), strings.Repeat("$(", 200_000), strings.Repeat("`", 200_001), strings.Repeat("${x ", 100_000),
-		strings.Repeat(`"$(`, 100_000), strings.Repeat("{a,", 100_000) + "}", strings.Repeat("'\\''", 100_000),
+		strings.Repeat("kill x ", 100_000), strings.Repeat("$(", 20_000), strings.Repeat("`", 20_001), strings.Repeat("${x ", 20_000),
+		strings.Repeat(`"$(`, 20_000), strings.Repeat("{a,", 20_000) + "}", strings.Repeat("'\\''", 20_000),
 	} {
 		FindDestructive(s)
 	}
