@@ -298,3 +298,77 @@ func TestValidateCause(t *testing.T) {
 		}
 	}
 }
+
+// Every field of a row has its rule, and the finding names the field.
+func TestValidateEachField(t *testing.T) {
+	good := func() logsources.Source { return senderRow("a/b", "192.0.2.1", "gap") }
+	if errs := logsources.Validate([]logsources.Source{good()}); len(errs) != 0 {
+		t.Fatalf("the good row: %v", errs)
+	}
+	for want, change := range map[string]func(*logsources.Source){
+		`id "B"`:            func(s *logsources.Source) { s.ID = "B" },
+		`host "north"`:      func(s *logsources.Source) { s.Host = "north" },
+		`kind "tape"`:       func(s *logsources.Source) { s.Kind = "tape" },
+		"match is empty":    func(s *logsources.Source) { s.Kind, s.Match = "file", " " },
+		`retention "x"`:     func(s *logsources.Source) { s.Retention = "x" },
+		`max_silence "1w"`:  func(s *logsources.Source) { s.MaxSilence = "1w" },
+		`canary "none"`:     func(s *logsources.Source) { s.Canary = "none" },
+		"owner is empty":    func(s *logsources.Source) { s.Owner = " " },
+		`status "gone"`:     func(s *logsources.Source) { s.Status = "gone" },
+		"needs a reason":    func(s *logsources.Source) { s.Status = "excluded:no logs" },
+		"cause is not":      func(s *logsources.Source) { s.Cause = "too long" + strings.Repeat("x", 73) },
+		"must not be negat": func(s *logsources.Source) { s.Burst = -1 },
+	} {
+		s := good()
+		change(&s)
+		errs := logsources.Validate([]logsources.Source{s})
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), want) {
+			t.Errorf("%s: errs = %v", want, errs)
+		}
+	}
+	for _, change := range []func(*logsources.Source){
+		func(s *logsources.Source) { s.Status = "excluded:eight ch" },
+		func(s *logsources.Source) { s.Cause = "8 chars." },
+		func(s *logsources.Source) { s.Cause = strings.Repeat("x", 80) },
+	} {
+		s := good()
+		change(&s)
+		if errs := logsources.Validate([]logsources.Source{s}); len(errs) != 0 {
+			t.Errorf("%+v: %v", s, errs)
+		}
+	}
+}
+
+// Load says what is wrong in the file, all of it, and does not pass a file it
+// could not read.
+func TestLoadNamesEveryFault(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.yaml")
+	if _, err := logsources.Load(p); !os.IsNotExist(err) {
+		t.Errorf("no file: %v", err)
+	}
+	for src, want := range map[string][]string{
+		"schema: [":                     {"yaml"},
+		"schema: x/v1\nsources: [{}]\n": {`schema "x/v1"`},
+		"schema: " + logsources.Schema + "\nsources: [{id: One}, {id: Two}]\n": {`id "One"`, `id "Two"`, "owner is empty"},
+	} {
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := logsources.Load(p)
+		for _, w := range want {
+			if err == nil || !strings.Contains(err.Error(), w) {
+				t.Errorf("%q: %v, want %q in it", src, err, w)
+			}
+		}
+	}
+}
+
+func TestCoversKindAndName(t *testing.T) {
+	src := []logsources.Source{{Kind: "file", Match: "a"}, {Kind: "journal-unit", Match: "b"}}
+	if !logsources.Covers(src, "file", "a") || logsources.Covers(src, "file", "b") || logsources.Covers(src, "journal-unit", "a") {
+		t.Error("Covers does not ask for both the kind and the name")
+	}
+	if !logsources.CoversAny(src, "file", "x", "a") || logsources.CoversAny(src, "file", "x", "b") {
+		t.Error("CoversAny")
+	}
+}

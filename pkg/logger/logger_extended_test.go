@@ -818,6 +818,9 @@ func TestSamplerNeverTakesAPanic(t *testing.T) {
 	buf := &bytes.Buffer{}
 	log := New(buf).SetSampler(noSampler{})
 	log.Error().Msg("dropped")
+	if log.newEvent(FatalLevel).disabled {
+		t.Error("the sampler took a fatal event, and the exit with it")
+	}
 	defer func() {
 		if recover() == nil || !strings.Contains(buf.String(), "the end") || strings.Contains(buf.String(), "dropped") {
 			t.Errorf("no panic, or not its line only: %q", buf)
