@@ -25,7 +25,11 @@ func TestSweepIncludesDiscovered(t *testing.T) {
 	host, port := okServer(t)
 	a := NewAkira("west", []ServiceTarget{{Name: "timeguru", Host: host, Port: port, Scheme: "http"}})
 	a.SetDiscovered(func() []ServiceTarget {
-		return []ServiceTarget{{Name: "sword-east", Host: host, Port: port, Scheme: "http"}}
+		return []ServiceTarget{
+			{Name: "sword-east", Host: host, Port: port, Scheme: "http"},
+			{Name: "sword-east", Host: "192.0.2.1", Port: 1, Scheme: "http"}, // the first of a name is checked
+			{Name: "", Host: host, Port: port, Scheme: "http"},
+		}
 	})
 	reports := a.CheckAll()
 	if len(reports) != 2 || reports[1].Service != "sword-east" || !reports[1].Healthy {

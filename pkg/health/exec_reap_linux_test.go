@@ -102,13 +102,18 @@ func TestRunExec_ExitedCheckLeavesNothingBehind(t *testing.T) {
 // A clean check returns without waiting on a group that is already gone.
 func TestRunExec_CleanCheckIsNotSlowed(t *testing.T) {
 	asReaper(t)
-	start := time.Now()
-	r := RunExec(context.Background(), ExecCheck{Argv: shScript(t, "true")})
-	if !r.Healthy() {
-		t.Fatalf("want healthy, got %+v", r)
+	argv := shScript(t, "true")
+	// The best of a few: a busy machine can hold any one of them up.
+	best := time.Hour
+	for try := 0; try < 10 && best > time.Second; try++ {
+		start := time.Now()
+		if r := RunExec(context.Background(), ExecCheck{Argv: argv}); !r.Healthy() {
+			t.Fatalf("want healthy, got %+v", r)
+		}
+		best = min(best, time.Since(start))
 	}
-	if el := time.Since(start); el > time.Second {
-		t.Fatalf("clean check took %v", el)
+	if best > time.Second {
+		t.Fatalf("the fastest clean check took %v", best)
 	}
 	if n := leftovers(t); n != 0 {
 		t.Fatalf("%d left unreaped", n)

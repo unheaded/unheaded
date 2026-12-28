@@ -154,9 +154,10 @@ func TestRestart_OffStillTellsAHumanOnce(t *testing.T) {
 	}
 }
 
-// The ceiling still holds for a target the node does watch.
+// The ceiling still holds for a target the node does watch, and a human is
+// told once that it was reached.
 func TestRestart_StopsAtTheCeiling(t *testing.T) {
-	t.Parallel()
+	buf := captureLog(t)
 	var ran []string
 	r := testRestarter([]health.ServiceTarget{{Name: "wotan", Port: 18000}}, &ran)
 	for i := 0; i < health.MaxAutoRestarts+3; i++ {
@@ -164,5 +165,21 @@ func TestRestart_StopsAtTheCeiling(t *testing.T) {
 	}
 	if len(ran) != health.MaxAutoRestarts {
 		t.Fatalf("%d restarts, want %d", len(ran), health.MaxAutoRestarts)
+	}
+	if n := strings.Count(buf.String(), "escalating to human"); n != 1 {
+		t.Fatalf("escalated %d times, want 1", n)
+	}
+}
+
+// An exec check has no unit: one outage is one line that says so.
+func TestRestart_AnExecCheckNeedsAHumanOnce(t *testing.T) {
+	buf := captureLog(t)
+	var ran []string
+	r := testRestarter([]health.ServiceTarget{{Name: "cert-expiry", Exec: &health.ExecCheck{Argv: []string{"/bin/true"}}}}, &ran)
+	for i := 0; i < 5; i++ {
+		r.onAlert(health.Verdict{Service: "cert-expiry", Remediate: true})
+	}
+	if n := strings.Count(buf.String(), "no unit to restart"); n != 1 || len(ran) != 0 {
+		t.Fatalf("%d lines, restarted %q; want 1 and none", n, ran)
 	}
 }

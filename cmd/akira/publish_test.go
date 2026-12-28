@@ -22,9 +22,15 @@ type signedCall struct {
 	signed bool
 }
 
-type fakeSigningPublisher struct{ calls []signedCall }
+type fakeSigningPublisher struct {
+	calls   []signedCall
+	endless bool // a publish came without a deadline
+}
 
-func (f *fakeSigningPublisher) PublishWithSigner(_ context.Context, topic string, _ []byte, signer *wotansig.TopicSigner) error {
+func (f *fakeSigningPublisher) PublishWithSigner(ctx context.Context, topic string, _ []byte, signer *wotansig.TopicSigner) error {
+	if _, ok := ctx.Deadline(); !ok {
+		f.endless = true
+	}
 	f.calls = append(f.calls, signedCall{topic, signer != nil})
 	return nil
 }
@@ -78,6 +84,9 @@ func TestWotanPublisher_KeySignsConsensusAndRemediate(t *testing.T) {
 	p.publish(topicRemediate, map[string]string{"service": "x"})
 	p.publish(topicReports, map[string]string{"service": "x"})
 	want := []signedCall{{topicConsensus, true}, {topicRemediate, true}, {topicReports, true}}
+	if f.endless {
+		t.Error("a publish has no deadline: a Wotan that does not answer holds the outbox for good")
+	}
 	if len(f.calls) != len(want) {
 		t.Fatalf("calls %+v", f.calls)
 	}

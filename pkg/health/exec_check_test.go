@@ -145,6 +145,9 @@ func TestRunExec_RejectsBadConfig(t *testing.T) {
 	if err := (ExecCheck{Argv: []string{"/bin/true"}, Timeout: -time.Second}).Validate(); err == nil {
 		t.Fatal("negative timeout accepted")
 	}
+	if err := (ExecCheck{Argv: []string{"/bin/true"}, Interval: -time.Second}).Validate(); err == nil {
+		t.Fatal("negative interval accepted")
+	}
 	if err := (ExecCheck{Argv: []string{"/bin/true"}, Env: map[string]string{"bad name": "x"}}).Validate(); err == nil {
 		t.Fatal("bad env name accepted")
 	}
@@ -208,5 +211,14 @@ func TestAkira_ExecIntervalReusesResult(t *testing.T) {
 	b, _ = os.ReadFile(count) // #nosec G304 -- test temp file
 	if n := strings.Count(string(b), "run"); n != 3 {
 		t.Fatalf("interval 0: ran %d times in total, want 3", n)
+	}
+}
+
+// A failing report carries the end of the output, not all of it.
+func TestExecResult_SummaryIsCut(t *testing.T) {
+	t.Parallel()
+	got := ExecResult{ExitCode: 3, Output: []byte("START" + strings.Repeat("x", ExecOutputCap) + "END")}.summary()
+	if len(got) > execErrorTail+20 || !strings.HasPrefix(got, "exit 3: ...") || !strings.HasSuffix(got, "END") {
+		t.Errorf("summary of %d bytes: %.40q", len(got), got)
 	}
 }

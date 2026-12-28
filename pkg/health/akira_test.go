@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -206,5 +207,67 @@ func TestCheckAll_ChecksTargetsTogether(t *testing.T) {
 	}
 	if got := fmt.Sprint(order); got != "[svc-0 svc-1 svc-2]" {
 		t.Errorf("reported %s, want target order", got)
+	}
+}
+
+// Only a 200 is healthy; a service that answers otherwise is failing, and the
+// report says with what.
+func TestCheckService_OtherAnswersAreFailing(t *testing.T) {
+	for _, code := range []int{http.StatusNoContent, http.StatusNotFound, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/health" {
+				t.Errorf("asked for %s, want /health", r.URL.Path)
+			}
+			w.WriteHeader(code)
+		}))
+		port := srv.Listener.Addr().(*net.TCPAddr).Port
+		r := NewAkira("n", nil).CheckService(ServiceTarget{Name: "svc", Host: "127.0.0.1", Port: port, Scheme: "http"})
+		srv.Close()
+		if r.Healthy || r.Error != fmt.Sprintf("HTTP %d", code) {
+			t.Errorf("%d: %+v", code, r)
+		}
+	}
+}
+
+// Once nobody votes on a service it has no verdict, and the first vote after
+// that is a change again, whatever the band was.
+func TestAkira_AServiceNobodyReportsIsForgotten(t *testing.T) {
+	a := NewAkira("west", nil)
+	var changes int
+	a.OnSeverityChange(func(Verdict) { changes++ })
+	bad := HealthReport{Service: "wotan", Reporter: "east", Timestamp: time.Now()}
+	a.Record(bad)
+	a.EvaluateConsensus()
+	a.ballot.Tally(time.Now().Add(ReportFreshness + time.Minute))
+	if got := a.EvaluateConsensus(); len(got) != 0 || len(a.GetStates()) != 0 {
+		t.Fatalf("alerts %+v, states %+v, want none", got, a.GetStates())
+	}
+	a.Record(bad)
+	if a.EvaluateConsensus(); changes != 2 {
+		t.Errorf("%d changes, want 2", changes)
+	}
+}
+
+// A sweep has at most maxParallelChecks checks out at once.
+func TestCheckAll_ChecksAreBounded(t *testing.T) {
+	var out, most atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		n := out.Add(1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(20 * time.Millisecond)
+		out.Add(-1)
+	}))
+	defer srv.Close()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	var targets []ServiceTarget
+	for i := range 4 * maxParallelChecks {
+		targets = append(targets, ServiceTarget{Name: fmt.Sprintf("svc-%d", i), Host: "127.0.0.1", Port: port, Scheme: "http"})
+	}
+	if got := len(NewAkira("n", targets).CheckAll()); got != len(targets) {
+		t.Fatalf("%d reports, want %d", got, len(targets))
+	}
+	if most.Load() > maxParallelChecks {
+		t.Errorf("%d checks at once, want at most %d", most.Load(), maxParallelChecks)
 	}
 }

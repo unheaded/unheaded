@@ -51,6 +51,16 @@ func TestCTFActivationRuleBoundary(t *testing.T) {
 	if !full7.Activated(ctfNow) {
 		t.Fatalf("rule should be met at exactly 7 days")
 	}
+	// The second gate: only a target the configuration names.
+	s := NewLichSummoner(full, map[string]bool{"wotan": true, "kanban": false})
+	for _, target := range []string{"kanban", "sophia", ""} {
+		if round, err := s.Summon(ctfNow, target, 30); err == nil || round != nil {
+			t.Errorf("summoned against %q: %+v", target, round)
+		}
+	}
+	if round, err := s.Summon(ctfNow, "wotan", 30); err != nil || round == nil || round.Target != "wotan" {
+		t.Errorf("eligible target: %+v, %v", round, err)
+	}
 	// One day short fails.
 	short := ctfNow.Add(-6 * 24 * time.Hour)
 	full6 := CTFActivation{CleanSince: map[string]time.Time{"LICH-001": short, "LICH-002": short, "LICH-012": short}}
