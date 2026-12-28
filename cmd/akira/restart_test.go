@@ -183,3 +183,29 @@ func TestRestart_AnExecCheckNeedsAHumanOnce(t *testing.T) {
 		t.Fatalf("%d lines, restarted %q; want 1 and none", n, ran)
 	}
 }
+
+// The attempts are counted per outage: a service that recovered, if only
+// partly, has them all again the next time.
+func TestRestart_ARecoveryGivesTheAttemptsBack(t *testing.T) {
+	captureLog(t)
+	var ran []string
+	a := health.NewAkira("west", nil)
+	testRestarter([]health.ServiceTarget{{Name: "wotan", Port: 18000}}, &ran).attach(a)
+	vote := func(failing int) {
+		for i := range 8 {
+			a.Record(health.HealthReport{Service: "wotan", Reporter: fmt.Sprint(i), Healthy: i >= failing, Timestamp: time.Now()})
+		}
+		a.EvaluateConsensus()
+	}
+	for range health.MaxAutoRestarts + 2 {
+		vote(6)
+	}
+	if len(ran) != health.MaxAutoRestarts {
+		t.Fatalf("%d restarts in one outage, want %d", len(ran), health.MaxAutoRestarts)
+	}
+	vote(5) // under two-thirds, and still CRITICAL
+	vote(6)
+	if len(ran) != health.MaxAutoRestarts+1 {
+		t.Errorf("%d restarts after the next outage, want %d", len(ran), health.MaxAutoRestarts+1)
+	}
+}

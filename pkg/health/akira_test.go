@@ -271,3 +271,40 @@ func TestCheckAll_ChecksAreBounded(t *testing.T) {
 		t.Errorf("%d checks at once, want at most %d", most.Load(), maxParallelChecks)
 	}
 }
+
+// OnClear ends a run of alerts: when the service is below the threshold
+// without leaving its band, and when its votes have expired. It says nothing
+// of a service that was not at the threshold.
+func TestAkira_AnOutageEnds(t *testing.T) {
+	a := NewAkira("west", nil)
+	var cleared []string
+	a.OnClear(func(svc string) { cleared = append(cleared, svc) })
+	vote := func(failing int) {
+		for i := range 8 {
+			a.Record(HealthReport{Service: "wotan", Reporter: fmt.Sprint(i), Healthy: i >= failing, Timestamp: time.Now()})
+		}
+		a.Record(HealthReport{Service: "fine", Reporter: "x", Healthy: true, Timestamp: time.Now()})
+		a.EvaluateConsensus()
+	}
+	vote(6)
+	before := a.GetStates()["wotan"].Severity
+	vote(6)
+	if len(cleared) != 0 {
+		t.Fatalf("cleared %q while at the threshold", cleared)
+	}
+	vote(5)
+	if after := a.GetStates()["wotan"].Severity; after != before {
+		t.Fatalf("the band went from %s to %s: this is not a partial recovery", before, after)
+	}
+	vote(5)
+	if fmt.Sprint(cleared) != "[wotan]" {
+		t.Fatalf("a partial recovery cleared %q", cleared)
+	}
+	vote(6)
+	a.ballot.Tally(time.Now().Add(ReportFreshness + time.Minute))
+	a.EvaluateConsensus()
+	a.EvaluateConsensus()
+	if fmt.Sprint(cleared) != "[wotan wotan]" {
+		t.Errorf("expired votes: cleared %q", cleared)
+	}
+}

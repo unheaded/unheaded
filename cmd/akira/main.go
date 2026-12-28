@@ -334,10 +334,6 @@ func main() {
 		publish(topicReports, r)
 	})
 
-	// restarts counts remediation attempts per outage; it resets when the
-	// service drops below the threshold. (AutoRestarts used to be read but
-	// never incremented, so escalation to a human could never happen.)
-	restarts := map[string]int{}
 	// Entering CRITICAL or PANIC publishes one suggestion to
 	// system.health.remediate, with or without --remediate.
 	suggest := newRemediator(*nodeID, targetNames(targets), publish, metrics.DefaultRegistry)
@@ -354,17 +350,14 @@ func main() {
 			Node string `json:"node"`
 			Time int64  `json:"time"`
 		}{v, *nodeID, time.Now().UnixMilli()})
-		if !v.Remediate {
-			delete(restarts, v.Service)
-		}
 	})
 
 	noUnit := execTargetNames(targets)
 	restart := &restarter{
 		noUnit: noUnit, units: restartUnits(targets), enabled: *remediate,
-		counts: restarts, refused: map[string]time.Time{}, now: time.Now, run: systemctlRestart,
+		counts: map[string]int{}, refused: map[string]time.Time{}, now: time.Now, run: systemctlRestart,
 	}
-	akira.OnAlert(restart.onAlert)
+	restart.attach(akira)
 
 	// Single sweep mode
 	if *once {

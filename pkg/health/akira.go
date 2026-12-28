@@ -81,7 +81,7 @@ type Akira struct {
 
 	mu       sync.RWMutex
 	severity map[string]Severity // last severity per service, to report changes
-	verdicts map[string]Verdict  // last tally, for GetStates
+	verdicts map[string]Verdict  // last tally, for GetStates and OnClear
 
 	execMu   sync.Mutex
 	execLast map[string]execRun // last run per exec target, reused within its Interval
@@ -101,6 +101,7 @@ type Akira struct {
 	onReport func(HealthReport) // called for each of this node's checks
 	onChange func(Verdict)      // called when a service's severity changes
 	onAlert  func(Verdict)      // called while a service is at the remediation threshold
+	onClear  func(string)       // called when a service is there no longer
 }
 
 // NewAkira creates a new akira for the given node.
@@ -146,6 +147,13 @@ func (w *Akira) OnSeverityChange(fn func(Verdict)) {
 // OnAlert sets a callback for services at the remediation threshold.
 func (w *Akira) OnAlert(fn func(Verdict)) {
 	w.onAlert = fn
+}
+
+// OnClear sets a callback for the end of a run of OnAlert calls for a service:
+// the tally puts it below the threshold, in whatever band, or it has no votes
+// left to tally.
+func (w *Akira) OnClear(fn func(service string)) {
+	w.onClear = fn
 }
 
 // Record casts a report on the ballot outside its limits. Reports read from
@@ -366,12 +374,23 @@ func (w *Akira) EvaluateConsensus() []Verdict {
 			delete(w.severity, svc) // no fresh votes: no verdict
 		}
 	}
+	var cleared []string
+	for svc, last := range w.verdicts {
+		if last.Remediate && !current[svc].Remediate {
+			cleared = append(cleared, svc)
+		}
+	}
 	w.verdicts = current
 	w.mu.Unlock()
 
 	for _, v := range changed {
 		if w.onChange != nil {
 			w.onChange(v)
+		}
+	}
+	for _, svc := range cleared {
+		if w.onClear != nil {
+			w.onClear(svc)
 		}
 	}
 	for _, v := range alerts {
