@@ -291,7 +291,7 @@ func TestRun_StopsWhenSealStopsVerifying(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed, pub := keyPair(t, dir, 7)
-	run := func(ttl time.Duration, during func()) error {
+	run := func(ttl, most time.Duration, during func()) error {
 		if err := os.WriteFile(path, []byte(sealedManifest), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -304,13 +304,13 @@ func TestRun_StopsWhenSealStopsVerifying(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := &Heimdall{nodeID: "t", manifestPath: path, trust: trust, manifest: m, aggregator: enkrateia.NewAggregator(16)}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), most)
 		defer cancel()
 		during()
 		return h.Run(ctx, 20*time.Millisecond)
 	}
 
-	err := run(time.Hour, func() {
+	err := run(time.Hour, 20*time.Second, func() {
 		tampered := strings.Replace(sealedManifest, `sha256: "00"`, `sha256: "01"`, 1)
 		if err := os.WriteFile(path, []byte(tampered), 0o644); err != nil {
 			t.Fatal(err)
@@ -320,11 +320,11 @@ func TestRun_StopsWhenSealStopsVerifying(t *testing.T) {
 		t.Fatalf("manifest swapped after startup: %v", err)
 	}
 
-	if err := run(time.Second, func() {}); !errors.Is(err, gungnir.ErrSealExpired) {
+	if err := run(time.Second, 20*time.Second, func() {}); !errors.Is(err, gungnir.ErrSealExpired) {
 		t.Fatalf("seal expiring while running: %v", err)
 	}
 
-	if err := run(time.Hour, func() {}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := run(time.Hour, 2*time.Second, func() {}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a valid seal must keep running: %v", err)
 	}
 }

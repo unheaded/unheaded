@@ -4,9 +4,16 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"unheaded/pkg/enkrateia"
 )
 
 // LICH-012 L12d (2026-10-30): a full ringbuf drops hook events in the kernel.
@@ -59,4 +66,26 @@ func TestReportLost_LogsAndCountsDeltasOnly(t *testing.T) {
 func TestReportLost_NoHooksNoOp(t *testing.T) {
 	h := &Heimdall{}
 	h.reportLost(func(string, ...any) { t.Fatal("logged without hooks") })
+}
+
+// Each scan of the running daemon says what was lost before it.
+func TestRun_EachScanSaysWhatWasLost(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.yaml")
+	if err := os.WriteFile(path, []byte("kind: BaselineManifest\nspec:\n  files:\n    - path: /etc/passwd\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	h := &Heimdall{
+		manifestPath: path, trust: Trust{AllowUnsigned: true}, aggregator: enkrateia.NewAggregator(1), printAlert: func(string) {},
+		hookLost: func() map[string]uint64 { return map[string]uint64{"vfs_write": 5} },
+		logf: func(f string, a ...any) {
+			if strings.Contains(fmt.Sprintf(f, a...), "vfs_write: 5 events lost") {
+				cancel()
+			}
+		},
+	}
+	if err := h.Run(ctx, 5*time.Millisecond); !errors.Is(err, context.Canceled) {
+		t.Errorf("no scan said it: %v", err)
+	}
 }

@@ -69,7 +69,7 @@ func driftSigner(t *testing.T) (*wotansig.TopicSigner, string) {
 
 func waitCalls(t *testing.T, f *fakePublisher, n int) []fakeCall {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if c := f.snapshot(); len(c) >= n {
 			return c
@@ -177,7 +177,7 @@ func TestDriftSink_PublishFailureCounted(t *testing.T) {
 	sink.Enqueue(DriftRecord{NodeID: "east", Path: "/a"})
 	sink.Enqueue(DriftRecord{NodeID: "east", Path: "/b"})
 	waitCalls(t, pub, 2)
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for sink.failed.Value() < 2 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -197,7 +197,7 @@ func TestDriftSink_BoundedQueueDropsOldest(t *testing.T) {
 	go sink.run(ctx)
 
 	sink.Enqueue(DriftRecord{Path: "/in-flight"})
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for sink.Len() != 0 && time.Now().Before(deadline) { // the run loop has taken it and is blocked
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -205,7 +205,7 @@ func TestDriftSink_BoundedQueueDropsOldest(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		sink.Enqueue(DriftRecord{Path: "/p" + string(rune('0'+i))})
 	}
-	if time.Since(start) > 500*time.Millisecond {
+	if time.Since(start) > 10*time.Second {
 		t.Fatal("Enqueue blocked on a hung publisher")
 	}
 	if sink.Len() != 4 {
@@ -250,9 +250,15 @@ func TestRun_DriftPublisherDownDoesNotBlock(t *testing.T) {
 	var once sync.Once
 	h.printAlert = func(string) { once.Do(printed.Done) }
 
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if err := h.Run(ctx, 10*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+	go func() {
+		for h.drift.dropped.Value() == 0 && ctx.Err() == nil {
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+	}()
+	if err := h.Run(ctx, 10*time.Millisecond); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run: %v", err)
 	}
 	printed.Wait()

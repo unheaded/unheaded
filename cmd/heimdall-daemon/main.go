@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -155,8 +156,13 @@ func LoadManifest(path string, trust Trust) (*MjolnirManifest, error) {
 		return nil, ErrUnverified
 	}
 	var m MjolnirManifest
-	if err := yaml.Unmarshal(data, &m); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&m); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse manifest: %w", err)
+	}
+	// The files of a second document would be watched by nobody.
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("parse manifest: more than one YAML document")
 	}
 	if m.Kind != "BaselineManifest" {
 		return nil, fmt.Errorf("unexpected kind: %s", m.Kind)

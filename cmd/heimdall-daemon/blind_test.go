@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,57 @@ func TestLoadManifest_NoFilesIsRefused(t *testing.T) {
 	}
 }
 
+// Only the first document of a manifest was read: the files of a second one
+// were signed for, and watched by nobody.
+func TestLoadManifest_ASecondDocumentIsRefused(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "m.yaml")
+	doc := "kind: BaselineManifest\nspec:\n  files:\n    - path: /etc/passwd\n"
+	for body, ok := range map[string]bool{doc: true, "---\n" + doc: true, doc + "---\n" + doc: false, doc + "---\n{": false} {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadManifest(p, Trust{AllowUnsigned: true}); (err == nil) != ok {
+			t.Errorf("%q: %v", body, err)
+		}
+	}
+}
+
+// The scan after a write says each new state of a watched file once: the next
+// change of a file that drifted before is news too.
+func TestScanChanged_EachNewStateOnce(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "watched.conf")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("one\n")
+	man := filepath.Join(t.TempDir(), "m.yaml")
+	if err := os.WriteFile(man, []byte("kind: BaselineManifest\nspec:\n  files:\n    - path: "+file+"\n      sha256: \"00\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LoadManifest(man, Trust{AllowUnsigned: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Heimdall{manifest: m, aggregator: enkrateia.NewAggregator(8)}
+	for i, step := range []struct {
+		do   func()
+		want int
+	}{
+		{func() {}, 1}, {func() {}, 1},
+		{func() { write("two\n") }, 2}, {func() {}, 2},
+		{func() { _ = os.Remove(file) }, 3}, {func() {}, 3},
+	} {
+		step.do()
+		h.ScanChanged()
+		if alerts := len(h.aggregator.Alerts()); alerts != step.want {
+			t.Errorf("step %d: %d alerts, want %d", i, alerts, step.want)
+		}
+	}
+}
+
 func TestAlert_AFullBufferIsCounted(t *testing.T) {
 	h := &Heimdall{aggregator: enkrateia.NewAggregator(1), metrics: newHeimdallMetrics()}
 	for range 3 {
@@ -67,7 +119,7 @@ func TestAlert_AFullBufferIsCounted(t *testing.T) {
 func TestRun_AHornFloodDoesNotFloodTheLog(t *testing.T) {
 	const horns = 5000
 	events := make(chan hookEvent)
-	lines, unlogged := 0, false
+	lines, unlogged := 0, 0
 	h := &Heimdall{
 		aggregator: enkrateia.NewAggregator(1),
 		hornPolicy: newHornPolicy(1, time.Now()),
@@ -75,8 +127,12 @@ func TestRun_AHornFloodDoesNotFloodTheLog(t *testing.T) {
 		logf: func(f string, a ...any) {
 			lines++
 			for _, v := range a {
+				var n int
 				if s, ok := v.(string); ok && strings.Contains(s, "unlogged=") {
-					unlogged = true
+					if _, err := fmt.Sscanf(s, " unlogged=%d", &n); err != nil {
+						t.Errorf("%q: %v", s, err)
+					}
+					unlogged += n
 				}
 			}
 		},
@@ -86,17 +142,19 @@ func TestRun_AHornFloodDoesNotFloodTheLog(t *testing.T) {
 	start := time.Now()
 	go func() { defer close(done); _ = h.Run(ctx, time.Hour) }()
 	horn := hookEvent{Horn: &HornEvent{Kind: gjallarhorn.ReverifyUnicast, Cluster: 9}}
-	for range horns {
-		events <- horn
+	for range 2 {
+		for range horns {
+			events <- horn
+		}
+		time.Sleep(time.Second)
+		events <- horn // a token is back: this one is written, with the count
 	}
-	time.Sleep(time.Second)
-	events <- horn // a token is back: this one is written, with the count
 	cancel()
 	<-done
 	if most := hornLogBurst + hornLogRate*int(time.Since(start).Seconds()+1); lines > most || lines < hornLogBurst {
 		t.Errorf("%d horns wrote %d lines, want %d to %d", horns, lines, hornLogBurst, most)
 	}
-	if !unlogged {
-		t.Error("no line says how many were left out")
+	if lines+unlogged != 2*(horns+1) {
+		t.Errorf("%d lines, which say %d were left out, of %d horns", lines, unlogged, 2*(horns+1))
 	}
 }
