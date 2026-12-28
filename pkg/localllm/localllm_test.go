@@ -76,6 +76,16 @@ func TestChat_Errors(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 	}
+	// An answer under an error status is not one, and the error quotes little of it.
+	bad := server(t, 503, `{"choices":[{"message":{"content":"`+strings.Repeat("a", 1000)+`"}}]}`, nil)
+	if _, err := (&Client{BaseURL: bad.URL}).Chat(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "HTTP 503") || len(err.Error()) > 300 {
+		t.Errorf("status 503 with an answer in it: %v", err)
+	}
+	for _, u := range []string{"ftp://x", "http://", "://"} {
+		if e, err := (&Client{BaseURL: u}).Endpoint(); err == nil {
+			t.Errorf("%q gave the endpoint %q", u, e)
+		}
+	}
 	if _, err := (&Client{BaseURL: "ftp://x"}).Chat(context.Background(), Request{}); err == nil {
 		t.Error("non-http URL accepted")
 	}
@@ -117,7 +127,7 @@ func TestChat_OversizedBody(t *testing.T) {
 		_, _ = w.Write([]byte(`"}}]}`))
 	}))
 	t.Cleanup(s.Close)
-	if _, err := (&Client{BaseURL: s.URL}).Chat(context.Background(), Request{}); err == nil {
-		t.Error("oversized body accepted")
+	if _, err := (&Client{BaseURL: s.URL}).Chat(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Errorf("oversized body: %v", err)
 	}
 }

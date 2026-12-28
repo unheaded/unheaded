@@ -4,7 +4,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -112,4 +114,80 @@ func FuzzWatchConfig(f *testing.F) {
 		}
 		checkRendered(t, render(c, []int{23, 2222}))
 	})
+}
+
+// The watch learns the honeypot's ports from its file, or says that it cannot.
+func TestLoadDecoys(t *testing.T) {
+	for name, tc := range map[string]struct {
+		src  string
+		want []int
+		err  string
+	}{
+		"on, off and unsaid": {src: "decoys: [{port: 23}, {port: 80, enabled: false}, {port: 2222, enabled: true}]", want: []int{23, 2222}},
+		"all off":            {src: "decoys: [{port: 23, enabled: false}]", want: []int{}},
+		"empty":              {src: "decoys: []", want: []int{}},
+		"no key":             {src: "other: 1", err: "no decoys key"},
+		"port 0":             {src: "decoys: [{port: 0}]", err: "port 0"},
+		"port 65535":         {src: "decoys: [{port: 65535}]", want: []int{65535}},
+		"port 65536, off":    {src: "decoys: [{port: 65536, enabled: false}]", err: "port 65536"},
+		"not YAML":           {src: "decoys: [", err: "yaml"},
+		"too large":          {src: "decoys: []\n#" + strings.Repeat("x", maxConfig), err: "larger than"},
+	} {
+		p := filepath.Join(t.TempDir(), "honeypot.yaml")
+		if err := os.WriteFile(p, []byte(tc.src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := loadDecoys(p)
+		if tc.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("%s: %v, %v", name, got, err)
+			}
+		} else if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %v, %v, want %v", name, got, err, tc.want)
+		}
+	}
+	if _, err := loadDecoys(filepath.Join(t.TempDir(), "none")); err == nil {
+		t.Error("a file that is not there: accepted")
+	}
+}
+
+func TestConfigBounds(t *testing.T) {
+	list := func(n int, item string) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, item, i)
+		}
+		return b.String()
+	}
+	for name, tc := range map[string]struct {
+		max int
+		src func(n int) string
+	}{
+		"interfaces": {32, func(n int) string { return "interfaces: [" + list(n, "e%d, ") + "]" }},
+		"peers":      {64, func(n int) string { return "peers:\n" + list(n, "  - {name: a%d, address: 10.0.0.1}\n") }},
+		"profiles": {64, func(n int) string {
+			return "profiles:\n" + list(n, "  - {name: p%d, out: [{proto: tcp, ports: [1]}]}\n")
+		}},
+		"windows": {32, func(n int) string {
+			return "profiles: []\nwindows:\n" + list(n, "  - {name: w%d, default: 1h, max: 1h, out: [{proto: tcp, ports: [1]}]}\n")
+		}},
+		"flows": {64, func(n int) string {
+			return "profiles: [{name: a, out: [" + list(n, "{proto: tcp, ports: [1%d]}, ") + "]}]"
+		}},
+		"ports": {64, func(n int) string {
+			return "profiles: [{name: a, out: [{proto: udp, ports: [" + list(n, "1%d, ") + "]}]}]"
+		}},
+	} {
+		if _, err := parseConfig(strings.NewReader(tc.src(tc.max))); err != nil {
+			t.Errorf("%d %s: %v", tc.max, name, err)
+		}
+		if _, err := parseConfig(strings.NewReader(tc.src(tc.max + 1))); err == nil {
+			t.Errorf("%d %s: accepted", tc.max+1, name)
+		}
+	}
+	for src, ok := range map[string]bool{"every: 2s": true, "every: 5m": true, "every: 1999ms": false, "every: 5m1s": false} {
+		if _, err := parseConfig(strings.NewReader(src)); (err == nil) != ok {
+			t.Errorf("%s: %v", src, err)
+		}
+	}
 }

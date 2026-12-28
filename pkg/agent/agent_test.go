@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -808,5 +809,17 @@ func TestSummarizeObservationIsBounded(t *testing.T) {
 		if got := summarizeObservation("x", tc.in); got != tc.want {
 			t.Errorf("%.20v: %d bytes, want %d", tc.in, len(got), len(tc.want))
 		}
+	}
+}
+
+// A limit that is set stays, one that is not gets its default.
+func TestConfigDefaults(t *testing.T) {
+	if got, want := (&Config{}).defaulted(), (Config{MaxTurns: DefaultMaxTurns, MaxTokens: DefaultMaxTokens, RetrieveK: DefaultRetrieveK,
+		MaxTopicChars: DefaultMaxTopicChars, RequestTimeout: DefaultRequestTimeout}); !reflect.DeepEqual(got, want) {
+		t.Errorf("defaults = %+v", got)
+	}
+	set := Config{MaxTurns: 1, MaxTokens: 2, RetrieveK: 3, MaxTopicChars: 4, RequestTimeout: 5}
+	if got := set.defaulted(); !reflect.DeepEqual(got, set) {
+		t.Errorf("set values = %+v", got)
 	}
 }
