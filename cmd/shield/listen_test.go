@@ -53,6 +53,10 @@ func TestNewHandler_Auth(t *testing.T) {
 		t.Errorf("GET rules with a token: %d, want past auth", c)
 	}
 
+	if c := authtest.Code(h, http.MethodPost, "/api/v1/evaluate", "{}", ""); c != http.StatusUnauthorized {
+		t.Errorf("POST evaluate anonymous: %d, want 401", c)
+	}
+
 	bad := f.Config("shield", "unheaded-cli")
 	bad.TrustDir = ""
 	if _, err := newHandler(mux, ":19009", bad); err == nil {

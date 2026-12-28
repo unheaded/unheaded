@@ -157,6 +157,7 @@ func TestRun_AuditReportsDeviationsAndWouldEnforce(t *testing.T) {
 	}
 }
 
+// With no fix model and no soak, enforcing is not in effect.
 func TestRun_EnforcingRequestedRunsAudit(t *testing.T) {
 	f := newFixture(t)
 	if err := os.MkdirAll(filepath.Dir(f.opts.configPath), 0o755); err != nil {
@@ -170,7 +171,7 @@ func TestRun_EnforcingRequestedRunsAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rep.ModeConfig != "enforcing" || rep.ModeEffective != "audit" {
-		t.Errorf("modes %s/%s: this build has no enforcing path", rep.ModeConfig, rep.ModeEffective)
+		t.Errorf("modes %s/%s, want enforcing/audit", rep.ModeConfig, rep.ModeEffective)
 	}
 	if !strings.Contains(f.logBuf.String(), "CRITICAL enforcing requested") {
 		t.Errorf("log:\n%s", f.logBuf.String())
@@ -226,6 +227,15 @@ func TestRun_Refusals(t *testing.T) {
 		}
 		if _, err := f.run(t); !errors.Is(err, collect.ErrInvalidBaseline) {
 			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("baseline others can write", func(t *testing.T) {
+		f := newFixture(t)
+		if err := os.Chmod(f.opts.baselinePath, 0o666); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.run(t); err == nil || !strings.Contains(f.logBuf.String(), "event=baseline-untrusted") || len(f.calls) != 0 {
+			t.Errorf("err = %v, asked %v, log %s", err, f.calls, f.logBuf.String())
 		}
 	})
 	t.Run("nothing evaluable", func(t *testing.T) {
