@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -249,6 +250,27 @@ func TestNoReplyWithoutAnID(t *testing.T) {
 			if r := run(t, &fakeHandler{}, `{"jsonrpc":"2.0",`+id+`"method":"`+method+`"}`); len(r) != 0 {
 				t.Errorf("%s with %q answered %v", method, id, r)
 			}
+		}
+	}
+}
+
+// A tools/call without an id is a notification: it runs no tool, and the log
+// says so. What follows it is still served.
+func TestCallWithoutAnIDRunsNothing(t *testing.T) {
+	for _, id := range []string{"", `"id":null,`} {
+		h := &fakeHandler{}
+		var log, out bytes.Buffer
+		s := &Server{Handler: h, Log: slog.New(slog.NewTextHandler(&log, nil))}
+		in := `{"jsonrpc":"2.0",` + id + `"method":"tools/call","params":{"name":"echo` + strings.Repeat("x", 100) + `"}}` + "\n" +
+			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo"}}` + "\n"
+		if err := s.Serve(t.Context(), strings.NewReader(in), &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.calls) != 1 || h.calls[0].Name != "echo" || strings.Count(out.String(), "\n") != 1 {
+			t.Errorf("with %q: %d calls %+v, answered %q", id, len(h.calls), h.calls, out.String())
+		}
+		if l := log.String(); strings.Count(l, "\n") != 1 || !strings.Contains(l, "without an id") || !strings.Contains(l, "tool=echo"+strings.Repeat("x", 60)+"\n") {
+			t.Errorf("with %q: logged %q", id, l)
 		}
 	}
 }

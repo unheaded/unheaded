@@ -210,3 +210,17 @@ func TestServer_Serve_UnknownMethod(t *testing.T) {
 		t.Fatalf("want method-not-found, got %q", out.String())
 	}
 }
+
+// A tools/call nobody waits for is logged by this server and runs nothing.
+func TestServe_CallWithoutAnID(t *testing.T) {
+	srv := testServer(t)
+	var log, out bytes.Buffer
+	srv.log = slog.New(slog.NewTextHandler(&log, nil))
+	in := strings.NewReader(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"no-such-tool"}}` + "\n")
+	if err := srv.serve(t.Context(), in, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 || strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "without an id") {
+		t.Errorf("answered %q, logged %q", out.String(), log.String())
+	}
+}
