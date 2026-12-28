@@ -5,246 +5,162 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestHealthHandler_AllDegraded verifies health endpoint with all checks degraded
-func TestHealthHandler_AllDegraded(t *testing.T) {
-	checker := &Checker{
-		CheckFRR:  func() string { return "degraded" },
-		CheckBIRD: func() string { return "degraded" },
-		CheckWG0:  func() bool { return false },
-		CheckBGP:  func() int { return 0 },
-		CheckOSPF: func() int { return 0 },
-		Hostname:  "test-host",
+func word(up bool) string {
+	if up {
+		return "ok"
 	}
+	return "degraded"
+}
 
-	req := httptest.NewRequest("GET", "/health", nil)
+func checker(frr, bird, wg0 bool, bgp, ospf int) *Checker {
+	return &Checker{
+		CheckFRR: func() string { return word(frr) }, CheckBIRD: func() string { return word(bird) }, CheckWG0: func() bool { return wg0 },
+		CheckBGP: func() int { return bgp }, CheckOSPF: func() int { return ospf }, Hostname: "h",
+	}
+}
+
+func get(c *Checker, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	checker.healthHandler(w, req)
+	c.routes().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	return w
+}
 
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", w.Code)
-	}
-
-	var resp HealthResponse
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
-		t.Fatalf("Failed to decode response: %v", err)
-	}
-
-	if resp.Status != "degraded" {
-		t.Errorf("Expected status 'degraded', got %q", resp.Status)
-	}
-
-	if resp.Checks["frr"] != "degraded" {
-		t.Errorf("Expected frr check 'degraded', got %q", resp.Checks["frr"])
-	}
-
-	if resp.Checks["bird"] != "degraded" {
-		t.Errorf("Expected bird check 'degraded', got %q", resp.Checks["bird"])
-	}
-
-	if resp.Checks["wg0"] != "degraded" {
-		t.Errorf("Expected wg0 check 'degraded', got %q", resp.Checks["wg0"])
+func TestHealthAndReady(t *testing.T) {
+	for _, up := range [][3]bool{{true, true, true}, {false, true, true}, {true, false, true}, {true, true, false}, {}} {
+		c := checker(up[0], up[1], up[2], 0, 0)
+		w := get(c, "/health")
+		var got struct {
+			Status string            `json:"status"`
+			Checks map[string]string `json:"checks"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%d, %v: %s", w.Code, err, w.Body)
+		}
+		if got.Status != word(up[0] && up[1] && up[2]) || len(got.Checks) != 3 ||
+			got.Checks["frr"] != word(up[0]) || got.Checks["bird"] != word(up[1]) || got.Checks["wg0"] != word(up[2]) {
+			t.Errorf("frr, bird, wg0 %v: %+v", up, got)
+		}
+		want := http.StatusServiceUnavailable
+		if up[2] {
+			want = http.StatusOK
+		}
+		if w := get(c, "/ready"); w.Code != want {
+			t.Errorf("wg0 %v: /ready is %d", up[2], w.Code)
+		}
 	}
 }
 
-// TestReadyHandler_wg0Down verifies /ready returns 503 when wg0 is down
-func TestReadyHandler_wg0Down(t *testing.T) {
-	checker := &Checker{
-		CheckWG0: func() bool { return false },
+// Every series says its value and has its type; a count nobody could be asked
+// for has none.
+func TestMetrics(t *testing.T) {
+	for _, c := range []struct {
+		c    *Checker
+		want string
+	}{
+		{checker(true, false, true, 2, 0), `frr_up{host="h"} 1.0;bird_up{host="h"} 0.0;wg0_up{host="h"} 1.0;bgp_sessions{host="h"} 2;ospf_neighbors{host="h"} 0`},
+		{checker(false, true, false, unknown, 3), `frr_up{host="h"} 0.0;bird_up{host="h"} 1.0;wg0_up{host="h"} 0.0;ospf_neighbors{host="h"} 3`},
+		{checker(true, true, true, 1, unknown), `frr_up{host="h"} 1.0;bird_up{host="h"} 1.0;wg0_up{host="h"} 1.0;bgp_sessions{host="h"} 1`},
+	} {
+		w := get(c.c, "/metrics")
+		var got []string
+		types := 0
+		for l := range strings.Lines(w.Body.String()) {
+			l = strings.TrimSpace(l)
+			if strings.HasPrefix(l, "# TYPE routing_health_") && strings.HasSuffix(l, " gauge") {
+				types++
+			}
+			if !strings.HasPrefix(l, "#") {
+				got = append(got, strings.TrimPrefix(l, "routing_health_"))
+			}
+		}
+		if strings.Join(got, ";") != c.want || types != 5 {
+			t.Errorf("%d types, %v\nwant %s", types, got, c.want)
+		}
 	}
-
-	req := httptest.NewRequest("GET", "/ready", nil)
-	w := httptest.NewRecorder()
-	checker.readyHandler(w, req)
-
-	if w.Code != http.StatusServiceUnavailable {
-		t.Errorf("Expected status 503, got %d", w.Code)
-	}
-}
-
-// TestReadyHandler_wg0Up verifies /ready returns 200 when wg0 is up
-func TestReadyHandler_wg0Up(t *testing.T) {
-	checker := &Checker{
-		CheckWG0: func() bool { return true },
-	}
-
-	req := httptest.NewRequest("GET", "/ready", nil)
-	w := httptest.NewRecorder()
-	checker.readyHandler(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", w.Code)
-	}
-}
-
-// TestMetricsHandler verifies /metrics returns proper Prometheus format
-func TestMetricsHandler(t *testing.T) {
-	checker := &Checker{
-		CheckFRR:  func() string { return "ok" },
-		CheckBIRD: func() string { return "degraded" },
-		CheckWG0:  func() bool { return true },
-		CheckBGP:  func() int { return 2 },
-		CheckOSPF: func() int { return 3 },
-		Hostname:  "test-forge",
-	}
-
-	req := httptest.NewRequest("GET", "/metrics", nil)
-	w := httptest.NewRecorder()
-	checker.metricsHandler(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", w.Code)
-	}
-
-	contentType := w.Header().Get("Content-Type")
-	if !strings.Contains(contentType, "text/plain") {
-		t.Errorf("Expected Content-Type text/plain, got %q", contentType)
-	}
-
-	body := w.Body.String()
-
-	if !strings.Contains(body, "routing_health_frr_up") {
-		t.Error("Expected routing_health_frr_up in metrics")
-	}
-
-	if !strings.Contains(body, "routing_health_bird_up") {
-		t.Error("Expected routing_health_bird_up in metrics")
-	}
-
-	if !strings.Contains(body, "routing_health_wg0_up") {
-		t.Error("Expected routing_health_wg0_up in metrics")
-	}
-
-	if !strings.Contains(body, "routing_health_bgp_sessions") {
-		t.Error("Expected routing_health_bgp_sessions in metrics")
-	}
-
-	if !strings.Contains(body, "routing_health_ospf_neighbors") {
-		t.Error("Expected routing_health_ospf_neighbors in metrics")
-	}
-
-	if !strings.Contains(body, "test-forge") {
-		t.Error("Expected hostname label in metrics")
-	}
-
-	if !strings.Contains(body, "1.0") { // FRR is ok
-		t.Error("Expected FRR status 1.0")
-	}
-
-	if !strings.Contains(body, "bgp_sessions{host=\"test-forge\"} 2") {
-		t.Error("Expected BGP sessions count 2")
-	}
-
-	if !strings.Contains(body, "ospf_neighbors{host=\"test-forge\"} 3") {
-		t.Error("Expected OSPF neighbors count 3")
+	c := checker(true, true, true, 0, 0)
+	c.Hostname = ""
+	if w := get(c, "/metrics"); !strings.Contains(w.Body.String(), `frr_up{host="unknown"} 1.0`) {
+		t.Errorf("no host name: %s", w.Body)
 	}
 }
 
-// TestCheckFRR_NotRunning verifies FRR check gracefully returns degraded
-func TestCheckFRR_NotRunning(t *testing.T) {
-	// This test uses a mock checker instead of relying on actual systemctl
-	// to avoid dependencies on the test environment
-	checker := &Checker{
-		CheckFRR: func() string { return "degraded" },
+// The checks of the program itself, asked of a systemctl and a vtysh of the test.
+func TestDefaultChecker(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	c := DefaultChecker()
+	if c.CheckFRR() != "degraded" || c.CheckBIRD() != "degraded" || c.CheckBGP() != unknown || c.CheckOSPF() != unknown {
+		t.Error("without the programs something is known")
 	}
-
-	result := checker.CheckFRR()
-	if result != "degraded" {
-		t.Errorf("Expected degraded, got %q", result)
+	for name, script := range map[string]string{
+		"systemctl": `[ "$*" = "is-active $UP" ]`,
+		"vtysh": `case "$2" in
+"show bgp summary json") echo '{"ipv4Unicast":{"peers":{"10.0.0.1":{"state":"Established"}}}}' ;;
+"show ip ospf neighbor json") echo '{"neighbors":{"1.1.1.1":[{},{}]}}' ;;
+esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-}
-
-// TestCheckWG0_NoInterface verifies wg0 check gracefully returns false
-func TestCheckWG0_NoInterface(t *testing.T) {
-	// This test uses a mock checker to simulate missing interface
-	checker := &Checker{
-		CheckWG0: func() bool { return false },
+	for _, unit := range []string{"frr", "bird"} {
+		t.Setenv("UP", unit)
+		if c.CheckFRR() != word(unit == "frr") || c.CheckBIRD() != word(unit == "bird") {
+			t.Errorf("only %s runs: frr %s, bird %s", unit, c.CheckFRR(), c.CheckBIRD())
+		}
 	}
-
-	result := checker.CheckWG0()
-	if result != false {
-		t.Error("Expected false for missing wg0 interface")
-	}
-}
-
-// TestHealthHandler_AllOK verifies health endpoint with all checks ok
-func TestHealthHandler_AllOK(t *testing.T) {
-	checker := &Checker{
-		CheckFRR:  func() string { return "ok" },
-		CheckBIRD: func() string { return "ok" },
-		CheckWG0:  func() bool { return true },
-		CheckBGP:  func() int { return 1 },
-		CheckOSPF: func() int { return 2 },
-		Hostname:  "test-host",
-	}
-
-	req := httptest.NewRequest("GET", "/health", nil)
-	w := httptest.NewRecorder()
-	checker.healthHandler(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", w.Code)
-	}
-
-	var resp HealthResponse
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
-		t.Fatalf("Failed to decode response: %v", err)
-	}
-
-	if resp.Status != "ok" {
-		t.Errorf("Expected status 'ok', got %q", resp.Status)
-	}
-
-	if resp.Checks["frr"] != "ok" {
-		t.Errorf("Expected frr check 'ok', got %q", resp.Checks["frr"])
-	}
-
-	if resp.Checks["bird"] != "ok" {
-		t.Errorf("Expected bird check 'ok', got %q", resp.Checks["bird"])
-	}
-
-	if resp.Checks["wg0"] != "ok" {
-		t.Errorf("Expected wg0 check 'ok', got %q", resp.Checks["wg0"])
+	if c.CheckBGP() != 1 || c.CheckOSPF() != 2 {
+		t.Errorf("%d sessions, %d neighbours", c.CheckBGP(), c.CheckOSPF())
 	}
 }
 
-// TestMetricsHandler_AllZero verifies /metrics with all checks down
-func TestMetricsHandler_AllZero(t *testing.T) {
-	checker := &Checker{
-		CheckFRR:  func() string { return "degraded" },
-		CheckBIRD: func() string { return "degraded" },
-		CheckWG0:  func() bool { return false },
-		CheckBGP:  func() int { return 0 },
-		CheckOSPF: func() int { return 0 },
-		Hostname:  "test-outpost",
+func TestLinkUp(t *testing.T) {
+	for state, want := range map[string]bool{"up\n": true, "unknown\n": true, "down\n": false, "": false, "dormant\n": false} {
+		if linkUp(state) != want {
+			t.Errorf("%q: %v", state, !want)
+		}
 	}
+}
 
-	req := httptest.NewRequest("GET", "/metrics", nil)
-	w := httptest.NewRecorder()
-	checker.metricsHandler(w, req)
-
-	body := w.Body.String()
-
-	if !strings.Contains(body, "routing_health_frr_up{host=\"test-outpost\"} 0.0") {
-		t.Error("Expected FRR status 0.0")
+// The shapes FRR answers with (bgpd's bgp_show_summary, ospfd's
+// show_ip_ospf_neighbour_common).
+func TestEstablishedBGP(t *testing.T) {
+	for name, tt := range map[string]struct {
+		json string
+		want int
+	}{
+		"up and idle": {`{"ipv4Unicast":{"as":65001,"peers":{
+			"10.0.0.1":{"state":"Established","peerState":"OK"},
+			"10.0.0.2":{"state":"Idle","peerState":"Admin"},
+			"10.0.0.3":{"state":"Established","peerState":"Policy"}}}}`, 2},
+		"one session, two families": {`{"ipv4Unicast":{"peers":{"fd00::1":{"state":"Established"}}},"l2VpnEvpn":{"peers":{"fd00::1":{"state":"Established"}}}}`, 1},
+		"no BGP instance":           {`{"warning":"Default BGP instance not found"}`, 0},
+		"empty":                     {`{}`, 0},
+		"not JSON":                  {`% Unknown command`, unknown},
+	} {
+		if got := establishedBGP([]byte(tt.json)); got != tt.want {
+			t.Errorf("%s: %d, want %d", name, got, tt.want)
+		}
 	}
+}
 
-	if !strings.Contains(body, "routing_health_bird_up{host=\"test-outpost\"} 0.0") {
-		t.Error("Expected BIRD status 0.0")
-	}
-
-	if !strings.Contains(body, "routing_health_wg0_up{host=\"test-outpost\"} 0.0") {
-		t.Error("Expected wg0 status 0.0")
-	}
-
-	if !strings.Contains(body, "bgp_sessions{host=\"test-outpost\"} 0") {
-		t.Error("Expected BGP sessions count 0")
-	}
-
-	if !strings.Contains(body, "ospf_neighbors{host=\"test-outpost\"} 0") {
-		t.Error("Expected OSPF neighbors count 0")
+func TestOSPFNeighbors(t *testing.T) {
+	for name, tt := range map[string]struct {
+		json string
+		want int
+	}{
+		"three on two routers": {`{"neighbors":{"1.1.1.1":[{"nbrState":"Full/DR"},{"nbrState":"Full/-"}],"2.2.2.2":[{"nbrState":"Init/-"}]}}`, 3},
+		"none":                 {`{"neighbors":{}}`, 0},
+		"not JSON":             {`{bad`, unknown},
+	} {
+		if got := ospfNeighbors([]byte(tt.json)); got != tt.want {
+			t.Errorf("%s: %d, want %d", name, got, tt.want)
+		}
 	}
 }

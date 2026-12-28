@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -198,4 +199,49 @@ func netlessBody(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	t.Log("netless ok")
+}
+
+// A run that finds the lock held says so and builds nothing; one that cannot
+// take a lock at all does not build without it.
+func TestLockedRunsOneBuildAtATime(t *testing.T) {
+	out := t.TempDir()
+	var inner bytes.Buffer
+	builds := 0
+	err := locked(out, &bytes.Buffer{}, func() error {
+		builds++
+		return locked(out, &inner, func() error { builds++; return nil })
+	})
+	if err != nil || builds != 1 || inner.String() != "zhen-codeindex: busy\n" {
+		t.Errorf("%d builds, %v, %q", builds, err, inner.String())
+	}
+	if err := locked(out, &inner, func() error { builds++; return nil }); err != nil || builds != 2 {
+		t.Errorf("the lock was not given back: %d builds, %v", builds, err)
+	}
+
+	file := filepath.Join(out, "file")
+	linked := t.TempDir()
+	if err := errors.Join(os.WriteFile(file, nil, 0o600), os.Symlink(file, filepath.Join(linked, ".lock"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{file, linked} {
+		if err := locked(bad, &inner, func() error { builds++; return nil }); err == nil || builds != 2 {
+			t.Errorf("%s: built without a lock (%v)", bad, err)
+		}
+	}
+}
+
+// A refresh that failed is an error even when an older index is there to load.
+func TestAFailedBuildIsNotReportedAsDone(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "corpus-index")
+	if err := runCorpus(context.Background(), keptCorpus, out, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	var b bytes.Buffer
+	if err := runCorpus(context.Background(), gone, out, &b); err == nil {
+		t.Errorf("corpus of a missing directory: %s", b.String())
+	}
+	if err := run(context.Background(), gone, out, &b); err == nil {
+		t.Errorf("shard of a missing repository: %s", b.String())
+	}
 }

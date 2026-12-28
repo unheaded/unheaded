@@ -22,32 +22,6 @@ import (
 	unheadedtls "unheaded/pkg/tls"
 )
 
-// ─── lookupDefaultIP ─────────────────────────────────────────────────────────
-
-func TestLookupDefaultIP_KnownServiceReturnsBridgeIP(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"timeguru":          "10.10.10.20",
-		"wotan":             "10.10.10.10",
-		"gateway":           "10.10.10.100",
-		"dashboard-backend": "10.10.10.26",
-	}
-	for name, want := range cases {
-		if got := lookupDefaultIP(name); got != want {
-			t.Errorf("lookupDefaultIP(%q) = %q, want %q", name, got, want)
-		}
-	}
-}
-
-func TestLookupDefaultIP_UnknownServiceReturnsEmpty(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"unknown", "", "TIMEGURU", "kingdom"} {
-		if got := lookupDefaultIP(name); got != "" {
-			t.Errorf("lookupDefaultIP(%q) = %q, want empty", name, got)
-		}
-	}
-}
-
 // ─── defaultServices invariants ─────────────────────────────────────────────
 
 func TestDefaultServices_NamesUnique(t *testing.T) {
@@ -118,9 +92,8 @@ func TestDefaultServices_NamesAreLowercaseHyphenated(t *testing.T) {
 }
 
 // S-IRON-GATE Phase 8: a certificate for every first-party compose service
-// (the 13 that check-service-auth counts, by compose name: the name a
-// caller dials and so the SAN TLS verifies), the CLI's client cert, and
-// the legacy gateway.
+// by its compose name (the name a caller dials and so the SAN TLS verifies),
+// and the CLI's client certificate.
 func TestDefaultServices_CoverFirstPartyComposeServices(t *testing.T) {
 	t.Parallel()
 	want := []string{"wotan", "timeguru", "akira", "dashboard-backend", "kanban-app", "cuirass", "auth",
@@ -199,8 +172,10 @@ func TestGenerate_RejectsBadLayoutAndNames(t *testing.T) {
 	if err := generate(options{out: t.TempDir(), layout: "nested"}, io.Discard); err == nil {
 		t.Error("unknown layout accepted")
 	}
-	if err := generate(options{out: t.TempDir(), layout: "per-service", services: "../etc"}, io.Discard); err == nil {
-		t.Error("a path in a service name was accepted")
+	for _, name := range []string{"../etc", "..", ".", `a\b`} {
+		if err := generate(options{out: t.TempDir(), layout: "per-service", services: name}, io.Discard); err == nil {
+			t.Errorf("the service name %q was accepted", name)
+		}
 	}
 }
 
@@ -267,6 +242,9 @@ func TestGenerate_TwoCAsOneBundle(t *testing.T) {
 			if len(c) != 1 || unheadedtls.CertAlg(c[0]) != want {
 				t.Fatalf("%s: %s: want one %s certificate", layout, path, want)
 			}
+			if left := time.Until(c[0].NotAfter); left > time.Hour || left < 30*time.Minute {
+				t.Errorf("%s: %s ends in %v, want the hour asked for", layout, path, left)
+			}
 			if _, err := c[0].Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err != nil {
 				t.Errorf("%s: %s does not verify under the bundle: %v", layout, path, err)
 			}
@@ -278,6 +256,9 @@ func TestGenerate_TwoCAsOneBundle(t *testing.T) {
 					t.Errorf("%s/ca.pem holds %d roots, want the bundle", svc, len(got))
 				}
 			}
+		}
+		if err := pemCerts(t, at("wotan", "wotan.pem"))[0].VerifyHostname("10.10.10.10"); err != nil {
+			t.Errorf("%s: wotan's bridge address: %v", layout, err)
 		}
 		// Wotan's gRPC server is Strict: it alone gets a mesh certificate.
 		verify(at("wotan", "wotan-mesh.pem"), "ML-DSA-87")
@@ -319,6 +300,9 @@ func TestGenerate_AnOldP256CAGoesToTheBundleForTheOverlap(t *testing.T) {
 	bundle := pemCerts(t, filepath.Join(out, "ca.pem"))
 	if len(bundle) != 3 || unheadedtls.CertAlg(bundle[0]) != "ECDSA-P384" || unheadedtls.CertAlg(bundle[1]) != "ML-DSA-87" || !bundle[2].Equal(old) {
 		t.Fatalf("the bundle: %d roots; want browser, mesh, then the old P-256 root", len(bundle))
+	}
+	if _, err := os.Stat(filepath.Join(out, "legacy-ca-key.pem")); err != nil {
+		t.Errorf("the old key is not where the run said: %v", err)
 	}
 	if legacy := pemCerts(t, filepath.Join(out, "legacy-ca.pem")); len(legacy) != 1 || !legacy[0].Equal(old) {
 		t.Fatal("legacy-ca.pem is not the old root")
@@ -388,6 +372,39 @@ func TestGenerate_FollowsNoLinkAndNarrowsAKey(t *testing.T) {
 		}
 		if err := generate(o, io.Discard); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// A CA that cannot be kept is an error, never a reason to make a new one: every
+// service would stop trusting the others.
+func TestGenerate_ReuseRefusesHalfACA(t *testing.T) {
+	for _, c := range []struct{ name, from string }{
+		{"ca.pem", ""}, {"ca-key.pem", ""}, {"mesh-ca.pem", ""}, {"mesh-ca-key.pem", ""},
+		{"mesh-ca", "ca"}, {"ca", "mesh-ca"},
+	} {
+		out := t.TempDir()
+		o := options{out: out, services: "auth", ttl: time.Hour, layout: "flat", reuseCA: true}
+		if err := generate(o, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if c.from == "" {
+			if err := os.Remove(filepath.Join(out, c.name)); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			for _, end := range []string{".pem", "-key.pem"} {
+				b, err := os.ReadFile(filepath.Join(out, c.from+end))
+				if err == nil {
+					err = os.WriteFile(filepath.Join(out, c.name+end), b, 0o600)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := generate(o, io.Discard); err == nil {
+			t.Errorf("%s gone or replaced by %q: a new certificate was made", c.name, c.from)
 		}
 	}
 }

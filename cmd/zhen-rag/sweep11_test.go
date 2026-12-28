@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"io"
@@ -52,5 +53,35 @@ func TestAnswerCannotDriveTheTerminal(t *testing.T) {
 	}
 	if got := ask(false); got != hostile+"\n" {
 		t.Errorf("in a pipe: %q", got)
+	}
+}
+
+// A refusal, a broken body and an answer without a choice are errors, not an
+// empty answer.
+func TestLlamaChat(t *testing.T) {
+	status, answer := 0, ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || r.URL.Path != "/v1/chat/completions" || req.Model != "m" {
+			t.Errorf("asked %s with %+v (%v)", r.URL.Path, req, err)
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		status            int
+		answer, want, err string
+	}{
+		{200, `{"choices":[{"message":{"content":"yes"}}]}`, "yes", ""},
+		{503, `{"choices":[{"message":{"content":"loading"}}]}`, "", "status 503"},
+		{200, `{"choices":[]}`, "", "empty response"},
+		{200, `{`, "", "decode"},
+	} {
+		status, answer = tc.status, tc.answer
+		got, err := llamaChat(context.Background(), srv.Client(), srv.URL+"/", chatRequest{Model: "m"})
+		if got != tc.want || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+			t.Errorf("%d %s: %q, %v", tc.status, tc.answer, got, err)
+		}
 	}
 }

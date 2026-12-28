@@ -11,7 +11,7 @@
 //   - UUIDv7 (RFC 9562) provides time-ordered, k-sortable 128-bit IDs
 //   - Flow labels are used ONLY as BPF map lookup hints, NOT as trace identity
 //   - All Wotan messages carry the full 128-bit trace ID
-//   - Collision probability at 10^18 concurrent flows: ~1.5e-20
+//   - Two IDs of the same millisecond differ in 74 bits, at least 62 of them random
 package trace
 
 import (
@@ -24,7 +24,8 @@ import (
 )
 
 // TraceID is a 128-bit unique identifier for distributed tracing.
-// Uses UUIDv7 format: time-ordered, k-sortable, 122 bits of entropy + timestamp.
+// Uses UUIDv7 format: a 48-bit millisecond timestamp, then 74 bits
+// that are random or, in part, a sequence within the millisecond.
 type TraceID [16]byte
 
 // NewTraceID generates a new 128-bit trace ID using UUIDv7.
@@ -136,7 +137,7 @@ func (id TraceID) IsZero() bool {
 
 // W3CTraceParent returns the trace ID formatted for W3C Trace Context propagation.
 // Format: "00-{trace-id}-{span-id}-{flags}"
-// The span ID is derived from the trace ID (bytes 8-15) for simplicity.
+// The caller supplies the span ID.
 func (id TraceID) W3CTraceParent(spanID [8]byte, sampled bool) string {
 	flags := "00"
 	if sampled {

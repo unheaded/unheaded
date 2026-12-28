@@ -1,564 +1,226 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 
-// Package tests checks the NixOS container definitions under nix/: addresses,
-// ports, dependencies and start order, health checks, hardening (seccomp,
-// capabilities, read-only filesystem) and network isolation (README.md).
+// Package tests reads the NixOS container definitions under nix/ as text and
+// checks that they agree with each other: addresses, ports, memory ceilings,
+// start order, the gateway's upstreams and the hardening every service has.
+// Nothing here evaluates Nix, starts a container or opens a connection.
 // Test files only.
 package tests
 
 import (
-	"context"
-	"fmt"
-	"net/http"
+	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 )
 
-// ==============================================================================
-// CONTAINER ORCHESTRATION TESTS
-// ==============================================================================
-// TDD test suite for NixOS container stack validation.
-//
-// Tests verify:
-// - Container startup and health
-// - Network isolation and connectivity
-// - Service dependencies (wotan first)
-// - Security hardening (seccomp, capabilities)
-// - Resource limits
-// - Graceful shutdown
-//
-// Run: go test -v -race ./nix/tests/...
-// ==============================================================================
-
-// TestContainer represents a container under test
-type TestContainer struct {
-	Name      string
-	IP        string
-	Port      int
-	DependsOn []string
+// container is what one definition must say.
+type container struct {
+	file   string
+	unit   string // systemd unit that runs the service
+	ip     string
+	port   string // unheaded.networking.servicePort
+	memory string
+	after  string // the unit it waits for, besides the network
 }
 
-var testContainers = []TestContainer{
-	{Name: "wotan", IP: "10.10.10.10", Port: 18000, DependsOn: []string{}},
-	{Name: "timeguru", IP: "10.10.10.20", Port: 19000, DependsOn: []string{"wotan"}},
-	{Name: "developer", IP: "10.10.10.24", Port: 19004, DependsOn: []string{"wotan"}},
-	{Name: "kanban", IP: "10.10.10.200", Port: 20001, DependsOn: []string{"timeguru"}},
-	{Name: "dashboard", IP: "10.10.10.201", Port: 20000, DependsOn: []string{"wotan"}},
+var containers = []container{
+	{"wotan.nix", "wotan", "10.10.10.10", "18001", "1G", ""},
+	{"timeguru-service.nix", "timeguru", "10.10.10.20", "19000", "256M", "wotan.service"},
+	{"developer-service.nix", "developer", "10.10.10.24", "19004", "256M", "wotan.service"},
+	{"kanban-app.nix", "kanban-app", "10.10.10.200", "20001", "512M", "timeguru.service"},
+	{"dashboard-app.nix", "dashboard-app", "10.10.10.201", "20000", "1G", "wotan.service"},
+	{"cuirass.nix", "cuirass", "10.10.10.5", "19006", "1G", "wotan.service"},
+	{"gateway.nix", "gateway", "10.10.10.100", "443", "512M", "unheaded-cert-generate.service"},
 }
 
-// ==============================================================================
-// UNIT TESTS - Container Configuration Validation
-// ==============================================================================
-
-func TestContainerConfiguration_ValidIPs(t *testing.T) {
-	// Verify all IPs are unique
-	ips := make(map[string]string)
-	for _, c := range testContainers {
-		if existing, found := ips[c.IP]; found {
-			t.Errorf("duplicate IP %s: used by %s and %s", c.IP, existing, c.Name)
-		}
-		ips[c.IP] = c.Name
+// readNix returns a file under nix/ without its comments: a directive that is
+// commented out is not there. A # opens a comment at the start of a line or
+// after a blank; inside a ” string that also drops shell comments.
+func readNix(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(name)))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return regexp.MustCompile(`(?m)(^|\s)#.*$`).ReplaceAllString(string(data), "$1")
 }
 
-func TestContainerConfiguration_ValidPorts(t *testing.T) {
-	for _, c := range testContainers {
-		if c.Port < 1024 || c.Port > 65535 {
-			t.Errorf("container %s has invalid port: %d", c.Name, c.Port)
-		}
+// block returns the text between the braces that open right after head.
+func block(t *testing.T, src, head string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(src, head+" = {")
+	if !ok {
+		t.Fatalf("no %q block", head)
 	}
-}
-
-func TestContainerConfiguration_ValidDependencies(t *testing.T) {
-	// Build container name map
-	containers := make(map[string]bool)
-	for _, c := range testContainers {
-		containers[c.Name] = true
-	}
-
-	// Verify all dependencies exist
-	for _, c := range testContainers {
-		for _, dep := range c.DependsOn {
-			if !containers[dep] {
-				t.Errorf("container %s depends on non-existent container: %s", c.Name, dep)
+	depth := 1
+	for i, c := range rest {
+		switch c {
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth == 0 {
+				return rest[:i]
 			}
 		}
 	}
+	t.Fatalf("the %q block never closes", head)
+	return ""
 }
 
-func TestContainerConfiguration_NoCyclicDependencies(t *testing.T) {
-	// Build dependency graph
-	deps := make(map[string][]string)
-	for _, c := range testContainers {
-		deps[c.Name] = c.DependsOn
+// value returns what is assigned to key, without quotes; "" when nothing is.
+func value(src, key string) string {
+	m := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(key) + `\s*=\s*([^;]*);`).FindStringSubmatch(src)
+	if m == nil {
+		return ""
 	}
-
-	// Check for cycles using DFS
-	for _, c := range testContainers {
-		visited := make(map[string]bool)
-		if hasCycle(c.Name, deps, visited) {
-			t.Errorf("cyclic dependency detected starting from: %s", c.Name)
-		}
-	}
+	return strings.Trim(strings.TrimSpace(m[1]), `"`)
 }
 
-func hasCycle(node string, deps map[string][]string, visited map[string]bool) bool {
-	if visited[node] {
-		return true
-	}
-	visited[node] = true
+func TestContainersSayWhatTheyShould(t *testing.T) {
+	for _, c := range containers {
+		t.Run(c.file, func(t *testing.T) {
+			src := readNix(t, "containers/"+c.file)
+			net := block(t, src, "unheaded.networking")
+			unit := block(t, src, "systemd.services."+c.unit)
+			hard := block(t, src, "unheaded.hardening")
 
-	for _, dep := range deps[node] {
-		if hasCycle(dep, deps, visited) {
-			return true
-		}
-	}
-
-	delete(visited, node)
-	return false
-}
-
-// ==============================================================================
-// INTEGRATION TESTS - Container Lifecycle
-// ==============================================================================
-
-func TestContainerLifecycle_StartupOrder(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	// Start containers in dependency order
-	started := make(map[string]bool)
-
-	for _, c := range testContainers {
-		// Check dependencies are started
-		for _, dep := range c.DependsOn {
-			if !started[dep] {
-				t.Errorf("cannot start %s: dependency %s not started", c.Name, dep)
-			}
-		}
-
-		// Mark as started (actual LXD start would go here)
-		started[c.Name] = true
-		t.Logf("started container: %s", c.Name)
-	}
-}
-
-func TestContainerLifecycle_HealthCheck(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	// Skip if containers are not actually running (no LXD environment)
-	if !isLXDAvailable() {
-		t.Skip("skipping: LXD not available, containers not running")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			// Health check endpoint
-			url := fmt.Sprintf("http://%s:%d/health", c.IP, c.Port)
-
-			// Retry health check (container needs time to start)
-			var lastErr error
-			for i := 0; i < 30; i++ {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-
-				req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-				if err != nil {
-					cancel()
-					lastErr = err
-					time.Sleep(1 * time.Second)
-					continue
+			for _, f := range []struct{ what, got, want string }{
+				{"serviceIP", value(net, "serviceIP"), c.ip},
+				{"servicePort", value(net, "servicePort"), c.port},
+				{"MemoryMax", value(unit, "MemoryMax"), c.memory},
+				{"hardening.serviceName", value(hard, "serviceName"), c.unit},
+			} {
+				if f.got != f.want {
+					t.Errorf("%s = %q, want %q", f.what, f.got, f.want)
 				}
-
-				resp, err := http.DefaultClient.Do(req)
-				if err != nil {
-					cancel()
-					lastErr = err
-					time.Sleep(1 * time.Second)
-					continue
-				}
-				resp.Body.Close()
-				cancel()
-
-				if resp.StatusCode == http.StatusOK {
-					t.Logf("container %s is healthy", c.Name)
-					return
-				}
-
-				lastErr = fmt.Errorf("unexpected status: %d", resp.StatusCode)
-				time.Sleep(1 * time.Second)
 			}
-
-			t.Errorf("health check failed for %s after 30 attempts: %v", c.Name, lastErr)
-		})
-	}
-}
-
-func TestContainerLifecycle_ConcurrentStartup(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	// Start all containers concurrently (systemd handles ordering)
-	var wg sync.WaitGroup
-	errors := make(chan error, len(testContainers))
-
-	for _, c := range testContainers {
-		wg.Add(1)
-		go func(container TestContainer) {
-			defer wg.Done()
-
-			// Simulate container start
-			// In real test: lxc start unheaded-{container.Name}
-			time.Sleep(100 * time.Millisecond)
-			t.Logf("started %s", container.Name)
-		}(c)
-	}
-
-	wg.Wait()
-	close(errors)
-
-	// Check for errors
-	for err := range errors {
-		t.Errorf("concurrent startup failed: %v", err)
-	}
-}
-
-// ==============================================================================
-// SECURITY TESTS - Hardening Validation
-// ==============================================================================
-
-func TestSecurity_ContainerHasSeccomp(t *testing.T) {
-	nixDir := findNixContainersDir(t)
-	if nixDir == "" {
-		t.Skip("nix/containers directory not found")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			nixFile := findNixFile(nixDir, c.Name)
-			if nixFile == "" {
-				t.Skipf("no nix config found for %s", c.Name)
-				return
+			ports := strings.Fields(strings.Trim(value(hard, "allowedPorts"), "[]"))
+			if !slices.Contains(ports, c.port) {
+				t.Errorf("the firewall opens %v, not the service's port %s", ports, c.port)
 			}
-
-			data, err := os.ReadFile(nixFile)
-			if err != nil {
-				t.Fatalf("read nix config: %v", err)
-			}
-
-			content := string(data)
-			if !nixConfigHasDirective(content, "SystemCallFilter") {
-				t.Errorf("container %s nix config missing SystemCallFilter (seccomp)", c.Name)
+			if c.after != "" && !strings.Contains(value(unit, "after"), `"`+c.after+`"`) {
+				t.Errorf("after = %s, want %s in it", value(unit, "after"), c.after)
 			}
 		})
 	}
 }
 
-func TestSecurity_ContainerHasMinimalCapabilities(t *testing.T) {
-	nixDir := findNixContainersDir(t)
-	if nixDir == "" {
-		t.Skip("nix/containers directory not found")
+func TestAddressesAreUniqueAndOnTheBridge(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "containers", "*.nix"))
+	if err != nil || len(files) < len(containers) {
+		t.Fatalf("containers: %d files, %v", len(files), err)
 	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			nixFile := findNixFile(nixDir, c.Name)
-			if nixFile == "" {
-				t.Skipf("no nix config found for %s", c.Name)
-				return
-			}
-
-			data, err := os.ReadFile(nixFile)
-			if err != nil {
-				t.Fatalf("read nix config: %v", err)
-			}
-
-			content := string(data)
-			if !nixConfigHasDirective(content, "CapabilityBoundingSet") {
-				t.Errorf("container %s nix config missing CapabilityBoundingSet", c.Name)
-			}
-		})
-	}
-}
-
-func TestSecurity_ContainerFilesystemReadOnly(t *testing.T) {
-	nixDir := findNixContainersDir(t)
-	if nixDir == "" {
-		t.Skip("nix/containers directory not found")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			nixFile := findNixFile(nixDir, c.Name)
-			if nixFile == "" {
-				t.Skipf("no nix config found for %s", c.Name)
-				return
-			}
-
-			data, err := os.ReadFile(nixFile)
-			if err != nil {
-				t.Fatalf("read nix config: %v", err)
-			}
-
-			content := string(data)
-			if !nixConfigHasDirective(content, "ProtectSystem") {
-				t.Errorf("container %s nix config missing ProtectSystem (read-only FS)", c.Name)
-			}
-		})
-	}
-}
-
-func TestSecurity_NoPrivilegeEscalation(t *testing.T) {
-	nixDir := findNixContainersDir(t)
-	if nixDir == "" {
-		t.Skip("nix/containers directory not found")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			nixFile := findNixFile(nixDir, c.Name)
-			if nixFile == "" {
-				t.Skipf("no nix config found for %s", c.Name)
-				return
-			}
-
-			data, err := os.ReadFile(nixFile)
-			if err != nil {
-				t.Fatalf("read nix config: %v", err)
-			}
-
-			content := string(data)
-			if !nixConfigHasDirective(content, "NoNewPrivileges") {
-				t.Errorf("container %s nix config missing NoNewPrivileges", c.Name)
-			}
-		})
-	}
-}
-
-// ==============================================================================
-// NETWORK TESTS - Isolation and Connectivity
-// ==============================================================================
-
-func TestNetwork_ContainerCanReachWotan(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	wotanURL := "http://10.10.10.10:18000/health"
-
-	for _, c := range testContainers {
-		if c.Name == "wotan" {
+	bridge := netip.MustParsePrefix("10.10.10.0/24")
+	seen := map[string]string{}
+	for _, f := range files {
+		name := filepath.Base(f)
+		m := regexp.MustCompile(`serviceIP\s*=\s*"([^"]*)"`).FindStringSubmatch(readNix(t, "containers/"+name))
+		if m == nil {
 			continue
 		}
-
-		t.Run(c.Name, func(t *testing.T) {
-			// From container, check connectivity to wotan
-			// Real: lxc exec unheaded-{c.Name} -- curl -f {wotanURL}
-			t.Logf("%s checking connectivity to wotan at %s", c.Name, wotanURL)
-		})
+		if ip, err := netip.ParseAddr(m[1]); err != nil || !bridge.Contains(ip) {
+			t.Errorf("%s: %q is not an address on %s", name, m[1], bridge)
+		}
+		if other, taken := seen[m[1]]; taken {
+			t.Errorf("%s and %s both have %s", other, name, m[1])
+		}
+		seen[m[1]] = name
+	}
+	if len(seen) <= len(containers) {
+		t.Errorf("read %d addresses, want one per container and the wotan alias", len(seen))
 	}
 }
 
-func TestNetwork_ContainerIsolation(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
+// The gateway and Cuirass name the other containers by address: each address
+// must be a container's, with a port that container opens.
+func TestPeersAreNamedByTheirOwnAddress(t *testing.T) {
+	open := map[string][]string{}
+	for _, c := range containers {
+		hard := block(t, readNix(t, "containers/"+c.file), "unheaded.hardening")
+		open[c.ip] = strings.Fields(strings.Trim(value(hard, "allowedPorts"), "[]"))
 	}
-
-	// Verify containers can't reach external internet
-	// (unless explicitly allowed)
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			// Real: lxc exec unheaded-{c.Name} -- curl -f https://google.com
-			// Should fail or be filtered
-			t.Logf("checking isolation for %s", c.Name)
-		})
-	}
-}
-
-func TestNetwork_FirewallRulesActive(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			// Verify iptables rules are active
-			// Real: lxc exec unheaded-{c.Name} -- iptables -L
-			t.Logf("checking firewall rules for %s", c.Name)
-		})
-	}
-}
-
-// ==============================================================================
-// OBSERVABILITY TESTS - Metrics and Logging
-// ==============================================================================
-
-func TestObservability_MetricsEndpoint(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	// Skip if containers are not actually running (no LXD environment)
-	if !isLXDAvailable() {
-		t.Skip("skipping: LXD not available, containers not running")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			// Check Prometheus metrics endpoint
-			url := fmt.Sprintf("http://%s:9100/metrics", c.IP)
-
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-
-			req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-			if err != nil {
-				t.Fatalf("failed to create request: %v", err)
+	peer := regexp.MustCompile(`(10\.10\.10\.\d+)(?::|"; (?:port = |PORT="))(\d+)`)
+	for file, least := range map[string]int{"gateway.nix": 10, "cuirass.nix": 6, "kanban-app.nix": 1, "dashboard-app.nix": 1} {
+		found := peer.FindAllStringSubmatch(readNix(t, "containers/"+file), -1)
+		if len(found) < least {
+			t.Errorf("%s: %d peers read, want at least %d", file, len(found), least)
+		}
+		for _, m := range found {
+			if !slices.Contains(open[m[1]], m[2]) {
+				t.Errorf("%s names %s:%s; that address opens %v", file, m[1], m[2], open[m[1]])
 			}
-
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatalf("metrics endpoint unreachable: %v", err)
-			}
-			defer resp.Body.Close()
-
-			if resp.StatusCode != http.StatusOK {
-				t.Errorf("metrics endpoint returned status: %d", resp.StatusCode)
-			}
-		})
+		}
 	}
 }
 
-func TestObservability_StructuredLogging(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			// Verify logs are JSON formatted
-			logPath := fmt.Sprintf("/var/log/unheaded/%s.json", c.Name)
-			t.Logf("checking structured logs: %s", logPath)
-
-			// Real: cat {logPath} | jq . (verify valid JSON)
-		})
-	}
+// directives every service must run under. The values are the least allowed.
+var directives = map[string]string{
+	"NoNewPrivileges": "true",
+	"PrivateTmp":      "true",
+	"ProtectHome":     "true",
+	"ProtectSystem":   "strict",
 }
 
-// ==============================================================================
-// PERFORMANCE TESTS - Resource Limits
-// ==============================================================================
-
-func TestPerformance_MemoryLimits(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	limits := map[string]string{
-		"wotan":     "1G",
-		"timeguru":  "256M",
-		"developer": "256M",
-		"kanban":    "512M",
-		"dashboard": "1G",
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			expected := limits[c.Name]
-			t.Logf("verifying memory limit for %s: %s", c.Name, expected)
-
-			// Real: systemctl show unheaded-{c.Name} | grep MemoryMax
-		})
-	}
-}
-
-func TestPerformance_CPUQuota(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test in short mode")
-	}
-
-	for _, c := range testContainers {
-		t.Run(c.Name, func(t *testing.T) {
-			// Verify CPU quota is set
-			// Real: systemctl show unheaded-{c.Name} | grep CPUQuota
-			t.Logf("checking CPU quota for %s", c.Name)
-		})
-	}
-}
-
-// ==============================================================================
-// HELPER FUNCTIONS
-// ==============================================================================
-
-// isLXDAvailable checks if LXD is installed and Unheaded containers are actually running.
-// Having the lxc binary alone is not sufficient — the containers must be present.
-func isLXDAvailable() bool {
-	cmd := exec.Command("lxc", "version")
-	if err := cmd.Run(); err != nil {
-		return false
-	}
-	// Verify at least one unheaded container is actually running
-	out, err := exec.Command("lxc", "list", "--format=csv", "-c", "n,s").Output()
-	if err != nil {
-		return false
-	}
-	return strings.Contains(string(out), "unheaded-")
-}
-
-// findNixContainersDir locates the nix/containers directory relative to the test file.
-func findNixContainersDir(t *testing.T) string {
+func checkHardened(t *testing.T, unit string) {
 	t.Helper()
-	candidates := []string{
-		"../../nix/containers",
-		"../nix/containers",
-		"nix/containers",
-	}
-	for _, dir := range candidates {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			return dir
+	for key, want := range directives {
+		if got := value(unit, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	return ""
-}
-
-// findNixFile locates the nix configuration file for a given container name,
-// trying several naming conventions used in the project.
-func findNixFile(dir, containerName string) string {
-	// Try various naming conventions
-	candidates := []string{
-		filepath.Join(dir, containerName+".nix"),
-		filepath.Join(dir, containerName+"-service.nix"),
-		filepath.Join(dir, containerName+"-app.nix"),
-	}
-	for _, path := range candidates {
-		if _, err := os.Stat(path); err == nil {
-			return path
+	filter := value(unit, "SystemCallFilter")
+	for _, group := range []string{`"@system-service"`, `"~@privileged"`} {
+		if !strings.Contains(filter, group) {
+			t.Errorf("SystemCallFilter lacks %s", group)
 		}
 	}
-	return ""
+	if value(unit, "CapabilityBoundingSet") == "" {
+		t.Error("no CapabilityBoundingSet: the unit keeps every capability")
+	}
 }
 
-// nixConfigHasDirective checks whether a nix config file contains a security directive
-// either directly or via the hardening module import.
-func nixConfigHasDirective(content, directive string) bool {
-	// Direct presence of the directive in the file
-	if strings.Contains(content, directive) {
-		return true
+func TestHardeningModuleSetsTheDirectives(t *testing.T) {
+	src := readNix(t, "modules/hardening.nix")
+	unit := block(t, src, `systemd.services."${config.unheaded.hardening.serviceName}"`)
+	checkHardened(t, unit)
+	for _, key := range []string{"CapabilityBoundingSet", "AmbientCapabilities"} {
+		if got := value(unit, key); got != "config.unheaded.hardening.allowedCapabilities" {
+			t.Errorf("%s = %s, not the container's list", key, got)
+		}
 	}
-	// The hardening module (hardening.nix) applies all standard security directives
-	// (SystemCallFilter, CapabilityBoundingSet, NoNewPrivileges, ProtectSystem)
-	// so importing it satisfies the requirement.
-	if strings.Contains(content, "hardening.nix") {
-		return true
+}
+
+// Every service container turns the module on and asks for no capability but
+// the one for low ports; timeguru.nix sets the directives itself.
+func TestEveryContainerIsHardened(t *testing.T) {
+	for _, c := range containers {
+		t.Run(c.file, func(t *testing.T) {
+			src := readNix(t, "containers/"+c.file)
+			if !strings.Contains(value(src, "imports"), "../modules/hardening.nix") {
+				t.Error("does not import the hardening module")
+			}
+			hard := block(t, src, "unheaded.hardening")
+			if value(hard, "enable") != "true" {
+				t.Error("imports the hardening module and does not enable it")
+			}
+			if got := value(hard, "allowedCapabilities"); got != `[ "CAP_NET_BIND_SERVICE" ]` {
+				t.Errorf("allowedCapabilities = %s", got)
+			}
+			// What the unit sets itself wins over the module or clashes with it.
+			unit := block(t, src, "systemd.services."+c.unit)
+			for key, want := range directives {
+				if got := value(unit, key); got != "" && got != want {
+					t.Errorf("the unit sets %s = %s", key, got)
+				}
+			}
+		})
 	}
-	return false
+	t.Run("timeguru.nix", func(t *testing.T) {
+		checkHardened(t, block(t, readNix(t, "containers/timeguru.nix"), "systemd.services.timeguru"))
+	})
 }

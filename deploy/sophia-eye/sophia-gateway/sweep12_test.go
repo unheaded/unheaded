@@ -103,3 +103,72 @@ func TestHealthSaysRegistered(t *testing.T) {
 		t.Errorf("health: %s", w.Body)
 	}
 }
+
+func TestChat_RoutesByModel(t *testing.T) {
+	answer := func(id string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(id))
+		}))
+	}
+	ds, qw, broken := answer(`{"id":"ds"}`), answer(`{"id":"qw"}`), answer(`{`)
+	defer ds.Close()
+	defer qw.Close()
+	defer broken.Close()
+	sg := testGateway(ds.URL, "http://127.0.0.1:1")
+	sg.qwenAddr = qw.URL
+	ask := func(method, body string) (int, string) {
+		w := httptest.NewRecorder()
+		sg.handleChat(w, httptest.NewRequest(method, "/v1/chat/completions", strings.NewReader(body)))
+		return w.Code, w.Body.String()
+	}
+	for _, tc := range []struct {
+		method, model string
+		code          int
+		want          string
+	}{
+		{http.MethodPost, "deepseek-r1-7b", 200, `"ds"`},
+		{http.MethodPost, "qwen", 200, `"qw"`},
+		{http.MethodPost, "gpt", 400, "Unknown model"},
+		{http.MethodGet, "qwen", 405, "not allowed"},
+	} {
+		if code, body := ask(tc.method, `{"model":"`+tc.model+`"}`); code != tc.code || !strings.Contains(body, tc.want) {
+			t.Errorf("%s %s: %d %s", tc.method, tc.model, code, body)
+		}
+	}
+	sg.vllmAddr = broken.URL
+	if code, _ := ask(http.MethodPost, `{"model":"deepseek"}`); code != 500 {
+		t.Errorf("an answer that is not JSON: %d, want 500", code)
+	}
+	sg.vllmAddr = "http://127.0.0.1:1"
+	if code, _ := ask(http.MethodPost, `{"model":"deepseek"}`); code != 503 {
+		t.Errorf("no inference service: %d, want 503", code)
+	}
+}
+
+// All four services are registered, or the gateway is not.
+func TestRegisterInSophia(t *testing.T) {
+	var names []string
+	refuse := ""
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var e SophiaServiceEntry
+		if err := json.NewDecoder(r.Body).Decode(&e); err != nil || r.URL.Path != "/api/sophia/register" {
+			t.Errorf("%s: %v", r.URL.Path, err)
+		}
+		if e.Name == refuse {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		names = append(names, e.Name)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer api.Close()
+	sg := testGateway("", api.URL)
+	refuse = "sophia-eye/qdrant"
+	if err := sg.registerInSophia(context.Background()); err == nil || sg.registered {
+		t.Errorf("one refused: err %v, registered %v", err, sg.registered)
+	}
+	refuse, names = "", nil
+	if err := sg.registerInSophia(context.Background()); err != nil || !sg.registered || len(names) != 4 {
+		t.Errorf("err %v, registered %v, %v", err, sg.registered, names)
+	}
+}

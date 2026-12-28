@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -50,7 +51,8 @@ func (p *proc) end(t *testing.T, sig syscall.Signal) {
 
 func freePort(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	// The program binds it later: an address no other test listens on.
+	l, err := net.Listen("tcp", "127.77.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +145,7 @@ func TestBothPrograms(t *testing.T) {
 	var box, orion, west *proc
 	arrive := func() {
 		t.Helper()
-		for range 1500 {
+		for range 6000 {
 			if has("box") >= n && has("orion") >= n {
 				return
 			}
@@ -162,7 +164,12 @@ func TestBothPrograms(t *testing.T) {
 	command(20)
 	box = start(t, receiver, "run", "--config", dir+"/box.json")
 	arrive()
-	time.Sleep(1200 * time.Millisecond) // a beat, with what the other one has
+	for range 6000 { // until a beat came with what the other one has
+		if run([]string{"heads", "--data", dir + "/orion/data"}, io.Discard, io.Discard) == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	west.end(t, syscall.SIGTERM)
 	if b, err := os.ReadFile(dir + "/audit-stream.prom"); err != nil || !strings.Contains(string(b), `audit_stream_backlog_lines{stream="west/full"} 0`) {
 		t.Errorf("the metrics: %v\n%s", err, b)

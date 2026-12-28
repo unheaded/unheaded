@@ -83,13 +83,13 @@ func checkBIRDReal() string {
 }
 
 func checkWG0Real() bool {
-	operstateFile := "/sys/class/net/wg0/operstate"
-	data, err := os.ReadFile(operstateFile)
-	if err != nil {
-		return false
-	}
-	state := strings.TrimSpace(string(data))
-	// WireGuard shows "unknown" when up, but we accept both "up" and "unknown"
+	data, err := os.ReadFile("/sys/class/net/wg0/operstate")
+	return err == nil && linkUp(string(data))
+}
+
+// linkUp reads an operstate. WireGuard shows "unknown" when it is up.
+func linkUp(operstate string) bool {
+	state := strings.TrimSpace(operstate)
 	return state == "up" || state == "unknown"
 }
 
@@ -243,6 +243,14 @@ func (c *Checker) metricsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (c *Checker) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", c.healthHandler)
+	mux.HandleFunc("/ready", c.readyHandler)
+	mux.HandleFunc("/metrics", c.metricsHandler)
+	return mux
+}
+
 func main() {
 	cmdline.Parse(cmdline.Spec{
 		Name:    "routing-health",
@@ -255,15 +263,10 @@ func main() {
 		addr = ":8080"
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", checker.healthHandler)
-	mux.HandleFunc("/ready", checker.readyHandler)
-	mux.HandleFunc("/metrics", checker.metricsHandler)
-
 	server := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           checker.routes(),
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      20 * time.Second, // /metrics runs five commands, of up to 16 s together
 	}

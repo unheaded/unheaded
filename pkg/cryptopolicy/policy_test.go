@@ -222,6 +222,9 @@ func TestExceptions(t *testing.T) {
 	if _, found := p.Exception("X25519", LinkStrict, testNow); found {
 		t.Fatal("an exception for browser links answers for strict ones")
 	}
+	if e, found := p.Exception("X25519MLKEM768", LinkBrowser, testNow); found {
+		t.Fatalf("the exception for %s answers for another group", e.What)
+	}
 	if _, found := p.Exception("ECDSA-P256", LinkStrict, testNow); found {
 		t.Fatal("an expired exception is honoured")
 	}
@@ -276,6 +279,7 @@ func TestAllows(t *testing.T) {
 		{LinkOutbound, "1.1", "", "", "", false},
 		{LinkOutbound, "1.0", "", "", "", false},
 		{"nowhere", "1.3", "", "", "", false},
+		{"nowhere", "", "", "", "", false},
 		// What the caller does not know is not judged.
 		{LinkStrict, "1.3", "", "", "", true},
 		{LinkStrict, "", "MLKEM1024", "", "", true},
@@ -426,5 +430,18 @@ func TestAHostsFileIsNotReadInTests(t *testing.T) {
 	}
 	if p.Source != SourceEmbedded {
 		t.Errorf("the policy of this test came from %s", p.Source)
+	}
+}
+
+func TestParseDays(t *testing.T) {
+	for v, want := range map[string]Days{"1d": 1, "30d": 30, "3650d": maxDays} {
+		if d, err := parseDays("k", v); err != nil || d != want {
+			t.Errorf("%q = %d, %v", v, d, err)
+		}
+	}
+	for _, v := range []string{"", "d", "30", "0d", "-1d", "3651d", "030d", "+30d", "1.5d", "30 d", "30D"} {
+		if d, err := parseDays("k", v); err == nil {
+			t.Errorf("%q taken as %s", v, d)
+		}
 	}
 }

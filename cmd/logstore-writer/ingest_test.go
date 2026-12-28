@@ -248,6 +248,7 @@ func TestIngest_RejectsRowsThatCanNeverBeStoredAndKeepsTheRest(t *testing.T) {
 		{"empty entry", with(t, "entry", ""), "bad_value"},
 		{"retention outside the two", with(t, "retention", "forever"), "bad_value"},
 		{"host too long", with(t, "host", strings.Repeat("h", 254)), "too_long"},
+		{"source too long", with(t, "source", strings.Repeat("s", 33)), "too_long"},
 		{"level too long", with(t, "level", strings.Repeat("l", 17)), "too_long"},
 		{"entry too long", with(t, "entry", strings.Repeat("e", 129)), "too_long"},
 		{"message too long", with(t, "message", long), "too_long"},
@@ -445,6 +446,10 @@ func TestIngest_BodyAndRowLimits(t *testing.T) {
 	}
 	if r.store.count() != 0 || r.tally.refused["too_large"] != 2 {
 		t.Fatalf("%d rows stored, refused %v", r.store.count(), r.tally.refused)
+	}
+	// A long last line without a newline is one line and the end.
+	if w := r.post(t, testToken, line(testNow, "e", "m")+"\n"+strings.Repeat("x", maxLineBytes+1)); w.Code != http.StatusOK || reply(t, w) != (ingestReply{Received: 2, Inserted: 1, Rejected: 1}) {
+		t.Fatalf("a long last line: %d %s", w.Code, w.Body.String())
 	}
 	// An empty body and a body of blank lines store nothing and are not errors.
 	for _, body := range []string{"", "\n\n  \n"} {

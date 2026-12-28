@@ -5,6 +5,7 @@ package cargotoml
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -102,6 +103,17 @@ func TestDependenciesWarns(t *testing.T) {
 		name, src string
 		line      int
 	}{
+		{"key with no value", "[dependencies]\n= \"1\"\n", 2},
+		{"key ends in a dot", "[dependencies]\nx. = \"1\"\n", 2},
+		{"empty part", "[dependencies]\n\"\".x = \"1\"\n", 2},
+		{"unclosed quote in a key", "[dependencies.\"x]\n", 1},
+		{"character in a key", "[dependencies]\nx@1 = \"1\"\n", 2},
+		{"inline table with a bad string", "[dependencies]\nx = { version = \"1\\q\" }\n", 2},
+		{"inline table with a bad key", "[dependencies]\nx = { a b = \"1\" }\n", 2},
+		{"inline table with no equals", "[dependencies]\nx = { version }\n", 2},
+		{"text after a string", "[dependencies]\nx = '1' '2'\n", 2},
+		{"text after a table", "[dependencies]\nx = { version = \"1\" } y\n", 2},
+		{"too long", "[dependencies]\nx = {\n" + strings.Repeat("a", maxPendingBytes+1) + "\n", 2},
 		{"unclosed value", "[dependencies]\nok = \"1\"\nbroken = { version = \"1\"\n", 3},
 		{"bad header", "[dependencies\nx = \"1\"\n", 1},
 		{"bad value", "[dependencies]\nx = 1 2\n", 2},
@@ -153,5 +165,62 @@ version = "9"
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Text that looks like a dependency table and is not one, between two that are.
+func TestDependenciesPassesOverTheRest(t *testing.T) {
+	src := `[dependencies]
+a = "1"
+note = '''
+z1 = "9"
+'''
+b-2_X = { version = "2", extra = { z2 = "9" }, features = ["f", ] }
+
+[package]
+keywords = [
+  "x", # ]
+  "y"]
+exclude = [["n"],
+  ["m"]]
+[[bin]]
+z3 = "9"
+[dependencies.c.metadata]
+z4 = "9"
+[workspace.package]
+z5 = "9"
+[target.'cfg(any())'.dev-dependencies]
+"q.uoted" = '3' # "
+`
+	deps, warns := Dependencies(Lines([]byte("\xef\xbb\xbf" + strings.ReplaceAll(src, "\n", "\r\n"))))
+	if len(warns) != 0 {
+		t.Errorf("warnings: %+v", warns)
+	}
+	want := []Dep{
+		{Name: "a", Version: "1", DefaultFeatures: true, Table: "dependencies", Line: 2},
+		{Name: "b-2_X", Version: "2", Features: []string{"f"}, DefaultFeatures: true, Table: "dependencies", Line: 6},
+		{Name: "q.uoted", Version: "3", DefaultFeatures: true, Table: "dev-dependencies", Target: "cfg(any())", Line: 21},
+	}
+	if !reflect.DeepEqual(deps, want) {
+		t.Errorf("got  %+v\nwant %+v", deps, want)
+	}
+}
+
+func TestLockPassesOverTheRest(t *testing.T) {
+	got := Lock(Lines([]byte(`name = "before"
+version = "4"
+[[package]]
+name = "a"
+version = "1"
+source = 7
+junk
+[metadata]
+name = "b"
+version = "2"
+[[package]]
+name = "no-version"
+`)))
+	if want := []Package{{Name: "a", Version: "1"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

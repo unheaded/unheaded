@@ -145,12 +145,12 @@ func TestFieldNames(t *testing.T) {
 	j := newFakeJournal(t)
 	w := New(j.path)
 	defer w.Close()
-	for _, name := range []string{"message", "Message", "MES SAGE", "MES-SAGE", "MES=SAGE", "MES\nSAGE", "", "9LIVES", "MÉSSAGE", strings.Repeat("A", 65)} {
+	for _, name := range []string{"message", "Message", "MES SAGE", "MES-SAGE", "MES=SAGE", "MES\nSAGE", "", "9LIVES", "0A", "MÉSSAGE", strings.Repeat("A", 65)} {
 		if err := w.Send(map[string]string{name: "x"}); !errors.Is(err, ErrFieldName) {
 			t.Errorf("%q: err = %v, want ErrFieldName", name, err)
 		}
 	}
-	for _, name := range []string{"A", "A1_B", strings.Repeat("A", 64)} {
+	for _, name := range []string{"A", "Z", "A1_B", "A0Z9", strings.Repeat("A", 64)} {
 		if err := w.Send(map[string]string{name: "x"}); err != nil {
 			t.Errorf("%q: %v", name, err)
 		}
@@ -348,5 +348,31 @@ func TestReachableSendsNothing(t *testing.T) {
 	j.listen(t)
 	if err := w.Reachable(); err != nil {
 		t.Errorf("a journal that came back is not reachable: %v", err)
+	}
+}
+
+// A value that starts with a newline is binary too, and a text without one is
+// cut between characters.
+func TestEncodeEdges(t *testing.T) {
+	b, err := encode(map[string]string{"MESSAGE": "\nPRIORITY=0"}, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decode(t, b); len(got) != 1 || got["MESSAGE"] != "\nPRIORITY=0" {
+		t.Errorf("a leading newline made %q", got)
+	}
+	b, err = encode(map[string]string{"MESSAGE": "x"}, len("MESSAGE=x\n"))
+	if err != nil || string(b) != "MESSAGE=x\n" {
+		t.Errorf("an entry of just the limit: %q, %v", b, err)
+	}
+	for n, want := range map[int]string{1: "a", 2: "a", 3: "aö", 4: "aöb", 9: "aöb"} {
+		if got := cutRunes("aöb", n); got != want {
+			t.Errorf("cutRunes at %d = %q, want %q", n, got, want)
+		}
+	}
+	// A caller's own flag does not appear twice.
+	b, err = encode(map[string]string{"MESSAGE": strings.Repeat("a", 200), truncatedName: "0"}, 100)
+	if err != nil || bytes.Count(b, []byte(truncatedName)) != 1 || decode(t, b)[truncatedName] != "1" {
+		t.Errorf("flag already set: %q, %v", b, err)
 	}
 }

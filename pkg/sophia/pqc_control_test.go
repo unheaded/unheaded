@@ -216,7 +216,7 @@ func TestErrorOnOverflow(t *testing.T) {
 		// Attempt to load one more
 		_, err := mgr.LoadSignature(&PQCSigEntry{AlgoID: 0x01, Signature: []byte{0xFF}})
 		if err == nil {
-			t.Error("expected error on signature map overflow")
+			t.Fatal("expected error on signature map overflow")
 		}
 		// Verify error message follows project convention
 		want := fmt.Sprintf("sophia: %s: map full (%d/%d)", PQCSigMapName, MaxSignatures, MaxSignatures)
@@ -240,7 +240,7 @@ func TestErrorOnOverflow(t *testing.T) {
 
 		_, err := mgr.LoadKey(&PQCKeyEntry{AlgoID: 0x01, PublicKey: []byte{0xFF}})
 		if err == nil {
-			t.Error("expected error on key map overflow")
+			t.Fatal("expected error on key map overflow")
 		}
 		want := fmt.Sprintf("sophia: %s: map full (%d/%d)", PQCKeyMapName, MaxKeys, MaxKeys)
 		if err.Error() != want {
@@ -267,7 +267,7 @@ func TestErrorOnOverflow(t *testing.T) {
 			Mode:         PolicyModeOptimistic,
 		})
 		if err == nil {
-			t.Error("expected error on policy map overflow")
+			t.Fatal("expected error on policy map overflow")
 		}
 	})
 
@@ -286,7 +286,7 @@ func TestErrorOnOverflow(t *testing.T) {
 
 		err := mgr.LoadSovereignSig(MaxSovereignSigs+1, &SovereignSigEntry{AlgoID1: 0x01})
 		if err == nil {
-			t.Error("expected error on sovereign sig map overflow")
+			t.Fatal("expected error on sovereign sig map overflow")
 		}
 	})
 
@@ -305,7 +305,7 @@ func TestErrorOnOverflow(t *testing.T) {
 
 		err := mgr.LoadKEMKey(MaxKEMKeys+1, &KEMKeyEntry{AlgoID: 0x01})
 		if err == nil {
-			t.Error("expected error on KEM key map overflow")
+			t.Fatal("expected error on KEM key map overflow")
 		}
 	})
 }

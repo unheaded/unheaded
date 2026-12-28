@@ -72,6 +72,54 @@ func TestNixBuild_FlakeRefIsNeverAnOption(t *testing.T) {
 	}
 }
 
+// With none of the programs on PATH every build fails and says what failed.
+func TestNixOSBuilder_MissingPrograms(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	ctx, b, mgr := context.Background(), NewNixOSBuilder(t.TempDir()), testManager(t)
+	const ref, system = "github:fake/flake", "x86_64-linux"
+	for name, call := range map[string]func() error{
+		"building system":            func() error { _, err := b.Build(ctx, ref, system); return err },
+		"building system:":           func() error { _, err := b.BuildNetboot(ctx, ref, system); return err },
+		"nix":                        func() error { _, err := b.BuildKexec(ctx, ref, system); return err },
+		"nix-store":                  func() error { _, err := b.buildSquashFS(ctx, "/store"); return err },
+		"generating hardware config": func() error { _, err := b.GenerateHardwareConfig(ctx, "host"); return err },
+		"building system: ":          func() error { _, err := mgr.BuildNixOS(ctx, ref, system); return err },
+	} {
+		if err := call(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("error %v, want one that names %q", err, name)
+		}
+	}
+}
+
+// What nix built becomes an image, its kernel parameters with it.
+func TestBuildNixOS_KeepsWhatWasBuilt(t *testing.T) {
+	for _, kernel := range []string{"kernel", "bzImage"} {
+		store, dir := t.TempDir(), t.TempDir()
+		for name, content := range map[string]string{kernel: "k", "initrd": "in", "kernel-params": "  root=/dev/sda1 quiet \n"} {
+			if err := os.WriteFile(filepath.Join(store, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, script := range map[string]string{
+			"nix":        "echo " + store,
+			"nix-store":  "echo " + store,
+			"mksquashfs": "echo squash >\"$2\"",
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", dir)
+		info, err := testManager(t).BuildNixOS(context.Background(), "ref", "x86_64-linux")
+		if err != nil {
+			t.Fatalf("%s: %v", kernel, err)
+		}
+		if info.KernelSize != 1 || info.InitrdSize != 2 || info.RootFSSize != 7 || info.KernelParams != "root=/dev/sda1 quiet" {
+			t.Errorf("%s: image %+v", kernel, info)
+		}
+	}
+}
+
 // An image id names one directory under the storage dir, so it cannot lead out
 // of it or nest inside it, and nothing is created for one that would.
 func TestImportImage_IDIsOneName(t *testing.T) {

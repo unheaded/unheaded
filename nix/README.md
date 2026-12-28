@@ -25,7 +25,7 @@ nix/
 │   ├── wotan.nix              # Message hub (10.10.10.10)
 │   ├── timeguru-service.nix    # Timeline service (10.10.10.20)
 │   ├── developer-service.nix   # Dev service (10.10.10.24)
-│   ├── wotan-service.nix      # Legacy compatibility (10.10.10.25)
+│   ├── wotan-service.nix      # Legacy compatibility (10.10.10.11)
 │   ├── kanban-app.nix          # Kanban board (10.10.10.200)
 │   └── dashboard-app.nix       # Dashboard (10.10.10.201)
 ├── packages/
@@ -33,7 +33,7 @@ nix/
 │   ├── timeguru.nix            # Go build for timeguru
 │   └── ...                     # Other service builds
 ├── tests/
-│   ├── container_test.go       # TDD test suite (Go)
+│   ├── container_test.go       # Checks of the definitions as text (Go)
 │   ├── container-tests.nix     # Nix test harness
 │   └── README.md               # Test documentation
 ├── DEPLOYMENT.md               # Production deployment guide
@@ -250,7 +250,7 @@ nixosConfigurations = {
 
 3. Create package build in `packages/myservice.nix`
 
-4. Add tests to `tests/container_test.go`
+4. Add tests to the `containers` table of `tests/container_test.go`
 
 ### Test Changes
 ```bash

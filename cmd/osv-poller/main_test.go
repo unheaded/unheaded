@@ -136,6 +136,7 @@ func TestRunUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{"--ecosystems", " , "},
 		{"--timeout", "1s"},
+		{"--timeout", "2h"},
 		{"--state-dir", ""},
 		{"--max-shrink-percent", "0"},
 		{"--max-shrink-percent", "101"},
@@ -157,4 +158,34 @@ func crc32c(body []byte) string {
 	var b [4]byte
 	binary.BigEndian.PutUint32(b[:], crc32.Checksum(body, crc32.MakeTable(crc32.Castagnoli)))
 	return base64.StdEncoding.EncodeToString(b[:])
+}
+
+// A run that left no metrics is a failed run, and node_exporter, another user,
+// can read what it left. An ecosystem that fails keeps its last count.
+func TestPullAllTextfile(t *testing.T) {
+	srv := bucket(t, 1)
+	state, tf := t.TempDir(), t.TempDir()
+	var out, errb bytes.Buffer
+	cfg := config{baseURL: srv.URL, ecosystems: []string{"Go"}, stateDir: state, textfile: tf, timeout: time.Minute}
+	if code := pullAll(cfg, &out, &errb, time.Now, true); code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	name := filepath.Join(tf, "osv_poller.prom")
+	if st, err := os.Stat(name); err != nil || st.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v, %v", st, err)
+	}
+	srv.Close()
+	if code := pullAll(cfg, &out, &errb, time.Now, true); code != 1 {
+		t.Errorf("code %d with nobody there", code)
+	}
+	text, _ := os.ReadFile(name)
+	if l := line(t, string(text), `unheaded_osv_records{ecosystem="Go"}`); !strings.HasSuffix(l, " 1") {
+		t.Errorf("the count of the copy in place is %q", l)
+	}
+	srv = bucket(t, 1)
+	defer srv.Close()
+	cfg.baseURL, cfg.textfile = srv.URL, filepath.Join(tf, "none")
+	if code := pullAll(cfg, &out, &errb, time.Now, true); code != 1 {
+		t.Errorf("code %d without a textfile", code)
+	}
 }

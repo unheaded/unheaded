@@ -21,6 +21,7 @@ func TestCheckBind(t *testing.T) {
 		{"[2606:4700::1]:1", "", "globally routable"},
 		{"192.168.69.130:20103", "", "not on this host's allowlist"},
 		{"192.168.69.130:20103", "192.168.69.128/25", ""},
+		{"192.168.69.1:20103", "192.168.69.128/25", "not on this host's allowlist"},
 		{"[fd00:dead:beef::1]:20111", "", "not on this host's allowlist"},
 		{"[fd00:dead:beef::1]:20111", "fd00:dead:beef::1/128", ""},
 		{"169.254.1.1:1", "", "link-local"},
@@ -70,5 +71,15 @@ func TestParseBindAllow(t *testing.T) {
 	// A private prefix wider than its private range is refused too.
 	if _, err := ParseBindAllow("10.0.0.0/7"); err == nil {
 		t.Error("10.0.0.0/7 accepted: it covers 11.0.0.0/8")
+	}
+}
+
+func TestParseBindAllow_AtMost(t *testing.T) {
+	one := "10.0.0.0/8"
+	if got, err := ParseBindAllow(one + strings.Repeat(","+one, maxBindAllow-1)); err != nil || len(got) != maxBindAllow {
+		t.Errorf("%d entries: %d, %v", maxBindAllow, len(got), err)
+	}
+	if _, err := ParseBindAllow(one + strings.Repeat(","+one, maxBindAllow)); err == nil {
+		t.Errorf("%d entries accepted", maxBindAllow+1)
 	}
 }

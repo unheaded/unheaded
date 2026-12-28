@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -151,6 +152,9 @@ func TestFitMaxTokens(t *testing.T) {
 			t.Errorf("cap %d: %d, want %d", c.capNano, got, c.want)
 		}
 	}
+	if a, b := fitMaxTokens(250_000_000, 0, 4096), fitMaxTokens(-1, outRate, 4096); a != 0 || b != 0 {
+		t.Errorf("no price: %d, no money: %d, want no request", a, b)
+	}
 }
 
 func TestRun_RedactionMatchNeverCallsClaude(t *testing.T) {
@@ -220,5 +224,67 @@ func TestWorktreeFiles_RunsNoProgramTheRepositoryNames(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("listing the worktree ran a program from its config")
+	}
+}
+
+// A task's own limits hold for a family the routing file does not name too.
+func TestRun_LimitsHoldForAnUnlistedFamily(t *testing.T) {
+	calls, budget := 0, claudebridge.NanoUSD(0)
+	leg := func(_ context.Context, in ClaudeInput) (claudebridge.ClaudeResult, error) {
+		calls, budget = calls+1, in.Budget
+		return claudebridge.ClaudeResult{Text: "ok"}, nil
+	}
+	cfg := Config{Routing: routing(), Claude: leg, Privacy: stubFilter(t), LocalURL: llama(t, "local answer")}
+	out, err := Run(context.Background(), cfg, Task{Family: "new", Prompt: "p", LocalOnly: true})
+	if err != nil || calls != 0 || out.Route != claudebridge.RouteLocalOnly {
+		t.Errorf("local only: %+v, %v, %d calls", out, err, calls)
+	}
+	if _, err := Run(context.Background(), cfg, Task{Family: "new", Prompt: "p", MaxClaudeUSD: 0.1}); err != nil || calls != 1 || budget != 100_000_000 {
+		t.Errorf("a budget: %v, %d calls, %d", err, calls, budget)
+	}
+	if _, ok := cfg.Routing.Families["new"]; ok {
+		t.Error("the task changed the shared routing")
+	}
+	cfg.Privacy = nil
+	if _, err := Run(context.Background(), cfg, Task{Family: "docs", Prompt: "p"}); err == nil || calls != 1 {
+		t.Errorf("no filter and no error saying so: %v, %d calls", err, calls)
+	}
+}
+
+// The model reads the tracked files but not the check, the task's answer or
+// what git does not track; with fixture-check the tests are protected.
+func TestWorktreeFilesAndProtectedSet(t *testing.T) {
+	wt := t.TempDir()
+	for name, text := range map[string]string{"lib.go": "package lib", "sub/x.py": "x = 1\n", "lib_test.go": "package lib // test\n", "sub/test_x.py": "# test\n",
+		"check.sh": "SECRET-CHECK\n", "solution.patch": "SECRET-ANSWER\n", "TASK.md": "SECRET-TASK\n", "untracked.go": "UNTRACKED\n"} {
+		p := filepath.Join(wt, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", ".", ":!untracked.go"}} {
+		if out, err := exec.Command("git", append([]string{"-C", wt}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	all, err := WorktreeFiles(context.Background(), wt, ".")
+	if err != nil || !strings.Contains(all, "```file:lib.go\npackage lib\n```\n") || !strings.Contains(all, "file:sub/x.py") {
+		t.Errorf("all: %q, %v", all, err)
+	}
+	if strings.Contains(all, "SECRET") || strings.Contains(all, "UNTRACKED") {
+		t.Errorf("the model sees what it must not: %q", all)
+	}
+	if sub, err := WorktreeFiles(context.Background(), wt, "sub"); err != nil || strings.Contains(sub, "lib.go") || !strings.Contains(sub, "file:sub/x.py") {
+		t.Errorf("sub: %q, %v", sub, err)
+	}
+	three := []string{"sub/check.sh", "sub/TASK.md", "sub/solution.patch"}
+	if got := protectedSet(context.Background(), wt, "sub", "go-test"); !reflect.DeepEqual(got, three) {
+		t.Errorf("go-test: %q", got)
+	}
+	if got := protectedSet(context.Background(), wt, "sub", "fixture-check"); !reflect.DeepEqual(got, append(three, "lib_test.go", "sub/test_x.py")) {
+		t.Errorf("fixture-check: %q", got)
 	}
 }

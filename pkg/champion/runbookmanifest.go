@@ -39,7 +39,7 @@ import (
 //     the refused runbook would also execute a destructive command
 //     (steps, rollback and verification entries that are not
 //     `action: manual`: their `command` and `verify`, matched with Rule 3's
-//     DestructivePattern), the refusal names those commands too. Until
+//     FindDestructive), the refusal names those commands too. Until
 //     2026-12-24 that scan was the only place approval was asked for, and
 //     every runbook without such a command ran unapproved. The scan's
 //     reading still decides one thing: an approved runbook it cannot
@@ -157,7 +157,7 @@ func scanRunbook(body []byte) ([]string, error) {
 				continue
 			}
 			for _, text := range []string{s.Command, s.Verify, s.Check} {
-				if m := zhenrag.DestructivePattern.FindString(text); m != "" {
+				if m := zhenrag.FindDestructive(text); m != "" {
 					hits = append(hits, fmt.Sprintf("%s/%s: %q", sec.name, s.Name, m))
 				}
 			}
