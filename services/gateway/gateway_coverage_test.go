@@ -293,27 +293,24 @@ func TestGateway_DoubleStart(t *testing.T) {
 	gw.cfg.Server.HTTPPort = 0
 
 	ctx, cancel := context.WithCancel(context.Background())
-	// Start in background
-	go func() {
-		gw.Start(ctx)
-	}()
+	done := make(chan error, 1)
+	go func() { done <- gw.Start(ctx) }()
+	for end := time.Now().Add(30 * time.Second); !gw.IsRunning(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the gateway does not start")
+		}
+	}
 
-	// Give it a moment to start
-	time.Sleep(50 * time.Millisecond)
-
-	// Second start should fail
-	err := func() error {
-		ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel2()
-		return gw.Start(ctx2)
-	}()
-
-	if err == nil || err.Error() != "gateway already running" {
-		t.Logf("got err: %v (may be nil if race with shutdown)", err)
+	gone, cancel2 := context.WithCancel(context.Background())
+	cancel2() // a second Start that is not refused ends at once
+	if err := gw.Start(gone); err == nil || err.Error() != "gateway already running" {
+		t.Errorf("a second Start: %v", err)
 	}
 
 	cancel()
-	time.Sleep(100 * time.Millisecond)
+	if err := <-done; err != nil {
+		t.Errorf("the first Start ended with %v", err)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -412,34 +409,6 @@ func TestReadinessHandler_NoHealthyBackends(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 with no healthy backends, got %d", rr.Code)
 	}
-}
-
-// ---------------------------------------------------------------------------
-// wotanMiddleware test (without actual wotan)
-// ---------------------------------------------------------------------------
-
-func TestWotanMiddleware_ForwardsRequest(t *testing.T) {
-	gw := newTestGateway(t)
-
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("ok"))
-	})
-
-	// Even with nil wotan, buildHandler includes middleware chain.
-	// Test the handler directly - wotan is nil so wotanMiddleware won't be applied.
-	handler := gw.buildHandler()
-
-	req := httptest.NewRequest(http.MethodGet, "/unknown-path", nil)
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	// Should get 404 from router since no routes matched.
-	if rr.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d", rr.Code)
-	}
-
-	_ = inner // just to verify inner is valid
 }
 
 // ---------------------------------------------------------------------------

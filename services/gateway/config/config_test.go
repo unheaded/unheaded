@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -168,6 +169,21 @@ func TestLoadFromFile(t *testing.T) {
 	}
 	if loaded.Auth.JWTSecret != "test-secret" {
 		t.Errorf("expected JWT secret, got %q", loaded.Auth.JWTSecret)
+	}
+}
+
+// What a file leaves out keeps its default: the limiter stays on.
+func TestLoadFromFile_KeepsTheDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.json")
+	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, DefaultConfig()) {
+		t.Errorf("an empty file gives %+v", cfg)
 	}
 }
 
