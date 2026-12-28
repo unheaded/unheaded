@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -78,15 +79,14 @@ func main() {
 	})
 	printReport(os.Stdout, rows, *maxAge)
 
-	bad := false
-	for _, r := range rows {
-		if r.Err != "" || (*failStale && r.Direct && r.Stale) {
-			bad = true
-		}
-	}
-	if bad {
+	if failed(rows, *failStale) {
 		os.Exit(1)
 	}
+}
+
+// failed: a lookup did not work, or failStale and a direct module is STALE.
+func failed(rows []row, failStale bool) bool {
+	return slices.ContainsFunc(rows, func(r row) bool { return r.Err != "" || (failStale && r.Direct && r.Stale) })
 }
 
 // readModules decodes the stream of JSON objects `go list -m -json` prints.

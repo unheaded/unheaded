@@ -112,17 +112,20 @@ func TestExtract(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
+	cask, k := casktest.Good(t)
+	c, p := writeCask(t, cask, k)
 	for _, args := range [][]string{
 		{},
 		{"frobnicate"},
 		{"verify"},
 		{"verify", "--cask", "x"},
 		{"verify", "--pubkey", "x"},
-		{"verify", "--cask", "x", "--pubkey", "y", "extra"},
-		{"extract", "--cask", "x", "--pubkey", "y"},
+		{"verify", "--cask", c, "--pubkey", p, "extra"},
+		{"verify", "--cask", c, "--pubkey", p, "--dest", "x"},
+		{"extract", "--cask", c, "--pubkey", p},
 	} {
-		if rc, _, _ := runCLI(args...); rc != exitUsage {
-			t.Errorf("%q: rc=%d, want %d", args, rc, exitUsage)
+		if rc, _, errs := runCLI(args...); rc != exitUsage || errs == "" {
+			t.Errorf("%q: rc=%d, want %d; %q", args, rc, exitUsage, errs)
 		}
 	}
 	if rc, out, _ := runCLI("help"); rc != exitOK || !strings.Contains(out, "verify") {

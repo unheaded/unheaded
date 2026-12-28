@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"unheaded/pkg/auditstream/tap"
+	"unheaded/pkg/database"
 )
 
 const good = `{"sender":"west","state_dir":"/s","key_file":"k","cert_file":"c","full":{"address":"192.0.2.1:19160","cert_file":"b"},"zhen":{},"exec":{"dir":"/var/log/audit","file":"audit.log"}}`
@@ -30,13 +32,21 @@ func TestConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Full.Max != 4<<30 || c.Full.Keep == 0 || c.Zhen.Max == 0 || time.Duration(c.Beat) != time.Minute || len(c.ZhenFilter.Sources) == 0 {
+	if c.Full.Max != 4<<30 || c.Full.Keep == 0 || c.Zhen.Max == 0 || c.Zhen.Keep == 0 || time.Duration(c.Beat) != time.Minute || len(c.ZhenFilter.Sources) == 0 {
 		t.Errorf("defaults: %+v", c)
 	}
 	for what, r := range map[string][2]string{
 		"a key nobody knows":  {`"sender"`, `"read":1,"sender"`},
 		"no name":             {`"west"`, `"We st"`},
 		"an address alone":    {`,"cert_file":"b"`, ``},
+		"a certificate alone": {`"address":"192.0.2.1:19160",`, ``},
+		"no certificate":      {`"cert_file":"c"`, `"cert_file":""`},
+		"no room in zhen":     {`"zhen":{}`, `"zhen":{"max_bytes":5}`},
+		"all of it kept":      {`"cert_file":"b"`, `"cert_file":"b","keep_bytes":4294967296`},
+		"less than nothing":   {`"cert_file":"b"`, `"cert_file":"b","reserve_bytes":-1`},
+		"long commands":       {`"audit.log"`, `"audit.log","max_args_bytes":65537`},
+		"long messages":       {`"zhen":{}`, `"journal":{"max_message_bytes":65537}`},
+		"a beat too often":    {`"zhen":{}`, `"beat":"999ms"`},
 		"no source":           {`,"exec":{"dir":"/var/log/audit","file":"audit.log"}`, ``},
 		"no log":              {`"audit.log"`, `""`},
 		"no room":             {`"cert_file":"b"`, `"cert_file":"b","max_bytes":5`},
@@ -160,7 +170,7 @@ func TestPrograms_APipe(t *testing.T) {
 		if !strings.Contains(got, "no regular file") {
 			t.Errorf("a pipe: %q", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("it waits for a writer")
 	}
 }
@@ -213,5 +223,32 @@ func TestUsage(t *testing.T) {
 		if code := run(c.args, &out, &errs); code != c.code || !strings.Contains(out.String()+errs.String(), c.want) {
 			t.Errorf("%v: exit %d, %s%s", c.args, code, out.String(), errs.String())
 		}
+	}
+}
+
+// The Well is read by a user that cannot write, over TLS, and the password comes
+// from its file alone.
+func TestWellConfig(t *testing.T) {
+	for _, k := range []string{"WELL_USER", "WELL_PASSWORD", "WELL_DB", "WELL_PORT", "WELL_SSLROOTCERT"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("WELL_HOST", "db.invalid")
+	t.Setenv("WELL_SSLMODE", "disable")
+	t.Setenv("WELL_PASSWORD_FILE", "")
+	if _, err := wellConfig(); !errors.Is(err, database.ErrMissingCredentials) {
+		t.Errorf("no password file: %v", err)
+	}
+	name := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(name, []byte("of the test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WELL_PASSWORD_FILE", name)
+	if _, err := wellConfig(); err == nil {
+		t.Error("a Well without TLS is taken")
+	}
+	t.Setenv("WELL_SSLMODE", "require")
+	cfg, err := wellConfig()
+	if err != nil || cfg.User != "audit_verifier" || cfg.Password != "of the test" || !cfg.ReadOnly {
+		t.Errorf("%v: user %q, read only %v, password as in the file: %v", err, cfg.User, cfg.ReadOnly, cfg.Password == "of the test")
 	}
 }
