@@ -14,10 +14,11 @@ cmd/akira/discover_test.go	SWEPT	TRIMMED	813025211	mended: no test held the pref
 cmd/akira/exec_config_test.go	SWEPT	CLEAN		
 cmd/akira/lich_summon.go	SWEPT	FLAGGED		only tests reach it; designed, held by ADR-063
 cmd/akira/lich_summon_test.go	SWEPT	TRIMMED	813025211	mended: no test held the second target gate
-cmd/akira/main.go	SWEPT	TRIMMED	65a133a7c	mended: joined Wotan once at start only; nothing to watch was no error; the end of an outage gave no restart back. Open: goes on without its HTTP API when the listen fails; unknown config keys are ignored
+cmd/akira/main.go	SWEPT	TRIMMED	b3bde09bf	mended: joined Wotan once at start only; nothing to watch was no error; the end of an outage gave no restart back. mended: went on without its HTTP API when the listen failed. Open: unknown config keys are ignored
 cmd/akira/main_test.go	SWEPT	CLEAN		
-cmd/akira/publish.go	SWEPT	TRIMMED	9c6c189b	mended: a hanging Wotan held the sweep. Open: a severity change that fails to publish is not sent again
-cmd/akira/publish_test.go	SWEPT	TRIMMED	813025211	mended: no test held the deadline of a publish
+cmd/akira/outbox_test.go	SWEPT	TRIMMED	b3bde09bf	new: what failed is sent again, the newest per service; a lost listener ends the program
+cmd/akira/publish.go	SWEPT	TRIMMED	b3bde09bf	mended: a hanging Wotan held the sweep. mended: a severity change that failed to publish was not sent again
+cmd/akira/publish_test.go	SWEPT	TRIMMED	b3bde09bf	mended: no test held the deadline of a publish; follows the outbox
 cmd/akira/ready_test.go	SWEPT	CLEAN		
 cmd/akira/remediate.go	SWEPT	CLEAN		
 cmd/akira/remediate_test.go	SWEPT	CLEAN		
@@ -97,13 +98,15 @@ cmd/cask-verify/main.go	SWEPT	CLEAN
 cmd/cask-verify/main_test.go	SWEPT	TRIMMED	a0882ff75	the usage cases failed for the missing files, not for the usage
 cmd/cert-gen/main.go	SWEPT	TRIMMED	a0882ff75	mended: as root it followed a symlink in a directory a service owns, and kept a wide mode on a key. Open: written in place, because compose mounts single certificates; an unused function is out
 cmd/cert-gen/main_test.go	SWEPT	TRIMMED	a0882ff75	added: half a CA is refused; two tests of a function nothing called are out
-cmd/chaos-controller/auth_e2e_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/auth_e2e_test.go	SWEPT	TRIMMED	58ac910c4	added: the audit names the key's subject
 cmd/chaos-controller/injectors_linux.go	SWEPT	CLEAN		
 cmd/chaos-controller/injectors_other.go	SWEPT	CLEAN		
 cmd/chaos-controller/journal.go	SWEPT	TRIMMED	7a71b6907	the Well's settings are read by a function of their own, for the test
 cmd/chaos-controller/journal_test.go	SWEPT	CLEAN		
-cmd/chaos-controller/main.go	SWEPT	TRIMMED	b4df46e3f	mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out; mended: the unit killed it before its reverts could end; the systemd host comes from the allowlist; settings for the pause after a failed revert
+cmd/chaos-controller/main.go	SWEPT	TRIMMED	673474765	mended: an abort by any path ends a game day (wiring). Open: the game day has no publisher, so chaos.schedules never goes out; mended: the unit killed it before its reverts could end; the systemd host comes from the allowlist; settings for the pause after a failed revert; the audit is given the request's caller; a listener with /metrics and no API
 cmd/chaos-controller/main_test.go	SWEPT	CLEAN		
+cmd/chaos-controller/metrics.go	SWEPT	TRIMMED	673474765	new: /metrics where no experiment can be started
+cmd/chaos-controller/metrics_test.go	SWEPT	TRIMMED	673474765	new: that listener has no API; what stops the start; drop-in and scrape agree
 cmd/chaos-controller/packetcmd.go	SWEPT	TRIMMED	7a71b6907	mended: packet-chaos started while the abort file was there; a Ctrl-C while the fault was put in place left it there. Open: two runs at once revert each other's fault
 cmd/chaos-controller/packetcmd_test.go	SWEPT	CLEAN		
 cmd/chaos-controller/ready_test.go	SWEPT	CLEAN		
@@ -529,8 +532,8 @@ cmd/kanban-app/zhenoptin_test.go	SWEPT	CLEAN
 cmd/kanban-app/zhenruns.go	SWEPT	CLEAN		low: the lock is held while the database is opened, 2 s at most
 cmd/kanban-app/zhenruns_test.go	SWEPT	CLEAN		
 cmd/kev-poller/listen_test.go	SWEPT	TRIMMED	d443897ca	mended: read KEV_LISTEN of the host
-cmd/kev-poller/main.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog replaced the held one; refusals are counted
-cmd/kev-poller/main_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the times and counts a pull leaves, the pruning or the exit codes
+cmd/kev-poller/main.go	SWEPT	TRIMMED	1c3d0449d	mended: an older catalog replaced the held one; refusals are counted; mended: a far smaller catalog replaced the held one; setting and count
+cmd/kev-poller/main_test.go	SWEPT	TRIMMED	1c3d0449d	mended: no test held the times and counts a pull leaves, the pruning or the exit codes; added: a catalog that shrank
 cmd/kev-poller/run_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held that a good pull ends the waiting
 cmd/lich-mcp/confirm_cmd.go	SWEPT	TRIMMED	7549cdf4a	mended: text of a model reached the approver's terminal with its control characters; the arguments were not shown
 cmd/lich-mcp/confirm_test.go	SWEPT	CLEAN		
@@ -887,8 +890,8 @@ cmd/unheaded-daemon/chaos_action_test.go	SWEPT	CLEAN
 cmd/unheaded-daemon/containerspec_fuzz_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/desired_store.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/desired_store_test.go	SWEPT	CLEAN		
-cmd/unheaded-daemon/health_probe.go	SWEPT	TRIMMED	9c7de80b	mended: the health gauge kept the last verdict of a stopped instance. Open: probes run under the state lock, so API reads wait
-cmd/unheaded-daemon/health_probe_test.go	SWEPT	CLEAN		
+cmd/unheaded-daemon/health_probe.go	SWEPT	TRIMMED	2cb9d7362	mended: the health gauge kept the last verdict of a stopped instance. mended: probes ran under the state lock, so API reads waited
+cmd/unheaded-daemon/health_probe_test.go	SWEPT	TRIMMED	2cb9d7362	added: the lock during a probe, instances that change meanwhile, probes side by side
 cmd/unheaded-daemon/internal/config/config.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/internal/config/config_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/internal/ebpf/loader.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
@@ -898,10 +901,10 @@ cmd/unheaded-daemon/internal/state/state.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL 
 cmd/unheaded-daemon/internal/state/state_test.go	SWEPT	DELETED	e38cddf9	S-REAL-STEEL Phase 1, E1 G1
 cmd/unheaded-daemon/limits_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/logagg_metrics_test.go	SWEPT	CLEAN		
-cmd/unheaded-daemon/lxd_rest.go	SWEPT	FLAGGED		restart is graceful only: a wedged instance is never restarted. Proposal: force after a failed graceful one
+cmd/unheaded-daemon/lxd_rest.go	SWEPT	FLAGGED	2cb9d7362	restart is graceful only: a wedged instance is never restarted. Proposal: force after a failed graceful one; carries the instance's pid
 cmd/unheaded-daemon/lxd_rest_pq_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/lxd_rest_test.go	SWEPT	CLEAN		
-cmd/unheaded-daemon/main.go	SWEPT	TRIMMED	f1a93f5d	mended: a lost state file with prune deleted every managed instance; poll_interval 0 panicked. Open: a changed image or label on an existing instance is no drift
+cmd/unheaded-daemon/main.go	SWEPT	TRIMMED	2cb9d7362	mended: a lost state file with prune deleted every managed instance; poll_interval 0 panicked. Open: a changed image or label on an existing instance is no drift; one reconcile at a time; the state is read again after the probes
 cmd/unheaded-daemon/main_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/observability_test.go	SWEPT	CLEAN		
 cmd/unheaded-daemon/proxy_device.go	SWEPT	CLEAN		
@@ -3064,9 +3067,9 @@ pkg/oidcrp/parse_test.go	SWEPT	TRIMMED	7ee431f5a	mended: fifteen broken rules pa
 pkg/oidcrp/sweep_test.go	SWEPT	CLEAN		
 pkg/policy/verification.go	SWEPT	FLAGGED		reached by shield code only tests run; an unknown tier falls back to NONE, pinned by a test
 pkg/policy/verification_test.go	SWEPT	TRIMMED	2ffcbd571	two boundary tests asserted nothing
-pkg/ports/names.go	SWEPT	CLEAN		
+pkg/ports/names.go	SWEPT	TRIMMED	673474765	added: ChaosMetrics
 pkg/ports/names_test.go	SWEPT	CLEAN		
-pkg/ports/ports.go	SWEPT	CLEAN		
+pkg/ports/ports.go	SWEPT	TRIMMED	673474765	added: ChaosMetrics
 pkg/ports/ports_test.go	SWEPT	TRIMMED	3d8581f4a	mended: the hand-kept table lacked two ports; read from the source now
 pkg/ports/retired_ports_test.go	SWEPT	CLEAN		
 pkg/pqc_policy/nist_level.go	PENDING			
@@ -3290,9 +3293,9 @@ pkg/threatfeed/inventory/inventory.go	SWEPT	TRIMMED	f86b9c3a	mended: a replaced 
 pkg/threatfeed/inventory/inventory_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the bound on a line or the vendor directory
 pkg/threatfeed/kev/fetch.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/fuzz_test.go	SWEPT	CLEAN		
-pkg/threatfeed/kev/kev.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog can be told from the held one
-pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	d199bff56	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap; added: an older catalog, and one that cannot be ordered
-pkg/threatfeed/kev/poller.go	SWEPT	TRIMMED	b053ba3c9	mended: an older catalog replaced the held one
+pkg/threatfeed/kev/kev.go	SWEPT	TRIMMED	1c3d0449d	mended: an older catalog can be told from the held one; a catalog that shrank can be told
+pkg/threatfeed/kev/kev_test.go	SWEPT	TRIMMED	1c3d0449d	mended: no test held the HTTP status, a cut answer, the time a 304 renews or the size cap; added: an older catalog, and one that cannot be ordered; added: a catalog that shrank
+pkg/threatfeed/kev/poller.go	SWEPT	TRIMMED	1c3d0449d	mended: an older catalog replaced the held one; mended: a far smaller catalog replaced the held one
 pkg/threatfeed/kev/report.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack.go	SWEPT	CLEAN		
 pkg/threatfeed/kev/stack_test.go	SWEPT	TRIMMED	d443897ca	mended: no test held the first day of a report or its cut list
@@ -3454,11 +3457,11 @@ pkg/worker/retry.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/worker/scheduler.go	SWEPT	DELETED	3c4585aa	S-REAL-STEEL Phase 1, E1 G10h
 pkg/wotan-client/auth.go	SWEPT	CLEAN		
 pkg/wotan-client/auth_test.go	SWEPT	CLEAN		
-pkg/wotan-client/client.go	SWEPT	TRIMMED	73edfb14	mended: an event without a sequence replayed the whole history at the next reconnect; a stream opened after Close ran on
+pkg/wotan-client/client.go	SWEPT	TRIMMED	728e2e120	mended: an event without a sequence replayed the whole history at the next reconnect; a stream opened after Close ran on; mended: a publish that ran into its deadline after it was sent was sent again
 pkg/wotan-client/client_extended_test.go	SWEPT	TRIMMED	8b693ae7	an unheard port instead of a fixed one; dead letters checked by content; each sent once in order
 pkg/wotan-client/client_test.go	SWEPT	TRIMMED	8b693ae7	backpressure on the real send; Close checked; concurrent starts must succeed
 pkg/wotan-client/close_and_limit_test.go	SWEPT	CLEAN		
-pkg/wotan-client/fallback.go	SWEPT	TRIMMED	73edfb14	mended: a rate limit during the flush dropped the backlog
+pkg/wotan-client/fallback.go	SWEPT	TRIMMED	728e2e120	mended: a rate limit during the flush dropped the backlog; mended: the flush sent an unanswered message again
 pkg/wotan-client/fallback_recovery_test.go	SWEPT	CLEAN		
 pkg/wotan-client/fallback_test.go	SWEPT	CLEAN		
 pkg/wotan-client/grpc_client.go	SWEPT	TRIMMED	73edfb14	mended: an ending stream took its successor's entry away
@@ -3475,14 +3478,14 @@ pkg/wotan-client/pattern_fuzz_test.go	SWEPT	CLEAN
 pkg/wotan-client/pattern_test.go	SWEPT	CLEAN		
 pkg/wotan-client/policy_test.go	SWEPT	TRIMMED	8b693ae7	a floor on the binaries it checks
 pkg/wotan-client/probe_test.go	SWEPT	CLEAN		
-pkg/wotan-client/publish_grpc.go	SWEPT	FLAGGED		ResourceExhausted (a full room) counts as a transport failure and degrades the client
+pkg/wotan-client/publish_grpc.go	SWEPT	TRIMMED	728e2e120	mended: ResourceExhausted (a full room) counted as a transport failure and degraded the client
 pkg/wotan-client/publish_grpc_test.go	SWEPT	TRIMMED	8b693ae7	every publish must succeed
 pkg/wotan-client/publish_signed.go	SWEPT	CLEAN		
 pkg/wotan-client/publish_signed_required_test.go	SWEPT	CLEAN		
 pkg/wotan-client/publish_signed_test.go	SWEPT	CLEAN		
 pkg/wotan-client/query_ended_test.go	SWEPT	CLEAN		
 pkg/wotan-client/rejoin_test.go	SWEPT	CLEAN		
-pkg/wotan-client/reliability.go	SWEPT	FLAGGED		proposed for removal: PublishWithAck and dead letters has no caller outside its own tests; the live metrics here stay
+pkg/wotan-client/reliability.go	SWEPT	FLAGGED	728e2e120	proposed for removal: PublishWithAck and dead letters has no caller outside its own tests; the live metrics here stay; an unanswered publish is not tried again
 pkg/wotan-client/reliability_test.go	SWEPT	TRIMMED	8b693ae7	two tests of nothing removed; the fallback gauge is checked
 pkg/wotan-client/reprobe.go	SWEPT	CLEAN		
 pkg/wotan-client/reprobe_test.go	SWEPT	CLEAN		
@@ -3490,8 +3493,8 @@ pkg/wotan-client/restart_resume_test.go	SWEPT	CLEAN
 pkg/wotan-client/s77_transport_state_test.go	SWEPT	TRIMMED	8b693ae7	three tests of nothing removed, one renamed for what it checks
 pkg/wotan-client/stream_health.go	SWEPT	TRIMMED	73edfb14	comment only
 pkg/wotan-client/stream_health_test.go	SWEPT	CLEAN		
-pkg/wotan-client/stream_loop.go	SWEPT	TRIMMED	73edfb14	mended: a stream went on after Close
-pkg/wotan-client/stream_refusal_test.go	SWEPT	CLEAN		
+pkg/wotan-client/stream_loop.go	SWEPT	TRIMMED	728e2e120	mended: a stream went on after Close; a full topic keeps the stream on gRPC
+pkg/wotan-client/stream_refusal_test.go	SWEPT	TRIMMED	728e2e120	ResourceExhausted is a refusal of the topic
 pkg/wotan-client/stream_return_test.go	SWEPT	TRIMMED	8b693ae7	waits for the stream, not a time
 pkg/wotan-client/subscribe_retry.go	SWEPT	CLEAN		
 pkg/wotan-client/subscribe_retry_test.go	SWEPT	CLEAN		
@@ -3499,10 +3502,11 @@ pkg/wotan-client/timeout.go	SWEPT	FLAGGED		proposed for removal: PublishWithTime
 pkg/wotan-client/timeout_test.go	SWEPT	CLEAN		
 pkg/wotan-client/tls_server_name_test.go	SWEPT	CLEAN		
 pkg/wotan-client/tls_test.go	SWEPT	CLEAN		
-pkg/wotan-client/topic_client.go	SWEPT	FLAGGED		proposed for removal: TopicStreamClient has no caller outside its own tests
+pkg/wotan-client/topic_client.go	SWEPT	FLAGGED	728e2e120	proposed for removal: TopicStreamClient has no caller outside its own tests; a full topic keeps the stream on gRPC
 pkg/wotan-client/topic_client_test.go	SWEPT	TRIMMED	8b693ae7	a test of a non-nil value removed; resume cursor polled
 pkg/wotan-client/transport_bench_test.go	SWEPT	TRIMMED	8b693ae7	a test that only logged removed; unheard port
 pkg/wotan-client/transport_tls.go	SWEPT	CLEAN		
+pkg/wotan-client/unconfirmed_test.go	SWEPT	TRIMMED	728e2e120	new: a message that may have arrived is not sent twice
 pkg/wotan-client/wotanerr_test.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest.go	SWEPT	CLEAN		
 pkg/wotan-client/wotantest/wotantest_test.go	SWEPT	CLEAN		
@@ -3807,7 +3811,7 @@ scripts/host/remediate.sh	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 scripts/host/remediate_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/init-project.sh	SWEPT	DELETED	8641ecb7	removed outside the sweep
 scripts/install-chaos-east.sh	SWEPT	TRIMMED	9269a927	mended: a polkit rule that cannot be rendered leaves the old one
-scripts/install-chaos-west.sh	SWEPT	TRIMMED	9269a927	trimmed: --help printed a line of code
+scripts/install-chaos-west.sh	SWEPT	TRIMMED	673474765	trimmed: --help printed a line of code; installs the metrics drop-in
 scripts/install-nerdctl.sh	SWEPT	FLAGGED	9269a927	proposed for removal with three-crowns, its only user; the archives' sha256 is required
 scripts/install-prerequisites.sh	SWEPT	CLEAN		
 scripts/k8s-lab-down.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -4252,7 +4256,7 @@ services/wotan/cmd/wotan/admin_key.go	SWEPT	CLEAN
 services/wotan/cmd/wotan/admin_key_test.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/allowlist_test.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/auth_test.go	SWEPT	CLEAN		
-services/wotan/cmd/wotan/main.go	SWEPT	TRIMMED	92085280	mended: the gRPC limits come from the largest publish; the log's signatures are remembered at the start. Open: messages of the log are not served again; SetKeep knows the built-in signed prefixes only
+services/wotan/cmd/wotan/main.go	SWEPT	TRIMMED	5e8042083	mended: the gRPC limits come from the largest publish; the log's signatures are remembered at the start. Open: messages of the log are not served again; mended: SetKeep knew the built-in signed prefixes only
 services/wotan/cmd/wotan/main_test.go	SWEPT	TRIMMED	b710160f	a ticker test that could not fail removed
 services/wotan/cmd/wotan/ready.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/ready_test.go	SWEPT	TRIMMED	92085280	follows the store's signature
@@ -4262,7 +4266,7 @@ services/wotan/cmd/wotan/shutdown.go	SWEPT	CLEAN
 services/wotan/cmd/wotan/shutdown_test.go	SWEPT	CLEAN		
 services/wotan/cmd/wotan/tls.go	SWEPT	CLEAN		low: one of the two gRPC certificate flags alone is passed over
 services/wotan/cmd/wotan/tls_pq_test.go	SWEPT	TRIMMED	b710160f	a classical-only client must be refused
-services/wotan/cmd/wotan/wiring_test.go	SWEPT	TRIMMED	92085280	new: a started Wotan holds topic file, signatures, SIGHUP and bounds; a signature is used once across a restart
+services/wotan/cmd/wotan/wiring_test.go	SWEPT	TRIMMED	5e8042083	new: a started Wotan holds topic file, signatures, SIGHUP and bounds; a signature is used once across a restart; added: signed topics of the topic file are evicted last
 services/wotan/internal/api/api_extended_test.go	SWEPT	CLEAN		
 services/wotan/internal/api/auth_test.go	SWEPT	CLEAN		
 services/wotan/internal/api/config_topics_test.go	SWEPT	CLEAN		
@@ -4331,7 +4335,7 @@ services/wotan/internal/member/member.go	SWEPT	TRIMMED	54cae2c3	mended: shared m
 services/wotan/internal/member/member_reap_test.go	SWEPT	CLEAN		
 services/wotan/internal/member/member_snapshot_test.go	SWEPT	CLEAN		
 services/wotan/internal/member/member_test.go	SWEPT	TRIMMED	b710160f	a test of a struct literal removed
-services/wotan/internal/metrics/metrics.go	SWEPT	CLEAN		
+services/wotan/internal/metrics/metrics.go	SWEPT	TRIMMED	5e8042083	added: the signed topics' footprint and evictions
 services/wotan/internal/metrics/metrics_test.go	SWEPT	TRIMMED	b710160f	nil checks replaced by values
 services/wotan/internal/middleware/admin_auth_test.go	SWEPT	DELETED	4a3226c6	tests of the removed admin-auth middleware
 services/wotan/internal/middleware/cors_credentials_test.go	SWEPT	CLEAN		
@@ -4345,8 +4349,8 @@ services/wotan/internal/middleware/ratelimit_probe_test.go	SWEPT	CLEAN
 services/wotan/internal/middleware/ratelimit_test.go	SWEPT	TRIMMED	b710160f	no refill during a test; cleanup polled
 services/wotan/internal/ringbuffer/ringbuffer.go	SWEPT	TRIMMED	51311e51	tells a reader what was gone before it read
 services/wotan/internal/ringbuffer/ringbuffer_test.go	SWEPT	TRIMMED	51311e51	a comment that was untrue; what is gone is counted
-services/wotan/internal/room/room.go	SWEPT	TRIMMED	9cbb08db	key-values and room statistics nothing used removed
-services/wotan/internal/room/room_test.go	SWEPT	TRIMMED	b710160f	the count after a concurrent run is exact
+services/wotan/internal/room/room.go	SWEPT	TRIMMED	5e8042083	key-values and room statistics nothing used removed; mended: signed topics alone stayed over the byte budget
+services/wotan/internal/room/room_test.go	SWEPT	TRIMMED	5e8042083	the count after a concurrent run is exact; signed topics are bounded too
 services/wotan/internal/signing/golden_test.go	SWEPT	CLEAN		
 services/wotan/internal/signing/policy.go	SWEPT	TRIMMED	92085280	takes the signatures of the log at the start
 services/wotan/internal/signing/policy_prefix_test.go	SWEPT	CLEAN		
@@ -4389,13 +4393,14 @@ services/wotan/proto/replication_grpc.pb.go	SKIPPED			generated
 services/wotan/proto/topic.pb.go	SKIPPED			generated
 services/wotan/proto/topic.proto	SWEPT	CLEAN		
 services/wotan/proto/topic_grpc.pb.go	SKIPPED			generated
-services/yaldabaoth/abort.go	SWEPT	TRIMMED	606a26b6	mended: an abort during the checks did not stop the start
+services/yaldabaoth/abort.go	SWEPT	TRIMMED	58ac910c4	mended: an abort during the checks did not stop the start; the audit names who aborted
 services/yaldabaoth/allowlist.go	SWEPT	TRIMMED	606a26b6	mended: a huge delay overflowed under max_delay; an alternation in a pattern was not anchored. Open: network_partition is 100% loss whatever max_loss_percent says
 services/yaldabaoth/allowlist_fuzz_test.go	SWEPT	CLEAN		
 services/yaldabaoth/allowlist_test.go	SWEPT	CLEAN		
-services/yaldabaoth/audit.go	SWEPT	TRIMMED	70af7729	mended: the log line did not say what was started against what. Open: UserID is never filled; Query, Export, Clear and Len have test callers only
+services/yaldabaoth/audit.go	SWEPT	TRIMMED	58ac910c4	mended: the log line did not say what was started against what. mended: UserID was never filled. Open: Query, Export, Clear and Len have test callers only
 services/yaldabaoth/audit_test.go	SWEPT	CLEAN		
-services/yaldabaoth/gameday.go	SWEPT	TRIMMED	70af7729	mended: an abort between two stages did not end the game day
+services/yaldabaoth/caller_test.go	SWEPT	TRIMMED	58ac910c4	new: who is named for a start, a refusal, a game day and each abort path
+services/yaldabaoth/gameday.go	SWEPT	TRIMMED	58ac910c4	mended: an abort between two stages did not end the game day; its experiments carry who scheduled it
 services/yaldabaoth/gameday_test.go	SWEPT	CLEAN		
 services/yaldabaoth/helpers_test.go	SWEPT	CLEAN		
 services/yaldabaoth/hold_test.go	SWEPT	CLEAN		
@@ -4406,7 +4411,7 @@ services/yaldabaoth/inject_netem.go	SWEPT	TRIMMED	70af7729	mended: tc replace to
 services/yaldabaoth/inject_netem_test.go	SWEPT	CLEAN		
 services/yaldabaoth/inject_systemd.go	SWEPT	TRIMMED	b4df46e3f	mended: the wait for Restart= used up the whole revert, so the unit was never started; mended: the host name east was fixed in the code; it is the allowlist's systemd.host
 services/yaldabaoth/inject_systemd_test.go	SWEPT	TRIMMED	b4df46e3f	added: the allowlist names the host
-services/yaldabaoth/journal.go	SWEPT	TRIMMED	b4df46e3f	mended: 30 s for every revert, one lock for all; mended: a failed revert was tried again at the TTL, at start and by revert-all only
+services/yaldabaoth/journal.go	SWEPT	TRIMMED	58ac910c4	mended: 30 s for every revert, one lock for all; mended: a failed revert was tried again at the TTL, at start and by revert-all only; the audit says a revert is the program's
 services/yaldabaoth/journal_test.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well.go	SWEPT	CLEAN		
 services/yaldabaoth/journal_well_test.go	SWEPT	CLEAN		
@@ -4427,7 +4432,7 @@ services/yaldabaoth/sweep12_test.go	SWEPT	TRIMMED	49517c299	new: revert budget a
 services/yaldabaoth/sweep8_test.go	SWEPT	CLEAN		
 services/yaldabaoth/sweep_test.go	SWEPT	CLEAN		
 services/yaldabaoth/unimplemented_test.go	SWEPT	CLEAN		
-services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	b4df46e3f	mended: hook for the revert budget and locks; mended: state, settings and metrics of the retries
+services/yaldabaoth/yaldabaoth.go	SWEPT	TRIMMED	58ac910c4	mended: hook for the revert budget and locks; mended: state, settings and metrics of the retries; the audit names the caller
 services/yaldabaoth/yaldabaoth_test.go	SWEPT	CLEAN		
 skills/marshal-eval-review.html	SWEPT	FLAGGED		record of one review, February; loads Google Fonts and a script from cdn.sheetjs.com. Proposal: remove
 tests/apt/apt_repo_test.sh	SWEPT	CLEAN		
