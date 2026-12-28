@@ -1567,7 +1567,8 @@ expectations:
     host: west
     kind: scrape
     match: chaos-controller
-    url: "http://[fd00:dead:beef::1]:19021/metrics"
+    url: "http://127.0.0.1:19012/metrics"
+    instance: "[fd00:dead:beef::1]:19021"
     absence: a chaos fault that could not be taken back raises no alert
     owner: stevie
     runbook: wiki/Expectations.md#scrape
