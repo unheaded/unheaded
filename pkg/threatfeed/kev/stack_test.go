@@ -109,6 +109,15 @@ func TestWriteReport(t *testing.T) {
 		t.Error("an entry older than --since is listed as new")
 	}
 
+	// The day itself counts, and a list that was cut says how much it shows.
+	b.Reset()
+	if err := WriteReport(&b, c, st, nil, ReportOptions{Since: "2026-09-01", Recent: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.String(); !strings.Contains(out, "Added since 2026-09-01: **2**") || !strings.Contains(out, "1 of 2 shown") || strings.Contains(out, "CVE-2026-0002") {
+		t.Errorf("since the day of an entry, one shown:\n%s", out)
+	}
+
 	b.Reset()
 	if err := WriteReport(&b, c, nil, nil, ReportOptions{Since: "2026-04-27", Today: "x"}); err != nil {
 		t.Fatal(err)

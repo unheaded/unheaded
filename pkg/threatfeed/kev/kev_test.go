@@ -4,6 +4,7 @@
 package kev
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,6 +52,7 @@ func TestParseRejects(t *testing.T) {
 		t.Fatalf("good catalog rejected: %v", err)
 	}
 	cases := map[string][]byte{
+		"too long":       append(append([]byte{}, good...), bytes.Repeat([]byte(" "), MaxCatalogBytes)...),
 		"not json":       []byte("<html>503</html>"),
 		"trailing":       append(append([]byte{}, good...), []byte(` {"x":1}`)...),
 		"no version":     catalogJSON(t, "", "CVE-2024-0001"),
@@ -150,6 +152,9 @@ func TestPrune(t *testing.T) {
 		}
 	}
 	_ = os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("keep"), 0o600)
+	if n, err := s.Prune(90*24*time.Hour, now); err != nil || n != 0 {
+		t.Fatalf("pruned %d not older than the limit, err %v", n, err)
+	}
 	n, err := s.Prune(30*24*time.Hour, now)
 	if err != nil || n != 2 {
 		t.Fatalf("pruned %d, err %v", n, err)
@@ -170,6 +175,76 @@ func TestNewFetcherSchemes(t *testing.T) {
 	}
 	if _, err := NewFetcher(DefaultURL, time.Second, false); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Only a 200 is a catalog, whatever another answer's body looks like.
+func TestFetchTakesOnlyA200(t *testing.T) {
+	for _, code := range []int{http.StatusAccepted, http.StatusNonAuthoritativeInfo, http.StatusForbidden, http.StatusServiceUnavailable} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(code)
+			_, _ = w.Write(catalogJSON(t, "1", "CVE-2024-0001"))
+		}))
+		f, err := NewFetcher(srv.URL, 30*time.Second, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &Poller{Fetcher: f, Store: Store{Dir: t.TempDir()}}
+		if _, err := p.Poll(context.Background()); err == nil || !strings.Contains(err.Error(), fmt.Sprint(code)) {
+			t.Errorf("HTTP %d with a catalog in it: %v", code, err)
+		}
+		if p.Current() != nil {
+			t.Errorf("HTTP %d: its body is the catalog now", code)
+		}
+		srv.Close()
+	}
+}
+
+// A transfer that breaks off is an error, and the next one starts afresh.
+func TestFetchRefusesACutBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		b := catalogJSON(t, "1", "CVE-2024-0001")
+		w.Header().Set("Content-Length", fmt.Sprint(len(b)+100))
+		_, _ = w.Write(b) // whole JSON, and less than was announced
+	}))
+	defer srv.Close()
+	f, _ := NewFetcher(srv.URL, 30*time.Second, true)
+	if _, err := f.Fetch(context.Background(), nil); err == nil {
+		t.Fatal("a cut answer was taken for the whole")
+	}
+}
+
+// "Not modified" confirms the catalog as of now, in memory and on disk: the
+// report and the alert on a stale feed read that time.
+func TestNotModifiedRenewsTheTime(t *testing.T) {
+	const stamp = "Mon, 19 Oct 2026 03:00:00 GMT"
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-Modified-Since") == stamp {
+			asked++
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Last-Modified", stamp)
+		_, _ = w.Write(catalogJSON(t, "1", "CVE-2024-0001"))
+	}))
+	defer srv.Close()
+	now := time.Date(2026, 10, 19, 4, 0, 0, 0, time.UTC)
+	f, _ := NewFetcher(srv.URL, 30*time.Second, true)
+	p := &Poller{Fetcher: f, Store: Store{Dir: t.TempDir()}, Now: func() time.Time { return now }}
+	if _, err := p.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(4 * time.Hour)
+	if out, err := p.Poll(context.Background()); err != nil || !out.NotModified {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if asked != 1 {
+		t.Error("the feed was not asked whether it changed since its own date")
+	}
+	_, onDisk, err := p.Store.Load()
+	if err != nil || !onDisk.FetchedAt.Equal(now) || !p.Current().FetchedAt.Equal(now) {
+		t.Errorf("fetched at %s on disk, %s in memory, want %s: %v", onDisk.FetchedAt, p.Current().FetchedAt, now, err)
 	}
 }
 

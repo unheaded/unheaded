@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +24,11 @@ func TestParseFlagsInterval(t *testing.T) {
 	for _, bad := range []string{"1m", "14m59s", "25h", "soon"} {
 		if _, err := parseFlags([]string{"--interval", bad}, io.Discard, io.Discard); err == nil {
 			t.Errorf("--interval %s accepted", bad)
+		}
+	}
+	for _, bad := range [][]string{{"--interval", "2m", "--retry-max", "1m"}, {"--keep", "-1h"}} {
+		if _, err := parseFlags(bad, io.Discard, io.Discard); err == nil {
+			t.Errorf("%v accepted", bad)
 		}
 	}
 	for _, good := range []string{"15m", "1h", "6h", "24h"} {
@@ -206,10 +213,98 @@ func TestReportCommand(t *testing.T) {
 	if !strings.Contains(b.String(), "kev-poller report") {
 		t.Fatalf("no report: %s", b.String())
 	}
+	if rc := runReport([]string{"--state-dir", dir, "--stack", filepath.Join(dir, "gone.yaml"), "--since", "2026-01-01"}, &b); rc != 1 {
+		t.Fatalf("a stack file that is not there: rc=%d", rc)
+	}
 	if rc := runReport([]string{"--state-dir", dir}, &b); rc != 2 {
 		t.Fatalf("missing --since: rc=%d", rc)
 	}
-	if rc := runReport([]string{"--state-dir", t.TempDir(), "--since", "2026-01-01"}, &b); rc != 1 {
+	if rc := runReport([]string{"--state-dir", t.TempDir(), "--stack", "", "--since", "2026-01-01"}, &b); rc != 1 {
 		t.Fatalf("empty state dir: rc=%d", rc)
+	}
+}
+
+// What one pull leaves behind: the times the alert on a stale feed reads, the
+// count of entries for what the host runs, no old snapshot, and no error of
+// an earlier pull. A failed one moves the time of the attempt alone.
+func TestPollKeepsItsBooks(t *testing.T) {
+	stack, err := kev.ParseStack([]byte("categories:\n  - {name: linux-kernel, match: [{vendor: Linux, product: Kernel}]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body []byte
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer feed.Close()
+	f, err := kev.NewFetcher(feed.URL, 30*time.Second, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	var updates []updateMsg
+	d := &daemon{
+		cfg: config{keep: time.Hour, timeout: 30 * time.Second}, stack: stack, metrics: newPollMetrics(),
+		poller: &kev.Poller{Fetcher: f, Store: kev.Store{Dir: dir}},
+		publish: func(topic string, b []byte) error {
+			var u updateMsg
+			if topic == topicUpdates {
+				if err := json.Unmarshal(b, &u); err != nil {
+					t.Error(err)
+				}
+				updates = append(updates, u)
+			}
+			return nil
+		},
+	}
+	if err := d.pollOnce(context.Background()); err == nil || d.lastErr == "" {
+		t.Fatalf("an empty feed: %v, last error %q", err, d.lastErr)
+	}
+	if d.metrics.lastPull.Value() == 0 || d.metrics.lastSuccess.Value() != 0 {
+		t.Errorf("after a failure: pull at %v, success at %v", d.metrics.lastPull.Value(), d.metrics.lastSuccess.Value())
+	}
+	old := filepath.Join(dir, "snapshots", "20200101T000000Z-00000000.json")
+	if err := os.MkdirAll(filepath.Dir(old), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, vs := range [][]kev.Vulnerability{
+		{{CVEID: "CVE-2024-0001", VendorProject: "Linux", Product: "Kernel"}},
+		{{CVEID: "CVE-2024-0001", VendorProject: "Linux", Product: "Kernel"}, {CVEID: "CVE-2024-0002", VendorProject: "Linux", Product: "Kernel"}, {CVEID: "CVE-2024-0003"}},
+	} {
+		body, _ = json.Marshal(kev.Catalog{CatalogVersion: "1", Count: len(vs), Vulnerabilities: vs})
+		if err := d.pollOnce(context.Background()); err != nil || d.lastErr != "" {
+			t.Fatalf("%v, last error %q", err, d.lastErr)
+		}
+	}
+	if d.metrics.lastSuccess.Value() == 0 || d.metrics.relevant.Value() != 2 || d.metrics.relAdded.Value() != 1 {
+		t.Errorf("success at %v, %v entries for this host, %v added; want a time, 2 and 1",
+			d.metrics.lastSuccess.Value(), d.metrics.relevant.Value(), d.metrics.relAdded.Value())
+	}
+	if len(updates) != 2 || updates[1].Added != 2 || updates[1].StackAdded != 1 {
+		t.Errorf("updates %+v, want 2 added and 1 of them for this host", updates)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("a snapshot from 2020 is still there: %v", err)
+	}
+}
+
+// --once says by its exit code whether the catalog is current.
+func TestRunOnceExitCode(t *testing.T) {
+	body := []byte("<html>sorry</html>")
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer feed.Close()
+	f, err := kev.NewFetcher(feed.URL, 30*time.Second, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &kev.Poller{Fetcher: f, Store: kev.Store{Dir: t.TempDir()}}
+	cfg := config{keep: time.Hour, timeout: 30 * time.Second}
+	if rc := runOnce(p, nil, cfg); rc != 1 {
+		t.Errorf("an error page: exit %d, want 1", rc)
+	}
+	body = catalog("1", "CVE-2024-0001")
+	if rc := runOnce(p, nil, cfg); rc != 0 {
+		t.Errorf("a good catalog: exit %d, want 0", rc)
 	}
 }

@@ -120,7 +120,8 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	}
 	req.Header.Set("User-Agent", o.UserAgent)
 	// Validators only when the copy they describe is still there.
-	if prev.Current != "" && exists(filepath.Join(ecoDir, "current")) {
+	have := prev.Current != "" && exists(filepath.Join(ecoDir, "current"))
+	if have {
 		if prev.ETag != "" {
 			req.Header.Set("If-None-Match", prev.ETag)
 		}
@@ -135,6 +136,9 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusNotModified:
+		if !have {
+			return Result{}, fmt.Errorf("%s: HTTP 304 with no records in place", eco)
+		}
 		prev.Ecosystem, prev.CheckedAt = eco, now
 		return Result{State: prev}, writeState(ecoDir, prev)
 	case http.StatusOK:

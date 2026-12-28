@@ -21,6 +21,8 @@ func TestCompare(t *testing.T) {
 		{EcoGo, "1.2.3-rc.1", "1.2.3", -1},
 		{EcoGo, "1.2.3-rc.2", "1.2.3-rc.10", -1},
 		{EcoGo, "1.2.3-alpha", "1.2.3-1", 1},
+		{EcoGo, "1.2.3-1", "1.2.3-alpha", -1},
+		{EcoGo, "1.2.3-rc", "1.2.3-rc.1", -1},
 		{EcoGo, "1.0.0+incompatible", "1.0.0", 0},
 		{EcoGo, "0.58.1-0.20261009181718-2f1f834330b2", "0.58.0", 1},
 		{EcoCrates, "0.10.3", "0.8.8", 1},
@@ -68,6 +70,7 @@ func TestParseRejects(t *testing.T) {
 		"bad id":        `{"id":"a b","affected":[{"package":{"name":"x","ecosystem":"Go"}}]}`,
 		"no affected":   `{"id":"A-1"}`,
 		"no package":    `{"id":"A-1","affected":[{"package":{"name":"","ecosystem":"Go"}}]}`,
+		"empty event":   `{"id":"A-1","affected":[{"package":{"name":"x","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{}]}]}]}`,
 		"two-field evt": `{"id":"A-1","affected":[{"package":{"name":"x","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0","fixed":"1"}]}]}]}`,
 	}
 	for name, in := range bad {
@@ -93,6 +96,8 @@ func TestMatches(t *testing.T) {
 		Ranges:  []Range{{Type: "ECOSYSTEM", Events: []Event{{LastAffected: "1.5.9"}, {Introduced: "0.4.17"}}}},
 	}
 	c := Affected{Package: Package{Name: "golang.org/x/net", Ecosystem: EcoGo}, Versions: []string{"0.61.0"}}
+	e := Affected{Package: c.Package, Versions: []string{"v0.61.0"}}
+	f := Affected{Package: Package{Name: "tool", Ecosystem: EcoPyPI}, Versions: []string{"2.0.0-cu124", "1.0"}}
 	d := Affected{
 		Package: Package{Name: "golang.org/x/net", Ecosystem: EcoGo},
 		Ranges:  []Range{{Type: "SEMVER", Events: []Event{{Introduced: "0"}, {Fixed: "0.62.0"}}}},
@@ -111,6 +116,9 @@ func TestMatches(t *testing.T) {
 		{b, EcoPyPI, "chromadb", "0.4.16", false},
 		{c, EcoGo, "golang.org/x/net", "v0.61.0", true},
 		{c, EcoGo, "golang.org/x/net", "v0.62.0", false},
+		{e, EcoGo, "golang.org/x/net", "0.61.0", true},
+		{f, EcoPyPI, "tool", "1.0.0", true},
+		{f, EcoPyPI, "tool", "1.0.1", false},
 		{d, EcoGo, "golang.org/x/net", "v0.61.0", true},
 		{d, EcoGo, "golang.org/x/net", "v0.62.0", false},
 	}
@@ -123,8 +131,14 @@ func TestMatches(t *testing.T) {
 			t.Errorf("case %d (%s %s): got %v, want %v", i, tc.n, tc.v, got, tc.want)
 		}
 	}
-	if got := d.FirstFixed(EcoGo); got != "0.62.0" {
-		t.Errorf("FirstFixed = %q", got)
+	d.Ranges = append(d.Ranges, Range{Type: "SEMVER", Events: []Event{{Introduced: "0"}, {Fixed: "0.9.0"}}}, d.Ranges[0])
+	if got := d.FirstFixed(EcoGo); got != "0.9.0" {
+		t.Errorf("FirstFixed = %q, want the lowest", got)
+	}
+	// A range that cannot be put in order is an error, not "not affected".
+	bad := Affected{Package: c.Package, Ranges: []Range{{Type: "SEMVER", Events: []Event{{Introduced: "0"}, {Fixed: "soon"}}}}}
+	if hit, err := bad.Matches(EcoGo, "golang.org/x/net", "0.61.0"); hit || !errors.Is(err, ErrInvalid) {
+		t.Errorf("a range that is no version: %v, %v", hit, err)
 	}
 }
 
@@ -143,6 +157,17 @@ func TestLoadDir(t *testing.T) {
 		t.Errorf("duplicate: err = %v", err)
 	}
 	if err := os.Remove(filepath.Join(dir, "b.json")); err != nil {
+		t.Fatal(err)
+	}
+	// One bad record stops the load: a set with a hole must not read clean.
+	broken := filepath.Join(dir, "b.json")
+	if err := os.WriteFile(broken, []byte(rec[:20]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDir(dir); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "b.json") {
+		t.Errorf("a cut record: err = %v, want ErrInvalid naming the file", err)
+	}
+	if err := os.Remove(broken); err != nil {
 		t.Fatal(err)
 	}
 	vs, err := LoadDir(dir)
