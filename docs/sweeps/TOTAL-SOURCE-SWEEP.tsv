@@ -2291,8 +2291,8 @@ pkg/claudebridge/gate.go	SWEPT	CLEAN
 pkg/claudebridge/local.go	SWEPT	CLEAN		low: a check that times out leaves its children running; a cancelled one reads as timed out
 pkg/claudebridge/local_test.go	SWEPT	CLEAN		
 pkg/claudebridge/prices.go	SWEPT	TRIMMED	b2804d06	mended: a table without cache prices counted cached tokens as free
-pkg/claudebridge/privacy/address.go	SWEPT	TRIMMED	f279f46c7	mended: an IPv4 address behind an escape or a word stayed (3e729b1e1), so did a MAC with dashes behind a name and other spellings (25d83b981); a long run was read again from each place. Open: a MAC without separators
-pkg/claudebridge/privacy/address_test.go	SWEPT	TRIMMED	f279f46c7	new: address forms, a fuzz test, the work for two lengths
+pkg/claudebridge/privacy/address.go	SWEPT	TRIMMED	2acf116d8	mended: an IPv4 address behind an escape or a word stayed (3e729b1e1), so did a MAC with dashes behind a name and other spellings (25d83b981); a long run was read again from each place (f279f46c7); an address with escapes inside it stayed. Open: the forms listed in wiki/Zhen-Privacy-Tiers.md
+pkg/claudebridge/privacy/address_test.go	SWEPT	TRIMMED	96ed46e2d	new: address forms, escapes inside them, a fuzz test, the work for two lengths, the wiki's list of what stays
 pkg/claudebridge/privacy/bite_off.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/bite_on.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/classify.go	SWEPT	TRIMMED	fcb740b2	mended: a file name read as a git pattern made an untracked file repository text. Open: uncommitted edits to a tracked file count as repository text
@@ -2303,6 +2303,7 @@ pkg/claudebridge/privacy/privacy_test.go	SWEPT	TRIMMED	c5d94c81c	a wider time bo
 pkg/claudebridge/privacy/scanner_test.go	SWEPT	TRIMMED	c5d94c81c	added: a scanner that reports nothing and then fails is not believed
 pkg/claudebridge/privacy/sweep11_test.go	SWEPT	CLEAN		
 pkg/claudebridge/privacy/sweep_test.go	SWEPT	CLEAN		
+pkg/claudebridge/privacy/view.go	SWEPT	TRIMMED	559d53192	new: a text with its escapes read as characters, and where each one starts
 pkg/claudebridge/privacy_bridge_test.go	SWEPT	CLEAN		
 pkg/claudebridge/route.go	SWEPT	CLEAN		
 pkg/claudebridge/router.go	SWEPT	TRIMMED	b2804d06	mended: check output was cut before it was redacted, so half a secret passed. low: Run with a nil Config panics
