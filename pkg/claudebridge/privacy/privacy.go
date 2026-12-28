@@ -23,7 +23,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,9 +185,6 @@ var (
 	kvSecretRE = regexp.MustCompile(`(?i)((?:\b|_)(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key)\\?["']?\s*[=:]\s*)(?:"([^"\n]+)"|'([^'\n]+)'|(\\?["']?)([^\s"',;]*[^\s"',;\\]))`)
 	awsKeyRE   = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
 	emailRE    = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-	macRE      = regexp.MustCompile(`\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b`)
-	ipv6RE     = regexp.MustCompile(`(?i)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}`)
-	ipv4RE     = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	homeRE     = regexp.MustCompile(`/(home|Users)/([^/\s:"']+)`)
 )
 
@@ -240,23 +236,7 @@ func (r *Redactor) Redact(ctx context.Context, s string, t Tier) (string, Counts
 		return s, tg.counts, nil
 	}
 	s = emailRE.ReplaceAllStringFunc(s, func(m string) string { return tg.tag("email", m) })
-	s = macRE.ReplaceAllStringFunc(s, func(m string) string { return tg.tag("mac", strings.ToLower(m)) })
-	s = ipv6RE.ReplaceAllStringFunc(s, func(m string) string {
-		if strings.Count(m, ":") < 2 {
-			return m
-		}
-		ip := net.ParseIP(m)
-		if ip == nil || ip.To4() != nil {
-			return m
-		}
-		return tg.tag("ipv6", ip.String())
-	})
-	s = ipv4RE.ReplaceAllStringFunc(s, func(m string) string {
-		if ip := net.ParseIP(m); ip == nil || ip.To4() == nil {
-			return m
-		}
-		return tg.tag("ipv4", m)
-	})
+	s = redactAddresses(s, tg)
 	s = homeRE.ReplaceAllStringFunc(s, func(m string) string {
 		sm := homeRE.FindStringSubmatch(m)
 		return "/" + sm[1] + "/" + tg.tag("user", sm[2])

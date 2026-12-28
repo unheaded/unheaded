@@ -119,7 +119,7 @@ func akiraVerdicts(ctx *Context) ([]akiraVerdict, error) {
 		return nil, fmt.Errorf("akira endpoint: %w", err)
 	}
 	var states map[string]akiraVerdict
-	if err := callJSON(http.MethodGet, target, nil, &states); err != nil {
+	if err := callJSON(ctx, http.MethodGet, target, nil, &states); err != nil {
 		return nil, fmt.Errorf("akira: %w", err)
 	}
 	out := make([]akiraVerdict, 0, len(states))
@@ -256,7 +256,7 @@ func newServiceLogsCommand() *Command {
 				return fmt.Errorf("dashboard endpoint: %w", err)
 			}
 			var entries []logEntry
-			if err := callJSON(http.MethodGet, target, nil, &entries); err != nil {
+			if err := callJSON(ctx, http.MethodGet, target, nil, &entries); err != nil {
 				return fmt.Errorf("logs: %w", err)
 			}
 			if ctx.Output.Format() == output.FormatJSON || ctx.Output.Format() == output.FormatYAML {

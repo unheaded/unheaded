@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 
@@ -219,5 +220,40 @@ func TestSplit_BoardDown(t *testing.T) {
 	}
 	if st := runStatuses(t, runs, "split-down"); st["cancelled"] != 1 || len(st) != 1 {
 		t.Errorf("runs: %v", st)
+	}
+}
+
+// Pages of the board follow each other without a gap or a repeat, also between
+// cards made at the same moment.
+func TestSplit_BoardPages(t *testing.T) {
+	runs, board, kanban := splitPools(t)
+	s, err := NewSQLStore(board, runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	want := []string{"page-1", "page-2", "page-3", "page-4", "page-5"}
+	for _, id := range want {
+		splitCard(t, kanban, id, true)
+	}
+	if _, err := kanban.ExecContext(ctx, `UPDATE kanban_tasks SET created_at = '1999-01-01 00:00:00.123456+00' WHERE id LIKE 'page-%'`); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	var after cardPlace
+	for len(got) < len(want) {
+		cards, next, more, err := s.boardPage(ctx, after, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cards {
+			got = append(got, c.ID)
+		}
+		if after = next; !more {
+			break
+		}
+	}
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("pages gave %q", got)
 	}
 }

@@ -12,6 +12,7 @@ package wotanClient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"time"
@@ -55,7 +56,8 @@ var (
 
 	// wotanClientFallbackTotal: what happened to publishes that could not
 	// reach Wotan. result: queued, flushed, expired, dropped, refused
-	// (control topic, never buffered).
+	// (control topic, never buffered), unconfirmed (sent, not answered in
+	// time, not sent again).
 	wotanClientFallbackTotal = auto.NewCounterVec(
 		prom.CounterOpts{
 			Name: "unheaded_wotan_client_fallback_total",
@@ -94,7 +96,8 @@ var ErrRetriesExhausted = fmt.Errorf("publish retries exhausted")
 // published to the dead letter topic "dead_letter.<original_topic>".
 //
 // Returns nil on success, or an error if all retries and dead letter
-// publication fail.
+// publication fail. A message that was not answered in time is neither sent
+// again nor dead-lettered (ErrPublishUnconfirmed).
 func (c *Client) PublishWithAck(ctx context.Context, topic string, data []byte) error {
 	if topic == "" {
 		return fmt.Errorf("topic cannot be empty")
@@ -189,10 +192,7 @@ func (c *Client) publishDeadLetter(ctx context.Context, originalTopic string, pa
 
 	if dlOK && dlSub.Status == "approved" {
 		networkErr, appErr := c.doPublish(ctx, dlTopic, dlSub.SubscriberID, dlPayload)
-		if networkErr != nil {
-			c.enqueueFallback(dlTopic, dlPayload)
-		}
-		if appErr != nil {
+		if networkErr != nil || (appErr != nil && !errors.Is(appErr, ErrPublishUnconfirmed)) {
 			c.enqueueFallback(dlTopic, dlPayload)
 		}
 	} else {

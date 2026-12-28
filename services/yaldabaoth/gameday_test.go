@@ -4,6 +4,7 @@
 package yaldabaoth
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func waitState(t *testing.T, g *GameDayScheduler, want GameDayState) GameDayStat
 func TestGameDay_RunsStagesAsExperiments(t *testing.T) {
 	fx := newFixture(t)
 	g := scheduler(fx)
-	err := g.Schedule(GameDayScenario{Name: "two", Duration: 10 * time.Second, Stages: []Stage{
+	err := g.Schedule(context.Background(), GameDayScenario{Name: "two", Duration: 10 * time.Second, Stages: []Stage{
 		stageOf("first", *delayExp("steel-echo-v2-0", 50*time.Millisecond)),
 		stageOf("second", *delayExp("steel-echo-v2-1", 50*time.Millisecond)),
 	}})
@@ -47,7 +48,7 @@ func TestGameDay_RunsStagesAsExperiments(t *testing.T) {
 func TestGameDay_StageFailureAborts(t *testing.T) {
 	fx := newFixture(t)
 	g := scheduler(fx)
-	if err := g.Schedule(GameDayScenario{Name: "bad", Duration: 10 * time.Second, Stages: []Stage{
+	if err := g.Schedule(context.Background(), GameDayScenario{Name: "bad", Duration: 10 * time.Second, Stages: []Stage{
 		stageOf("refused", *delayExp("pihole", 50*time.Millisecond)),
 		stageOf("never", *delayExp("steel-echo-v2-1", 50*time.Millisecond)),
 	}}); err != nil {
@@ -62,7 +63,7 @@ func TestGameDay_StageFailureAborts(t *testing.T) {
 func TestGameDay_StopRevertsTheRunningExperiment(t *testing.T) {
 	fx := newFixture(t)
 	g := scheduler(fx)
-	if err := g.Schedule(GameDayScenario{Name: "long", Duration: time.Minute, Stages: []Stage{
+	if err := g.Schedule(context.Background(), GameDayScenario{Name: "long", Duration: time.Minute, Stages: []Stage{
 		stageOf("long", *delayExp("steel-echo-v2-0", 30*time.Second)),
 	}}); err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func TestGameDay_StopRevertsTheRunningExperiment(t *testing.T) {
 func TestGameDay_LegacyRulesAreRefusedNotFaked(t *testing.T) {
 	fx := newFixture(t)
 	g := scheduler(fx)
-	if err := g.Schedule(GameDayScenario{Name: "legacy", Duration: 10 * time.Second, Stages: []Stage{
+	if err := g.Schedule(context.Background(), GameDayScenario{Name: "legacy", Duration: 10 * time.Second, Stages: []Stage{
 		{Name: "rules", Rules: []FaultRule{{SrcServiceID: 1, DstServiceID: 2, FaultType: "DELAY", DelayUS: 50000, Duration: time.Second}}},
 	}}); err != nil {
 		t.Fatal(err)
@@ -121,7 +122,7 @@ func TestGameDay_Validation(t *testing.T) {
 		"stage name":  {Name: "x", Duration: time.Minute, Stages: []Stage{{Experiments: ok.Experiments}}},
 	}
 	for name, sc := range bad {
-		if err := g.Schedule(sc); err == nil {
+		if err := g.Schedule(context.Background(), sc); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -134,10 +135,10 @@ func TestGameDay_OneAtATime(t *testing.T) {
 	fx := newFixture(t)
 	g := scheduler(fx)
 	long := GameDayScenario{Name: "a", Duration: time.Minute, Stages: []Stage{stageOf("s", *delayExp("steel-echo-v2-0", 30*time.Second))}}
-	if err := g.Schedule(long); err != nil {
+	if err := g.Schedule(context.Background(), long); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Schedule(long); err == nil {
+	if err := g.Schedule(context.Background(), long); err == nil {
 		t.Fatal("a second game day started")
 	}
 	g.Stop()

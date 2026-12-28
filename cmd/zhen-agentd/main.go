@@ -219,6 +219,7 @@ func main() {
 		fatal("kanban-store init: %v", err)
 	}
 	pool := newChampionPool(store, kStore)
+	pool.snaps = snaps
 	mem, closeMem, err := buildMemoryStore(context.Background(), *memoryStore)
 	if err != nil {
 		fatal("memory-store init: %v", err)
@@ -633,7 +634,10 @@ type championPool struct {
 	store  champion.ActionStore
 	kanban champion.KanbanStore // nil → kanban_* tool calls fail at dispatch
 	memory champion.MemoryStore // nil → memory_write fails at dispatch
-	cache  map[string]*champion.Champion
+	// snaps keeps a file or card as it was before a change; nil: nothing does
+	// (-action-store=stderr).
+	snaps champion.SnapshotStore
+	cache map[string]*champion.Champion
 	// gcCtx, when set, starts each new Champion's confirmation-token GC
 	// (RT-04); it ends with the daemon.
 	gcCtx   context.Context
@@ -681,6 +685,9 @@ func (p *championPool) get(root string) (*champion.Champion, error) {
 	}
 	if p.memory != nil {
 		c = c.WithMemoryStore(p.memory)
+	}
+	if p.snaps != nil {
+		c = c.WithSnapshotStore(p.snaps)
 	}
 	c = c.WithModelSwapObserver(observeModelSwap)
 	if p.sched != nil {

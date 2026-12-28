@@ -88,6 +88,41 @@ func isFixtureTest(rel string) bool {
 	return strings.HasSuffix(b, "_test.go") || (strings.HasPrefix(b, "test_") && strings.HasSuffix(b, ".py")) || b == "validate_runbook.py"
 }
 
+// runsInCheck reports why a file of an answer would run, or steer what runs, in
+// the place of the check, or "". The check runs in the fixture's directory,
+// which is also its home directory: Python imports from there before its own
+// library, and go, shellcheck and pytest read their settings there.
+func runsInCheck(root *os.Root, rel, content string) string {
+	b := filepath.Base(rel)
+	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
+		if strings.HasPrefix(part, ".") {
+			return "a hidden file can be a tool's settings"
+		}
+	}
+	switch b {
+	case "check.sh":
+		return "it has the name of the check"
+	case "conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml", "shellcheckrc":
+		return "it changes how the check runs"
+	case "go.mod", "go.work":
+		if old, err := root.ReadFile(rel); err == nil && string(old) == content {
+			return ""
+		}
+		return "it decides which tests go runs"
+	}
+	switch filepath.Ext(b) {
+	case ".py", ".pyc", ".so", ".pth", ".go", ".s", ".c", ".syso":
+		if _, err := root.Lstat(rel); err == nil {
+			return ""
+		}
+		if task, err := root.ReadFile("TASK.md"); err == nil && strings.Contains(string(task), rel) {
+			return ""
+		}
+		return "a new source file the task does not name can run before the tests, or in their place"
+	}
+	return ""
+}
+
 // fileBlockRE matches ```file:<path>\n<content>``` blocks.
 var fileBlockRE = regexp.MustCompile("(?s)```file:([^\\n`]+)\\n(.*?)```")
 
@@ -115,12 +150,18 @@ func parseFileBlocks(answer string) ([]FileBlock, error) {
 
 // applyBlocks writes blocks into dir. Every path must be relative, stay
 // inside dir after cleaning and symlink resolution, and not name a
-// protected file; otherwise nothing is written.
+// protected file or one that would run in the check's place; otherwise nothing
+// is written.
 func applyBlocks(dir string, blocks []FileBlock) error {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return err
 	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
 	type write struct{ path, content string }
 	var writes []write
 	for _, b := range blocks {
@@ -130,6 +171,9 @@ func applyBlocks(dir string, blocks []FileBlock) error {
 		}
 		if (protectedFiles[filepath.Base(p)] && filepath.Dir(p) == ".") || isFixtureTest(p) {
 			return fmt.Errorf("path %q may not be changed", b.Path)
+		}
+		if why := runsInCheck(r, p, b.Content); why != "" {
+			return fmt.Errorf("path %q may not be written: %s", b.Path, why)
 		}
 		full := filepath.Join(root, p)
 		parent := filepath.Dir(full)
@@ -143,11 +187,6 @@ func applyBlocks(dir string, blocks []FileBlock) error {
 		}
 		writes = append(writes, write{full, b.Content})
 	}
-	r, err := os.OpenRoot(root)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = r.Close() }()
 	for _, w := range writes {
 		rel, err := filepath.Rel(root, w.path)
 		if err != nil {
@@ -216,7 +255,7 @@ func copyTree(src, dst string) error {
 // CheckResult is one check judgement.
 type CheckResult struct {
 	Pass   bool
-	Detail string // parse_fail, outside_fixture, check_fail exit=N, check_error
+	Detail string // parse_fail, outside_fixture, check_fail exit=N, check_fail tests, check_error
 	Output string // check output (for the next local attempt), truncated
 }
 
@@ -240,12 +279,20 @@ func judgeCheck(ctx context.Context, fixture, work string, answer string, run Ch
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	exit, out, err := run.Run(cctx, dir)
+	goTests, pyTests, err := fixtureTests(os.DirFS(fixture))
+	if err != nil {
+		return CheckResult{Detail: "check_error: " + err.Error()}
+	}
+	exit, raw, err := run.Run(cctx, dir)
+	passed, out := readTestJSON(raw)
 	if err != nil {
 		return CheckResult{Detail: "check_error: " + err.Error(), Output: out}
 	}
 	if exit != 0 {
 		return CheckResult{Detail: fmt.Sprintf("check_fail exit=%d", exit), Output: out}
+	}
+	if why := unproven(goTests, pyTests, passed, out); why != "" {
+		return CheckResult{Detail: "check_fail tests: exit=0, but " + why, Output: out}
 	}
 	return CheckResult{Pass: true, Detail: "check passed", Output: out}
 }

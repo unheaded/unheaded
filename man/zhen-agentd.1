@@ -146,6 +146,9 @@ with \-worker: review notes (one Markdown file per run, 0600) (default ~/.local/
 .B \-\-routing \fISTRING\fR
 with \-worker: routing table (scripts/two\-brains/thresholds.py) (default configs/zhen\-routing.yaml)
 .TP
+.B \-\-scan\-cards \fIN\fR
+with \-worker: the most opted\-in todo cards one poll reads, oldest first, to find one it can take; reaching it is logged (worker_scan_full) (default 5000)
+.TP
 .B \-\-scheduler
 run approved runbooks on the schedule in \-schedules: one Kanban card and one zhen_agent_runs row (mode scheduled; DSN from env WELL_ZHEN_DSN, in memory without it) per run, every call through the Champion gate; heartbeat gauge zhen_scheduler_heartbeat_timestamp_seconds (replaces raft/zhen_scheduler.py, ADR\-028)
 .TP

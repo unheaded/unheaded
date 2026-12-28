@@ -2673,7 +2673,9 @@ func (s *Server) handleServiceConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleInfrastructure handles GET /api/v1/infrastructure
-// Returns overall infrastructure status including container runtime and resource usage.
+// Returns how many services are configured, how many of them are healthy and
+// their tiers. The container runtime, the network and the host's resources are
+// not measured here, so they are not in the answer.
 func (s *Server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -2695,22 +2697,10 @@ func (s *Server) handleInfrastructure(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"runtime":          "docker",
 		"total_services":   len(configs),
 		"healthy_services": systemHealth.HealthyCount,
 		"tier_breakdown":   tierCounts,
-		"network": map[string]interface{}{
-			"bridge":   "lxdbr0",
-			"subnet":   "10.10.10.0/24",
-			"gateway":  "10.10.10.100",
-			"protocol": "VXLAN",
-			"mtu":      1450,
-		},
-		"resources": map[string]interface{}{
-			"total_cpu":    "available",
-			"total_memory": "available",
-		},
-		"updated_at": time.Now(),
+		"updated_at":       time.Now(),
 	})
 }
 

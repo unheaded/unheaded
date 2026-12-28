@@ -395,7 +395,11 @@ func (e *evaluator) runAll(ctx context.Context, tasks []Task, stdout io.Writer) 
 		e.log.Error("read out", "error", err.Error())
 		return 1
 	}
-	passes, n := 0, 0
+	if len(tasks) == 0 {
+		e.log.Error("no task", "error", "no task is in this -split and -family")
+		return 1
+	}
+	passes, n, answered := 0, 0, 0
 	var spent claudebridge.NanoUSD
 	code := 0
 	for _, t := range tasks {
@@ -414,6 +418,9 @@ func (e *evaluator) runAll(ctx context.Context, tasks []Task, stdout io.Writer) 
 		if r.Pass {
 			passes++
 		}
+		if r.AnswerSHA256 != "" {
+			answered++
+		}
 		spent += claudebridge.NanoUSD(r.CostNanoUSD)
 		b, _ := json.Marshal(r)
 		if _, err := f.Write(append(b, '\n')); err != nil {
@@ -428,6 +435,10 @@ func (e *evaluator) runAll(ctx context.Context, tasks []Task, stdout io.Writer) 
 		}
 	}
 	_, _ = fmt.Fprintf(stdout, "%s/%s: %d/%d passed, spent %s\n", e.brain.Name(), e.brain.Model(), passes, n, spent.USD())
+	if n > 0 && answered == 0 && code == 0 {
+		e.log.Error("no question was answered", "tasks", n, "error", "every request failed; the score says nothing about the model")
+		return 1
+	}
 	return code
 }
 

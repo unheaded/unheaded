@@ -112,7 +112,7 @@ func TestIsTopicRefusal(t *testing.T) {
 	for code, want := range map[codes.Code]bool{
 		codes.PermissionDenied: true, codes.Unauthenticated: true, codes.NotFound: true,
 		codes.InvalidArgument: true, codes.FailedPrecondition: true,
-		codes.Unavailable: false, codes.ResourceExhausted: false, codes.DeadlineExceeded: false, codes.Internal: false,
+		codes.Unavailable: false, codes.ResourceExhausted: true, codes.DeadlineExceeded: false, codes.Internal: false,
 	} {
 		if got := isTopicRefusal(status.Error(code, "x")); got != want {
 			t.Errorf("isTopicRefusal(%v) = %v, want %v", code, got, want)

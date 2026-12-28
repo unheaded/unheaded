@@ -60,8 +60,8 @@ func NewClientTLSConfig(cfg ClientConfig) (*tls.Config, error) {
 		NoteCertificates(roleClient, "leaf", "client-config", cfg.CertPEM)
 	}
 
-	// Its one caller reaches somebody else's server (Vault): the suites and
-	// the TLS 1.3 floor above stay, the server chooses the group.
+	// Its callers reach a server somebody else may run (Vault, the CLI's
+	// contexts): the suites and the TLS 1.3 floor above stay, the server chooses the group.
 	return ApplyOutbound(tlsCfg), nil
 }
 

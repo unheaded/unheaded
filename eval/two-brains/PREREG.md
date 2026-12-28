@@ -23,6 +23,14 @@ exists (S-TWO-BRAINS Steps 131-133). The commit history proves the order:
     `solution.patch` cannot be changed), then `check.sh` runs in the
     no-network user sandbox; pass = exit 0.
 
+**Amendment 2026-12-28: the `check` judge asks for more than exit 0.** Written
+before any result under it exists; results before this date were judged by
+exit 0 alone. An answer also fails when it writes a file that would run in the
+check's place (`check.sh` or `conftest.py` anywhere, a tool's settings, a
+hidden file, a changed `go.mod`, a new Go, C or Python file `TASK.md` does not
+name), or when the output does not show that the fixture's own Go tests passed
+and its Python tests ran to the end.
+
 **Amendment 2026-10-27 (S-CHAMPION-HARDENING Steps 144-145): the
 `runbook-draft` judge.** Written with the five tasks' prompts and
 requirements, before any `runbook-draft` result exists. The family's rule,

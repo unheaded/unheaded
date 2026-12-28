@@ -193,6 +193,15 @@ scrape_configs:
       - targets: ["[fd00:dead:beef::2]:16671"]
         labels: {host: east}
 
+  # chaos-controller on west (ADR-107): its port with /metrics and no API
+  # (drop-in west-metrics.conf); 19012 stays closed to containers. Only
+  # ChaosRevertFailing reads it, through victoria-federate. East's has none.
+  - job_name: "chaos-controller"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["[fd00:dead:beef::1]:19021"]
+        labels: {host: west}
+
   # CISA KEV feed poller, one per host (ADR-055).
   - job_name: "kev-poller"
     scrape_interval: 15s

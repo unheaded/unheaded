@@ -133,6 +133,7 @@ The cause is then not the content: the Well is down, slow, or without a role. Th
 | Refused | Goes on |
 |---|---|
 | Any change through the Champion whose own row in `zhen_actions` cannot be written (`ErrAuditUnavailable`): files, cards, runbooks, reverts, memories, the schedule, a model switch. In `zhen-agentd` with `-action-store=pg` | A gate decision's row, and reads: they are counted (`champion_audit_write_failures_total`) |
+| A change of a file or card whose state before it cannot be read or, with `-action-store=pg`, kept in `zhen_action_snapshots`. The answer says that nothing changed. In `zhen-agentd` and the executor | |
 | `zhen-claude -audit-well` that finds no Well at its start: read-only for the whole run | The Well lost during a `zhen-claude` run: the change is made, the record is lost and counted. Its Champion has no action log |
 | A write that needs a person, when the queue cannot be written | `zhen-agentd -audit-well` that finds no Well at its start: no audit trail until its next start. `zhen_audit_trail_up` is 0, and the ticket `ZhenAuditTrailMissing` says so |
 | An approved call: the executor claims it in the Well first, and does not start without `-action-store=pg` and an auditor; with `-audit-well`, not without the Well's trail either. The whole daemon then does not start (systemd tries for a quarter of an hour, then a person has to) | **Every `audit_events` row.** It is queued and written after the action, so its loss stops nothing: a full queue, a refused row, or up to 1,024 records when the program is killed |

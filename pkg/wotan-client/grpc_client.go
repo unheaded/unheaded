@@ -92,7 +92,7 @@ func NewGRPCClient(addr string, opts ...ClientOption) (*GRPCClient, error) {
 		grpc.WithTransportCredentials(creds),
 		grpc.WithPerRPCCredentials(newTokenAuth(opts, isPlaintext(creds), addr)),
 	}, grpcServerNameOption(creds)...)
-	conn, err := grpc.NewClient(addr, dial...)
+	conn, err := newConn(addr, dial...)
 	if err != nil {
 		return nil, fmt.Errorf("dial grpc server: %w", err)
 	}
@@ -118,7 +118,7 @@ func NewGRPCClientWithTLS(addr string, creds credentials.TransportCredentials, o
 		return nil, errors.New("credentials cannot be nil")
 	}
 
-	conn, err := grpc.NewClient(
+	conn, err := newConn(
 		addr,
 		grpc.WithTransportCredentials(creds),
 		grpc.WithPerRPCCredentials(newTokenAuth(opts, isPlaintext(creds), addr)),
@@ -169,7 +169,8 @@ func (gc *GRPCClient) Subscribe(ctx context.Context, topic, displayName string) 
 }
 
 // Publish sends a message to a topic
-// Must be subscribed first
+// Must be subscribed first. ErrPublishUnconfirmed: the message left and was not
+// answered in time.
 func (gc *GRPCClient) Publish(ctx context.Context, topic string, payload []byte) error {
 	if topic == "" {
 		return errors.New("topic cannot be empty")
@@ -202,8 +203,12 @@ func (gc *GRPCClient) Publish(ctx context.Context, topic string, payload []byte)
 	_ = sub // subscriber validated above for status check
 
 	var trailer metadata.MD
-	_, err := gc.client.PublishTopic(ctx, req, grpc.Trailer(&trailer))
+	callCtx, sent := noteSent(ctx)
+	_, err := gc.client.PublishTopic(callCtx, req, grpc.Trailer(&trailer))
 	if err != nil {
+		if sent.Load() && deadlinePassed(err) {
+			return fmt.Errorf("%w: publish topic: %w", ErrPublishUnconfirmed, withTrailerCode(err, trailer))
+		}
 		return fmt.Errorf("publish topic: %w", withTrailerCode(err, trailer))
 	}
 

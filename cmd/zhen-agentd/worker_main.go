@@ -46,6 +46,7 @@ type workerFlags struct {
 	privacyMode string
 	localModel  string
 	gpuLock     string
+	scanCards   int
 
 	overnight bool
 	window    string
@@ -80,6 +81,7 @@ func registerWorkerFlags(fs *flag.FlagSet, wf *workerFlags) {
 	fs.BoolVar(&wf.enabled, "worker", false, "work eligible Kanban cards from the Well (owner zhen, opted in by an operator, a ```zhen block) into local zhen/<card> branches for review; never pushes (runs from env WELL_ZHEN_DSN, cards from WELL_APP_ZHEN_DSN)")
 	fs.BoolVar(&wf.once, "once", false, "with -worker: work at most one card, print the result as JSON and exit (no HTTP listener)")
 	fs.DurationVar(&wf.poll, "poll", 60*time.Second, "with -worker: time between polls for an eligible card")
+	fs.IntVar(&wf.scanCards, "scan-cards", zhenagent.DefaultScanCards, "with -worker: the most opted-in todo cards one poll reads, oldest first, to find one it can take; reaching it is logged (worker_scan_full)")
 	fs.StringVar(&wf.base, "base", "develop", "with -worker: local branch new zhen/<card> branches start from")
 	fs.StringVar(&wf.agentRoot, "agent-root", defaultAgentWTRoot(), "with -worker: agent worktrees live here, outside the project root (env ZHEN_AGENT_WT_ROOT)")
 	fs.StringVar(&wf.reviewDir, "review-dir", filepath.Join(defaultStateDir(), "zhen-reviews"), "with -worker: review notes (one Markdown file per run, 0600)")
@@ -103,7 +105,10 @@ func registerWorkerFlags(fs *flag.FlagSet, wf *workerFlags) {
 // openWorkerStore opens zhen_agent_runs (unheaded_zhen) and the Kanban
 // columns (unheaded_app) as app_zhen, through the two shared pools
 // (pools.go): a claim is two steps across them (zhenagent.SQLStore.Claim).
-func openWorkerStore(ctx context.Context) (zhenagent.Store, func(), error) {
+func openWorkerStore(ctx context.Context, scanCards int, log *slog.Logger) (zhenagent.Store, func(), error) {
+	if scanCards < 1 {
+		return nil, func() {}, fmt.Errorf("-scan-cards %d: want at least 1", scanCards)
+	}
 	runs, err := pools.zhen(ctx, "-worker")
 	if err != nil {
 		return nil, func() {}, err
@@ -115,6 +120,10 @@ func openWorkerStore(ctx context.Context) (zhenagent.Store, func(), error) {
 	st, err := zhenagent.NewSQLStore(board, runs)
 	if err != nil {
 		return nil, func() {}, err
+	}
+	st.ScanCards = scanCards
+	st.ScanFull = func(scanned int) {
+		log.Warn("worker_scan_full", "scanned", scanned, "hint", "newer cards were not looked at: take finished cards off the board or raise -scan-cards")
 	}
 	return st, func() {}, nil
 }
@@ -199,7 +208,7 @@ func buildPrivacyFilter(mode, localURL, localModel, gpuLock string) (*privacy.Fi
 
 // buildWorker assembles the worker from flags and the environment.
 func buildWorker(ctx context.Context, wf workerFlags, root, llamaURL, mode string, aud *agentdAudit, log *slog.Logger) (*worker, func(), error) {
-	store, closeStore, err := openWorkerStore(ctx)
+	store, closeStore, err := openWorkerStore(ctx, wf.scanCards, log)
 	if err != nil {
 		return nil, closeStore, err
 	}

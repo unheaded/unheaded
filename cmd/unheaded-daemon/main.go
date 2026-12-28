@@ -164,6 +164,10 @@ type Daemon struct {
 	reconcileNowMu   sync.Mutex
 	lastReconcileNow time.Time
 
+	// reconcileMu is held for a whole reconcile cycle, stateManager.mu not:
+	// take reconcileMu first.
+	reconcileMu sync.Mutex
+
 	// Health probing (health_probe.go); health is guarded by stateManager.mu.
 	prober      healthProber
 	health      map[string]*healthRecord
@@ -291,6 +295,7 @@ func (m *MockLXDClient) StartContainer(ctx context.Context, name string) error {
 
 	container.Status = "running"
 	container.Health = "healthy"
+	container.pid++
 	m.log.Info().Str("id", name).Msg("MockLXD: Started container")
 	return nil
 }
@@ -323,6 +328,7 @@ func (m *MockLXDClient) RestartContainer(ctx context.Context, name string) error
 
 	container.Status = "running"
 	container.Health = "healthy"
+	container.pid++
 	m.log.Info().Str("id", name).Msg("MockLXD: Restarted container")
 	return nil
 }
@@ -372,6 +378,7 @@ func (m *MockLXDClient) ListContainers(context.Context) (map[string]*ContainerSt
 			Managed:  v.Managed,
 			Proxy:    copyProxy(v.Proxy),
 			Labels:   copyLabels(v.Labels),
+			pid:      v.pid,
 		}
 	}
 	return result, nil
@@ -506,6 +513,9 @@ type ContainerState struct {
 	// state network.<nic>.host_name). Empty for a non-bridged instance,
 	// which is then not a chaos-eligible netem target (S-REAL-STEEL D-21).
 	HostVeth string `json:"host_veth,omitempty"`
+	// pid is the instance's init process as LXD reports it: another one means
+	// it was restarted.
+	pid int64
 }
 
 // DriftReport represents detected drift
@@ -1361,7 +1371,13 @@ func (d *Daemon) reconcile() {
 // reconcileOnce runs one sync, plan and apply cycle and returns what it
 // decided. The error is set when the cycle could not run (no LXD client,
 // LXD list failed).
+//
+// One cycle runs at a time. The state lock is let go for the health probes,
+// so the state is read again after them: the plan is made from what is there
+// then, not from before.
 func (d *Daemon) reconcileOnce() ([]ReconcileAction, error) {
+	d.reconcileMu.Lock()
+	defer d.reconcileMu.Unlock()
 	d.stateManager.mu.Lock()
 	defer d.stateManager.mu.Unlock()
 
@@ -1378,7 +1394,19 @@ func (d *Daemon) reconcileOnce() ([]ReconcileAction, error) {
 		d.log.Error().Err(err).Msg("LXD list failed; skipping reconcile (actual state unknown)")
 		return nil, fmt.Errorf("LXD list failed: %w", err)
 	}
-	d.probeHealth(ctx)
+	targets := d.healthTargets()
+	if len(targets) > 0 {
+		d.stateManager.mu.Unlock()
+		pctx, stop := context.WithTimeout(ctx, healthProbesTime)
+		d.probeAll(pctx, targets)
+		stop()
+		d.stateManager.mu.Lock()
+		if err := d.syncActualStateFromLXD(ctx); err != nil {
+			d.log.Error().Err(err).Msg("LXD list failed after the health probes; skipping reconcile (actual state unknown)")
+			return nil, fmt.Errorf("LXD list failed: %w", err)
+		}
+	}
+	d.recordHealth(targets)
 	actions := proxyRemovalsFirst(d.planReconcile())
 	for i := range actions {
 		d.applyAction(ctx, &actions[i])

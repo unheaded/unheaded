@@ -214,6 +214,11 @@ func main() {
 		fatal("%v", err)
 	}
 	s.agentdKey = key
+	if key != "" {
+		if err := keySafeURL(s.agentdURL); err != nil {
+			s.warn("zhen-cli: " + err.Error()) // vor and the model still answer
+		}
+	}
 
 	// Pipe / one-shot mode: stdin not a tty OR -q given. Single Q&A, exit.
 	if *oneShot != "" {
@@ -501,10 +506,9 @@ func (s *session) toolExec(tool string, args map[string]any) (*toolExecResponse,
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	s.setAuth(req)
-	resp, err := s.client.Do(req)
+	resp, err := s.doAgentd(s.client, req)
 	if err != nil {
-		return nil, fmt.Errorf("zhen-agentd unreachable: %w", err)
+		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // 1 MiB cap

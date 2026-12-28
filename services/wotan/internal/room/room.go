@@ -42,8 +42,8 @@ type Manager struct {
 	// (SetRoomQuota); 0 means none. made counts them by caller.
 	roomQuota int
 	made      map[string]int
-	// keep names rooms EnforceTotal never evicts from (signed config.*:
-	// small, and losing one silently is worse than holding it).
+	// keep names rooms EnforceTotal evicts from last (the signed topics:
+	// small, and losing one is worse than losing a log line).
 	keep func(roomID string) bool
 	// seq numbers messages across every room, so a cursor taken over several
 	// rooms (a wildcard read) orders them. In memory: a restart begins at 1.
@@ -86,40 +86,77 @@ func (m *Manager) SetTotalBytes(n int) {
 	m.totalBytes = n
 }
 
-// SetKeep names rooms EnforceTotal must not evict from. They still count
-// toward the total.
+// SetKeep names rooms EnforceTotal evicts from only when no other room has
+// anything left to give. They count toward the total.
 func (m *Manager) SetKeep(keep func(roomID string) bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.keep = keep
 }
 
+// Usage is what EnforceTotal found and did.
+type Usage struct {
+	Total   int // footprint of every room together, afterwards
+	Kept    int // the part of Total in rooms SetKeep names
+	Dropped int // messages dropped from the other rooms
+	// KeptDropped is how many messages SetKeep's rooms lost, because they
+	// alone were over the budget; KeptRooms names the rooms they came from.
+	KeptDropped int
+	KeptRooms   []string
+}
+
 // EnforceTotal drops the oldest messages of the largest rooms until the
 // rooms' combined footprint (ringbuffer.Footprint) is within the total
-// budget, skipping rooms SetKeep protects. It takes from the largest room
-// until it is no larger than the next one (or the total fits), then
-// rescans, so the work is per room, not per message. It returns the
-// combined footprint afterwards and how many messages it dropped.
-func (m *Manager) EnforceTotal() (total, dropped int) {
+// budget. Rooms SetKeep names are touched only once every other room is
+// empty: the budget is a bound for them too, or whoever holds a signing key
+// could take the whole process past its memory limit, and lose every room.
+func (m *Manager) EnforceTotal() Usage {
 	m.mu.RLock()
 	budget, keep := m.totalBytes, m.keep
-	rooms := make([]*Room, 0, len(m.rooms))
+	var kept, others []*Room
 	for _, r := range m.rooms {
-		rooms = append(rooms, r)
+		if keep != nil && keep(r.ID) {
+			kept = append(kept, r)
+		} else {
+			others = append(others, r)
+		}
 	}
 	m.mu.RUnlock()
 
-	sizes := make([]int, len(rooms))
-	evictable := make([]bool, len(rooms))
+	keptSizes, keptBytes := footprints(kept)
+	otherSizes, otherBytes := footprints(others)
+	u := Usage{Kept: keptBytes}
+	if budget > 0 {
+		otherBytes, u.Dropped, _ = evictLargest(others, otherSizes, otherBytes, max(0, budget-keptBytes))
+		if otherBytes+keptBytes > budget {
+			u.Kept, u.KeptDropped, u.KeptRooms = evictLargest(kept, keptSizes, keptBytes, max(0, budget-otherBytes))
+		}
+	}
+	u.Total = u.Kept + otherBytes
+	return u
+}
+
+// footprints returns each room's footprint, and their sum.
+func footprints(rooms []*Room) (sizes []int, total int) {
+	sizes = make([]int, len(rooms))
 	for i, r := range rooms {
 		sizes[i] = r.Buffer.Footprint()
 		total += sizes[i]
-		evictable[i] = keep == nil || !keep(r.ID)
 	}
-	for budget > 0 && total > budget {
+	return sizes, total
+}
+
+// evictLargest drops the oldest messages of the largest of rooms until their
+// total is within budget. It takes from the largest room until it is no
+// larger than the next one (or the total fits), then rescans, so the work is
+// per room, not per message. It returns the total afterwards, how many
+// messages it dropped, and the rooms it dropped them from.
+func evictLargest(rooms []*Room, sizes []int, total, budget int) (left, dropped int, from []string) {
+	touched := make([]bool, len(rooms))
+	for total > budget {
 		big, next := -1, 0
 		for i := range sizes {
-			if !evictable[i] || sizes[i] == 0 {
+			if sizes[i] == 0 {
 				continue
 			}
 			if big < 0 || sizes[i] > sizes[big] {
@@ -132,7 +169,7 @@ func (m *Manager) EnforceTotal() (total, dropped int) {
 			}
 		}
 		if big < 0 {
-			break // only protected or empty rooms left
+			break // every room is empty
 		}
 		for total > budget && sizes[big] > 0 && sizes[big] >= next {
 			freed := rooms[big].Buffer.EvictOldest()
@@ -144,9 +181,13 @@ func (m *Manager) EnforceTotal() (total, dropped int) {
 			sizes[big] -= freed
 			total -= freed
 			dropped++
+			if !touched[big] {
+				touched[big] = true
+				from = append(from, rooms[big].ID)
+			}
 		}
 	}
-	return total, dropped
+	return total, dropped, from
 }
 
 // SetMaxRooms caps the number of rooms (0 = none). Publishers mint a room

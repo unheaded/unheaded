@@ -433,7 +433,7 @@ func TestAnOlderCatalogIsRefused(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := &Poller{Fetcher: f, Store: Store{Dir: t.TempDir()}, Now: func() time.Time { return now }}
+			p := &Poller{Fetcher: f, Store: Store{Dir: t.TempDir()}, MaxShrinkPercent: 100, Now: func() time.Time { return now }}
 			if out, err := p.Poll(context.Background()); err != nil || !out.Bootstrap {
 				t.Fatalf("the first catalog: %+v %v", out, err)
 			}
@@ -448,6 +448,65 @@ func TestAnOlderCatalogIsRefused(t *testing.T) {
 			}
 			onDisk, _, err := p.Store.Load()
 			if err != nil || onDisk.Count != want || p.Current().Count != want || p.Catalog().Count != want {
+				t.Errorf("%d entries on disk, %d in memory, want %d: %v", onDisk.Count, p.Current().Count, want, err)
+			}
+		})
+	}
+}
+
+// A catalog that is newer and far smaller is refused, and what is held stays in
+// memory and on disk; up to the bound, and with no catalog held, it is taken.
+func TestACatalogThatShrankIsRefused(t *testing.T) {
+	mk := func(day, n int) []byte {
+		c := Catalog{CatalogVersion: fmt.Sprintf("2026.12.%d", day), DateReleased: fmt.Sprintf("2026-12-%dT17:00:00Z", day), Count: n}
+		for i := range n {
+			c.Vulnerabilities = append(c.Vulnerabilities, Vulnerability{CVEID: fmt.Sprintf("CVE-2024-%04d", i+1)})
+		}
+		b, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for _, tc := range []struct {
+		name    string
+		held, n int
+		percent int
+		refused bool
+	}{
+		{"a fifth fewer, the default", 10, 8, 0, false},
+		{"more than a fifth fewer", 10, 7, 0, true},
+		{"one entry past the bound", 100, 79, 0, true},
+		{"one left", 10, 1, 0, true},
+		{"more entries", 10, 11, 0, false},
+		{"half, with the bound at 50", 10, 5, 50, false},
+		{"under half, with the bound at 50", 10, 4, 50, true},
+		{"100 takes any", 10, 1, 100, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fd := &feed{}
+			fd.body.Store(mk(20, tc.held))
+			srv := httptest.NewServer(fd)
+			defer srv.Close()
+			f, err := NewFetcher(srv.URL, 30*time.Second, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &Poller{Fetcher: f, Store: Store{Dir: t.TempDir()}, MaxShrinkPercent: tc.percent}
+			if _, err := p.Poll(t.Context()); err != nil {
+				t.Fatalf("the first catalog: %v", err)
+			}
+			fd.body.Store(mk(21, tc.n))
+			_, err = p.Poll(t.Context())
+			want := tc.n
+			if tc.refused {
+				want = tc.held
+			}
+			if errors.Is(err, ErrShrunk) != tc.refused || (!tc.refused && err != nil) {
+				t.Errorf("refused %v, got %v", tc.refused, err)
+			}
+			onDisk, _, err := p.Store.Load()
+			if err != nil || onDisk.Count != want || p.Current().Count != want {
 				t.Errorf("%d entries on disk, %d in memory, want %d: %v", onDisk.Count, p.Current().Count, want, err)
 			}
 		})

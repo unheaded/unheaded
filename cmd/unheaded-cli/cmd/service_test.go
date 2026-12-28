@@ -206,7 +206,7 @@ func TestCallJSON_AnswerPastTheCap(t *testing.T) {
 	}))
 	defer srv.Close()
 	var out []string
-	if err := callJSON(http.MethodGet, srv.URL, nil, &out); err == nil {
+	if err := callJSON(&Context{Config: DefaultConfig()}, http.MethodGet, srv.URL, nil, &out); err == nil {
 		t.Error("an answer past the cap was read")
 	}
 }

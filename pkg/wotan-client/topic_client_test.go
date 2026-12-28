@@ -247,7 +247,7 @@ func newTopicStreamClientWithDialer(lis *bufconn.Listener, opts ...TopicStreamOp
 		opt(c)
 	}
 
-	conn, err := grpc.NewClient(
+	conn, err := newConn(
 		"passthrough:///bufconn",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return lis.DialContext(ctx)

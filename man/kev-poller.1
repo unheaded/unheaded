@@ -21,6 +21,9 @@ delete snapshots older than this (the newest is always kept) (default 720h0m0s)
 .B \-\-listen \fISTRING\fR
 HTTP listen addresses, comma\-separated, overriding \-\-port; off loopback needs AUTH_ENABLED=true
 .TP
+.B \-\-max\-shrink\-percent \fISTRING\fR
+refuse a catalog with more than this many percent fewer entries than are held, 1..100; 100 takes any (default 20)
+.TP
 .B \-\-node \fISTRING\fR
 node identifier (default: hostname)
 .TP
