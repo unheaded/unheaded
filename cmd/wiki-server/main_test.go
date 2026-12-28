@@ -216,3 +216,13 @@ func TestDefaultListenRefusesAPortThatDoesNotFit(t *testing.T) {
 		}
 	}
 }
+
+// The wiki is served on the addresses somebody named, never on every one.
+func TestListenRefusesTheWildcardAddress(t *testing.T) {
+	for _, v := range []string{"0.0.0.0:20002", "[::]:20002", ":20002", "localhost:20002", "192.0.2.1"} {
+		var l listenFlags
+		if err := l.Set(v); err == nil {
+			t.Errorf("--listen %s was accepted as %v", v, l)
+		}
+	}
+}
