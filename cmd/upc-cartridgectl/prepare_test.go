@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -106,19 +108,49 @@ func TestPrepare_Refusals(t *testing.T) {
 			t.Errorf("%s: err = %v, want %v", c.name, err, c.wantErr)
 		}
 	}
-	// An expired seal: sign with a 1s TTL and move the clock past it.
+	// A seal past its expiry; the date is read before the signature.
 	sealNow := sealOf(t, s, raw, time.Second)
 	var g gungnir.GungnirSeal
 	_ = json.Unmarshal(sealNow, &g)
-	g.ExpiresAtUnix = time.Now().Add(-time.Minute).Unix() // tampering also breaks the signature; either way refused
+	g.ExpiresAtUnix = time.Now().Add(-time.Minute).Unix()
 	expired, _ := json.Marshal(g)
-	if _, err := Prepare(raw, expired, pub, false, okValidator); err == nil {
-		t.Error("expired seal accepted")
+	if _, err := Prepare(raw, expired, pub, false, okValidator); !errors.Is(err, gungnir.ErrSealExpired) {
+		t.Errorf("expired seal: %v, want ErrSealExpired", err)
+	}
+	// A year added to a good seal is not a longer seal.
+	g.ExpiresAtUnix = time.Now().AddDate(1, 0, 0).Unix()
+	longer, _ := json.Marshal(g)
+	if _, err := Prepare(raw, longer, pub, false, okValidator); !errors.Is(err, gungnir.ErrBadSignature) {
+		t.Errorf("rewritten expiry: %v, want ErrBadSignature", err)
+	}
+	// --lab is for images with no seal: a seal that is there still has to verify.
+	for name, c := range map[string]struct {
+		pub  *mlsig.PublicKey
+		want error
+	}{"wrong key": {pub, gungnir.ErrBadSignature}, "no key": {nil, ErrNoKey}} {
+		if _, err := Prepare(raw, sealOf(t, other, raw, time.Hour), c.pub, true, okValidator); !errors.Is(err, c.want) {
+			t.Errorf("lab, sealed, %s: %v, want %v", name, err, c.want)
+		}
 	}
 	// Bytes that are not an image never reach the maps even when signed.
 	junk := []byte("not a cartridge")
 	if _, err := Prepare(junk, sealOf(t, s, junk, time.Hour), pub, false, okValidator); !errors.Is(err, ErrInvalid) {
 		t.Errorf("junk: %v", err)
+	}
+}
+
+func TestReadFileCapped(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "x.cart")
+	for n, ok := range map[int64]bool{maxBlob: true, maxBlob + 1: false} {
+		if err := os.WriteFile(p, make([]byte, n), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, read := range []func(string) ([]byte, error){readFileCapped, readCapped} {
+			if b, err := read(p); (err == nil) != ok || (ok && int64(len(b)) != n) {
+				t.Errorf("%d bytes: read %d, err %v", n, len(b), err)
+			}
+		}
 	}
 }
 

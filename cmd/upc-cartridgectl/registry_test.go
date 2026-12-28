@@ -18,6 +18,9 @@ func testRecord(name string, raw []byte) Record {
 func TestFileRegistry_RoundTripAndPerms(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "reg")
+	if err := os.Mkdir(dir, 0o755); err != nil { // Put closes a directory left open
+		t.Fatal(err)
+	}
 	r := &FileRegistry{Dir: dir}
 	raw := testImage(t, 0xFF000000)
 	seal := []byte(`{"seal":1}`)
@@ -54,6 +57,18 @@ func TestFileRegistry_RoundTripAndPerms(t *testing.T) {
 	list, err := r.List()
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list %v %v", list, err)
+	}
+	// A seal that cannot be read is an error: taken for "no seal", a signed
+	// cartridge would load as an unsigned one under --lab.
+	sealPath := filepath.Join(dir, "blobs", rec.SHA256+".cart.seal")
+	if err := os.Remove(sealPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(sealPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := r.Get("pass"); err == nil {
+		t.Error("an unreadable seal was taken for no seal")
 	}
 	// A blob altered on disk is refused on Get (the record pins its sha).
 	if err := os.WriteFile(filepath.Join(dir, "blobs", rec.SHA256+".cart"), []byte("swapped"), 0o600); err != nil {

@@ -25,6 +25,7 @@ import (
 
 	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
+	"unheaded/pkg/cartridge"
 	"unheaded/pkg/gungnir"
 	wotanClient "unheaded/pkg/wotan-client"
 )
@@ -166,16 +167,70 @@ func TestWeightsSeal_WrongModel(t *testing.T) {
 // A seal that verifies over a manifest whose data does not hash to its
 // data_sha256 (a buggy or hostile signer) is still refused.
 func TestWeightsSeal_SHAMismatch(t *testing.T) {
-	s, pub := testKey(t, 1)
 	data := scorerData(t)
-	m := weightsManifest{V: weightsVersion, Model: "scorer", DataSHA256: strings.Repeat("00", 32), DataWords: len(data) / 4, Data: data}
-	mb, _ := json.Marshal(m)
+	m := goodManifest(data)
+	m.DataSHA256 = strings.Repeat("00", 32)
+	if err := openManifest(t, m); !errors.Is(err, ErrWeightsSHA) {
+		t.Fatalf("sha mismatch: %v, want ErrWeightsSHA", err)
+	}
+}
+
+func goodManifest(data []byte) weightsManifest {
+	sum := sha256.Sum256(data)
+	return weightsManifest{V: weightsVersion, Model: "scorer", DataSHA256: hex.EncodeToString(sum[:]), DataWords: len(data) / 4, Data: data}
+}
+
+// openManifest seals m with the pinned key and opens it.
+func openManifest(t *testing.T, m weightsManifest) error {
+	t.Helper()
+	s, pub := testKey(t, 1)
+	mb, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	payload, err := sealManifest(mb, s, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenWeights(payload, "scorer", pub); !errors.Is(err, ErrWeightsSHA) {
-		t.Fatalf("sha mismatch: %v, want ErrWeightsSHA", err)
+	_, err = OpenWeights(payload, "scorer", pub)
+	return err
+}
+
+// The manifest's version and its data's size are checked under a good seal
+// too: a slot holds SlotWords whole words.
+func TestWeightsSeal_SignedAndStillWrong(t *testing.T) {
+	if err := openManifest(t, goodManifest(make([]byte, 4*cartridge.SlotWords))); err != nil {
+		t.Fatalf("a full slot: %v", err)
+	}
+	v2 := goodManifest(make([]byte, 8))
+	v2.V = 2
+	words := goodManifest(make([]byte, 8))
+	words.DataWords = 3
+	for name, c := range map[string]struct {
+		m    weightsManifest
+		want error
+	}{
+		"version 2":        {v2, ErrWeightsEnvelope},
+		"no data":          {goodManifest(nil), ErrWeightsSHA},
+		"half a word":      {goodManifest(make([]byte, 6)), ErrWeightsSHA},
+		"over one slot":    {goodManifest(make([]byte, 4*cartridge.SlotWords+4)), ErrWeightsSHA},
+		"other data_words": {words, ErrWeightsSHA},
+	} {
+		if err := openManifest(t, c.m); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+}
+
+func TestOpenWeights_PayloadCap(t *testing.T) {
+	s, pub := testKey(t, 1)
+	payload := sealed(t, s, "scorer", scorerData(t))
+	padded := append(payload, bytes.Repeat([]byte(" "), maxWeightsPayload+1-len(payload))...)
+	if _, err := OpenWeights(padded, "scorer", pub); !errors.Is(err, ErrWeightsEnvelope) {
+		t.Fatalf("over the cap: %v, want ErrWeightsEnvelope", err)
+	}
+	if _, err := OpenWeights(padded[:maxWeightsPayload], "scorer", pub); err != nil {
+		t.Fatalf("at the cap: %v", err)
 	}
 }
 
@@ -374,6 +429,10 @@ func TestWeightsCLI_FetchPagesToNewest(t *testing.T) {
 	if _, err := runWeights("publish", "--wotan", url, "--cart", writeCart(t, "x.cart", data), "--sign-key", seed, "--model", "scorer"); err != nil {
 		t.Fatal(err)
 	}
+	// A withdrawn message is not the newest one.
+	f.put("upc.cart.weights.scorer", "withdrawn")
+	msgs := f.msgs["upc.cart.weights.scorer"]
+	msgs[len(msgs)-1].Deleted = true
 	dir := t.TempDir()
 	if _, err := runWeights("fetch", "--wotan", url, "--model", "scorer", "--pubkey", pub, "--out", dir); err != nil {
 		t.Fatal(err)
