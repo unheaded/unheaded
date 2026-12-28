@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -54,6 +56,52 @@ func (s *session) setAuth(req *http.Request) {
 	req.Header.Set("X-API-Key", s.agentdKey)
 }
 
+// keySafeURL refuses an address the API key would cross a network to in the
+// clear: http to anything but this machine.
+func keySafeURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	host := u.Hostname()
+	ip, err := netip.ParseAddr(host)
+	if u.Scheme == "http" && (host == "localhost" || err == nil && ip.Unmap().IsLoopback()) {
+		return nil
+	}
+	return fmt.Errorf("the API key is not sent to %s://%s: use https, or http to this machine (ZHEN_AGENTD_URL)", u.Scheme, u.Host)
+}
+
+// doAgentd sends a request to zhen-agentd with the API key. The key goes to
+// the address it was meant for only: net/http would carry X-API-Key along a
+// redirect to any host.
+func (s *session) doAgentd(client *http.Client, req *http.Request) (*http.Response, error) {
+	if s.agentdKey != "" {
+		if err := keySafeURL(s.agentdURL); err != nil {
+			return nil, err
+		}
+		s.setAuth(req)
+		own := *client
+		own.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if next.URL.Scheme != req.URL.Scheme || next.URL.Host != req.URL.Host {
+				return fmt.Errorf("it redirects to %s://%s: the API key is not sent there", next.URL.Scheme, next.URL.Host)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+		client = &own
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("zhen-agentd unreachable: %w", err)
+	}
+	return resp, nil
+}
+
 // agentdJSON sends one request to zhen-agentd and decodes its JSON reply
 // into out (any status code: refusals carry a body too). It returns the
 // status code.
@@ -73,10 +121,9 @@ func (s *session) agentdJSON(ctx context.Context, client *http.Client, method, p
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	s.setAuth(req)
-	resp, err := client.Do(req)
+	resp, err := s.doAgentd(client, req)
 	if err != nil {
-		return 0, fmt.Errorf("zhen-agentd unreachable: %w", err)
+		return 0, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
