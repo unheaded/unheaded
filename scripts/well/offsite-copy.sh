@@ -50,6 +50,8 @@ chmod 0644 "$DIR/.OFFSITE.tmp"
 mv -f "$DIR/.OFFSITE.tmp" "$DIR/OFFSITE"
 if [[ -n "$METRICS" ]]; then
 	# Other accounts write in that directory: a name nobody could take before.
+	# What a killed run of this account left there goes after an hour.
+	find "$METRICS/" -maxdepth 1 -type f -user "$(id -u)" -name ".well_offsite.prom.*" -mmin +60 -delete 2>/dev/null || true
 	m="$(mktemp "$METRICS/.well_offsite.prom.XXXXXXXX")"
 	printf '# HELP unheaded_well_offsite_last_success_timestamp_seconds Last backup set copied to east.\n# TYPE unheaded_well_offsite_last_success_timestamp_seconds gauge\nunheaded_well_offsite_last_success_timestamp_seconds %s\n' "$now" >"$m"
 	chmod 0644 "$m"

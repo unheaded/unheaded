@@ -88,6 +88,8 @@ old() {
 write_metrics() {
 	[[ -n "$metrics" ]] || return 0
 	# A name nobody could take before; finish removes it.
+	# What a killed run of this account left there goes after an hour.
+	find "$metrics/" -maxdepth 1 -type f -user "$(id -u)" -name ".daily_report.*" -mmin +60 -delete 2>/dev/null || true
 	tmp="$(mktemp "$metrics/.daily_report.prom.XXXXXXXX")" || return 1
 	[[ -n "$pushed" ]] || { pushed="$(old unheaded_daily_report_last_push_timestamp_seconds)"; [[ "$counts" != on ]] || checked="$(old unheaded_daily_report_checked)"; }
 	{

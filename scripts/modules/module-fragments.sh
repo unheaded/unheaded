@@ -54,6 +54,8 @@ fi
 # could take before, and -T puts nothing inside a directory of the final name.
 write_textfile() {
     local enabled="$1" tmp
+    # What a killed run of this account left there goes after an hour.
+    find "${TEXTFILE}/" -maxdepth 1 -type f -user "$(id -u)" -name ".module_${name}.prom.*" -mmin +60 -delete 2>/dev/null || true
     tmp="$(mktemp "${TEXTFILE}/.module_${name}.prom.XXXXXXXX")"
     # shellcheck disable=SC2064 # the name is fixed now, on purpose
     trap "rm -f -- '$tmp'" EXIT

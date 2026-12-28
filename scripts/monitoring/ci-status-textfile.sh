@@ -158,6 +158,8 @@ if [[ -n "$finished" ]] && (($(grep -c . <<<"$finished") > max_workflows)); then
     exit 1
 fi
 
+# What a killed run of this account left there goes after an hour.
+find "${dir}/" -maxdepth 1 -type f -user "$(id -u)" -name ".ci_status.*" -mmin +60 -delete 2>/dev/null || true
 tmp="$(mktemp "${dir}/.ci_status.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 {
@@ -222,6 +224,7 @@ if (($(grep -c . <<<"$runs") > max_workflows || $(grep -c . <<<"$states") > max_
     echo "ci-status: the other repositories name more workflows than CI_STATUS_MAX_WORKFLOWS ${max_workflows}; ${left}" >&2
     exit 1
 fi
+find "${dir}/" -maxdepth 1 -type f -user "$(id -u)" -name ".ci_status_extra.*" -mmin +60 -delete 2>/dev/null || true
 tmp="$(mktemp "${dir}/.ci_status_extra.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 {

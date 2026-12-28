@@ -162,6 +162,8 @@ fi
 # ERDA 1.4: on a pass only, so a failing drill shows as a stale timestamp.
 if [[ -n "${WELL_METRICS_DIR:-}" ]]; then
 	# Other accounts write in that directory: a name nobody could take before.
+	# What a killed run of this account left there goes after an hour.
+	find "$WELL_METRICS_DIR/" -maxdepth 1 -type f -user "$(id -u)" -name ".well_drill.prom.*" -mmin +60 -delete 2>/dev/null || true
 	m="$(mktemp "$WELL_METRICS_DIR/.well_drill.prom.XXXXXXXX")"
 	{
 		echo "# HELP unheaded_well_drill_last_success_timestamp_seconds Last passing restore drill of The Well."

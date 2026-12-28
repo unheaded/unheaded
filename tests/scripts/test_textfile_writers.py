@@ -223,3 +223,32 @@ def test_a_write_that_fails_is_said_and_leaves_nothing(rig, name):
     p = run(rig)
     assert p.returncode != 0
     assert not list(rig.dir.iterdir())
+
+
+@pytest.mark.parametrize("name", WRITERS)
+def test_what_a_killed_run_left_goes_after_an_hour(rig, name):
+    run, out, prefix, _ = WRITERS[name]
+    suffix = "0123456789abcdef.tmp" if name == "store-set" else "Ab3dEf"
+    gone, young = rig.dir / (prefix + suffix), rig.dir / (prefix + ("1123456789abcdef.tmp" if name == "store-set" else "Zb3dEf"))
+    other, link, old_dir = rig.dir / ".another.prom.Ab3dEf", rig.dir / (prefix + "link"), rig.dir / (prefix + "dir")
+    for f in (gone, young, other):
+        f.write_text("half")
+    old_dir.mkdir()
+    link.symlink_to(other)
+    two_hours_ago = time.time() - 7200
+    for f in (gone, other, old_dir):
+        os.utime(f, (two_hours_ago, two_hours_ago))
+    os.utime(link, (two_hours_ago, two_hours_ago), follow_symlinks=False)
+    p = run(rig)
+    assert p.returncode == 0, p.stdout + p.stderr
+    written(rig, out)
+    assert sorted(f.name for f in rig.dir.iterdir()) == sorted(f.name for f in (young, other, link, old_dir, rig.dir / out))
+
+
+# The Go writers: pkg/statefile's own test holds what the call does.
+@pytest.mark.parametrize("source", [
+    "cmd/audit-sender/main.go", "cmd/crypto-inventory/reconcile.go", "cmd/osv-poller/main.go", "cmd/unheaded-baseline/main.go",
+    "cmd/unheaded-crypto-facts/main.go", "cmd/unheaded-watch/sample.go", "cmd/warden/output.go", "cmd/well-retention/metrics.go"])
+def test_a_go_writer_writes_by_the_shared_function(source):
+    text = (REPO / source).read_text()
+    assert "statefile.WriteShared(" in text and "os.CreateTemp(" not in text

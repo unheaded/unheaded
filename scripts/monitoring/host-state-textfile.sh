@@ -136,6 +136,8 @@ if [[ "$units_ok" == 0 ]]; then
     fi
 fi
 
+# What a killed run of this account left there goes after an hour.
+find "${dir}/" -maxdepth 1 -type f -user "$(id -u)" -name ".host_state.*" -mmin +60 -delete 2>/dev/null || true
 tmp="$(mktemp "${dir}/.host_state.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 {

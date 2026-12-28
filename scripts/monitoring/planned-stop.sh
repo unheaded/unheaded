@@ -147,6 +147,9 @@ write() {
         [[ -n "$1" ]] && awk -v m="$metric" '{ printf "%s{scope=\"%s\"} %s\n", m, $1, $2 }' <<<"$1"
     } >"$tmp"
     sudo="$(as_writer)"
+    # What a killed run of the writer left there goes after an hour.
+    # shellcheck disable=SC2086 # sudo is "" or a command and its flag
+    $sudo find "${dir}/" -maxdepth 1 -type f -user "$([[ -n "$sudo" ]] && echo 0 || id -u)" -name '.planned_stop.*' -mmin +60 -delete 2>/dev/null || true
     # shellcheck disable=SC2086 # sudo is "" or a command and its flag
     if ! $sudo install -T -m 0644 "$tmp" "$beside" || ! $sudo mv -fT "$beside" "$file"; then
         $sudo rm -f -- "$beside" || true

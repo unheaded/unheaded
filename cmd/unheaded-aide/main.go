@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/statefile"
 )
 
 const (
@@ -444,6 +445,7 @@ func writeAtomic(dir, name string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	statefile.RemoveOld(dir, "."+name+".")
 	// Other accounts write in the textfile directory too: a name nobody could
 	// take before, and never a file that is there.
 	tmp := "." + name + "." + rand.Text()

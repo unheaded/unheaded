@@ -77,6 +77,8 @@ active="$(series active)"
 trigger="$(series trigger)"
 
 out="$dir/user_units_$uid.prom"
+# What a killed run of this account left there goes after an hour.
+find "$dir/" -maxdepth 1 -type f -user "$(id -u)" -name ".user_units.*" -mmin +60 -delete 2>/dev/null || true
 tmp="$(mktemp "$dir/.user_units.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 {

@@ -571,7 +571,7 @@ func writeAtomic(dir, name string, body []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- report is not secret
 		return err
 	}
-	return statefile.WriteFile(filepath.Join(dir, name), body, 0o644)
+	return statefile.WriteShared(filepath.Join(dir, name), body, 0o644)
 }
 
 func logf(w io.Writer, format string, args ...any) {

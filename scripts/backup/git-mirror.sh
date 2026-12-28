@@ -94,6 +94,8 @@ cmd_push() {
 	if [[ -n "$METRICS" ]]; then
 		# Other accounts write in that directory: a name nobody could take before.
 		local tmp
+		# What a killed run of this account left there goes after an hour.
+		find "$METRICS/" -maxdepth 1 -type f -user "$(id -u)" -name ".git_mirror.prom.*" -mmin +60 -delete 2>/dev/null || true
 		tmp="$(mktemp "$METRICS/.git_mirror.prom.XXXXXXXX")"
 		# shellcheck disable=SC2064 # the name is fixed now, on purpose
 		trap "rm -f -- '$tmp'" EXIT

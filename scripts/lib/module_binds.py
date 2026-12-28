@@ -16,6 +16,7 @@ Standard library and PyYAML only."""
 import ipaddress
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -192,6 +193,14 @@ def guard(src, textfile, host):
     body += ["# HELP unheaded_module_listener_guard_last_run_timestamp_seconds When the module listener guard last ran.",
              "# TYPE unheaded_module_listener_guard_last_run_timestamp_seconds gauge",
              f"unheaded_module_listener_guard_last_run_timestamp_seconds {int(time.time())}"]
+    # What a killed run of this account left there goes after an hour.
+    for old in Path(textfile).glob(".module_listeners.*"):
+        try:
+            st = old.lstat()
+            if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and st.st_mtime < time.time() - 3600:
+                old.unlink()
+        except OSError:
+            pass
     # Other accounts write in that directory too: a name nobody can plant.
     fd, tmp = tempfile.mkstemp(prefix=".module_listeners.", suffix=".tmp", dir=textfile)
     try:

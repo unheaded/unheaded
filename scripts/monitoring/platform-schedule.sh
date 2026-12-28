@@ -72,6 +72,8 @@ fi
 
 tmp=""
 trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
+# What a killed run of this account left there goes after an hour.
+find "${dir}/" -maxdepth 1 -type f -user "$(id -u)" -name ".schedule_${name}.*" -mmin +60 -delete 2>/dev/null || true
 tmp="$(mktemp "${dir}/.schedule_${name}.XXXXXXXX")" && {
     echo "# HELP unheaded_schedule_last_run_timestamp_seconds When the platform schedule last ran (ADR-149)."
     echo "# TYPE unheaded_schedule_last_run_timestamp_seconds gauge"

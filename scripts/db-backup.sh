@@ -226,6 +226,8 @@ if [[ -n "${WELL_METRICS_DIR:-}" ]]; then
 		file="${SET}_backup.prom" metric="unheaded_${SET}_backup" what="the $SET set of The Well"
 	fi
 	# Other accounts write in that directory: a name nobody could take before.
+	# What a killed run of this account left there goes after an hour.
+	find "$WELL_METRICS_DIR/" -maxdepth 1 -type f -user "$(id -u)" -name ".$file.*" -mmin +60 -delete 2>/dev/null || true
 	m="$(mktemp "$WELL_METRICS_DIR/.$file.XXXXXXXX")"
 	trap 'rm -f -- "$m"' EXIT
 	{

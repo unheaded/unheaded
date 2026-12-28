@@ -588,8 +588,15 @@ func TestWriteAtomicFollowsNoPlantedLink(t *testing.T) {
 	if err := errors.Join(os.WriteFile(other, []byte("theirs"), 0o644), os.Symlink("other.prom", planted)); err != nil {
 		t.Fatal(err)
 	}
+	left, old := filepath.Join(dir, "."+metricsFile+".killed"), time.Now().Add(-2*time.Hour)
+	if err := errors.Join(os.WriteFile(left, nil, 0o600), os.Chtimes(left, old, old)); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeAtomic(dir, metricsFile, []byte("ours"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a killed run's file is still there (%v)", err)
 	}
 	if b, err := os.ReadFile(other); err != nil || string(b) != "theirs" {
 		t.Errorf("the other writer's file holds %q (%v)", b, err)

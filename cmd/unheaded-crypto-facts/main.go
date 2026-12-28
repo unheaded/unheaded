@@ -14,7 +14,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -24,6 +23,7 @@ import (
 	"time"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/statefile"
 )
 
 const (
@@ -88,23 +88,11 @@ func main() {
 	}
 }
 
-// writeAtomic replaces path through a file beside it, so huginn never reads
-// half a file.
+// writeAtomic replaces path, so huginn never reads half a file. 0644: huginn
+// runs as its own user, and the file holds dates and names.
 func writeAtomic(path, text string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".crypto-facts-*")
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	// 0644: huginn runs as its own user. The file holds dates and names.
-	err = errors.Join(err, f.Chmod(0o644), f.Sync(), f.Close())
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
+	statefile.RemoveOld(filepath.Dir(path), ".crypto-facts-") // the temporary names until 2026-12-28
+	return statefile.WriteShared(path, []byte(text), 0o644)
 }
 
 // listFiles is --list: the one place file names are shown, to the person at

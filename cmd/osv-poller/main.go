@@ -26,6 +26,7 @@ import (
 
 	"unheaded/pkg/boundedfile"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/statefile"
 	"unheaded/pkg/threatfeed/feedhttp"
 	"unheaded/pkg/threatfeed/osvfeed"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
@@ -230,23 +231,7 @@ func writeTextfile(dir, text string) error {
 			}
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".osv_poller.prom.")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(text); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return statefile.WriteShared(path, []byte(text), 0o644)
 }
 
 func replaceSuccess(text, ts string) string {

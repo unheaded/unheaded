@@ -92,7 +92,7 @@ func renderProm(s snapshot, limit int) []byte {
 // neighbours, and the status file for people and for the host's mailer,
 // 0640. Each is replaced whole or not at all.
 func (w *warden) publish(s snapshot) error {
-	if err := statefile.WriteFile(filepath.Join(w.cfg.textfileDir, promName), renderProm(s, int(w.cfg.maxOut)), 0o644); err != nil {
+	if err := statefile.WriteShared(filepath.Join(w.cfg.textfileDir, promName), renderProm(s, int(w.cfg.maxOut)), 0o644); err != nil {
 		return fmt.Errorf("%s: %w", promName, err)
 	}
 	raw, err := json.Marshal(s)

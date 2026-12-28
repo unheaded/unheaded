@@ -461,6 +461,8 @@ if [[ -n "${expect_swaps}" ]]; then
 fi
 
 if [[ -n "${TEXTFILE}" ]]; then
+	# What a killed run of this account left there goes after an hour.
+	find "${TEXTFILE}/" -maxdepth 1 -type f -user "$(id -u)" -name ".unheaded_host_settings.prom.*" -mmin +60 -delete 2>/dev/null || true
 	tmp="$(mktemp "${TEXTFILE}/.unheaded_host_settings.prom.XXXXXX")"
 	trap 'rm -f -- "${tmp}"' EXIT
 	{
