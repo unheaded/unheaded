@@ -49,7 +49,7 @@ zhen-claude confirm deny <id>
 
 - anything but the Champion's own `write_file`, `patch_file`, `kanban_create`, `kanban_update` (no `runbook_execute`, `model_switch`, shell, or unknown tools);
 - MCP mutating tools (`file_write`, `file_patch`, `runbook_execute` from the Zhen MCP server): they stay refused;
-- a destructive command in any argument, however it is spelled or wrapped (Rule 3) or a path outside the sandbox, a denied path, or a symlink out of it (Rule 1), approval or not.
+- a destructive command in any argument, however it is spelled or wrapped, among them one that stops the machine, deletes a remote branch or writes into a system directory (Rule 3) or a path outside the sandbox, a denied path, or a symlink out of it (Rule 1), approval or not.
 
 ## Limits and records
 

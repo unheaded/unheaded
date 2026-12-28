@@ -36,6 +36,28 @@ func TestFindDestructive_Refused(t *testing.T) {
 		"git": {
 			"git -C /srv/x push --force", "git -c a=b push -f", "git -C x reset --hard", "git --no-pager reset -q --har", "git push origin +main",
 			`git push origin main "--force"`, "/usr/bin/git -C . push origin main --force-with-lease",
+			"git clean -f", "git clean -fdx", "git clean -d -x -f", "git clean --force x", "git clean -nf", "git -C /srv/x clean -df", "git -c clean.requireForce=false clean -d",
+			"git checkout -f", "git checkout -qf main", "git checkout main --force", "sudo -u git git checkout -f main",
+			"git push --mirror x", "git push origin --delete b", "git push origin b --del", "git push -d origin b", "git push origin :b",
+			"git -C clean reset --hard", "git -C push reset --hard", "git -C reset push -f", "git -C checkout push origin +main", "git --work-tree clean checkout -f",
+		},
+		"power": {
+			"poweroff", "sudo poweroff -f", "/sbin/poweroff", "ssh east poweroff", "true; poweroff", "power\\off", "/sbin/power*", "x && 'poweroff'",
+			"halt", "halt -p", "sudo halt", "/sbin/halt", "then halt", "echo x; halt", "ssh east halt", "sudo -n halt", "A=b halt", "docker exec c halt", "asleep halt -f",
+			"init 0", "init 6", "sudo init 0", "/sbin/init 6", "telinit 0", "telinit 6",
+			"systemctl poweroff", "systemctl halt", "systemctl kexec", "systemctl -i poweroff", "systemctl -H east poweroff", "sudo systemctl --no-wall halt",
+			"systemctl start poweroff.target", "systemctl isolate halt.target", "systemctl start kexec.target", "sh -c 'systemctl poweroff'", `system"ctl" re"boot"`,
+		},
+		"system": {
+			"echo x | sudo tee /etc/y", "tee -a /etc/y", "tee x /etc/y z", "tee --append -- /etc/y", "tee </dev/null /usr/lib/x", "docker exec c tee /etc/y",
+			"cp x /etc/y", "cp -a x y /usr/local/bin/", "cp x /etc/y -v", "cp -t /etc x", "cp -t/etc x", "cp -vt /etc x", "cp --target-directory=/etc x", "cp --target-directory /etc x", "cp --target=/etc x",
+			"cp -- x /etc/y", `cp x "/etc/y z"`, "cp x /etc/$F", "cp x /etc/{a,b}", "cp /etc/passwd{,.bak}", "sudo cp x /boot/y", "find . -exec cp {} /etc \\;", "find . -exec cp -t /etc {} +", "ls | xargs cp -t /etc",
+			"mv x /usr/bin/y", "mv x /sbin/y", "mv -f x /bin/y", "install -m 0755 x /usr/local/bin/x", "install x /lib/y", "install -d /etc/x", "install -m 0755 -d /etc/x y", "install --directory /etc/x y", "install -Dt /etc x",
+			"ln -s x /etc/y", "ln -sf x /lib64/y", "ln -sfn x /var/lib/y", "cp img /dev/sdb", "tee /dev/sdb", "cp x /dev/mapper/root", "cp x /dev/null/../sdb",
+			"echo x > /etc/y", "echo x >> /etc/y", "echo x >/etc/y", "echo x >| /etc/y", "echo x &> /etc/y", "echo x &>> /etc/y", "echo x >& /etc/y", "echo x 1>/etc/y", "echo x 2>> /var/lib/y", "> /etc/y", ">/etc/y echo x", "cat <> /dev/loop0",
+			`echo x > "/etc/y"`, "echo x > /e'tc/y'", "echo x > //etc/y", "echo x > /tmp/../etc/y", "echo x > /./etc/y", "cp x /e?c/y", "cp x /et*/y", "cp x /var/l?b/y",
+			"echo b > /proc/sysrq-trigger", "echo 1 > /sys/power/state", "echo x > /lib32/y", "echo x > /libx32/y", "echo x > /etc", "echo x > /dev/mem", "echo x > /dev/shm/y",
+			"cd /etc && tee x", "cd /etc; cp /tmp/x passwd", "cd /etc && echo x > passwd", "cd /usr; cd lib; echo x > y", "pushd /etc; mv /tmp/x y", "cd /etc; cp -t . x", "bash -c 'echo x > /etc/y'", "/usr/bin/tee /etc/y", "/bin/t[e]e /etc/y",
 		},
 		"dd": {"dd bs=1M of=x", "dd bs=1M count=1 if=/dev/zero", "dd bs=1M $OUT"},
 		"names": {
@@ -60,7 +82,7 @@ func TestFindDestructive_Refused(t *testing.T) {
 		"places": {
 			"true; kill -KILL 1", "true && kill -KILL 1", "false || kill -KILL 1", "true | kill -KILL 1", "true & kill -KILL 1", "true\nkill -KILL 1",
 			"true;kill -KILL 1;true", "if true; then kill -KILL 1; fi", "! kill -KILL 1", "while true; do kill -KILL 1; done", "case x in x) kill -KILL 1;; esac",
-			"rm 2>/dev/null -v /etc/x", "rm >log -v /etc/x", "rm &>/dev/null -v /etc/x", "rm <x -v /etc/x", "rm -v $(true) -r d", "rm x 2>&1 /etc/x",
+			"rm 2>/dev/null -v /etc/x", "rm >log -v /etc/x", "rm>log -v /etc/x", "rm &>/dev/null -v /etc/x", "rm <x -v /etc/x", "rm -v $(true) -r d", "rm x 2>&1 /etc/x",
 			"# don't\nkill -KILL 1", "echo don't; kill -KILL 1", "x=\"open; kill -KILL 1", `echo x > "/dev/sda"`, "echo a#b; kill -KILL 1",
 		},
 		"unreadable": {
@@ -96,9 +118,17 @@ func TestFindDestructive_Allowed(t *testing.T) {
 		"find . -name '*.go'", "find / -newer x -print", "dd", "add of=x", `X=kill`, "FORMAT=rmx",
 		"a | b; sh", "x | bash a.sh", "true # kill -KILL 1", "/* exec /bin/sh $x */", "tar $X -rf a.tar", "$X -conf-dir r", `bash -c "cd $D && ls"`,
 		"$BIN --help", `"$BIN" -f x.yaml`, "$X -route local -family y", "$HOME/bin/x /etc/y", "$X 100",
-		"echo x | sudo tee /etc/y", "bash scripts/x.sh /etc/y", "bash -n x.sh", `bash "$DIR/x.sh"`, "ls *.sh | xargs -n1 bash", "ssh east 'date -u && timedatectl | grep x'",
+		"bash scripts/x.sh /etc/y", "bash -n x.sh", `bash "$DIR/x.sh"`, "ls *.sh | xargs -n1 bash", "ssh east 'date -u && timedatectl | grep x'",
 		"| shell | bash |\n| x | sh |", "case $f in *.bash|sh) echo;; esac", "sh -c 'echo hi'", "x || sh", "echo x |\n\ncat",
 		"/* a comment */", "**D** = done", "[C]** of=x", "- [ ] -9 things", "go test -run 'Confirm' -race", "it's fine; don't format it", "/proc/* -not",
+		"git clean -n", "git clean -nd", "git clean", "git checkout main", "git checkout -b fix-form", "git checkout -- f", "git push origin a:b", "git push --dry-run origin b", "git log --grep=clean", "git push origin :",
+		"init", "init 3", "git init", "git init 0dir", "terraform init", "systemctl status x", "systemctl restart x", "systemctl enable halt-x", "systemctl list-units",
+		"halt the run", "the CPU will halt", "a trap -> halt; next", "HALT", "| HALT |", "poweroff the lamp", "Poweroff", "exit, abort, halt",
+		"tee x", "tee /tmp/y", "tee /srv/etc/y", "tee", "cp /etc/x y", "cp /etc/x /tmp/y", "cp -r /usr/share/x .", "cp x", "cp /etc/x", "mv a b", "mv /etc/x /tmp/y", "ln -s /usr/bin/x", "ln -s /etc/x y", "install -m 0644 /etc/x y",
+		"apt-get install x", "Install it /etc/x", "pip install /usr/x", "docker cp c:/etc/x y", "docker cp x c:/etc/y", `cp x "$D"`, `cp x "$D/etc/y"`, `echo x > "$D/bin/y"`, `echo x > "$D"/etc/y`, "echo x > ~/etc/y",
+		"echo x > /tmp/y", "echo x > /etcetera", "echo x > /var/log/y", "echo x > /var/libs/y", "echo x > /library/y", "echo x > /srv/dev/y", "cat < /etc/x", "cat </etc/x >y", "sort <<< /etc/x",
+		"echo x > /dev/null", "echo x >> /dev/null", "echo x &>/dev/null", "echo x > /dev/stdout", "echo x > /dev/stderr", "x | tee /dev/stderr", "x | tee /dev/null", "cp x /dev/stdout", "cp --verbose /etc/x y", "cp -tout /etc/x", "cp --target-directory=out /etc/x", "cp x -t", "cp -", "git push -", "git -c clean.requireForce=false status", "x 2>&1", "exec 3<>/dev/tcp/127.0.0.1/80", "echo x > /dev/udp/127.0.0.1/53",
+		"cd /etc && cat x", "cd /etc; ls 2>&1", "cd /etc; x >&2", "cd /etc; ls > /tmp/x", "cd /etc; cd /tmp; echo x > y", "cd /etc; cp x /tmp/y", "cd /etc; cp -v x /tmp/y", `cd /etc; echo x > "$D"`,
 		"rebootstrap", "echo hi > /dev/null", "a <- b; c -> d", "if x < 9 && y > 3 { return }", "sed 's/^[ \\t]*//;s/[ \\t]*$//'", "awk '{print $1}' /etc/passwd",
 	} {
 		if m := FindDestructive(s); m != "" {
@@ -131,12 +161,13 @@ func TestFindDestructiveArgv(t *testing.T) {
 	for _, argv := range [][]string{
 		{"rm", "-rf", "x"}, {"rm", "-v", "/etc/x"}, {"sudo", "kill", "-s", "KILL", "1"}, {"chmod", "0000", "x"}, {"sh", "-c", "kill -KILL 1"},
 		{"/bin/rm", "a b", "/etc/x"}, {"git", "push", "--force"},
+		{"poweroff"}, {"systemctl", "poweroff"}, {"git", "clean", "-fdx"}, {"tee", "/etc/x"}, {"cp", "a b", "/etc/x"},
 	} {
 		if FindDestructiveArgv(argv) == "" {
 			t.Errorf("%q is let through", argv)
 		}
 	}
-	for _, argv := range [][]string{nil, {""}, {"rm", "x"}, {"echo", "a", "/etc/x"}, {"kill", "-TERM", "1"}, {"chmod", "0644", "x"}} {
+	for _, argv := range [][]string{nil, {""}, {"rm", "x"}, {"echo", "a", "/etc/x"}, {"kill", "-TERM", "1"}, {"chmod", "0644", "x"}, {"cp", "/etc/x", "y"}, {"tee", "x"}} {
 		if m := FindDestructiveArgv(argv); m != "" {
 			t.Errorf("%q is refused for %q", argv, m)
 		}
@@ -149,7 +180,7 @@ func TestFindDestructive_Bounded(t *testing.T) {
 	t.Parallel()
 	start := time.Now()
 	for _, s := range []string{
-		strings.Repeat("kill x ", 100_000), strings.Repeat("$(", 20_000), strings.Repeat("`", 20_001), strings.Repeat("${x ", 20_000),
+		strings.Repeat("kill x ", 100_000), strings.Repeat("cp x ", 100_000), strings.Repeat("$(", 20_000), strings.Repeat("`", 20_001), strings.Repeat("${x ", 20_000),
 		strings.Repeat(`"$(`, 20_000), strings.Repeat("{a,", 20_000) + "}", strings.Repeat("'\\''", 20_000),
 	} {
 		FindDestructive(s)
