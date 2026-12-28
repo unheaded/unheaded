@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -108,8 +109,8 @@ func TestLoadKernelPadding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadKernel: %v", err)
 	}
-	if len(words) != 2 {
-		t.Errorf("LoadKernel returned %d words, want 2 (padded)", len(words))
+	if !slices.Equal(words, []uint32{0x04030201, 5}) {
+		t.Errorf("LoadKernel returned %#x, want the last word padded with zeros", words)
 	}
 }
 
@@ -220,6 +221,13 @@ func TestPrepareBootMemoryWithBootArgs(t *testing.T) {
 	}
 	if got, ok := mem[argsLenWord]; !ok || got != uint32(len("console=tty0")) {
 		t.Errorf("BootArgsLen = %d, want %d", got, len("console=tty0"))
+	}
+	var args []byte
+	for i := range uint32(3) {
+		args = binary.LittleEndian.AppendUint32(args, mem[BootArgsBaseWord+i])
+	}
+	if string(args) != "console=tty0" {
+		t.Errorf("the command line in memory is %q", args)
 	}
 }
 

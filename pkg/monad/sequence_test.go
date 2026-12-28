@@ -6,6 +6,7 @@ package monad
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -90,6 +91,38 @@ func TestSeqTracker_OutOfWindowRejected(t *testing.T) {
 	veryOld := highSeq - SeqWindowSize - 1
 	if tracker.Check(veryOld) {
 		t.Fatal("packet well outside window should be rejected")
+	}
+}
+
+// The window slides: what is a whole window old is refused though its bit was
+// cleared, and a bit is free again when its number comes round.
+func TestSeqTracker_WindowSlides(t *testing.T) {
+	tr := NewSeqTracker()
+	for _, step := range []struct {
+		seq  uint16
+		want bool
+	}{
+		{100, true}, {101, true}, {100 + SeqWindowSize, true},
+		{100, false},                // a window old
+		{101 + SeqWindowSize, true}, // the bit of 101
+		{102, true},                 // the oldest in the window
+		{5 + 3*SeqWindowSize, true}, // a jump past the whole window
+		{4 + 3*SeqWindowSize, true}, {100 + 2*SeqWindowSize, true},
+		{100 + 2*SeqWindowSize, false}, {0, true}, {0, false}, {65535, true},
+	} {
+		if got := tr.Check(step.seq); got != step.want {
+			t.Fatalf("%d: %v, want %v", step.seq, got, step.want)
+		}
+	}
+}
+
+// A late number is new although the one a window before it was seen.
+func TestSeqTracker_LateNumberAfterASlide(t *testing.T) {
+	tr := NewSeqTracker()
+	for _, seq := range []uint16{100, 5000, 21000, 100 + SeqWindowSize} {
+		if !tr.Check(seq) {
+			t.Fatalf("%d refused", seq)
+		}
 	}
 }
 
@@ -249,25 +282,25 @@ func TestSeqTracker_ConcurrentAccess(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Add(goroutines)
 
-	// Each goroutine sends a unique range of sequence numbers.
+	// Each number is sent twice, and all are in one window: each is accepted once.
+	var accepted atomic.Int64
 	for g := 0; g < goroutines; g++ {
 		go func(id int) {
 			defer wg.Done()
-			base := uint16(id * packetsPerGoroutine)
+			base := uint16(id / 2 * packetsPerGoroutine)
 			for i := uint16(1); i <= packetsPerGoroutine; i++ {
-				tracker.Check(base + i)
+				if tracker.Check(base + i) {
+					accepted.Add(1)
+				}
 			}
 		}(g)
 	}
 
 	wg.Wait()
 
-	// After all goroutines complete, MaxSeq should be set to some valid value.
-	// We cannot predict the exact max due to goroutine scheduling, but
-	// the tracker should not have panicked or corrupted state.
-	maxSeq := tracker.MaxSeq()
-	if maxSeq == 0 {
-		t.Fatal("MaxSeq() should be non-zero after concurrent access")
+	const numbers = goroutines / 2 * packetsPerGoroutine
+	if n := accepted.Load(); n != numbers || tracker.MaxSeq() != numbers {
+		t.Fatalf("%d of %d numbers accepted, highest %d", n, numbers, tracker.MaxSeq())
 	}
 }
 
@@ -317,11 +350,12 @@ func TestSeqTracker_Uint16Wraparound(t *testing.T) {
 		t.Fatal("seqNum 10 should pass after wraparound")
 	}
 
-	// Verify 65530 is now behind but still within window.
-	// The distance from 10 back to 65530 wraps: 10 - 65530 = 65516 mod 65536
-	// This is within SeqWindowSize (16384)? No, 65516 > 16384, so it's out of window.
+	// 65530 is 16 behind 10: inside the window, and seen. 65529 was not.
 	if tracker.Check(65530) {
-		t.Fatal("seqNum 65530 should be rejected (outside window after wraparound)")
+		t.Fatal("65530 replayed across the wraparound")
+	}
+	if !tracker.Check(65529) {
+		t.Fatal("65529 is in the window and new")
 	}
 }
 

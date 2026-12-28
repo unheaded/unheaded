@@ -4,6 +4,8 @@
 package upc
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -241,6 +243,40 @@ func TestInodeSize64Bytes(t *testing.T) {
 	if inode1.Name[0] != 0 {
 		t.Error("inode 1 should be empty after adding only one file")
 	}
+}
+
+// A file that does not fit is refused, and the image stays as it was.
+func TestAddFileNoRoom(t *testing.T) {
+	fs := FormatFilesystem()
+	const all = (UNFSTotalBlocks - UNFSFirstDataBlock) * UNFSBlockSize
+	refused := func(name string, size int) {
+		t.Helper()
+		before := slices.Clone(fs)
+		if _, err := AddFile(fs, name, make([]byte, size), 0o644); err == nil || !slices.Equal(fs, before) {
+			t.Errorf("%s of %d bytes: err %v, image changed %v", name, size, err, !slices.Equal(fs, before))
+		}
+	}
+	refused("big", all+1)
+	for i := range UNFSMaxInodes {
+		if _, err := AddFile(fs, fmt.Sprint("f", i), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("one more", 1)
+
+	// Room enough, but not in one piece.
+	fs = FormatFilesystem()
+	for _, name := range []string{"a", "b", "c"} {
+		if _, err := AddFile(fs, name, make([]byte, all/3/UNFSBlockSize*UNFSBlockSize), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sb := readSuperblock(fs)
+	gone := readInode(fs, 1)
+	sb.FreeBlks += gone.BlockCount
+	writeInode(fs, 1, Inode{})
+	writeSuperblock(fs, sb)
+	refused("d", int(sb.FreeBlks)*UNFSBlockSize)
 }
 
 func TestFreeBlockCount(t *testing.T) {
