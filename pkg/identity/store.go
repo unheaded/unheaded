@@ -667,6 +667,9 @@ func (m *MemStore) Adopt(_ context.Context, id int64, externalID string) error {
 	if externalID == "" || len(externalID) > 255 {
 		return fmt.Errorf("%w: an externalId is 1 to 255 bytes", ErrInvalid)
 	}
+	if err := checkText(externalID); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.users[id]

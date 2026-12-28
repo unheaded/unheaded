@@ -6,6 +6,8 @@ package identity
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,6 +80,9 @@ func TestSweep_NUL(t *testing.T) {
 	}
 	if err := m.UpdateProfile(ctx, u.ID, "a\x00", "", ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a profile: %v", err)
+	}
+	if err := m.Adopt(ctx, u.ID, "a\x00"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an externalId taken on: %v", err)
 	}
 	if err := classify(&pq.Error{Code: "22021"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("the Well's own refusal: %v", err)
@@ -183,5 +188,103 @@ func TestSweep_AnOldAnswerIsNotRemembered(t *testing.T) {
 			t.Errorf("known before %v: %s from the cache after a disable", known, got.Status)
 		}
 		s.down = false
+	}
+}
+
+// Who is disabled and enabled here is that in the cache too, by whichever
+// way it was done; a disable the cap refused changes nothing.
+func TestSweep_TheCacheFollowsDisableAndEnable(t *testing.T) {
+	ctx := t.Context()
+	now := time.Now()
+	down := &downStore{Store: NewMemStore(func() time.Time { return now })}
+	c := NewCached(down, func() time.Time { return now })
+	u, err := c.Create(ctx, NewUser{Provider: "p", Subject: "a"}, "r", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Lookup(ctx, "p", "a"); err != nil {
+		t.Fatal(err)
+	}
+	cached := func(want string) {
+		t.Helper()
+		down.down = true
+		defer func() { down.down = false }()
+		if got, err := c.Lookup(ctx, "p", "a"); err != nil || got.Status != want || !got.FromCache {
+			t.Errorf("from the cache: %+v, %v; want %s", got, err, want)
+		}
+	}
+	if err := c.DisableCapped(ctx, u.ID, "p", "scim", "", 0, now.Add(-time.Hour), now); !errors.Is(err, ErrCapDisable) {
+		t.Fatal(err)
+	}
+	cached(StatusActive)
+	if err := c.DisableCapped(ctx, u.ID, "p", "scim", "", 1, now.Add(-time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	cached(StatusDisabled)
+	if err := c.Enable(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	cached(StatusActive)
+}
+
+// A deletion the Well told of while an older answer was on its way: the
+// answer is not remembered. And a full cache lets the oldest go, no other.
+func TestSweep_TheCacheIsBounded(t *testing.T) {
+	now := time.Now()
+	c := NewCached(NewMemStore(clockAt(&now)), clockAt(&now))
+	writes := c.before()
+	c.forget("p:x")
+	c.remember(User{Name: "p:x"}, writes)
+	if _, ok := c.recall("p:x"); ok {
+		t.Error("an answer older than the deletion was remembered")
+	}
+	for i := range maxCached + 1 {
+		now = now.Add(time.Millisecond)
+		c.remember(User{Name: "p:" + strconv.Itoa(i)}, c.before())
+	}
+	_, first := c.recall("p:0")
+	_, second := c.recall("p:1")
+	if len(c.m) != maxCached || first || !second {
+		t.Errorf("%d kept; the oldest kept: %v, the next: %v", len(c.m), first, second)
+	}
+}
+
+func clockAt(t *time.Time) func() time.Time { return func() time.Time { return *t } }
+
+// The memory store refuses what the Well's checks refuse.
+func TestSweep_WhatIsRefused(t *testing.T) {
+	ctx := t.Context()
+	m := NewMemStore(nil)
+	good := Key{CredID: make([]byte, 16), COSEKey: make([]byte, 32), Alg: -7, Name: strings.Repeat("n", 64)}
+	u, err := m.Create(ctx, NewUser{Provider: "p", Subject: "a", Roles: []string{"viewer", "observer", "viewer"}}, "r", "")
+	if err != nil || strings.Join(u.Roles, ",") != "observer,viewer" {
+		t.Fatalf("%+v %v", u, err)
+	}
+	if err := m.AddKey(ctx, u.ID, good); err != nil {
+		t.Fatal(err)
+	}
+	same := good
+	same.CredID = append(make([]byte, 16), 1)
+	if err := m.AddKey(ctx, u.ID, same); !errors.Is(err, ErrExists) {
+		t.Errorf("two keys of one name: %v", err)
+	}
+	for name, f := range map[string]func(*Key){
+		"a short id": func(k *Key) { k.CredID = make([]byte, 15) }, "a long id": func(k *Key) { k.CredID = make([]byte, 1024) },
+		"a short key": func(k *Key) { k.COSEKey = make([]byte, 31) }, "a long key": func(k *Key) { k.COSEKey = make([]byte, 1025) },
+		"no name": func(k *Key) { k.Name = "" }, "a long name": func(k *Key) { k.Name += "n" },
+	} {
+		k := good
+		f(&k)
+		if err := checkKey(k); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := m.Create(ctx, NewUser{Provider: "p", Subject: "b", Assurance: "saml"}, "r", ""); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an unknown assurance: %v", err)
+	}
+	for _, n := range []int{0, 31, 33} {
+		if err := m.SetSCIMToken(ctx, "p", make([]byte, n), time.Now()); !errors.Is(err, ErrInvalid) {
+			t.Errorf("a token hash of %d bytes: %v", n, err)
+		}
 	}
 }
