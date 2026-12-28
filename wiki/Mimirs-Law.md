@@ -32,6 +32,20 @@ steady-state plane + Gjallarhorn discrete UPC trigger plane.
 - **Reverify unicast** (over WireGuard overlay): re-check baseline against Mjölnir
 - Zero new wire format changes — fits within frozen Monad v0x01
 
+## What a manifest may name
+
+Heimdall checks each file of `spec.files`:
+
+| Key | Checked |
+|---|---|
+| `path`, `sha256` | Always. A file that is missing, unreadable or not a regular file is drift. |
+| `mode` | When given: octal permissions with the setuid, setgid and sticky bits (`"0644"`). |
+| `owner` | When given: `USER` or `USER:GROUP`, as names or numbers. A name the host does not know is drift. |
+
+A file whose content is right and whose mode or owner is not is told as `kind: attributes`, with the difference in `detail` and in the alert line. A `chmod` or `chown` raises no BPF event, so it is seen at the next periodic scan (`--scan-interval`, 30 s).
+
+A manifest with `spec.packages` is refused, because packages are not checked yet. So is a mode that is not octal and an owner of another form. The seal covers the manifest's exact bytes: after a change it must be sealed again (`--sign-key`).
+
 ## Wire Layout (Gjallarhorn 20-byte Monad register)
 
 | Bytes | Field | Type |

@@ -45,9 +45,6 @@ spec:
       sha256: deadbeef
       mode: "0644"
       owner: root
-  packages:
-    - name: bash
-      version: "5.2"
 `
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -65,8 +62,8 @@ spec:
 	if len(m.Spec.Files) != 1 || m.Spec.Files[0].SHA256 != "deadbeef" {
 		t.Errorf("Spec.Files unexpected: %+v", m.Spec.Files)
 	}
-	if len(m.Spec.Packages) != 1 || m.Spec.Packages[0].Name != "bash" {
-		t.Errorf("Spec.Packages unexpected: %+v", m.Spec.Packages)
+	if f := m.Spec.Files[0]; f.Mode != "0644" || f.Owner != "root" {
+		t.Errorf("mode %q, owner %q", f.Mode, f.Owner)
 	}
 }
 
@@ -131,7 +128,7 @@ func TestHashFile_ReturnsLowercaseHexSHA256(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := hashFile(path)
+	got, _, err := hashFile(path)
 	if err != nil {
 		t.Fatalf("hashFile: %v", err)
 	}
@@ -156,7 +153,7 @@ func TestHashFile_EmptyFileMatchesEmptySHA256(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := hashFile(path)
+	got, _, err := hashFile(path)
 	if err != nil {
 		t.Fatalf("hashFile: %v", err)
 	}
@@ -168,7 +165,7 @@ func TestHashFile_EmptyFileMatchesEmptySHA256(t *testing.T) {
 
 func TestHashFile_MissingFileErrors(t *testing.T) {
 	t.Parallel()
-	_, err := hashFile("/nonexistent/file.bin")
+	_, _, err := hashFile("/nonexistent/file.bin")
 	if err == nil {
 		t.Fatal("expected error for missing file, got nil")
 	}

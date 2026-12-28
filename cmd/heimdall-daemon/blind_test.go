@@ -32,7 +32,7 @@ func TestScan_ASwappedFileCannotBlindIt(t *testing.T) {
 	}
 	for _, p := range []string{fifo, zero} {
 		done := make(chan error, 1)
-		go func() { _, err := hashFile(p); done <- err }()
+		go func() { _, _, err := hashFile(p); done <- err }()
 		select {
 		case err := <-done:
 			if err == nil {

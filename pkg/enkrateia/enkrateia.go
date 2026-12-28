@@ -20,6 +20,7 @@ type DriftEvent struct {
 	Path         string
 	HashActual   []byte
 	HashExpected []byte
+	Attrs        string // how mode and owner differ, "" when they do not
 	Severity     string // "info" | "warn" | "alert"
 	DetectedAt   time.Time
 }
@@ -53,9 +54,13 @@ func (a *Aggregator) HandleDrift(event DriftEvent) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
+	msg := "drift detected on " + event.NodeID + " path=" + event.Path
+	if event.Attrs != "" {
+		msg += " (" + event.Attrs + ")"
+	}
 	alert := Alert{
 		Event:     event,
-		Message:   "drift detected on " + event.NodeID + " path=" + event.Path,
+		Message:   msg,
 		EmittedAt: time.Now(),
 	}
 
