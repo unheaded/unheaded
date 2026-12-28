@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -72,7 +73,7 @@ func TestCollectHost_RunsOnlyReadOnlyCommands(t *testing.T) {
 	if _, err := collectHost(context.Background(), "east", r); err != nil {
 		t.Fatal(err)
 	}
-	mutating := regexp.MustCompile(`\b(set|rm|mv|tee|chmod|chown|systemctl|reload|restart|>[^&/]|genkey|genpsk)\b`)
+	mutating := regexp.MustCompile(`\b(set|rm|mv|tee|chmod|chown|systemctl|reload|restart|genkey|genpsk)\b|>`)
 	for _, c := range r.calls {
 		// "wg show" and awk's "set" literal are fine; anything writing is not.
 		probe := strings.ReplaceAll(c, `"set"`, "")
@@ -145,6 +146,22 @@ func TestEncodeHostFacts_RefusesKeysAndAddresses(t *testing.T) {
 	}
 }
 
+// The refusal holds on the way to the file, not only in the encoder.
+func TestWriteHostFacts_WritesNoAddress(t *testing.T) {
+	top := t.TempDir()
+	r := eastRunner()
+	if err := writeHostFacts("east", r, top, "east.json"); err != nil {
+		t.Fatal(err)
+	}
+	r.out[hostCommands.postgres] = "listening on 192.0.2.2"
+	if err := writeHostFacts("east", r, top, "leak.json"); !errors.Is(err, errLeak) {
+		t.Errorf("err = %v, want errLeak", err)
+	}
+	if _, err := os.Stat(filepath.Join(top, "leak.json")); !os.IsNotExist(err) {
+		t.Errorf("a refused file was written: %v", err)
+	}
+}
+
 func TestParseWG_HostileLines(t *testing.T) {
 	w := parseWG("wg0 ../../etc bad;name\n", "wg0 maybe\nwg0\n\n;;; set\nwg0 set extra junk here\n", "garbage 2026-03-25T10:00 x")
 	if w == nil || len(w.Interfaces) != 1 || w.Interfaces[0] != "wg0" {
@@ -183,6 +200,18 @@ func TestScanHosts(t *testing.T) {
 	wg := one(t, assets, "compliance/crypto/hosts/east.json", 0, kindHostWG)
 	if wg.PQStatus != pqPSKStatic || !strings.Contains(wg.Detail, "2026-03-25") {
 		t.Errorf("east wg = %+v", wg)
+	}
+	// Facts about a host are not repository configuration: no lint rule.
+	for _, a := range assets {
+		if r := rulesFor(a); len(r) != 0 {
+			t.Errorf("%s breaks %v", a.Ref(), r)
+		}
+	}
+	a := sshd
+	a.PQStatus = pqClassical
+	a.Kind = kindSSHDKex
+	if r := rulesFor(a); len(r) != 0 {
+		t.Errorf("a classical host breaks %v", r)
 	}
 	if u := one(t, assets, "compliance/crypto/hosts/north.json", 0, kindHostUnreachable); u.PQStatus != pqUnknown {
 		t.Errorf("unreachable host = %q, want unknown", u.PQStatus)
@@ -233,6 +262,15 @@ func TestCollectHost_ReadsTheFactsFile(t *testing.T) {
 		if text, ok := sshdFromFacts(tc.prom, tc.now); ok {
 			t.Errorf("%s: used: %s", name, text)
 		}
+	}
+	// The file reports 32 of a list: one that long may go on.
+	var full strings.Builder
+	for i := 1; i <= 32; i++ {
+		fmt.Fprintf(&full, "unheaded_sshd_kex_info{algorithm=\"k%d\",position=\"%d\"} 1\n", i, i)
+	}
+	long := regexp.MustCompile(`(?m)^unheaded_sshd_kex_info.*\n`).ReplaceAllString(string(golden), "") + full.String()
+	if _, ok := sshdFromFacts(long, ran); ok {
+		t.Error("a list of 32 was taken as whole")
 	}
 	// End to end: with a fresh file sshd -T is not among the commands run.
 	r := eastRunner()

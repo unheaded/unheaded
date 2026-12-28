@@ -7,84 +7,17 @@ import (
 	"testing"
 )
 
-// allPorts is the canonical map of every named port constant in ports.go.
-// MUST stay in sync with that file — when you add a new const, add it here too.
-// CustomerStart / CustomerEnd are RANGE markers, not service ports, so they
-// are listed for reference but excluded from collision and Doom-Range checks
-// (CustomerEnd 26666 is the inclusive end of the Doom Range itself).
-//
-// Last sync: 2026-05-09 (added ProtocolAPI, KeyMgmt, PQCVerifier, Shield,
-// the 10 Monad CPU Application Services 19010-19019, the 6 AI Model Stack
-// entries 20100-20106, and ASCEND-LINUX UPCTtyBridge 26100).
+// allPorts is every port constant of ports.go but the ends of the customer
+// range.
 func allPorts(t *testing.T) map[string]int {
 	t.Helper()
-	return map[string]int{
-		// Infrastructure
-		"DoomBridge":            DoomBridge,
-		"DoomGoInjector":        DoomGoInjector,
-		"TraceCollectorHTTP":    TraceCollectorHTTP,
-		"TraceCollectorMetrics": TraceCollectorMetrics,
-		// Control Plane
-		"DaemonHTTP":      DaemonHTTP,
-		"DaemonGRPC":      DaemonGRPC,
-		"CLIServer":       CLIServer,
-		"ProtocolAPIREST": ProtocolAPIREST,
-		"ProtocolAPIGRPC": ProtocolAPIGRPC,
-		// Wotan
-		"WotanHTTP": WotanHTTP,
-		"WotanGRPC": WotanGRPC,
-		// Core Services
-		"Timeguru":    Timeguru,
-		"Cuirass":     Cuirass,
-		"KeyMgmt":     KeyMgmt,
-		"PQCVerifier": PQCVerifier,
-		"Shield":      Shield,
-		// Monad CPU Application Services
-		"Firewall":     Firewall,
-		"Sword":        Sword,
-		"Chaos":        Chaos,
-		"QoS":          QoS,
-		"BackupMgr":    BackupMgr,
-		"Compliance":   Compliance,
-		"NFV":          NFV,
-		"VersionSvc":   VersionSvc,
-		"Anomaly":      Anomaly,
-		"TelemetryAgg": TelemetryAgg,
-		"Auth":         Auth,
-		// Applications
-		"DashboardBackend": DashboardBackend,
-		"KanbanApp":        KanbanApp,
-		"WikiServer":       WikiServer,
-		// AI Model Stack
-		"VLLMDeepSeek":       VLLMDeepSeek,
-		"VLLMQwen":           VLLMQwen,
-		"Qdrant":             Qdrant,
-		"BGEM3":              BGEM3,
-		"SophiaEye":          SophiaEye,
-		"ZhenVor":            ZhenVor,
-		"ZhenAgentd":         ZhenAgentd,
-		"ZhenWebUI":          ZhenWebUI,
-		"ZhenUIFrontMetrics": ZhenUIFrontMetrics,
-		"AIWebUI":            AIWebUI,
-		// Gateway
-		"GatewayHTTP":  GatewayHTTP,
-		"GatewayHTTPS": GatewayHTTPS,
-		// Utilities
-		"CertGen": CertGen,
-		// ASCEND-LINUX
-		"UPCTtyBridge": UPCTtyBridge,
-		// MBC cartridges (ADR-108)
-		"UPCCartridgeMetrics":  UPCCartridgeMetrics,
-		"Akira":                Akira,
-		"KEVPoller":            KEVPoller,
-		"AlertMailer":          AlertMailer,
-		"AlertMailerHeartbeat": AlertMailerHeartbeat,
-		"AuditReceiver":        AuditReceiver,
-		"Warden":               Warden,
-		"AlertMailerBeat":      AlertMailerBeat,
-		"LogstoreWriter":       LogstoreWriter,
-		"HeimdallMetrics":      HeimdallMetrics,
+	all := portConstants(t)
+	delete(all, "CustomerStart")
+	delete(all, "CustomerEnd")
+	if len(all) < 50 {
+		t.Fatalf("only %d constants read from ports.go", len(all))
 	}
+	return all
 }
 
 func TestNoDuplicatePorts(t *testing.T) {
@@ -142,6 +75,12 @@ func TestDefaultAddr(t *testing.T) {
 	got := DefaultAddr(19000)
 	if got != ":19000" {
 		t.Errorf("DefaultAddr(19000) = %q, want %q", got, ":19000")
+	}
+}
+
+func TestLoopbackAddr(t *testing.T) {
+	if got := LoopbackAddr(19132); got != "127.0.0.1:19132" {
+		t.Errorf("LoopbackAddr = %q", got)
 	}
 }
 

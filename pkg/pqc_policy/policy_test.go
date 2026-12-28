@@ -5,6 +5,7 @@ package pqc_policy
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -203,6 +204,36 @@ func TestChecker_KeyPinning(t *testing.T) {
 	})
 	if !r.Allowed {
 		t.Fatalf("should pass with correct fingerprint, failed: %s", r.FailReason)
+	}
+}
+
+// A pin written in the file is a pin: it used to be read and never applied,
+// so every key passed.
+func TestPinnedKeysFromAFile(t *testing.T) {
+	const file = "policies:\n  - {service_id: 7, require_pqc: true, pinned_keys: [%s]}\n"
+	pf, err := ParsePolicyBytes([]byte(fmt.Sprintf(file, `deadbeef, "00000001"`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewChecker()
+	c.LoadPolicies(pf)
+	for fp, want := range map[[4]byte]int{{0xde, 0xad, 0xbe, 0xef}: 0, {0, 0, 0, 1}: 0, {1, 2, 3, 4}: 6} {
+		if r := c.Check(context.Background(), PolicyCheckRequest{ServiceID: 7, AlgoID: 2, ParamSet: 3, PQCVerified: true, KeyFingerprint: fp}); r.FailStep != want || r.Allowed != (want == 0) {
+			t.Errorf("%x: %+v, want step %d", fp, r, want)
+		}
+	}
+	for _, bad := range []string{"dead", "deadbeef00", "xyz"} {
+		if _, err := ParsePolicyBytes([]byte(fmt.Sprintf(file, bad))); err == nil {
+			t.Errorf("pin %q accepted", bad)
+		}
+	}
+}
+
+func TestChecker_NoAlgorithm(t *testing.T) {
+	c := NewChecker()
+	c.SetPolicy(&AppPolicy{ServiceID: 1}) // allows any algorithm, at any level
+	if r := c.Check(context.Background(), PolicyCheckRequest{ServiceID: 1, PQCVerified: true}); r.Allowed || r.FailStep != 2 {
+		t.Errorf("verified by algorithm 0: %+v, want step 2", r)
 	}
 }
 

@@ -27,7 +27,8 @@ func TestArgs_Confinement(t *testing.T) {
 		"NoNewPrivileges=yes", "MemoryMax=2G", "MemorySwapMax=0", "RuntimeMaxSec=600", "TasksMax=256",
 		"BindPaths=" + dir, "WorkingDirectory=" + dir, "BindPaths=/var/cache/x", "BindReadOnlyPaths=/opt/go",
 		"--setenv=GOFLAGS=-mod=mod", "--setenv=GOPROXY=off",
-		"InaccessiblePaths=-/etc/unheaded", "InaccessiblePaths=-/var/snap/lxd", "TemporaryFileSystem=/run:ro",
+		"InaccessiblePaths=-/etc/unheaded", "InaccessiblePaths=-/var/lib/unheaded", "InaccessiblePaths=-/srv/backups",
+		"InaccessiblePaths=-/var/snap/lxd", "InaccessiblePaths=-/var/lib/lxd", "InaccessiblePaths=-/var/lib/incus", "TemporaryFileSystem=/run:ro",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %v", want, args)
@@ -37,6 +38,15 @@ func TestArgs_Confinement(t *testing.T) {
 	if i < 0 || strings.Join(args[i+1:], " ") != "bash check.sh" {
 		t.Errorf("command not after --: %v", args)
 	}
+}
+
+func mkdir(t *testing.T, name string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.Mkdir(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func TestArgs_Refuses(t *testing.T) {
@@ -51,6 +61,12 @@ func TestArgs_Refuses(t *testing.T) {
 		"writable colon": {Dir: dir, Writable: []string{"/a:/b"}},
 		"bad read-only":  {Dir: dir, ReadOnly: []string{"rel"}},
 		"bad memory":     {Dir: dir, MemoryMax: "lots"},
+		// A colon is a second path to systemd, a space the next one.
+		"dir colon":       {Dir: mkdir(t, "a:b")},
+		"dir space":       {Dir: mkdir(t, "a b")},
+		"read-only colon": {Dir: dir, ReadOnly: []string{"/a:/b"}},
+		"bad hidden":      {Dir: dir, Hidden: []string{"rel"}},
+		"hidden space":    {Dir: dir, Hidden: []string{"/a /b"}},
 	} {
 		if _, err := Args(cfg, []string{"true"}); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -93,25 +109,23 @@ func fakeSystemd(t *testing.T, ctlExit int) (run, ctl, runLog, ctlLog string) {
 	return run, ctl, runLog, ctlLog
 }
 
-func waitForFile(t *testing.T, p string) {
-	t.Helper()
-	for i := 0; i < 500; i++ {
+// cancelAt cancels when p has something in it. The fake unit ends by itself
+// after 30 s, so a p that never comes fails the caller, not the run.
+func cancelAt(p string, cancel context.CancelFunc) {
+	defer cancel()
+	for range 6000 {
 		if st, err := os.Stat(p); err == nil && st.Size() > 0 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("%s never appeared", p)
 }
 
 func TestRun_CancelStopsTheUnit(t *testing.T) {
 	run, ctl, runLog, ctlLog := fakeSystemd(t, 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() {
-		waitForFile(t, runLog)
-		cancel()
-	}()
+	go cancelAt(runLog, cancel)
 	if _, err := Run(ctx, Config{Dir: t.TempDir(), SystemdRun: run, Systemctl: ctl}, []string{"true"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
@@ -136,10 +150,7 @@ func TestRun_SaysSoWhenTheStopFails(t *testing.T) {
 	for code, wantStopErr := range map[int]bool{5: false, 1: true} {
 		run, ctl, runLog, _ := fakeSystemd(t, code)
 		ctx, cancel := context.WithCancel(context.Background())
-		go func() {
-			waitForFile(t, runLog)
-			cancel()
-		}()
+		go cancelAt(runLog, cancel)
 		_, err := Run(ctx, Config{Dir: t.TempDir(), SystemdRun: run, Systemctl: ctl}, []string{"true"})
 		cancel()
 		if got := err != nil && strings.Contains(err.Error(), "stop sandbox-"); got != wantStopErr {
@@ -159,5 +170,36 @@ func TestRun_NoStopWhenTheCheckEnds(t *testing.T) {
 	}
 	if _, err := os.Stat(ctlLog); err == nil {
 		t.Error("stopped a unit that had ended")
+	}
+}
+
+// The bound is the caller's, and what the client could not start is an error,
+// not a check that passed.
+func TestRun_OutputLimitAndNoClient(t *testing.T) {
+	run, ctl, _, _ := fakeSystemd(t, 0)
+	if err := os.WriteFile(run, []byte("#!/bin/sh\necho 0123456789\n"), 0o700); err != nil { // #nosec G306 -- test program
+		t.Fatal(err)
+	}
+	r, err := Run(context.Background(), Config{Dir: t.TempDir(), SystemdRun: run, Systemctl: ctl, OutputLimit: 4}, []string{"true"})
+	if err != nil || r.Output != "0123" || !r.Truncated {
+		t.Errorf("%+v %v", r, err)
+	}
+	r, err = Run(context.Background(), Config{Dir: t.TempDir(), SystemdRun: filepath.Join(t.TempDir(), "none")}, []string{"true"})
+	if err == nil || r.Exit != -1 {
+		t.Errorf("no client: %+v %v, want an error and exit -1", r, err)
+	}
+}
+
+// Available is not satisfied by a unit that starts and fails.
+func TestAvailable(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	for code, want := range map[string]bool{"0": true, "1": false} {
+		if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\nexit "+code+"\n"), 0o700); err != nil { // #nosec G306 -- test program
+			t.Fatal(err)
+		}
+		if err := Available(context.Background()); (err == nil) != want {
+			t.Errorf("probe exits %s: %v", code, err)
+		}
 	}
 }
