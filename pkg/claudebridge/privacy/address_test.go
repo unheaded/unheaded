@@ -108,11 +108,27 @@ func TestRedactAddresses_LeavesTheRest(t *testing.T) {
 	}
 }
 
-// One line of colons must not take the walk out of proportion.
+// A long run must not be read again from each of its places: four times the
+// text is four times the work. The work is counted, not timed.
 func TestRedactAddresses_LongRun(t *testing.T) {
-	in := strings.Repeat("1:", 200_000)
-	if got := redactAddresses(in, newTagger()); strings.Contains(got, "1:1:1:1:1:1:1:1") {
-		t.Fatal("an address survived")
+	cost := func(in string) int {
+		w := &work{}
+		if got := w.redact(in, newTagger()); strings.Contains(got, "1:1:1:1:1:1:1:1") {
+			t.Errorf("an address survived in %.40q", in)
+		}
+		return w.groups
+	}
+	if got := redactAddresses(strings.Repeat("1:", 100)+"1::1", newTagger()); got != "[REDACTED:mac#1][REDACTED:ipv6#1]" {
+		t.Errorf("a run is not taken as a whole: %q", got)
+	}
+	const n = 2_000
+	for _, end := range []string{"", "1::", "::1", ":::", "12345", "-"} {
+		for _, unit := range []string{"1:", "11:", "11-", "11.", "11_", "1111.", "1111-", "111111-", "x1-", "1-", "1.", "1::", "fe80::1 ", "11"} {
+			short, long := cost(strings.Repeat(unit, n)+end), cost(strings.Repeat(unit, 4*n)+end)
+			if long > 5*short+100 {
+				t.Errorf("%q and %q: %d groups are read, and %d for four times the text", unit, end, short, long)
+			}
+		}
 	}
 }
 

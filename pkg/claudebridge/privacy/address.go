@@ -12,15 +12,21 @@ import (
 // six full groups and a dotted IPv4 address.
 const maxIPv6Text = 45
 
+// work counts the hex groups that were read, for the test that holds the cost of
+// a long line in proportion to its length.
+type work struct{ groups int }
+
 // redactAddresses replaces every MAC and IP address in s. It reads from the
 // left and takes the longest address that starts at a place, so an address
 // with an IPv4 address inside, a zone, brackets or a port around it goes as
 // a whole. When in doubt it removes: a time or a version may go too.
-func redactAddresses(s string, tg *tagger) string {
+func redactAddresses(s string, tg *tagger) string { return new(work).redact(s, tg) }
+
+func (w *work) redact(s string, tg *tagger) string {
 	var sb strings.Builder
 	done := 0
 	for i := 0; i < len(s); {
-		kind, value, end := addressAt(s, i)
+		kind, value, end := w.addressAt(s, i)
 		if end == 0 {
 			i++
 			continue
@@ -35,14 +41,14 @@ func redactAddresses(s string, tg *tagger) string {
 
 // addressAt reads an address that starts at s[i]: its kind, a value that is
 // the same for every spelling of it, and where it ends (0: none starts here).
-func addressAt(s string, i int) (kind, value string, end int) {
+func (w *work) addressAt(s string, i int) (kind, value string, end int) {
 	if value, end = ifaceMACAt(s, i); end > 0 {
 		return "mac", value, end
 	}
 	if !isHex(s[i]) && s[i] != ':' {
 		return "", "", 0
 	}
-	if value, end = macAt(s, i); end > 0 {
+	if value, end = w.macAt(s, i); end > 0 {
 		return "mac", value, end
 	}
 	if a, e := ipv6At(s, i); e > 0 {
@@ -52,7 +58,8 @@ func addressAt(s string, i int) (kind, value string, end int) {
 		return "ipv6", a.String(), e
 	}
 	// A MAC with a port or other text behind another colon.
-	if e, n := hexGroups(s, i, ':', 1, 2); n >= 6 {
+	if e, n := w.hexGroups(s, i, ':', 1, 2, 6); n == 6 {
+		e, _ = w.hexGroups(s, i, ':', 1, 2, len(s))
 		return "mac", macValue(s[i:e], ':'), e
 	} else if e = gluedEnd(s, e, ':', 2); n == 5 && e > 0 {
 		return "mac", macValue(s[i:e], ':'), e
@@ -81,29 +88,37 @@ func ifaceMACAt(s string, i int) (string, int) {
 // macAt reads a hardware address of six or more octets: 02:00:.., 2:0:..,
 // 02-00-.., 02.00.., 02_00_.., 0200.0000.0001, 0200-0000-0001 and
 // 020000-000001.
-func macAt(s string, i int) (string, int) {
+func (w *work) macAt(s string, i int) (string, int) {
 	// Eight groups are an IPv6 address as well; ipv6At takes those. After a hex
 	// digit the earlier start was the better one, and addressAt has the rest.
 	if i == 0 || !isHex(s[i-1]) {
-		if e, n := hexGroups(s, i, ':', 1, 2); n >= 6 && n != 8 && !goesOn(s, e, ':') {
+		e, n := w.hexGroups(s, i, ':', 1, 2, 9)
+		if n == 9 { // longer than any address: it goes as a whole, read once
+			e, _ = w.hexGroups(s, i, ':', 1, 2, len(s))
+			return macValue(s[i:e], ':'), e
+		}
+		if (n == 6 || n == 7) && !goesOn(s, e, ':') {
 			return macValue(s[i:e], ':'), e
 		}
 	}
 	for _, sep := range []byte{'-', '.', '_'} {
-		e, n := hexGroups(s, i, sep, 2, 2)
+		e, n := w.hexGroups(s, i, sep, 2, 2, 6)
 		if n == 5 {
-			if e = gluedEnd(s, e, sep, 2); e > 0 {
-				n = 6
+			if e = gluedEnd(s, e, sep, 2); e == 0 {
+				continue
 			}
 		}
-		if n >= 6 && nameEnds(s, i, false) {
+		if n >= 5 && nameEnds(s, i, false) {
+			if n == 6 {
+				e, _ = w.hexGroups(s, i, sep, 2, 2, len(s))
+			}
 			return macValue(s[i:e], sep), e
 		}
 	}
 	if i > 0 && (s[i-1] == '-' || s[i-1] == '.') { // a piece of something longer, as in a UUID
 		return "", 0
 	}
-	e, n := hexGroups(s, i, '.', 4, 4)
+	e, n := w.hexGroups(s, i, '.', 4, 4, 4)
 	if n == 2 {
 		if e = gluedEnd(s, e, '.', 4); e > 0 {
 			n = 3
@@ -112,10 +127,10 @@ func macAt(s string, i int) (string, int) {
 	if n == 3 && !goesOn(s, e, '.') && nameEnds(s, i, false) {
 		return macValue(s[i:e], '.'), e
 	}
-	if e, n := hexGroups(s, i, '-', 4, 4); n == 3 && !goesOn(s, e, '-') && nameEnds(s, i, true) {
+	if e, n := w.hexGroups(s, i, '-', 4, 4, 4); n == 3 && !goesOn(s, e, '-') && nameEnds(s, i, true) {
 		return macValue(s[i:e], '-'), e
 	}
-	if e, n := hexGroups(s, i, '-', 6, 6); n == 2 && !goesOn(s, e, '-') && nameEnds(s, i, true) {
+	if e, n := w.hexGroups(s, i, '-', 6, 6, 3); n == 2 && !goesOn(s, e, '-') && nameEnds(s, i, true) {
 		return macValue(s[i:e], '-'), e
 	}
 	return "", 0
@@ -295,9 +310,10 @@ func escapeEnds(s string, i int) bool {
 }
 
 // hexGroups reads groups of lo to hi hex digits with sep between them, and
-// returns the end of the last whole group and how many there are.
-func hexGroups(s string, i int, sep byte, lo, hi int) (end, n int) {
+// returns the end of the last whole group and how many there are, most at most.
+func (w *work) hexGroups(s string, i int, sep byte, lo, hi, most int) (end, n int) {
 	for {
+		w.groups++
 		j := i
 		for j < len(s) && j-i <= hi && isHex(s[j]) {
 			j++
@@ -306,7 +322,7 @@ func hexGroups(s string, i int, sep byte, lo, hi int) (end, n int) {
 			return end, n
 		}
 		end, n = j, n+1
-		if j == len(s) || s[j] != sep {
+		if n == most || j == len(s) || s[j] != sep {
 			return end, n
 		}
 		i = j + 1
