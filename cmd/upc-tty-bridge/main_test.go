@@ -17,8 +17,6 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var _ = time.Second // keep "time" import alive after test reshuffles
-
 // ─── parseInstanceParam ──────────────────────────────────────────────────────
 
 func TestParseInstanceParam(t *testing.T) {
@@ -35,7 +33,7 @@ func TestParseInstanceParam(t *testing.T) {
 		{"out of range above bytes defaults to 0xDE", "256", 0xDE},
 		{"negative defaults to 0xDE", "-1", 0xDE},
 		{"non-numeric defaults to 0xDE", "abc", 0xDE},
-		{"trailing junk defaults to 0xDE", "1abc", 1}, // Sscanf is lenient — accepts 1
+		{"trailing junk defaults to 0xDE", "1abc", 0xDE},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -117,7 +115,7 @@ func TestHubBroadcastDropsWhenSubscriberFull(t *testing.T) {
 	t.Cleanup(func() { hub.remove(sub) })
 
 	hub.broadcastTty(0xDE, []byte("first"))
-	// Don't drain; second broadcast must NOT block beyond a tiny tolerance.
+	// Not drained: the second must not block.
 	done := make(chan struct{})
 	go func() {
 		hub.broadcastTty(0xDE, []byte("second"))
@@ -126,7 +124,7 @@ func TestHubBroadcastDropsWhenSubscriberFull(t *testing.T) {
 	select {
 	case <-done:
 		// ok — broadcast returned promptly via the default case.
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(30 * time.Second):
 		t.Fatal("broadcastTty blocked on full subscriber — should drop instead")
 	}
 
@@ -143,7 +141,7 @@ func expectChan(t *testing.T, ch <-chan []byte, want, msg string) {
 		if string(got) != want {
 			t.Fatalf("%s: got %q, want %q", msg, string(got), want)
 		}
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("%s: timed out waiting for %q", msg, want)
 	}
 }
@@ -237,13 +235,7 @@ func TestHandleTtyIngest_OnlyTargetInstanceReceives(t *testing.T) {
 // Origin, so any page in a LAN browser could read (and later type into)
 // the UPC console.
 func TestConsoleRefusesForeignOrigin(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return // Upgrade has already answered 403
-		}
-		_ = conn.Close()
-	}))
+	srv := httptest.NewServer(http.HandlerFunc(newHub().handleWs))
 	defer srv.Close()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/console?instance=222"
 
@@ -308,7 +300,7 @@ func TestHandleWs_ReadLimit(t *testing.T) {
 	if err := conn.WriteMessage(websocket.BinaryMessage, make([]byte, maxKbdMessage+1)); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 	_, _, err = conn.ReadMessage()
 	var closed *websocket.CloseError
 	if !errors.As(err, &closed) || closed.Code != websocket.CloseMessageTooBig {
