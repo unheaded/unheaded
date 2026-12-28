@@ -651,7 +651,9 @@ Alertmanager says "resolved" once. An alert that ended while the stack was off w
   - urgency none mails no one;
   - a page is mailed once;
   - a ticket waits for the digest;
-  - the cap holds.
+  - the cap holds;
+  - the delivery canary comes by the ticket route, is listed nowhere, and is in the receipt of the digest the relay took;
+  - two signals a warden finds missing are named in that digest, and a mailer whose warden was killed, or never spoke, does not say "all present".
 
-  The meta-gate (`check-gates-can-fail.sh`) proves it fails when the default route pages.
+  The meta-gate (`check-gates-can-fail.sh`) proves it fails when the default route pages, when the mailer takes the canary for a ticket, and when the line believes an old beat.
 - `scripts/monitoring/test-boot-event.sh`: the boot record against a fake `/proc`, Docker and systemd: planned, clean, unclean and unknown; the stamp only at a shutdown; one record per boot; the bounded history.

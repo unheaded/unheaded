@@ -1255,6 +1255,26 @@ PY
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_alert_path_canary() {
+    # Contract (ADR-116 R4): the delivery canary is listed nowhere. The mailer
+    # no longer knows it by name, so it is one more open ticket.
+    local f="cmd/alert-mailer/canary.go"
+    backup "${f}"
+    sed -i 's/if a\.Labels\["alertname"\] != m\.cfg\.Canary {/if true {/' "${REPO_ROOT}/${f}"
+    grep -q 'if true {' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_alert_path_beat() {
+    # Contract (ADR-116 R8): an old beat is never "all present". The daily line
+    # believes a beat a thousand times longer than it may.
+    local f="cmd/alert-mailer/line.go"
+    backup "${f}"
+    sed -i 's/now\.Sub(seen) <= lineFresh\*/now.Sub(seen) <= 1000*lineFresh*/' "${REPO_ROOT}/${f}"
+    grep -q '1000\*lineFresh' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_image_tags() {
     # Contract (ADR-102): no image enters at a floating tag.
     local f="docker-compose.yml"
@@ -2019,6 +2039,8 @@ check-prometheus-rules|provoke_prom_keep_list|fast|a rule reads a series the kee
 check-prometheus-rules|provoke_module_rules|slow|a module rule test expects the wrong label (needs docker)
 check-prometheus-rules|provoke_prom_config|slow|prometheus.yml globs module rules through a directory wildcard, which Prometheus refuses to load (needs docker)
 monitoring/test-alert-path|provoke_alert_path|slow|Alertmanager's default route (urgency none) sent to the page receiver (needs docker)
+monitoring/test-alert-path|provoke_alert_path_canary|slow|the mailer taking the delivery canary for a ticket (needs docker)
+monitoring/test-alert-path|provoke_alert_path_beat|slow|the daily line saying all present over a beat that is minutes too old (needs docker)
 backup/test-store-backups|provoke_store_backups|slow|clickhouse-drill.sh's SHA256SUMS check made to always pass, so a damaged set drills clean (needs docker)
 check-evidence-pack|provoke_evidence_pack|fast|a valid fixture manifest edited to report one CRITICAL CVE
 check-runbooks|provoke_runbooks|fast|a clean runbook given a risk level runbook/v1 does not have
