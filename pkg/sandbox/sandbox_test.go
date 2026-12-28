@@ -177,7 +177,7 @@ func TestRun_NoStopWhenTheCheckEnds(t *testing.T) {
 // not a check that passed.
 func TestRun_OutputLimitAndNoClient(t *testing.T) {
 	run, ctl, _, _ := fakeSystemd(t, 0)
-	if err := os.WriteFile(run, []byte("#!/bin/sh\necho 0123456789\n"), 0o700); err != nil { // #nosec G306 -- test program
+	if err := os.WriteFile(run, []byte("#!/bin/sh\necho 0123456789\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r, err := Run(context.Background(), Config{Dir: t.TempDir(), SystemdRun: run, Systemctl: ctl, OutputLimit: 4}, []string{"true"})
@@ -195,7 +195,7 @@ func TestAvailable(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	for code, want := range map[string]bool{"0": true, "1": false} {
-		if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\nexit "+code+"\n"), 0o700); err != nil { // #nosec G306 -- test program
+		if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\nexit "+code+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := Available(context.Background()); (err == nil) != want {

@@ -164,10 +164,6 @@ func TestAllRenderers_Render(t *testing.T) {
 				if content == "" {
 					t.Errorf("empty content for %s", path)
 				}
-				if !strings.Contains(path, string(cfg.Name)) {
-					// Most files should contain the service name in the path
-					t.Logf("note: %s does not contain service name", path)
-				}
 			}
 		})
 	}
@@ -192,8 +188,19 @@ func TestAllRenderers_RenderAll(t *testing.T) {
 				t.Fatalf("RenderAll: %v", err)
 			}
 
-			if len(out.Files) < 3 {
-				t.Errorf("expected at least 3 files for 3 services, got %d", len(out.Files))
+			for _, cfg := range configs {
+				one, err := r.Render(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for path, content := range one.Files {
+					if out.Files[path] != content {
+						t.Errorf("%s of %s is missing or differs", path, cfg.Name)
+					}
+				}
+			}
+			if _, err := r.RenderAll(append(configs, ServiceConfig{})); err == nil {
+				t.Error("one invalid service among good ones was accepted")
 			}
 		})
 	}
