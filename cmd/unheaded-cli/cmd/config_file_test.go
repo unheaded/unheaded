@@ -106,3 +106,43 @@ func TestAPIError_IsShortPlainText(t *testing.T) {
 		t.Errorf("%d bytes: %.80q", len(msg), msg)
 	}
 }
+
+// A context that is not there, or has no endpoint, is no valid configuration.
+func TestConfigValidate_Contexts(t *testing.T) {
+	for _, text := range []string{
+		"current_context: prod\ncontexts:\n  local:\n    endpoint: http://localhost:17000\n",
+		"current_context: local\ncontexts:\n  local:\n    wotan_addr: x\n",
+	} {
+		userConfig(t, text)
+		if err := NewRootCommand().Execute([]string{"config", "validate"}); err == nil {
+			t.Errorf("called valid:\n%s", text)
+		}
+	}
+}
+
+// config init leaves a configuration that is there alone.
+func TestConfigInit_KeepsWhatIsThere(t *testing.T) {
+	const text = "current_context: prod\ncontexts:\n  prod:\n    endpoint: https://prod:17000\n"
+	path := userConfig(t, text)
+	if err := NewRootCommand().Execute([]string{"config", "init"}); err == nil {
+		t.Error("init over a configuration reported success")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != text {
+		t.Errorf("the file is now %q, %v", got, err)
+	}
+}
+
+// A write that fails leaves the old file and nothing beside it.
+func TestWriteConfigFile_FailureLeavesNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o750); err != nil { // a rename onto it fails
+		t.Fatal(err)
+	}
+	if err := writeConfigFile(path, []byte("x")); err == nil {
+		t.Fatal("written over a directory")
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 1 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
+}

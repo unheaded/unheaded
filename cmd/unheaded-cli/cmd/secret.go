@@ -9,6 +9,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -278,8 +279,7 @@ func newSecretDeleteCommand() *Command {
 			path := args[0]
 
 			if !force {
-				ctx.Output.WriteWarning("This will permanently delete secret '%s'. Use --force to confirm.", path)
-				return nil
+				return fmt.Errorf("secret '%s' is not deleted: deleting is permanent, add --force to confirm", path)
 			}
 
 			manager, err := getSecretsManager(ctx)
@@ -487,13 +487,16 @@ func getSecretsManager(*Context) (*secrets.Manager, error) {
 	return nil, errNoAPI("unheaded secret", "the CLI has no persistent secrets store yet")
 }
 
+// maxDays keeps a number of days inside what a time.Duration holds.
+const maxDays = 36500
+
 // parseDuration parses a duration string supporting days (e.g., "7d").
 func parseDuration(s string) (time.Duration, error) {
 	// Handle day suffix
 	if strings.HasSuffix(s, "d") {
 		days := strings.TrimSuffix(s, "d")
-		var d int
-		if _, err := fmt.Sscanf(days, "%d", &d); err != nil {
+		d, err := strconv.Atoi(days)
+		if err != nil || d < -maxDays || d > maxDays {
 			return 0, fmt.Errorf("invalid days: %s", days)
 		}
 		return time.Duration(d) * 24 * time.Hour, nil
