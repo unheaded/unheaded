@@ -11,6 +11,9 @@
 #   unheaded_schedule_last_success_timestamp_seconds{schedule="<name>"}
 #
 # The success time survives a failed run (read back from the previous file).
+# Every collector may write in that directory, so the previous file is read
+# only when it is a regular file of this account's, and without waiting on it;
+# the new one is written under a name nobody could put there before.
 # A first run that fails starts the clock at that run, so a "not succeeding"
 # alert counts from the install, not from 1970.
 #
@@ -56,17 +59,20 @@ out="${dir}/schedule_${name}.prom"
 success="$now"
 if [ "$rc" -ne 0 ]; then
     old=""
-    if [ -r "$out" ]; then
-        old="$(awk -v n="$name" '$1 == "unheaded_schedule_last_success_timestamp_seconds{schedule=\"" n "\"}" {print $2}' "$out" 2>/dev/null | tail -1)"
+    if [ "$(stat -c '%F %u' -- "$out" 2>/dev/null)" = "regular file $(id -u)" ]; then
+        old="$(timeout 10 dd if="$out" iflag=nonblock,nofollow bs=65536 count=1 2>/dev/null |
+            awk -v n="$name" '$1 == "unheaded_schedule_last_success_timestamp_seconds{schedule=\"" n "\"}" {print $2}' | tail -1)"
+    elif [ -e "$out" ] || [ -L "$out" ]; then
+        echo "platform-schedule: $out is not this account's own file: not read, and replaced" >&2
     fi
     if [[ "$old" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
         success="$old"
     fi
 fi
 
-tmp="${dir}/.schedule_${name}.tmp"
-trap 'rm -f "$tmp"' EXIT
-{
+tmp=""
+trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
+tmp="$(mktemp "${dir}/.schedule_${name}.XXXXXXXX")" && {
     echo "# HELP unheaded_schedule_last_run_timestamp_seconds When the platform schedule last ran (ADR-149)."
     echo "# TYPE unheaded_schedule_last_run_timestamp_seconds gauge"
     echo "unheaded_schedule_last_run_timestamp_seconds{schedule=\"${name}\"} ${now}"
@@ -76,7 +82,7 @@ trap 'rm -f "$tmp"' EXIT
     echo "# HELP unheaded_schedule_last_success_timestamp_seconds When the platform schedule last succeeded."
     echo "# TYPE unheaded_schedule_last_success_timestamp_seconds gauge"
     echo "unheaded_schedule_last_success_timestamp_seconds{schedule=\"${name}\"} ${success}"
-} > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$out" || {
+} > "$tmp" && chmod 0644 "$tmp" && mv -fT "$tmp" "$out" || {
     # The old file stays, and with it the old times.
     echo "platform-schedule: cannot write $out: run ${name} ended with ${rc}, which is not recorded" >&2
     [ "$rc" -ne 0 ] || rc=1
