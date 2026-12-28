@@ -5,6 +5,7 @@ package shield
 
 import (
 	"crypto/sha256"
+	"strings"
 	"testing"
 
 	"unheaded/pkg/sophia"
@@ -30,73 +31,24 @@ func TestAlgoFamily(t *testing.T) {
 	}
 }
 
-func TestSovereignVerifier_InsufficientSlots(t *testing.T) {
-	v := NewPQCVerifier()
-	sv := NewSovereignVerifier(v)
-
-	pkt := &PQCPacketInfo{
-		Flags:    0x0A,
-		SigRef:   1,
-		KeyRef:   1,
-		SeqNum:   1,
-		SrcSvcID: 10,
-		DstSvcID: 11,
+// Two valid signatures from two families are refused too, in words that say
+// why, and the packet's sequence number is not used up.
+func TestVerifySovereign_SaysItIsNotImplemented(t *testing.T) {
+	v := newTestVerifier()
+	sig, _ := loadTestData(v)
+	pkt := makePacket(sig)
+	for name, sov := range map[string]*SovereignSig{
+		"none":        nil,
+		"empty slots": {},
+		"two slots":   {Sigs: [3]SovereignSigSlot{{SigRef: 1, AlgoID: 0x02}, {SigRef: 2, AlgoID: 0x01}}},
+	} {
+		res := NewSovereignVerifier(v).VerifySovereign(pkt, sov)
+		if res.Passed || !strings.Contains(res.FailReason, "not implemented") {
+			t.Errorf("%s: %+v", name, res)
+		}
 	}
-
-	// All empty slots.
-	sov := &SovereignSig{}
-	result := sv.VerifySovereign(pkt, sov)
-	if result.Passed {
-		t.Fatal("should fail with no slots filled")
-	}
-	if result.ValidCount != 0 {
-		t.Fatalf("ValidCount = %d, want 0", result.ValidCount)
-	}
-}
-
-// The slots share the packet's one hash prefix, so only the signature it was
-// made of can be valid: two of three never is.
-func TestSovereignVerifier_OneOfTwoIsNotEnough(t *testing.T) {
-	v := NewPQCVerifier()
-	// Permissive crypto verify that always passes.
-	v.SetCryptoVerify(func(algoID uint8, message, signature, pubKey []byte) (bool, error) {
-		return true, nil
-	})
-
-	sig1 := []byte("sig-hash-based-test-data")
-	sig2 := []byte("sig-lattice-test-data-44")
-	hashPfx1 := testHashPfx(sig1)
-
-	v.LoadSignature(10, &SigEntry{AlgoID: 0x01, ParamSet: 0x01, Tier: 0x03, Signature: sig1})
-	v.LoadSignature(20, &SigEntry{AlgoID: 0x02, ParamSet: 0x01, Tier: 0x03, Signature: sig2})
-	v.LoadKey(1, &KeyEntry{AlgoID: 0x01, ParamSet: 0x01, TrustTier: 0x03, Status: 0x01, PublicKey: []byte("pk1")})
-
-	sv := NewSovereignVerifier(v)
-
-	// Slot 0: hash-based with matching hashPfx.
-	pkt := &PQCPacketInfo{
-		Flags:    0x0A,
-		SigRef:   10,
-		KeyRef:   1,
-		HashPfx:  hashPfx1,
-		SeqNum:   1,
-		SrcSvcID: 10,
-		DstSvcID: 11,
-	}
-
-	sov := &SovereignSig{
-		Sigs: [3]SovereignSigSlot{
-			{SigRef: 10, AlgoID: 0x01}, // hash-based
-			{SigRef: 20, AlgoID: 0x02}, // lattice — hashPfx won't match
-			{},
-		},
-	}
-
-	result := sv.VerifySovereign(pkt, sov)
-	// Only slot 0 should pass (hashPfx matches sig1).
-	// Slot 1 will fail on hashPfx (pkt.HashPfx = hashPfx1, but sig2 has hashPfx2).
-	if result.Passed || result.ValidCount != 1 || !result.SlotResults[0].Valid {
-		t.Errorf("%+v, want slot 0 alone valid and no pass", result)
+	if res := v.Verify(pkt); !res.Passed {
+		t.Errorf("the packet afterwards: %+v", res)
 	}
 }
 
@@ -176,16 +128,18 @@ func TestVerifySovereignFromSophia(t *testing.T) {
 		t.Fatalf("VerifySovereignFromSophia: %v", err)
 	}
 
-	// Without loaded sigs/keys, verification will fail.
-	if result.Passed {
-		t.Fatal("should fail without loaded sigs")
+	if result.Passed || !strings.Contains(result.FailReason, "not implemented") {
+		t.Fatalf("%+v, want a refusal that says why", result)
 	}
 	got, err := mgr.LookupSovereignSig(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status1 != 0x02 || got.Status2 != 0x02 {
-		t.Errorf("stored statuses %#x and %#x, want failed (0x02)", got.Status1, got.Status2)
+	if got.Status1 != 0 || got.Status2 != 0 {
+		t.Errorf("stored statuses %#x and %#x for signatures nobody checked", got.Status1, got.Status2)
+	}
+	if _, err := sv.VerifySovereignFromSophia(pkt, mgr, 2); err == nil {
+		t.Error("an entry that is not there is no error")
 	}
 }
 

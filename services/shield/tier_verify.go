@@ -46,7 +46,7 @@ type DowngradeCallback func(from, to policy.ComplianceTier)
 
 // TierVerifier orchestrates PQC verification based on compliance tiers.
 // It dispatches packets to the correct verification path (skip, PQCVerifier,
-// or SovereignVerifier) depending on the active tier and per-service policy.
+// or the refusal of SovereignVerifier) depending on the active tier and per-service policy.
 type TierVerifier struct {
 	mu sync.RWMutex
 
@@ -95,7 +95,7 @@ func (tv *TierVerifier) ActiveTier() policy.ComplianceTier {
 // Dispatch logic:
 //   - NONE / OPTIMISTIC: skip verification, emit warning
 //   - STANDARD / ENHANCED: PQCVerifier.Verify()
-//   - SOVEREIGN: SovereignVerifier.VerifySovereign()
+//   - SOVEREIGN: refused, its check is not implemented (SovereignVerifier)
 func (tv *TierVerifier) VerifyPacket(pkt *PQCPacketInfo, sovereignSig *SovereignSig) *TierVerifyResult {
 	tv.mu.RLock()
 	tier := tv.activeTier
@@ -142,25 +142,7 @@ func (tv *TierVerifier) VerifyPacket(pkt *PQCPacketInfo, sovereignSig *Sovereign
 		return result
 
 	case policy.TierSovereign:
-		if sovereignSig == nil {
-			// Fall back to standard verification if no sovereign sig provided.
-			pqcResult := tv.verifier.Verify(pkt)
-			result.PQCResult = pqcResult
-			if pqcResult.Passed {
-				// Single sig passed but sovereign requires multi-sig.
-				result.PQCResult = &PQCVerifyResult{
-					FailStep: StepAlgoCompliance,
-					FailMsg:  "SOVEREIGN tier requires multi-sig, only single sig provided",
-					SigRef:   pkt.SigRef,
-					KeyRef:   pkt.KeyRef,
-					SeqNum:   pkt.SeqNum,
-				}
-			}
-			tv.updateState(result)
-			return result
-		}
-		sovResult := tv.sovereign.VerifySovereign(pkt, sovereignSig)
-		result.SovereignResult = sovResult
+		result.SovereignResult = tv.sovereign.VerifySovereign(pkt, sovereignSig)
 		tv.updateState(result)
 		return result
 

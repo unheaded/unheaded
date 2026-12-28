@@ -550,49 +550,6 @@ func BenchmarkTierVerification(b *testing.B) {
 }
 
 // ---------------------------------------------------------------------------
-// BenchmarkSovereignVerification — sovereign multi-sig verification
-// ---------------------------------------------------------------------------
-
-func BenchmarkSovereignVerification(b *testing.B) {
-	v := shield.NewPQCVerifier()
-	v.SetCryptoVerify(noCrypto)
-
-	sig := []byte("bench-sovereign-sig")
-	hashPfx := pqc.HashPrefix(sig)
-
-	v.LoadSignature(1, &shield.SigEntry{AlgoID: 0x01, Tier: 0x03, Signature: sig, CreatedAt: time.Now()})
-	v.LoadSignature(2, &shield.SigEntry{AlgoID: 0x02, Tier: 0x03, Signature: sig, CreatedAt: time.Now()})
-	v.LoadKey(1, &shield.KeyEntry{AlgoID: 0x01, TrustTier: 0x03, Status: 0x01, PublicKey: []byte("pk")})
-
-	sv := shield.NewSovereignVerifier(v)
-	ph := buildBenchPseudoHeader(1, 1, hashPfx, 1)
-
-	b.ResetTimer()
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		pkt := &shield.PQCPacketInfo{
-			Flags:        monad.FlagPQCActive,
-			SigRef:       1,
-			KeyRef:       1,
-			HashPfx:      hashPfx,
-			SeqNum:       uint16(i),
-			SrcSvcID:     uint16(i >> 16), // a sequence number is good once per flow
-			DstSvcID:     11,
-			PseudoHeader: ph,
-		}
-		sov := &shield.SovereignSig{
-			Sigs: [3]shield.SovereignSigSlot{
-				{SigRef: 1, AlgoID: 0x01},
-				{SigRef: 2, AlgoID: 0x02},
-			},
-		}
-		if r := sv.VerifySovereign(pkt, sov); r.ValidCount != 1 { // the slots share one SeqNum
-			b.Fatalf("%+v", r)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
 // BenchmarkKEMHandshake — full KEM handshake including key derivation
 // ---------------------------------------------------------------------------
 

@@ -6,6 +6,8 @@
 
 > Status 2026-11-04: `cmd/pqc-verifier` is deleted (DP-715, TRUE-WIRE L5); sections naming it describe the design ADR-119 parks. FN-DSA is withdrawn (DP-411).
 
+> Status 2026-12-28: the SOVEREIGN tier's 2-of-3 multi-signature check is not implemented. Shield's userspace code refuses every packet at that tier and says so. Text below that describes the check is the design.
+
 Unheaded's PQC subsystem provides post-quantum cryptographic authentication for all intra-Kingdom traffic. Every packet carries a 12-byte PQC value in the **Monad** wire format, referencing signatures and keys stored in **Sophia** BPF maps. The **Shield** verification engine validates packets through a 7-point pipeline, while the **Wotan** message bus propagates verification state and audit events.
 
 ---
@@ -27,7 +29,7 @@ Unheaded's PQC subsystem provides post-quantum cryptographic authentication for 
 │  pkg/policy/ + pkg/pqc_policy/ + services/shield/tier_verify.go │
 ├─────────────────────────────────────────────────────────────────┤
 │  Layer 2: Verification Engine                                   │
-│  7-point pipeline + 2-of-3 sovereign multi-sig + security       │
+│  7-point pipeline + security; sovereign multi-sig: refuses      │
 │  services/shield/pqc_verify.go + sovereign_verify.go            │
 ├─────────────────────────────────────────────────────────────────┤
 │  Layer 1: Wire Format                                           │
@@ -65,7 +67,7 @@ Each algorithm/parameter-set combination maps to a NIST security level (`pkg/pqc
 
 ### Algorithm Families
 
-Sovereign tier requires signatures from **distinct** families to prevent single-family cryptanalytic breaks:
+By design (not implemented) the Sovereign tier requires signatures from **distinct** families to prevent single-family cryptanalytic breaks:
 
 | Family | Algorithms | Basis |
 |--------|-----------|-------|
@@ -111,14 +113,14 @@ Four compliance tiers govern verification strictness (`pkg/policy/verification.g
 | **NONE** | `0x00` | Optimistic | — | 24h | No | None |
 | **STANDARD** | `0x01` | Optimistic | Any 1 PQC | 1h | No | None |
 | **ENHANCED** | `0x02` | Pessimistic | ML-DSA | 30m | No | TCP RST / Drop |
-| **SOVEREIGN** | `0x03` | Pessimistic | SLH-DSA + ML-DSA | 15m | 2-of-3 | TCP RST / Drop |
+| **SOVEREIGN** | `0x03` | Pessimistic | SLH-DSA + ML-DSA | 15m | 2-of-3 (not implemented) | TCP RST / Drop |
 
 ### Verification Behavior
 
 - **NONE / OPTIMISTIC:** Packets are logged but not rejected. Used during migration.
 - **STANDARD:** At least one valid PQC signature required. Unsigned packets generate warnings.
 - **ENHANCED:** ML-DSA signature mandatory. Unsigned or wrongly-signed packets are **dropped**.
-- **SOVEREIGN:** 2-of-3 cross-algorithm multi-sig from distinct families. Highest assurance.
+- **SOVEREIGN:** **not implemented**; every packet is refused. Designed as a 2-of-3 cross-algorithm multi-sig from distinct families.
 
 ### Tier Transitions
 
@@ -213,17 +215,17 @@ type PQCVerifyResult struct {
 
 ## Sovereign Multi-Signature
 
-The SOVEREIGN tier requires 2-of-3 cross-algorithm multi-signatures from distinct algorithm families (`services/shield/sovereign_verify.go`).
+**Not implemented.** `services/shield/sovereign_verify.go` refuses every packet with `ErrSovereignNotImplemented`. A packet carries one KeyRef, one HashPfx and one SeqNum, so it can vouch for one signature only: two signatures by two algorithms need two keys and two hash prefixes. The earlier code ran the three slots against the packet's one set and could never pass. The design it was written for:
 
-### Verification Flow
+### Verification Flow (design)
 
 ```
 ┌────────────────────────────────────────────────────┐
 │  SovereignSig (3 slots)                            │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐         │
 │  │ Slot 0   │  │ Slot 1   │  │ Slot 2   │         │
-│  │ SLH-DSA  │  │ ML-DSA   │  │ FN-DSA   │         │
-│  │ hash     │  │ lattice  │  │ lattice  │         │
+│  │ SLH-DSA  │  │ ML-DSA   │  │ (none)   │         │
+│  │ hash     │  │ lattice  │  │          │         │
 │  └────┬─────┘  └────┬─────┘  └────┬─────┘         │
 │       │              │              │               │
 │       ▼              ▼              ▼               │
@@ -237,17 +239,17 @@ The SOVEREIGN tier requires 2-of-3 cross-algorithm multi-signatures from distinc
 └────────────────────────────────────────────────────┘
 ```
 
-**Requirements for SOVEREIGN PASS:**
+**Requirements for SOVEREIGN PASS (design):**
 1. At least **2 of 3** signature slots must be cryptographically valid.
 2. Valid signatures must come from at least **2 distinct algorithm families**.
 
 ### Control Plane Pre-Computation
 
-`PrecomputeSovereignSigs()` signs a pseudo-header with multiple signers in the control plane, validates family diversity up front (fail-fast), and stores the resulting signatures in **Sophia** BPF maps via `PQCMapManager`.
+`PrecomputeSovereignSigs()` signs a pseudo-header with multiple signers in the control plane, validates family diversity up front (fail-fast), and stores the resulting signatures in **Sophia** BPF maps via `PQCMapManager`. Nothing verifies them.
 
 ### Data Plane Verification
 
-`VerifySovereignFromSophia()` loads the sovereign signature entry from **Sophia**, verifies through the standard multi-sig path, and updates the entry with verification results and consensus status.
+`VerifySovereignFromSophia()` looks the sovereign signature entry up in **Sophia** and refuses the packet; the entry is left as it was.
 
 ---
 
@@ -493,8 +495,8 @@ End-to-end packet verification flow through the PQC subsystem:
                   ▼            ▼            ▼
           ┌─────────┐  ┌────────────┐  ┌──────────┐
           │  NONE/  │  │ STANDARD/  │  │SOVEREIGN │
-          │ OPTIM.  │  │ ENHANCED   │  │ 2-of-3   │
-          │ (skip)  │  │ (single)   │  │ multisig │
+          │ OPTIM.  │  │ ENHANCED   │  │ refused: │
+          │ (skip)  │  │ (single)   │  │ not impl.│
           └────┬────┘  └─────┬──────┘  └────┬─────┘
                │             │              │
                └─────────────┼──────────────┘
@@ -526,8 +528,8 @@ All files created or modified during the S-PQC sprint:
 | `services/shield/tier_verify_test.go` | shield | Tier verifier tests (8 tests) |
 | `services/shield/pqc_security.go` | shield | Security hardening module |
 | `services/shield/pqc_security_test.go` | shield | Security hardening tests (14 tests) |
-| `services/shield/sovereign_verify.go` | shield | Sovereign multi-sig (modified: +PrecomputeSovereignSigs, +VerifySovereignFromSophia) |
-| `services/shield/sovereign_verify_test.go` | shield | Sovereign verification tests (7 tests) |
+| `services/shield/sovereign_verify.go` | shield | Sovereign multi-sig: PrecomputeSovereignSigs; the check itself refuses (not implemented) |
+| `services/shield/sovereign_verify_test.go` | shield | Sovereign refusal and pre-computation tests |
 | `pkg/pqc_policy/policy.go` | pqc_policy | PolicyChecker interface + 7-point check |
 | `pkg/pqc_policy/parser.go` | pqc_policy | YAML policy parsing |
 | `pkg/pqc_policy/nist_level.go` | pqc_policy | NIST security level mapping |
@@ -578,7 +580,6 @@ Benchmark results on AMD Ryzen 5 7600X (6-core):
 | ML-KEM-768 encap + decap | 2,151 | 55 µs | 6 |
 | HKDF key derivation | 100,417 | 1.1 µs | 17 |
 | Tier verification dispatch | 48,492 | 2.8 µs | 7 |
-| Sovereign verification | 50,545 | 2.1 µs | 12 |
 | KEM handshake (full) | 1,956 | 59 µs | 50 |
 | Policy check (7-point) | 2,644,575 | 46 ns | 0 |
 | PQCValue marshal | 164M | 0.7 ns | 0 |

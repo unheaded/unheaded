@@ -4,6 +4,8 @@
 
 This document defines a multi-algorithm, dual-layer, tiered post-quantum cryptographic (PQC) authentication architecture for the Unheaded Protocol. Layer 1 (wire-level, REQUIRED) stores full PQC signatures in Sophia BPF maps via a "signature-by-reference" scheme — the Monad register carries compact 12-byte references (SigRef, KeyRef, SeqNum, HashPfx), while Shield verifies at the network perimeter and strips Monad headers at ingress so internal kingdom traffic carries zero PQC wire overhead. Layer 2 (application-level, OPTIONAL) allows user applications to define their own verification requirements via Sophia policy dictionaries. Four compliance tiers (NONE, STANDARD, ENHANCED, SOVEREIGN) are signaled via Kingdom Mode bits in the Monad flags byte.
 
+This page sums up the draft, not the code. In this repository the SOVEREIGN tier's 2-of-3 multi-signature check is not implemented: Shield's userspace verifier refuses every packet at that tier.
+
 ## Key Sections
 
 - **Introduction** — Motivation (quantum threat to infrastructure); NIST PQC standards covered (FIPS 203-207); signature-by-reference scheme enabling 20-byte Monad constraint; benefits: zero wire overhead increase, amortized verification cost, algorithm agility, tiered compliance, clean perimeter isolation

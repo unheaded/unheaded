@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -903,7 +904,7 @@ func TestWotanStateSync(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// TestSovereignMultiSig tests 2-of-3 cross-algorithm multi-sig
+// TestSovereignMultiSig: the 2-of-3 check refuses; Sophia's consensus helper counts
 // ---------------------------------------------------------------------------
 
 func TestSovereignMultiSig(t *testing.T) {
@@ -984,18 +985,16 @@ func TestSovereignMultiSig(t *testing.T) {
 
 	sov := &shield.SovereignSig{
 		Sigs: [3]shield.SovereignSigSlot{
-			{SigRef: sigRefSLH, AlgoID: uint8(pqc.AlgoSLHDSA)}, // no signature
-			{SigRef: sigRef44, AlgoID: uint8(pqc.AlgoMLDSA)},   // passes
-			{SigRef: sigRef65, AlgoID: uint8(pqc.AlgoMLDSA)},   // not under the packet's one KeyRef
+			{SigRef: sigRefSLH, AlgoID: uint8(pqc.AlgoSLHDSA)},
+			{SigRef: sigRef44, AlgoID: uint8(pqc.AlgoMLDSA)},
+			{SigRef: sigRef65, AlgoID: uint8(pqc.AlgoMLDSA)},
 		},
 	}
 
 	result := sovVerifier.VerifySovereign(basePkt, sov)
 
-	// The slots share the packet's KeyRef, HashPfx and SeqNum, so only the
-	// one the packet was made for can pass.
-	if result.Passed || result.ValidCount != 1 || result.TotalChecked != 3 || !result.SlotResults[1].Valid {
-		t.Fatalf("%+v, want only slot 2 valid and no consensus", result)
+	if result.Passed || !strings.Contains(result.FailReason, "not implemented") {
+		t.Fatalf("%+v, want a refusal that says the check is not implemented", result)
 	}
 
 	// Test Sophia EvaluateConsensus helper.
@@ -1271,7 +1270,7 @@ func TestTierMatrixAllAlgos(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// TestSovereignConsensusE2E — real multi-sig with pre-computation
+// TestSovereignConsensusE2E — pre-computation needs two families
 // ---------------------------------------------------------------------------
 
 func TestSovereignConsensusE2E(t *testing.T) {
