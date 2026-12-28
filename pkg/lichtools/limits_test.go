@@ -278,6 +278,10 @@ func TestPending_OneApprovalOneUse(t *testing.T) {
 		if got, err := s.Get(tk.ID); err != nil || got.Status != StatusUsed {
 			t.Fatalf("after use: %+v, %v", got, err)
 		}
+		// A caller that saw the approval and comes after the others.
+		if err := s.take(tk.ID); err == nil {
+			t.Fatal("a used approval was used again")
+		}
 	}
 }
 

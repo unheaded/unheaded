@@ -254,6 +254,12 @@ func (s *PendingStore) MarkUsed(id string) error {
 	if t.Status != StatusApproved {
 		return fmt.Errorf("lichtools: ticket %s is %s, not approved", id, t.Status)
 	}
+	return s.take(id)
+}
+
+// take is MarkUsed after its look at the ticket, which another caller may
+// have used since.
+func (s *PendingStore) take(id string) error {
 	own, err := freshID()
 	if err != nil {
 		return err
