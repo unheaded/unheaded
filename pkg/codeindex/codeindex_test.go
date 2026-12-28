@@ -449,3 +449,30 @@ func TestSearchContext_StopsAtItsContext(t *testing.T) {
 		t.Fatalf("Search and SearchContext disagree: %d hits", len(got))
 	}
 }
+
+// An index that could not be written is an error, from Refresh too, and the
+// one before it stays current.
+func TestSaveFailureIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	if err := Save(dir, &Index{Head: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "index-b.json.tmp"), 0o750); err != nil { // where the next one goes
+		t.Fatal(err)
+	}
+	if err := Save(dir, &Index{Head: "two"}); err == nil {
+		t.Error("Save: no error")
+	}
+	repo := t.TempDir()
+	git(t, repo, "init", "-q")
+	git(t, repo, "commit", "-q", "--allow-empty", "-m", "one")
+	if _, err := Refresh(context.Background(), repo, dir); err == nil {
+		t.Error("Refresh: no error")
+	}
+	if ix, err := Load(dir); err != nil || ix.Head != "one" {
+		t.Errorf("after the failures: %+v, %v", ix, err)
+	}
+	if err := Save(filepath.Join(dir, "index-a.json", "sub"), &Index{}); err == nil {
+		t.Error("a directory that cannot be made: no error")
+	}
+}
