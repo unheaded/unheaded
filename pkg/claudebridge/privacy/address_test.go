@@ -41,6 +41,18 @@ func TestRedactAddresses(t *testing.T) {
 		"192.0.2.17:2001:db8::5":        v4 + ":" + v6,
 		"ip_192.0.2.17 192.0.2.17:80":   "ip_" + v4 + " " + v4 + ":80",
 		"192.0.2.17.":                   v4 + ".",
+		// An escape, or a word, right in front.
+		`{"m":"a\n192.0.2.17"}`:                                            `{"m":"a\n` + v4 + `"}`,
+		`\t192.0.2.17\r192.0.2.17\\n192.0.2.17`:                            `\t` + v4 + `\r` + v4 + `\\n` + v4,
+		`\v192.0.2.17 \x20192.0.2.17`:                                      `\v` + v4 + ` \x20` + v4,
+		`\u003c192.0.2.17\u003e`:                                           `\u003c` + v4 + `\u003e`,
+		`\u0020192.0.2.17 \u002010.0.0.1`:                                  `\u0020` + v4 + ` \u0020[REDACTED:ipv4#2]`,
+		"ip=%20192.0.2.17&a%3A192.0.2.17":                                  "ip=%20" + v4 + "&a%3A" + v4,
+		"ip192.0.2.17 srv192.0.2.17":                                       "ip" + v4 + " srv" + v4,
+		"eth0192.0.2.17 port80192.0.2.17":                                  "eth0" + v4 + " port80" + v4,
+		`\n2001:db8::5 \u003c2001:db8::5`:                                  `\n` + v6 + ` \u003c` + v6,
+		`%5B2001:db8::5 eth02001:db8::5`:                                   `%5B` + v6 + ` eth0` + v6,
+		`\n02:00:00:ab:cd:01 mac02:00:00:ab:cd:01 \u002002:00:00:ab:cd:01`: `\n` + mac + ` mac` + mac + ` \u0020` + mac,
 		// MACs in every common spelling.
 		"02:00:00:aB:cd:01":                mac,
 		"02-00-00-AB-CD-01.":               mac + ".",
@@ -66,7 +78,7 @@ func TestRedactAddresses(t *testing.T) {
 
 func TestRedactAddresses_LeavesTheRest(t *testing.T) {
 	for _, in := range []string{
-		"", ":", "::x"[2:], "10:20:30", "2026-12-28T10:20:30Z", "2026-12-28", "v1.2.3.4", "1.2.3", "300.1.1.1",
+		"", ":", "::x"[2:], "10:20:30", "2026-12-28T10:20:30Z", "2026-12-28", "v1.2.3.4", "V10.1.2.3", `a\nv1.2.3.4`, "-v1.2.3.4", "1.2.3", "20261.2.3.4", "300.1.1.1",
 		"123e4567-e89b-12d3-a456-426614174000", "f31e299c2 deadbeef", "sha256:0011223344556677",
 		"key: value: other", "4111-1111-1111-1111", "a.b.c.d", "é:é:é",
 	} {
@@ -90,6 +102,11 @@ func FuzzRedactAddresses(f *testing.F) {
 	f.Add("[", "]:443")
 	f.Add("x.", ".1")
 	f.Fuzz(func(t *testing.T, before, after string) {
+		for _, esc := range []string{`\n`, `\u0020`, "%3A", "ip"} {
+			if got := redactAddresses(before+esc+"192.0.2.217 "+after, newTagger()); strings.Contains(got, "0.2.217 ") {
+				t.Fatalf("an address survived %s: %q", esc, got)
+			}
+		}
 		got := redactAddresses(before+" ::ffff:192.0.2.217 02-00-00-ab-cd-01 "+after, newTagger())
 		if strings.Contains(got, "192.0.2.217 ") || strings.Contains(got, "ab-cd-01 ") {
 			t.Fatalf("an address survived: %q", got)

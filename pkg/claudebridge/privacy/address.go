@@ -127,27 +127,64 @@ func ipv6At(s string, i int) (netip.Addr, int) {
 	return netip.Addr{}, 0
 }
 
-// ipv4At reads a dotted IPv4 address at s[i] that is not the tail of a word
-// (v1.2.3.4) or of a longer number.
+// ipv4At reads a dotted IPv4 address at s[i], wherever text or an escape stands
+// before it, but not a version (v1.2.3.4) or the end of a longer number.
 func ipv4At(s string, i int) (netip.Addr, int) {
-	if i > 0 && isAlnum(s[i-1]) {
-		return netip.Addr{}, 0
-	}
-	end, dots := i, 0
-	for end < len(s) && (isDigit(s[end]) || s[end] == '.' && dots < 3) {
-		if s[end] == '.' {
-			dots++
+	var octets [4]byte
+	j := i
+	for g := range octets {
+		k, n := j, 0
+		for ; k < len(s) && isDigit(s[k]) && k-j <= 3; k++ {
+			n = n*10 + int(s[k]-'0')
 		}
-		end++
+		if k == j || k-j > 3 || n > 255 || k-j > 1 && s[j] == '0' {
+			return netip.Addr{}, 0
+		}
+		octets[g] = byte(n)
+		if g == 3 {
+			j = k
+		} else if k == len(s) || s[k] != '.' {
+			return netip.Addr{}, 0
+		} else {
+			j = k + 1
+		}
 	}
-	if dots != 3 {
+	if !ipv4Starts(s, i) {
 		return netip.Addr{}, 0
 	}
-	a, err := netip.ParseAddr(s[i:end])
-	if err != nil {
-		return netip.Addr{}, 0
+	return netip.AddrFrom4(octets), j
+}
+
+// ipv4Starts reports whether an address may start at s[i]. Digits in front of
+// it are the end of a name (eth0192.0.2.17) when a letter stands before them.
+func ipv4Starts(s string, i int) bool {
+	if escapeEnds(s, i) {
+		return true
 	}
-	return a, end
+	j := i
+	for j > 0 && isDigit(s[j-1]) {
+		j--
+	}
+	if j == 0 || !isAlnum(s[j-1]) {
+		return j == i
+	}
+	switch s[j-1] {
+	case 'v', 'V': // a version, when the v is a word of its own
+		return j > 1 && isAlnum(s[j-2]) && !escapeEnds(s, j-1)
+	case 'u', 'x': // these digits belong to an escape: the address starts behind it
+		return j == i || j < 2 || s[j-2] != '\\'
+	}
+	return true
+}
+
+// escapeEnds reports whether s[:i] ends in an escape as logs, JSON and URLs
+// write it: \n and its like, \x3c, \u003c, %3A. Its last byte is no part of the
+// word that follows.
+func escapeEnds(s string, i int) bool {
+	return i >= 2 && s[i-2] == '\\' && strings.IndexByte("abfnrtv0", s[i-1]) >= 0 ||
+		i >= 3 && s[i-3] == '%' && allHex(s[i-2:i]) ||
+		i >= 4 && s[i-4:i-2] == `\x` && allHex(s[i-2:i]) ||
+		i >= 6 && s[i-6:i-4] == `\u` && allHex(s[i-4:i])
 }
 
 // hexGroups reads groups of lo to hi hex digits with sep between them, and
