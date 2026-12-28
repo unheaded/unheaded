@@ -460,8 +460,8 @@ func (h *History) Query(query *HistoryQuery) (*HistoryQueryResult, error) {
 	})
 
 	// Apply pagination
-	if query.Offset > 0 && query.Offset < len(result.Entries) {
-		result.Entries = result.Entries[query.Offset:]
+	if query.Offset > 0 {
+		result.Entries = result.Entries[min(query.Offset, len(result.Entries)):]
 	}
 	if query.Limit > 0 && query.Limit < len(result.Entries) {
 		result.Entries = result.Entries[:query.Limit]
