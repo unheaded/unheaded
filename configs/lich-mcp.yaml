@@ -67,5 +67,4 @@ daily_cap_usd: 5.0
 findings:
   # Findings are NEVER auto-published. A human confirms, and regeneration of the
   # ADR-098 register is left to the operator post-signing.
-  auto_publish: false
   register: "compliance/findings/register.yaml"

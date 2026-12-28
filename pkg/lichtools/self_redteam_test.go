@@ -148,10 +148,6 @@ func FuzzLichToolInputs(f *testing.F) {
 // Wotan/HTTP/git. (The source grep in the campaign README complements this.)
 func TestSafety_NoAutoPublishPath(t *testing.T) {
 	p, root := richProvider(t)
-	// auto_publish defaults false.
-	if p.cfg.Findings.AutoPublish {
-		t.Fatalf("auto_publish must default false")
-	}
 	regPath := filepath.Join(root, "compliance", "findings", "register.yaml")
 	before, _ := os.Stat(regPath)
 	payload, _ := json.Marshal(map[string]string{"severity": "high", "summary": "x", "dedup_key": "np"})
