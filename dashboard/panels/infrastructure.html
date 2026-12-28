@@ -80,15 +80,15 @@
             <div class="card-body">
               <div class="status-row">
                 <span class="label">Protocol:</span>
-                <span class="value" id="network-protocol">VXLAN</span>
+                <span class="value" id="network-protocol">--</span>
               </div>
               <div class="status-row">
                 <span class="label">Status:</span>
-                <span class="value status-badge" id="network-status">operational</span>
+                <span class="value status-badge unknown" id="network-status">unknown</span>
               </div>
               <div class="status-row">
                 <span class="label">MTU:</span>
-                <span class="value" id="network-mtu">1450 bytes</span>
+                <span class="value" id="network-mtu">--</span>
               </div>
             </div>
           </div>
@@ -101,11 +101,11 @@
             <div class="card-body">
               <div class="status-row">
                 <span class="label">Peers Connected:</span>
-                <span class="value" id="bgp-peer-count">0</span>
+                <span class="value" id="bgp-peer-count">--</span>
               </div>
               <div class="status-row">
                 <span class="label">Routes Advertised:</span>
-                <span class="value" id="bgp-route-count">0</span>
+                <span class="value" id="bgp-route-count">--</span>
               </div>
               <div class="status-row">
                 <span class="label">Uptime:</span>
@@ -122,7 +122,7 @@
             <div class="card-body">
               <div class="status-row">
                 <span class="label">Nodes:</span>
-                <span class="value" id="cluster-nodes">0</span>
+                <span class="value" id="cluster-nodes">--</span>
               </div>
               <div class="status-row">
                 <span class="label">Pod Network CIDR:</span>
@@ -831,6 +831,10 @@
       if (!grid || !template) return;
 
       grid.innerHTML = '';
+      if (!activeRuntime) {
+        grid.innerHTML = '<p class="text-secondary">No container runtime reported.</p>';
+        return;
+      }
       var normalizedActive = (activeRuntime || '').toLowerCase();
 
       for (var i = 0; i < KNOWN_RUNTIMES.length; i++) {
@@ -935,8 +939,11 @@
 
       grid.innerHTML = '';
 
-      // The main API response may contain iac_backends or we infer from runtime
-      var iacData = data.iac_backends || {};
+      var iacData = data.iac_backends;
+      if (!iacData) {
+        grid.innerHTML = '<p class="text-secondary">No IaC backend reported.</p>';
+        return;
+      }
 
       for (var i = 0; i < KNOWN_IAC_BACKENDS.length; i++) {
         var backend = KNOWN_IAC_BACKENDS[i];
@@ -982,22 +989,33 @@
       // Network data may be nested under data.network or at the top level
       var net = data.network || data;
 
-      setTextSafe('network-protocol', net.protocol || net.overlay_protocol || 'VXLAN');
+      // A field that is not there is not known: never a usual value.
+      setTextSafe('network-protocol', known(net.protocol, net.overlay_protocol));
 
       var networkStatus = document.getElementById('network-status');
       if (networkStatus) {
-        var isOp = net.operational !== false && net.network_status !== 'degraded';
-        networkStatus.textContent = isOp ? 'operational' : 'degraded';
-        networkStatus.className = 'value status-badge ' + (isOp ? 'operational' : 'degraded');
+        var state = 'unknown';
+        if (net.operational === false || net.network_status === 'degraded') state = 'degraded';
+        else if (net.operational === true || net.network_status === 'operational') state = 'operational';
+        networkStatus.textContent = state;
+        networkStatus.className = 'value status-badge ' + state;
       }
 
-      setTextSafe('network-mtu', net.mtu ? (net.mtu + ' bytes') : '1450 bytes');
-      setTextSafe('bgp-peer-count', net.bgp_peers || net.bgp_peer_count || '0');
-      setTextSafe('bgp-route-count', net.bgp_routes || net.bgp_route_count || '0');
-      setTextSafe('bgp-uptime', net.bgp_uptime || '--');
-      setTextSafe('cluster-nodes', net.nodes || net.cluster_nodes || '0');
-      setTextSafe('pod-cidr', net.pod_cidr || '--');
-      setTextSafe('service-cidr', net.service_cidr || '--');
+      setTextSafe('network-mtu', net.mtu ? (net.mtu + ' bytes') : '--');
+      setTextSafe('bgp-peer-count', known(net.bgp_peers, net.bgp_peer_count));
+      setTextSafe('bgp-route-count', known(net.bgp_routes, net.bgp_route_count));
+      setTextSafe('bgp-uptime', known(net.bgp_uptime));
+      setTextSafe('cluster-nodes', known(net.nodes, net.cluster_nodes));
+      setTextSafe('pod-cidr', known(net.pod_cidr));
+      setTextSafe('service-cidr', known(net.service_cidr));
+    }
+
+    // known is the first argument that has a value, 0 included, else '--'.
+    function known() {
+      for (var i = 0; i < arguments.length; i++) {
+        if (arguments[i] != null && arguments[i] !== '') return arguments[i];
+      }
+      return '--';
     }
 
     // -------------------------------------------------------

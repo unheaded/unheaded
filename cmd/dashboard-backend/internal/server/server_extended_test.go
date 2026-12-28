@@ -958,8 +958,17 @@ func TestHandleInfrastructure_GET(t *testing.T) {
 	}
 	var resp map[string]interface{}
 	json.Unmarshal(w.Body.Bytes(), &resp)
-	if resp["runtime"] != "docker" {
-		t.Errorf("expected runtime=docker, got %v", resp["runtime"])
+	// What is counted is said; what nothing measures is not.
+	want := map[string]bool{"total_services": true, "healthy_services": true, "tier_breakdown": true, "updated_at": true}
+	for k := range want {
+		if _, ok := resp[k]; !ok {
+			t.Errorf("%s is missing", k)
+		}
+	}
+	for k, v := range resp {
+		if !want[k] {
+			t.Errorf("%s = %v: nothing measures it", k, v)
+		}
 	}
 }
 
