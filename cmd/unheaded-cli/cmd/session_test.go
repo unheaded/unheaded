@@ -181,7 +181,7 @@ func TestSession_RevokeOneByIDAndRecordWho(t *testing.T) {
 	b := seed(t, mem, "dashboard-backend", "dev", "cookie-two", time.Minute, "operator")
 	ctx := testContext(DefaultConfig())
 
-	if err := run(t, ctx, NewSessionCommand(), "revoke", a.ID()); err != nil {
+	if err := run(t, ctx, NewSessionCommand(), "revoke", strings.ToUpper(a.ID())); err != nil {
 		t.Fatal(err)
 	}
 	if out := testBuf.String(); !strings.Contains(out, a.ID()) || !strings.Contains(out, "dev") ||
@@ -273,13 +273,35 @@ func TestSession_RevokeAllNeedsASubject(t *testing.T) {
 	mem := withMemSessions(t)
 	seed(t, mem, "dashboard-backend", "dev", "c1", time.Minute, "operator")
 	ctx := testContext(DefaultConfig())
-	for _, args := range [][]string{{}, {"--subject", ""}, {"--front", "dashboard-backend"}, {"--subject", "dev", "extra"}, {"--subject", "de v"}} {
+	for _, args := range [][]string{{}, {"--subject", ""}, {"--front", "dashboard-backend"}, {"--subject", "dev", "extra"}, {"--subject", "de v"}, {"--subject", "dev", "--front", "no such front"}} {
 		if err := run(t, ctx, NewSessionCommand(), "revoke-all", args...); err == nil {
 			t.Errorf("revoke-all %q accepted", args)
 		}
 	}
 	if notRevoked(t, mem, sessions.Filter{}) != 1 {
 		t.Fatal("a refused revoke-all ended a session")
+	}
+}
+
+// fullList answers with as many sessions as one listing holds.
+type fullList struct{ sessions.Admin }
+
+func (fullList) List(context.Context, sessions.Filter) ([]sessions.Session, error) {
+	return make([]sessions.Session, sessions.ListLimit), nil
+}
+func (fullList) Close() error { return nil }
+
+// A list that was cut says so: a session missing from it is not ended.
+func TestSession_ListSaysWhenItIsCut(t *testing.T) {
+	prev := openSessionAdmin
+	openSessionAdmin = func(context.Context) (sessions.Admin, error) { return fullList{}, nil }
+	t.Cleanup(func() { openSessionAdmin = prev })
+	ctx := testContext(DefaultConfig())
+	if err := run(t, ctx, NewSessionCommand(), "list"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(testBuf.String(), "narrow with --subject") {
+		t.Error("nothing says that the list is cut")
 	}
 }
 

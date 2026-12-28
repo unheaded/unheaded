@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"unheaded/pkg/auth"
 	pb "unheaded/proto/unheaded/v1"
 
 	"google.golang.org/grpc"
@@ -122,69 +122,6 @@ func TestHandleHealth(t *testing.T) {
 	})
 }
 
-func TestHandleMonadEncode(t *testing.T) {
-	ensureMockMode(t)
-	mux := newTestMux()
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/monad/encode",
-		strings.NewReader(`{"flow_label":74565,"kingdom_mode":"ACTIVE","timestamp":1234567890}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-	}
-}
-
-func TestHandleMonadDecode(t *testing.T) {
-	ensureMockMode(t)
-	mux := newTestMux()
-
-	// Encode first so we have valid data (parseJSON is a no-op so the
-	// handler will use zero-value data; still exercises the code path).
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/monad/decode",
-		strings.NewReader(`{"data":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	// With parseJSON being a no-op, data will be empty string → Decode gets
-	// zero-length []byte, which returns an error response via 500. The handler
-	// code path is still exercised.
-	if w.Code != http.StatusOK && w.Code != http.StatusInternalServerError {
-		t.Errorf("status = %d, want 200 or 500", w.Code)
-	}
-}
-
-func TestHandleMonadValidate(t *testing.T) {
-	ensureMockMode(t)
-	mux := newTestMux()
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/monad/validate",
-		strings.NewReader(`{"data":"test"}`))
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK && w.Code != http.StatusInternalServerError {
-		t.Errorf("status = %d, want 200 or 500", w.Code)
-	}
-}
-
-func TestHandleSophiaList(t *testing.T) {
-	ensureMockMode(t)
-	resetSingletons(t)
-	mux := newTestMux()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/sophia/dictionaries", nil)
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-	}
-}
-
 func TestHandleSophiaGet(t *testing.T) {
 	ensureMockMode(t)
 	resetSingletons(t)
@@ -216,65 +153,6 @@ func TestHandleSophiaGet(t *testing.T) {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusNotFound)
 		}
 	})
-}
-
-func TestHandleWotanRead(t *testing.T) {
-	ensureMockMode(t)
-	resetSingletons(t)
-	mux := newTestMux()
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/wotan/read",
-		strings.NewReader(`{"flow_label":42}`))
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-	}
-}
-
-func TestHandleWotanWrite(t *testing.T) {
-	ensureMockMode(t)
-	resetSingletons(t)
-	mux := newTestMux()
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/wotan/write",
-		strings.NewReader(`{"flow_label":42,"state_data":"0123456789abcdef0123456789abcdef","sequence_number":1}`))
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	// writeJSON will write 200 or another status depending on validation
-	if w.Code < 200 || w.Code >= 600 {
-		t.Errorf("status = %d, unexpected", w.Code)
-	}
-}
-
-func TestHandleAnamnesisQuery(t *testing.T) {
-	ensureMockMode(t)
-	resetSingletons(t)
-	mux := newTestMux()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/anamnesis/events", nil)
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-	}
-}
-
-func TestHandleFlowList(t *testing.T) {
-	ensureMockMode(t)
-	resetSingletons(t)
-	mux := newTestMux()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/flows", nil)
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-	}
 }
 
 func TestHandleFlowInject(t *testing.T) {
@@ -406,37 +284,6 @@ func TestAuthMiddleware_WithKey(t *testing.T) {
 	})
 }
 
-func TestRateLimitMiddleware_HealthSkipped(t *testing.T) {
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	handler := rateLimitMiddleware(newTestMux())(inner)
-
-	req := httptest.NewRequest(http.MethodGet, "/health", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d (health skips rate limiting)", w.Code, http.StatusOK)
-	}
-}
-
-func TestRateLimitMiddleware_Normal(t *testing.T) {
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	handler := rateLimitMiddleware(newTestMux())(inner)
-
-	// Normal request should pass (rate limit is 1000 QPS)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/rate-test-"+t.Name(), nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-	}
-}
-
 func TestRecoveryMiddleware(t *testing.T) {
 	panicking := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		panic("test panic")
@@ -449,21 +296,6 @@ func TestRecoveryMiddleware(t *testing.T) {
 
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d after panic", w.Code, http.StatusInternalServerError)
-	}
-}
-
-func TestLoggingMiddleware(t *testing.T) {
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	handler := loggingMiddleware(inner)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/logged", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
 	}
 }
 
@@ -519,66 +351,8 @@ func TestGRPCAuthInterceptor(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// modeString
+// writeJSON
 // ---------------------------------------------------------------------------
-
-func TestModeString(t *testing.T) {
-	saved := globalBackend
-	savedMock := globalMockMode
-	defer func() {
-		globalBackend = saved
-		globalMockMode = savedMock
-	}()
-
-	t.Run("with mock backend", func(t *testing.T) {
-		globalBackend = NewMockBackend()
-		s := modeString()
-		if s != "mock" {
-			t.Errorf("modeString() = %q, want mock", s)
-		}
-	})
-
-	t.Run("with bpf backend", func(t *testing.T) {
-		globalBackend = NewBPFBackend("/tmp/test")
-		s := modeString()
-		if s != "bpf" {
-			t.Errorf("modeString() = %q, want bpf", s)
-		}
-	})
-
-	t.Run("nil backend mock mode", func(t *testing.T) {
-		globalBackend = nil
-		globalMockMode = true
-		s := modeString()
-		if s != "mock" {
-			t.Errorf("modeString() = %q, want mock", s)
-		}
-	})
-
-	t.Run("nil backend bpf mode", func(t *testing.T) {
-		globalBackend = nil
-		globalMockMode = false
-		s := modeString()
-		if s != "bpf" {
-			t.Errorf("modeString() = %q, want bpf", s)
-		}
-	})
-}
-
-// ---------------------------------------------------------------------------
-// parseJSON and writeJSON
-// ---------------------------------------------------------------------------
-
-func TestParseJSON(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"key":"value"}`))
-	var v struct {
-		Key string `json:"key"`
-	}
-	err := parseJSON(req, &v)
-	if err != nil {
-		t.Errorf("parseJSON() error = %v", err)
-	}
-}
 
 func TestWriteJSON(t *testing.T) {
 	w := httptest.NewRecorder()
@@ -649,96 +423,6 @@ func TestComputeCRC16ShortData(t *testing.T) {
 	if result != 0 {
 		t.Errorf("computeCRC16(short) = %d, want 0", result)
 	}
-}
-
-// ---------------------------------------------------------------------------
-// EncodeBytesWithIPv6
-// ---------------------------------------------------------------------------
-
-func TestEncodeBytesWithIPv6(t *testing.T) {
-	t.Run("valid IPv6", func(t *testing.T) {
-		src := net.ParseIP("2001:db8::1").To16()
-		dst := net.ParseIP("2001:db8::2").To16()
-		data, err := EncodeBytesWithIPv6(0x12345, pb.KingdomMode_KINGDOM_MODE_ACTIVE, 1234567890, src, dst, 1, 1)
-		// Current implementation returns (nil, nil)
-		if err != nil {
-			t.Errorf("unexpected error: %v", err)
-		}
-		_ = data
-	})
-
-	t.Run("invalid source address length", func(t *testing.T) {
-		src := net.IP{1, 2, 3, 4} // IPv4
-		dst := net.ParseIP("2001:db8::2").To16()
-		_, err := EncodeBytesWithIPv6(0x12345, pb.KingdomMode_KINGDOM_MODE_ACTIVE, 1234567890, src, dst, 1, 1)
-		if err == nil {
-			t.Error("expected error for IPv4 source address")
-		}
-	})
-
-	t.Run("invalid dest address length", func(t *testing.T) {
-		src := net.ParseIP("2001:db8::1").To16()
-		dst := net.IP{1, 2, 3, 4} // IPv4
-		_, err := EncodeBytesWithIPv6(0x12345, pb.KingdomMode_KINGDOM_MODE_ACTIVE, 1234567890, src, dst, 1, 1)
-		if err == nil {
-			t.Error("expected error for IPv4 dest address")
-		}
-	})
-}
-
-// ---------------------------------------------------------------------------
-// ComputeInverseMask
-// ---------------------------------------------------------------------------
-
-func TestComputeInverseMask(t *testing.T) {
-	t.Run("valid IPv6", func(t *testing.T) {
-		addr := net.ParseIP("ff00::1").To16()
-		result := ComputeInverseMask(addr)
-		if result == nil {
-			t.Fatal("expected non-nil result")
-		}
-		if len(result) != net.IPv6len {
-			t.Fatalf("result length = %d, want %d", len(result), net.IPv6len)
-		}
-		// ff inverted = 00, 00 inverted = ff
-		if result[0] != 0x00 {
-			t.Errorf("result[0] = %02x, want 00", result[0])
-		}
-		// Last byte: 01 inverted = fe
-		if result[15] != 0xfe {
-			t.Errorf("result[15] = %02x, want fe", result[15])
-		}
-	})
-
-	t.Run("invalid length", func(t *testing.T) {
-		result := ComputeInverseMask(net.IP{1, 2, 3, 4})
-		if result != nil {
-			t.Errorf("expected nil for IPv4 address")
-		}
-	})
-
-	t.Run("all zeros", func(t *testing.T) {
-		addr := make(net.IP, net.IPv6len)
-		result := ComputeInverseMask(addr)
-		for i, b := range result {
-			if b != 0xFF {
-				t.Errorf("result[%d] = %02x, want ff", i, b)
-			}
-		}
-	})
-
-	t.Run("all ones", func(t *testing.T) {
-		addr := make(net.IP, net.IPv6len)
-		for i := range addr {
-			addr[i] = 0xFF
-		}
-		result := ComputeInverseMask(addr)
-		for i, b := range result {
-			if b != 0x00 {
-				t.Errorf("result[%d] = %02x, want 00", i, b)
-			}
-		}
-	})
 }
 
 // ---------------------------------------------------------------------------
@@ -914,34 +598,6 @@ func TestFlowRecordPacketActivity(t *testing.T) {
 	if err == nil {
 		t.Error("RecordPacketActivity for non-existent flow should return error")
 	}
-}
-
-func TestFlowGetInactiveFlows(t *testing.T) {
-	ensureMockMode(t)
-	resetSingletons(t)
-	ctx := context.Background()
-	fs := &flowServer{mockFlows: make(map[uint32]*pb.FlowState)}
-
-	// Inject creates a flow AND sets LastPacketAt (unlike CreateFlow).
-	_, err := fs.Inject(ctx, &pb.InjectRequest{
-		FlowLabel:   100,
-		KingdomMode: pb.KingdomMode_KINGDOM_MODE_ACTIVE,
-		Payload:     []byte("ping"),
-	})
-	if err != nil {
-		t.Fatalf("Inject error: %v", err)
-	}
-
-	// With a very high threshold the freshly injected flow should not be inactive.
-	inactive := fs.GetInactiveFlows(1000000000) // ~11.5 days
-	if len(inactive) != 0 {
-		t.Errorf("inactive flows with high threshold = %d, want 0", len(inactive))
-	}
-
-	// With threshold of 0ms, all flows should be "inactive" (age > 0)
-	inactive = fs.GetInactiveFlows(0)
-	// May or may not include the flow depending on timing; just ensure no panic
-	_ = inactive
 }
 
 func TestFlowCloseFlowAlreadyClosing(t *testing.T) {
@@ -1797,59 +1453,12 @@ func TestRegisterRestRoutes_AllEndpoints(t *testing.T) {
 			req := httptest.NewRequest(ep.method, ep.path, strings.NewReader("{}"))
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
-			// Any status except 404/405 confirms the route is registered
-			if w.Code == http.StatusNotFound {
-				t.Errorf("%s %s returned 404 — route not registered", ep.method, ep.path)
+			// The status is all a route gives until parseJSON and writeJSON do their work.
+			if w.Code != http.StatusOK {
+				t.Errorf("%s %s: %d", ep.method, ep.path, w.Code)
 			}
 		})
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Full middleware chain (integration)
-// ---------------------------------------------------------------------------
-
-func TestFullMiddlewareChain(t *testing.T) {
-	ensureMockMode(t)
-	resetSingletons(t)
-
-	mux := newTestMux()
-	handler := chainMiddleware(mux,
-		loggingMiddleware,
-		authMiddleware,
-		rateLimitMiddleware(mux),
-		recoveryMiddleware,
-	)
-
-	t.Run("health through full chain", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/health", nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-		}
-	})
-
-	t.Run("auth enforced through chain", func(t *testing.T) {
-		globalAPIKey = "chain-test-key"
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/flows", nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("status = %d, want %d", w.Code, http.StatusUnauthorized)
-		}
-	})
-
-	t.Run("auth passes with correct key", func(t *testing.T) {
-		globalAPIKey = "chain-test-key"
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/flows", nil)
-		req.Header.Set(apiKeyHeader, "chain-test-key")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Errorf("status = %d, want %d", w.Code, http.StatusOK)
-		}
-	})
 }
 
 // ---------------------------------------------------------------------------
@@ -1897,18 +1506,6 @@ func TestEncodeDecodeExponentRoundtrip(t *testing.T) {
 		decoded := decodeExponent(m, e)
 		if decoded != val {
 			t.Errorf("roundtrip(%d) = %d (mantissa=%d, exp=%d)", val, decoded, m, e)
-		}
-	}
-}
-
-func TestEncodeExponentLargeValues(t *testing.T) {
-	tests := []uint32{256, 512, 1024, 65535, 100000, 0xFFFFFF}
-	for _, val := range tests {
-		m, e := encodeExponent(val)
-		decoded := decodeExponent(m, e)
-		// Due to lossy encoding, decoded should be close but may not equal val
-		if decoded == 0 && val != 0 {
-			t.Errorf("encodeExponent(%d) -> decodeExponent(%d, %d) = 0", val, m, e)
 		}
 	}
 }
@@ -1979,6 +1576,44 @@ func TestMockPagingSurvivesAnyOffsetAndLimit(t *testing.T) {
 				t.Errorf("dictionaries = %d, want %d", len(l.Dictionaries), tc.dicts)
 			}
 		})
+	}
+}
+
+// The handler main serves, with no auth configured: a caller past the rate is
+// told so, /health is not limited, and one with a wrong key is refused.
+func TestRESTHandlerChain(t *testing.T) {
+	ensureMockMode(t)
+	resetSingletons(t)
+	rlMutex.Lock()
+	rateLimiters = map[string]*rate.Limiter{"GET /api/v1/flows": rate.NewLimiter(0, 1)}
+	rlMutex.Unlock()
+	h, err := newRESTHandler(auth.ServiceAuthConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path, key string) int {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Header.Set(apiKeyHeader, key)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	globalAPIKey = "sample"
+	getSophiaServer().mockDictionaries = map[uint32]*pb.Dictionary{1: nil, 2: {Id: 2}}
+	for _, step := range []struct {
+		path, key string
+		want      int
+	}{
+		{"/api/v1/flows", "", http.StatusUnauthorized},
+		{"/api/v1/flows", "wrong", http.StatusUnauthorized},
+		{"/api/v1/flows", "sample", http.StatusOK},
+		{"/api/v1/flows", "sample", http.StatusTooManyRequests},
+		{"/health", "", http.StatusOK},
+		{"/api/v1/sophia/dictionaries", "sample", http.StatusInternalServerError}, // it panics, see below
+	} {
+		if got := get(step.path, step.key); got != step.want {
+			t.Errorf("GET %s with key %q: %d, want %d", step.path, step.key, got, step.want)
+		}
 	}
 }
 

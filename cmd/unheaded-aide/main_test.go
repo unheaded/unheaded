@@ -26,7 +26,9 @@ case " $* " in
 *" --init "*|*" --update "*) [ -f "$FAKE_DIR/newdb" ] && cp "$FAKE_DIR/newdb" "$FAKE_DIR/db/aide.db.new" ;;
 esac
 [ -f "$FAKE_DIR/report" ] && cat "$FAKE_DIR/report"
-exit "$(cat "$FAKE_DIR/exit" 2>/dev/null || echo 0)"
+code="$(cat "$FAKE_DIR/exit" 2>/dev/null || echo 0)"
+[ "$code" = -9 ] && kill -9 $$
+exit "$code"
 `
 
 type fixture struct {
@@ -280,6 +282,9 @@ func TestCheckErrorsLeaveStateUntouched(t *testing.T) {
 		"an undefined code":    {clean, 9},
 		"changes with garbage": {"not json", 7},
 		"clean with garbage":   {"{", 0},
+		"changes without any":  {clean, 1},
+		"any without changes":  {diffA, 0},
+		"killed":               {diffA, -9},
 		"nothing compared":     {aideJSON("2026-11-15 02:31:50 +0000", 0, nil, nil, nil), 0},
 		"an empty report":      {"{}", 0},
 		"report too large":     {`{"outline":"` + strings.Repeat("x", maxReportBytes) + `"}`, 0},
@@ -302,6 +307,10 @@ func TestCheckErrorsLeaveStateUntouched(t *testing.T) {
 			}
 			if f.metric("unheaded_aide_new_diff") != "0" || f.metric("unheaded_aide_exit_code") == "0" {
 				t.Errorf("metrics after an error:\n%s", f.get("textfile/unheaded_aide.prom"))
+			}
+			// What waits for a review still does.
+			if got := f.metric("unheaded_aide_changed_entries"); got != "4" {
+				t.Errorf("%s changed entries after an error, want the 4 that wait", got)
 			}
 			// The last completed run stays the one before the error.
 			if got := f.metric("unheaded_aide_last_run_timestamp_seconds"); got != "1794700014" {
@@ -528,5 +537,42 @@ func TestInitLeavesNoOtherDatabaseBehind(t *testing.T) {
 		if got := f.get("db/aide.db.new"); got != "" {
 			t.Errorf("%s: %q is left to promote", name, got)
 		}
+	}
+}
+
+// A state that cannot be read is left alone, and so is one that cannot be
+// written: the run says so and is no clean one.
+func TestCheckWithABadState(t *testing.T) {
+	f := newFixture(t)
+	f.aide(clean, 0)
+	f.put("state/state.json", "{half", 0o600)
+	if code, out, _ := f.run("check"); code != 1 || !strings.Contains(out, "not overwriting it") || f.metric("unheaded_aide_exit_code") != "99" {
+		t.Errorf("exit %d, %q, metric %s", code, out, f.metric("unheaded_aide_exit_code"))
+	}
+	if got := f.get("state/state.json"); got != "{half" {
+		t.Errorf("the state is now %q", got)
+	}
+	if err := os.RemoveAll(filepath.Join(f.dir, "state")); err != nil {
+		t.Fatal(err)
+	}
+	f.aide(diffA, 7)
+	if code, _, errw := f.run("check"); code != 1 || !strings.Contains(errw, "state:") || f.metric("unheaded_aide_exit_code") != "99" || f.metric("unheaded_aide_new_diff") != "0" {
+		t.Errorf("no state directory: exit %d, %q", code, errw)
+	}
+}
+
+// The state keeps the first thousand entries, and the review says how many
+// more there are.
+func TestReviewOfALongDiff(t *testing.T) {
+	f := newFixture(t)
+	added := map[string]string{}
+	for i := range maxKeptEntries + 7 {
+		added[fmt.Sprintf("/usr/bin/%04d", i)] = "f+++"
+	}
+	f.aide(aideJSON("2026-11-15 02:32:00 +0000", 5, added, nil, nil), 1)
+	f.run("check")
+	_, out, _ := f.run("review")
+	if n := strings.Count(out, "\nadded    /usr/bin/"); n != maxKeptEntries || !strings.Contains(out, "(7 more entries") || !strings.Contains(out, "added 1007,") {
+		t.Errorf("%d entries shown:\n%s", n, out[len(out)-300:])
 	}
 }

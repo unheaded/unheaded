@@ -4,13 +4,16 @@
 package gungnir
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/metrics"
 )
 
 func TestKeyFilesRoundTripAndSignFor(t *testing.T) {
@@ -23,6 +26,9 @@ func TestKeyFilesRoundTripAndSignFor(t *testing.T) {
 	if err := os.WriteFile(seedPath, seed, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chtimes(seedPath, time.Time{}, time.Unix(1700000000, 0)); err != nil {
+		t.Fatal(err)
+	}
 	priv, err := LoadSeedFile(seedPath)
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +36,14 @@ func TestKeyFilesRoundTripAndSignFor(t *testing.T) {
 	s, err := NewSignerWithID(priv)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The key's age is that of its file.
+	var page bytes.Buffer
+	if err := metrics.DefaultRegistry.Gather(&page); err != nil {
+		t.Fatal(err)
+	}
+	if out := page.String(); !strings.Contains(out, "unheaded_key_created_seconds{") || !strings.Contains(out, "} 1.7e+09") && !strings.Contains(out, "} 1700000000") {
+		t.Error("the key's age is not published")
 	}
 	pubPath := filepath.Join(dir, "pub")
 	if err := os.WriteFile(pubPath, s.PublicKey(), 0o644); err != nil {
@@ -121,6 +135,17 @@ func TestLoadSeedFileRefusesNonRegularAndOversize(t *testing.T) {
 	}
 	if _, err := LoadSeedFile(big); err == nil {
 		t.Error("1 MiB seed accepted")
+	}
+	// A good key with a tail past the cap: only the size is wrong with it.
+	good, err := mlsig.MarshalPrivateKeyPEM(GenerateDevKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, append(good, bytes.Repeat([]byte("\n"), mlsig.MaxKeyFile)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadSeedFile(big); err == nil || !strings.Contains(err.Error(), "larger") {
+		t.Errorf("a key file past the cap: %v", err)
 	}
 }
 

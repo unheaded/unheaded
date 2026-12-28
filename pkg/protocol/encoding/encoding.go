@@ -125,7 +125,8 @@ func DecodeVarint(b []byte) (uint64, int, error) {
 // 16-bit field, allowing compact representation of values spanning
 // many orders of magnitude.
 //
-// Encoding: value = mantissa × 2^(exponent-1) for exponent > 0.
+// The exponent is the bit width of the value and the mantissa its top four
+// bits, so the value is about mantissa × 2^(exponent-4).
 // Special case: exponent == 0 means value == 0.
 //
 // The returned uint16 is in big-endian wire format:

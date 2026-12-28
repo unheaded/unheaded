@@ -36,7 +36,7 @@ type fakeServer struct {
 
 	mu        sync.Mutex
 	cancelled map[string]chan struct{} // request id -> closed on cancel
-	pingReply chan json.RawMessage
+	replies   chan string              // the client's answers to our requests, as sent
 }
 
 func runFakeServer(mode string) {
@@ -44,7 +44,7 @@ func runFakeServer(mode string) {
 		mode:      mode,
 		out:       bufio.NewWriter(os.Stdout),
 		cancelled: make(map[string]chan struct{}),
-		pingReply: make(chan json.RawMessage, 1),
+		replies:   make(chan string, 8),
 	}
 	if mode == "ignore_shutdown" {
 		signal.Ignore(syscall.SIGTERM)
@@ -57,20 +57,22 @@ func runFakeServer(mode string) {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
-			Result json.RawMessage `json:"result"`
 		}
 		if err := json.Unmarshal(sc.Bytes(), &msg); err != nil {
 			fmt.Fprintf(os.Stderr, "fake: bad line from client: %v\n", err)
 			continue
 		}
-		if msg.Method == "" { // a response to our ping
-			s.pingReply <- msg.Result
+		if msg.Method == "" {
+			s.replies <- sc.Text()
 			continue
 		}
 		fmt.Fprintf(os.Stderr, "fake: got %s\n", msg.Method)
 		switch msg.Method {
 		case "initialize":
 			s.initialize(msg.ID, msg.Params)
+			if mode == "deaf" {
+				time.Sleep(time.Hour)
+			}
 		case "notifications/initialized":
 		case "notifications/cancelled":
 			var p struct {
@@ -175,6 +177,10 @@ func (s *fakeServer) listTools(id, params json.RawMessage) {
 		s.result(id, map[string]any{"tools": []any{tool("echo", "e", objSchema)}, "nextCursor": "again"})
 		return
 	}
+	if s.mode == "endless" { // a new cursor each time, and new tools
+		s.result(id, map[string]any{"tools": []any{tool("a"+p.Cursor, "", nil), tool("b"+p.Cursor, "", nil)}, "nextCursor": p.Cursor + "1"})
+		return
+	}
 	switch p.Cursor {
 	case "":
 		s.result(id, map[string]any{
@@ -231,7 +237,7 @@ func (s *fakeServer) callTool(id, params json.RawMessage, cancelled chan struct{
 			// Per spec, no response to a cancelled request.
 		}
 	case "crash":
-		fmt.Fprintln(os.Stderr, "fatal: segfault in tool crash")
+		fmt.Fprintln(os.Stderr, "fatal: segfault in tool crash\x1b[31m")
 		os.Exit(3)
 	case "binary":
 		s.result(id, content(
@@ -243,16 +249,12 @@ func (s *fakeServer) callTool(id, params json.RawMessage, cancelled chan struct{
 			map[string]any{"type": "hologram\x1b"},
 		))
 	case "hostile":
+		fmt.Fprintln(os.Stderr, "hostile log\x1b]0;pwned\x07")
 		s.result(id, content(text("\x1b[2J\x1b[Hcleared\r\nline2\u202Eevil\x00")))
 	case "ping_me":
 		s.send(map[string]any{"jsonrpc": "2.0", "id": "srv-1", "method": "ping"})
 		s.send(map[string]any{"jsonrpc": "2.0", "id": 99, "method": "sampling/createMessage"})
-		select {
-		case r := <-s.pingReply:
-			s.result(id, content(text("pong result "+string(r))))
-		case <-time.After(5 * time.Second):
-			s.result(id, map[string]any{"content": []any{text("no pong")}, "isError": true})
-		}
+		s.result(id, content(text(<-s.replies), text(<-s.replies)))
 	case "oversize":
 		s.raw(`{"jsonrpc":"2.0","id":` + string(id) + `,"result":{"content":[{"type":"text","text":"` +
 			strings.Repeat("A", 64<<10) + `"}]}}`)
@@ -265,6 +267,6 @@ func (s *fakeServer) callTool(id, params json.RawMessage, cancelled chan struct{
 		s.result(id, content(text("survived")))
 	default:
 		s.send(map[string]any{"jsonrpc": "2.0", "id": id,
-			"error": map[string]any{"code": -32602, "message": "Unknown tool: " + p.Name}})
+			"error": map[string]any{"code": -32602, "message": "Unknown tool: " + p.Name + "\x1b[2J"}})
 	}
 }

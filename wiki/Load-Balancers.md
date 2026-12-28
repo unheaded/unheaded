@@ -54,6 +54,20 @@ See [full comparison table](../docs/infrastructure/LOAD_BALANCERS.md#interchange
 | nginx-kanban | 20081 | kanban | 20001 |
 | nginx-gateway | 21090 | gateway | 21000 |
 
+## The Go gateway's limiter
+
+`services/gateway` (port 21000; nothing runs it) limits each client address by a token bucket. Settings of `rate_limit` in its JSON configuration:
+
+| Key | Default | What |
+|---|---|---|
+| `enabled` | `true` | |
+| `requests_per_sec`, `burst_size` | 100, 200 | One client's rate and burst |
+| `max_clients` | 100000 | How many client addresses are kept. When the table is full, a new client takes the place of one whose bucket is full again. While there is none, all new clients share one bucket, counted in `gateway_rate_limit_untracked_total`; clients already in the table keep theirs, and one over its limit stays over it. 0 is the default |
+| `cleanup_period` | 1 minute, in nanoseconds | How often idle clients are taken out |
+| `trusted_proxies` | none | Peers whose `X-Forwarded-For` is believed |
+
+Each IPv6 address counts alone.
+
 ---
 
 > **Source:** [docs/infrastructure/LOAD_BALANCERS.md](../docs/infrastructure/LOAD_BALANCERS.md) · [docker/haproxy/](../docker/haproxy/) · [docker/nginx/](../docker/nginx/)

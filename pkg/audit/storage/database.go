@@ -211,6 +211,7 @@ func (ds *DatabaseStorage) buildWhereClause(query *audit.AuditQuery) (string, []
 	in("event_type", stringsOf(query.Types))
 	in("severity", stringsOf(query.Severities))
 	in("actor_id", query.ActorIDs)
+	in("resource_type", query.ResourceTypes)
 	in("action", query.Actions)
 	in("outcome", stringsOf(query.Outcomes))
 	if len(conditions) == 0 {

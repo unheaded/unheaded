@@ -11,7 +11,8 @@
 //	threats.cisa-kev.updates  every successful pull: version, count, sha256
 //	threats.cisa-kev.delta    CVEs added/removed since the last catalog
 //
-// A failed pull keeps the last good catalog and retries with backoff.
+// A failed pull keeps the last good catalog and retries with backoff. A
+// catalog older than the stored one counts as a failed pull.
 //
 // Usage:
 //
@@ -280,6 +281,7 @@ type pollMetrics struct {
 	reg         *metrics.Registry
 	success     *metrics.Counter
 	failure     *metrics.Counter
+	older       *metrics.Counter
 	lastPull    *metrics.Gauge
 	lastSuccess *metrics.Gauge
 	count       *metrics.Gauge
@@ -293,6 +295,7 @@ func newPollMetrics() *pollMetrics {
 		reg:         metrics.NewRegistry(),
 		success:     metrics.NewCounter("unheaded_kev_pull_success_total", "Pulls that ended with a valid catalog stored or confirmed unchanged", nil),
 		failure:     metrics.NewCounter("unheaded_kev_pull_failure_total", "Pulls that failed (network, HTTP status, validation, storage)", nil),
+		older:       metrics.NewCounter("unheaded_kev_older_refused_total", "Pulls whose catalog was older than the stored one, which was kept; also counted as failures", nil),
 		lastPull:    metrics.NewGauge("unheaded_kev_last_pull_timestamp_seconds", "Unix time of the last pull attempt", nil),
 		lastSuccess: metrics.NewGauge("unheaded_kev_last_success_timestamp_seconds", "Unix time of the last successful pull; alert on its age", nil),
 		count:       metrics.NewGauge("unheaded_kev_total_count", "Entries in the stored catalog", nil),
@@ -300,7 +303,7 @@ func newPollMetrics() *pollMetrics {
 		relevant:    metrics.NewGauge("unheaded_kev_stack_count", "Entries in the stored catalog that match the stack file", nil),
 		relAdded:    metrics.NewCounter("unheaded_kev_stack_added_total", "Added entries that match the stack file, since start", nil),
 	}
-	for _, c := range []metrics.Collector{m.success, m.failure, m.lastPull, m.lastSuccess, m.count, m.delta, m.relevant, m.relAdded} {
+	for _, c := range []metrics.Collector{m.success, m.failure, m.older, m.lastPull, m.lastSuccess, m.count, m.delta, m.relevant, m.relAdded} {
 		m.reg.MustRegister(c)
 	}
 	return m
@@ -430,6 +433,9 @@ func (d *daemon) pollOnce(ctx context.Context) error {
 	d.mu.Unlock()
 	if err != nil {
 		d.metrics.failure.Inc()
+		if errors.Is(err, kev.ErrOlder) {
+			d.metrics.older.Inc()
+		}
 		log.Warn().Err(err).Msg("pull failed; keeping the last good catalog")
 		return err
 	}

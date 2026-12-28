@@ -44,7 +44,7 @@ const (
 	TierNone      ComplianceTier = 0x00 // No PQC required
 	TierStandard  ComplianceTier = 0x01 // At least one PQC signature
 	TierEnhanced  ComplianceTier = 0x02 // PQC + specific algorithm requirements
-	TierSovereign ComplianceTier = 0x03 // 2-of-3 cross-algorithm multi-sig
+	TierSovereign ComplianceTier = 0x03 // 2-of-3 cross-algorithm multi-sig; Shield refuses it, the check is not implemented
 )
 
 // String returns the tier name.

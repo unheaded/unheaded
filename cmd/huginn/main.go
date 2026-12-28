@@ -17,6 +17,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -230,9 +231,16 @@ func disks() []DiskInfo {
 		return nil
 	}
 	defer f.Close()
+	return disksIn(f)
+}
+
+// disksIn reads mounts in /proc/mounts' form: one entry a device, at the first
+// of its mounts that can be asked. A device mounted first over a file, or where
+// huginn may not look, is still a disk.
+func disksIn(mounts io.Reader) []DiskInfo {
 	seen := map[string]bool{}
 	var out []DiskInfo
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(mounts)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
 		if len(fields) < 3 {
@@ -245,7 +253,6 @@ func disks() []DiskInfo {
 		if seen[device] {
 			continue
 		}
-		seen[device] = true
 		fi, err := os.Stat(mount)
 		if err != nil || !fi.IsDir() {
 			continue
@@ -258,6 +265,7 @@ func disks() []DiskInfo {
 		if total == 0 {
 			continue
 		}
+		seen[device] = true
 		free := st.Bavail * uint64(st.Bsize)      // #nosec G115 -- statfs block size, positive
 		used := total - st.Bfree*uint64(st.Bsize) // #nosec G115 -- statfs block size, positive
 		out = append(out, DiskInfo{

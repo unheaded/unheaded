@@ -99,7 +99,7 @@ func TestProvider_Call_RunHarness_FailsClosedWithoutConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Call err: %v", err)
 	}
-	if !res.IsError || !strings.Contains(res.Text, "no confinement substrate") {
+	if !res.IsError || !strings.Contains(res.Text, "need unshare, prlimit") {
 		t.Fatalf("in-scope run_harness with no confinement should fail closed, got %+v", res)
 	}
 }

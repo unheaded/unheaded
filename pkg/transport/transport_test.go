@@ -43,17 +43,3 @@ func TestTypeConstants(t *testing.T) {
 		}
 	}
 }
-
-func TestConfigFieldsIndependent(t *testing.T) {
-	cfg1 := DefaultConfig()
-	cfg2 := DefaultConfig()
-	cfg1.Type = GRPC
-	cfg1.WotanGRPCAddr = "other:1234"
-
-	if cfg2.Type != Auto {
-		t.Error("modifying one Config affected another")
-	}
-	if cfg2.WotanGRPCAddr != "localhost:18001" {
-		t.Error("modifying one Config affected another")
-	}
-}

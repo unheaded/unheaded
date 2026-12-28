@@ -331,10 +331,13 @@ func (ws *WikiServer) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 // handleReady returns a readiness probe response.
 func (ws *WikiServer) handleReady(w http.ResponseWriter, _ *http.Request) {
-	// Check that wiki directory is readable.
+	w.Header().Set("Content-Type", "application/json")
+	// Check that wiki directory is readable. The probe is open to anyone, so
+	// what the system said goes to the log alone.
 	if _, err := os.ReadDir(ws.wikiDir); err != nil {
+		logf("ERROR", "not ready: read the wiki directory", "err", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
-		fmt.Fprintf(w, `{"status":"not_ready","error":"%s"}`, err)
+		fmt.Fprint(w, `{"status":"not_ready","error":"the wiki directory cannot be read"}`)
 		return
 	}
 	// A mount that did not come up is an empty directory that reads well.
@@ -343,7 +346,6 @@ func (ws *WikiServer) handleReady(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"status":"not_ready","error":"no page in the wiki directory"}`)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, `{"status":"ready","service":"%s","wiki_dir":"%s"}`, serviceName, ws.wikiDir)
 }

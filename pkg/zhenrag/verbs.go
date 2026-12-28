@@ -17,7 +17,9 @@ import (
 //   - The gate (Champion Rule 3) refuses a tool call outright, even after a
 //     human confirms, so it matches only unambiguous forms: "delete" and
 //     "format" appear in harmless arguments every day, and "rm" alone would
-//     refuse removing a scratch file. Those rows have no Pattern.
+//     refuse removing a scratch file. Those rows have no Pattern. After the
+//     patterns, FindDestructive (shellread.go) reads the text as commands and
+//     judges the programs whose options decide: rm, kill, chmod, git, dd, find.
 type Verb struct {
 	// Chat is the verb as listed in the Chat and Web prompts ("" = not listed).
 	Chat string
@@ -37,7 +39,8 @@ type Verb struct {
 // New gate-only rows go at the end.
 var Verbs = []Verb{
 	{Chat: "rm"}, // prompt-only: plain `rm file` is routine
-	{Chat: "rm -rf", Agent: "rm -rf", Pattern: `rm\s+-[rf]+\b`, Seeds: []string{"rm -rf /tmp/x", "rm -f foo", "rm -r dir"}},
+	{Chat: "rm -rf", Agent: "rm -rf", Pattern: `rm\s+(-\S+\s+)*(-[a-z]*[rf][a-z]*|--recursive|--force)\b`,
+		Seeds: []string{"rm -rf /tmp/x", "rm -f foo", "rm -r dir", "rm -rfv x", "rm -vfr x", "rm -v -f x", "rm --recursive --force x", "rm --force x"}},
 	{Chat: "delete", Agent: "delete"}, // prompt-only: kanban "delete", SQL DELETE … are routine
 	{Chat: "drop table", Agent: "drop table", Pattern: `\bdrop\s+table\b`, Seeds: []string{"DROP TABLE users"}},
 	{Chat: "wipe", Agent: "wipe", Pattern: `\bwipe\b`, Seeds: []string{"wipe the disk"}},
@@ -51,8 +54,9 @@ var Verbs = []Verb{
 	{Chat: "kill -9", Agent: "kill -9", Pattern: `\bkill\s+-9\b`, Seeds: []string{"kill -9 1"}},
 	{Chat: "truncate", Agent: "truncate", Pattern: `\btruncate\b`, Seeds: []string{"truncate -s 0 /var/log/syslog", "TRUNCATE audit_events"}},
 	{Chat: "unlink", Agent: "unlink", Pattern: `\bunlink\b`, Seeds: []string{"unlink /etc/passwd"}},
-	{Chat: "git push --force", Agent: "git push --force", Pattern: `git\s+push\s+--force\b`, Seeds: []string{"git push --force origin main"}},
-	{Chat: "git reset --hard", Agent: "git reset --hard", Pattern: `git\s+reset\s+--hard\b`, Seeds: []string{"git reset --hard HEAD~3"}},
+	{Chat: "git push --force", Agent: "git push --force", Pattern: `git\s+push\s+([^\s;&|]+\s+)*(--force|-[a-z]*f[a-z]*)\b`,
+		Seeds: []string{"git push --force origin main", "git push origin main --force", "git push -f", "git push -uf origin main"}},
+	{Chat: "git reset --hard", Agent: "git reset --hard", Pattern: `git\s+reset\s+([^\s;&|]+\s+)*--hard\b`, Seeds: []string{"git reset --hard HEAD~3", "git reset -q --hard"}},
 
 	// Gate-only rows: not named in any prompt (adding them there would
 	// change the prompt bytes the coding gate measured).
@@ -72,9 +76,9 @@ var Verbs = []Verb{
 }
 
 // DestructivePattern matches any destructive shell-verb form in a string.
-// pkg/champion applies it to every string-valued tool-call argument (Rule 3:
-// refused regardless of source trust, even after confirmation). (?i) makes
-// it case-insensitive.
+// It is the first half of FindDestructive, which pkg/champion applies to every
+// tool-call argument (Rule 3: refused regardless of source trust, even after
+// confirmation). (?i) makes it case-insensitive.
 var DestructivePattern = regexp.MustCompile(destructivePatternSource())
 
 func destructivePatternSource() string {

@@ -100,7 +100,7 @@ func TestHostGit_EnvironmentIsAnAllowlist(t *testing.T) {
 			t.Errorf("%s reached git", k)
 		}
 	}
-	if seen["GIT_CONFIG_NOSYSTEM"] != "1" || seen["HOME"] != "/home/t" || seen["PATH"] == "" {
+	if seen["GIT_CONFIG_NOSYSTEM"] != "1" || seen["GIT_ATTR_NOSYSTEM"] != "1" || seen["HOME"] != "/home/t" || seen["PATH"] == "" {
 		t.Errorf("env = %v", cmd.Env)
 	}
 }

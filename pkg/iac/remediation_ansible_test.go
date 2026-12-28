@@ -4,8 +4,10 @@
 package iac
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -43,7 +45,7 @@ func checkTasks(t *testing.T, file string, tasks []map[string]any) {
 				t.Errorf("%s task %q: %q is not an allowed module or keyword", file, tk["name"], k)
 			}
 		}
-		if b, ok := tk["block"]; ok {
+		if _, ok := tk["block"]; ok {
 			if modules != 0 {
 				t.Errorf("%s: block with a module", file)
 			}
@@ -54,8 +56,28 @@ func checkTasks(t *testing.T, file string, tasks []map[string]any) {
 					t.Fatal(err)
 				}
 				checkTasks(t, file+"/"+part, sub)
+				rescue := fmt.Sprint(tk["rescue"])
+				for _, s := range sub {
+					cp, ok := s["ansible.builtin.copy"].(map[string]any)
+					if part != "block" || !ok {
+						continue
+					}
+					// Every variant's file is put back, and one that sudo reads
+					// is checked before it is in place.
+					reg, _ := s["register"].(string)
+					if reg == "" || !strings.Contains(rescue, "{{ "+reg+".backup_file }}") {
+						t.Errorf("%s task %q (%q): the rescue does not restore it", file, s["name"], reg)
+					}
+					if dest, _ := cp["dest"].(string); strings.HasPrefix(dest, "/etc/sudoers") && cp["validate"] != "visudo -cf %s" {
+						t.Errorf("%s: %s written without visudo's check", file, dest)
+					}
+				}
+				// A rescue that ends without a failure reports a failed
+				// check as a success.
+				if part == "rescue" && (len(sub) == 0 || sub[len(sub)-1]["ansible.builtin.fail"] == nil) {
+					t.Errorf("%s: the rescue does not end in a failure", file)
+				}
 			}
-			_ = b
 			continue
 		}
 		if modules != 1 {
@@ -207,16 +229,22 @@ func TestRemediationAnsibleHardeningActions(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{"u+", "g+", "o+", "mode: \"0"} {
-		for _, tk := range tasks {
-			f, ok := tk["ansible.builtin.file"].(map[string]any)
-			if !ok {
-				continue
-			}
-			if m, _ := f["mode"].(string); strings.Contains(m, "is match") && strings.Contains(m, bad) {
-				t.Errorf("the ceiling's mode expression can add a bit or set a whole mode (%q)", bad)
+	ceilings := 0
+	for _, tk := range tasks[len(tasks)-1]["block"].([]any) {
+		f, _ := tk.(map[string]any)["ansible.builtin.file"].(map[string]any)
+		m, _ := f["mode"].(string)
+		if !strings.Contains(m, "is match") {
+			continue
+		}
+		ceilings++
+		for _, q := range regexp.MustCompile(`'([^']*)'`).FindAllStringSubmatch(m, -1) {
+			if regexp.MustCompile(`[ugoa][+=]|^0?[0-7]{3}$`).MatchString(q[1]) {
+				t.Errorf("the ceiling's mode expression can add a bit or set a whole mode (%q)", q[1])
 			}
 		}
+	}
+	if ceilings != 1 {
+		t.Errorf("%d tasks with the ceiling's mode expression, want 1", ceilings)
 	}
 	// No rendered task builds or updates an AIDE database (DE1).
 	for _, bad := range []string{"aideinit", "--init", "--update"} {

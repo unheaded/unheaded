@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ type signedPacket struct {
 //  3. Compute HashPfx = SHA-256(sig)[0:4].
 //  4. Return a PQCPacketInfo whose PseudoHeader is the signed bytes.
 func makeSignedPacket(
-	signer pqc.Signer,
+	signer pqc.ContextSigner,
 	pubKey []byte,
 	sigRef uint32,
 	keyRef uint16,
@@ -64,7 +65,7 @@ func makeSignedPacket(
 	phBytes := ph.Marshal()
 
 	// Sign the pseudo-header bytes.
-	sig, err := signer.Sign(phBytes[:])
+	sig, err := pqc.SignPacket(signer, phBytes[:])
 	if err != nil {
 		panic("makeSignedPacket: sign failed: " + err.Error())
 	}
@@ -126,13 +127,13 @@ func TestFullLifecycle(t *testing.T) {
 		t.Fatalf("expected AlgoMLDSA, got %#x", kp.AlgoID)
 	}
 
-	// 3. Store in Sophia map.
+	// Store in Sophia map.
 	mgr := sophiaPkg.NewPQCMapManager("/tmp/test-sophia")
 	if err := mgr.CreatePQCMaps(); err != nil {
 		t.Fatalf("CreatePQCMaps: %v", err)
 	}
 
-	// 2+4. Build signed packet following the proper protocol flow.
+	// 2. Build signed packet following the proper protocol flow.
 	var sigRef uint32 = 0
 	var keyRef uint16 = 0
 	sp := makeSignedPacket(signer, kp.PublicKey, sigRef, keyRef, 1, 10, 11)
@@ -176,7 +177,6 @@ func TestFullLifecycle(t *testing.T) {
 
 	// Set up Shield verifier with real crypto.
 	verifier := shield.NewPQCVerifier()
-	verifier.SetCryptoVerify(realCryptoVerify)
 	loadIntoVerifier(verifier, sp, uint8(pqc.AlgoMLDSA), uint8(pqc.MLDSA65),
 		uint8(policy.TierStandard), sophiaPkg.KeyStatusActive)
 
@@ -285,13 +285,12 @@ func TestAllTiersCrossAlgorithm(t *testing.T) {
 		name   string
 		algoID uint8
 		ps     pqc.ParameterSet
-		genKey bool // true if real key generation is available
 	}
 
 	algos := []algoCase{
-		{"ML-DSA-44", uint8(pqc.AlgoMLDSA), pqc.MLDSA44, true},
-		{"ML-DSA-65", uint8(pqc.AlgoMLDSA), pqc.MLDSA65, true},
-		{"ML-DSA-87", uint8(pqc.AlgoMLDSA), pqc.MLDSA87, true},
+		{"ML-DSA-44", uint8(pqc.AlgoMLDSA), pqc.MLDSA44},
+		{"ML-DSA-65", uint8(pqc.AlgoMLDSA), pqc.MLDSA65},
+		{"ML-DSA-87", uint8(pqc.AlgoMLDSA), pqc.MLDSA87},
 	}
 
 	tiers := []policy.ComplianceTier{
@@ -306,10 +305,6 @@ func TestAllTiersCrossAlgorithm(t *testing.T) {
 
 		for _, algo := range algos {
 			t.Run(tierPolicy.Tier.String()+"/"+algo.name, func(t *testing.T) {
-				if !algo.genKey {
-					t.Skip("algorithm not available")
-				}
-
 				kp, signer, err := pqc.GenerateMLDSAKeyPair(algo.ps)
 				if err != nil {
 					t.Fatalf("keygen: %v", err)
@@ -347,29 +342,9 @@ func TestAllTiersCrossAlgorithm(t *testing.T) {
 					vr.MultiSigCount = 2
 				}
 
-				err = tierPolicy.Validate(vr)
-
-				// ML-DSA should be allowed in all tiers.
-				isAllowed := tierPolicy.IsAlgoAllowed(algo.algoID)
-
-				if isAllowed {
-					// Check required algo constraint.
-					if len(tierPolicy.RequiredAlgos) > 0 {
-						found := false
-						for _, req := range tierPolicy.RequiredAlgos {
-							if req == algo.algoID {
-								found = true
-								break
-							}
-						}
-						if !found && err != nil {
-							// Expected: not in required list.
-							return
-						}
-					}
-					if err != nil {
-						t.Errorf("expected policy pass for allowed algo, got: %v", err)
-					}
+				// ML-DSA is allowed in every tier.
+				if err := tierPolicy.Validate(vr); err != nil {
+					t.Errorf("Validate: %v", err)
 				}
 			})
 		}
@@ -439,7 +414,6 @@ func TestKeyRotationMidFlow(t *testing.T) {
 	}
 
 	verifier := shield.NewPQCVerifier()
-	verifier.SetCryptoVerify(realCryptoVerify)
 
 	var sigRef uint32 = 100
 	var keyRef uint16 = 10
@@ -544,7 +518,6 @@ func TestRevocationMidFlow(t *testing.T) {
 	}
 
 	verifier := shield.NewPQCVerifier()
-	verifier.SetCryptoVerify(realCryptoVerify)
 
 	var sigRef uint32 = 300
 	var keyRef uint16 = 30
@@ -811,7 +784,6 @@ func TestReplayProtection(t *testing.T) {
 	}
 
 	verifier := shield.NewPQCVerifier()
-	verifier.SetCryptoVerify(realCryptoVerify)
 
 	var sigRef uint32 = 500
 	var keyRef uint16 = 50
@@ -932,12 +904,12 @@ func TestWotanStateSync(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// TestSovereignMultiSig tests 2-of-3 cross-algorithm multi-sig
+// TestSovereignMultiSig: the 2-of-3 check refuses; Sophia's consensus helper counts
 // ---------------------------------------------------------------------------
 
 func TestSovereignMultiSig(t *testing.T) {
 	// Generate 3 keypairs.
-	// Slot 1: SLH-DSA stub (will fail - not available).
+	// Slot 1: SLH-DSA, with bytes that are no signature.
 	// Slot 2: ML-DSA-44.
 	// Slot 3: ML-DSA-65.
 	kp44, signer44, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA44)
@@ -950,9 +922,8 @@ func TestSovereignMultiSig(t *testing.T) {
 	}
 
 	pqcVerifier := shield.NewPQCVerifier()
-	pqcVerifier.SetCryptoVerify(realCryptoVerify)
 
-	// SLH-DSA stub: SigRef 1000.
+	// SLH-DSA: SigRef 1000.
 	var sigRefSLH uint32 = 1000
 	pqcVerifier.LoadSignature(sigRefSLH, &shield.SigEntry{
 		AlgoID:    uint8(pqc.AlgoSLHDSA),
@@ -1014,31 +985,16 @@ func TestSovereignMultiSig(t *testing.T) {
 
 	sov := &shield.SovereignSig{
 		Sigs: [3]shield.SovereignSigSlot{
-			{SigRef: sigRefSLH, AlgoID: uint8(pqc.AlgoSLHDSA)}, // Will fail (stub)
-			{SigRef: sigRef44, AlgoID: uint8(pqc.AlgoMLDSA)},   // Will pass
-			{SigRef: sigRef65, AlgoID: uint8(pqc.AlgoMLDSA)},   // Will pass
+			{SigRef: sigRefSLH, AlgoID: uint8(pqc.AlgoSLHDSA)},
+			{SigRef: sigRef44, AlgoID: uint8(pqc.AlgoMLDSA)},
+			{SigRef: sigRef65, AlgoID: uint8(pqc.AlgoMLDSA)},
 		},
 	}
 
 	result := sovVerifier.VerifySovereign(basePkt, sov)
 
-	// SLH-DSA will fail crypto verify (stub). Both ML-DSA sigs are from
-	// "lattice" family, so distinct families = 1. ValidCount should be 2
-	// but distinct families < 2, so SOVEREIGN consensus fails.
-	t.Logf("ValidCount = %d, DistinctFamilies = %d, Passed = %v",
-		result.ValidCount, result.DistinctFamilies, result.Passed)
-
-	// With both ML-DSA sigs valid, we get 2 valid but only 1 distinct family.
-	if result.ValidCount >= 2 && result.DistinctFamilies >= 2 {
-		// Sovereign passes.
-		if !result.Passed {
-			t.Fatal("sovereign with 2 valid distinct families should pass")
-		}
-	} else {
-		// Expected: insufficient distinct families for true sovereign.
-		if result.Passed {
-			t.Fatal("sovereign should not pass with < 2 distinct families")
-		}
+	if result.Passed || !strings.Contains(result.FailReason, "not implemented") {
+		t.Fatalf("%+v, want a refusal that says the check is not implemented", result)
 	}
 
 	// Test Sophia EvaluateConsensus helper.
@@ -1234,10 +1190,6 @@ func TestKEMTunnelLifecycle(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // TestTierMatrixAllAlgos — 4 tiers x all available algorithms (E2E)
 // ---------------------------------------------------------------------------
 
@@ -1246,13 +1198,12 @@ func TestTierMatrixAllAlgos(t *testing.T) {
 		name   string
 		algoID uint8
 		ps     pqc.ParameterSet
-		genKey bool
 	}
 
 	algos := []testCase{
-		{"ML-DSA-44", uint8(pqc.AlgoMLDSA), pqc.MLDSA44, true},
-		{"ML-DSA-65", uint8(pqc.AlgoMLDSA), pqc.MLDSA65, true},
-		{"ML-DSA-87", uint8(pqc.AlgoMLDSA), pqc.MLDSA87, true},
+		{"ML-DSA-44", uint8(pqc.AlgoMLDSA), pqc.MLDSA44},
+		{"ML-DSA-65", uint8(pqc.AlgoMLDSA), pqc.MLDSA65},
+		{"ML-DSA-87", uint8(pqc.AlgoMLDSA), pqc.MLDSA87},
 	}
 
 	tiers := []policy.ComplianceTier{
@@ -1265,10 +1216,6 @@ func TestTierMatrixAllAlgos(t *testing.T) {
 	for _, tier := range tiers {
 		for _, algo := range algos {
 			t.Run(tier.String()+"/"+algo.name, func(t *testing.T) {
-				if !algo.genKey {
-					t.Skip("algorithm not available")
-				}
-
 				kp, signer, err := pqc.GenerateMLDSAKeyPair(algo.ps)
 				if err != nil {
 					t.Fatalf("keygen: %v", err)
@@ -1276,7 +1223,6 @@ func TestTierMatrixAllAlgos(t *testing.T) {
 
 				// Build verification infrastructure.
 				verifier := shield.NewPQCVerifier()
-				verifier.SetCryptoVerify(realCryptoVerify)
 				sovereign := shield.NewSovereignVerifier(verifier)
 				policyEng := shield.NewLayer2PolicyEngine()
 				stateMgr := wotan.NewPQCStateManager()
@@ -1301,8 +1247,8 @@ func TestTierMatrixAllAlgos(t *testing.T) {
 						t.Fatalf("STANDARD should pass for %s: %v", algo.name, result.PQCResult.FailMsg)
 					}
 				case policy.TierEnhanced:
-					if result.PQCResult != nil && result.PQCResult.Passed {
-						t.Logf("ENHANCED passed for %s", algo.name)
+					if !result.Passed() {
+						t.Fatalf("ENHANCED should pass for %s: %v", algo.name, result.PQCResult.FailMsg)
 					}
 				case policy.TierSovereign:
 					// Single sig should fail SOVEREIGN (requires multi-sig).
@@ -1324,7 +1270,7 @@ func TestTierMatrixAllAlgos(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// TestSovereignConsensusE2E — real multi-sig with pre-computation
+// TestSovereignConsensusE2E — pre-computation needs two families
 // ---------------------------------------------------------------------------
 
 func TestSovereignConsensusE2E(t *testing.T) {
@@ -1343,7 +1289,6 @@ func TestSovereignConsensusE2E(t *testing.T) {
 	}
 
 	pqcVerifier := shield.NewPQCVerifier()
-	pqcVerifier.SetCryptoVerify(realCryptoVerify)
 	sovVerifier := shield.NewSovereignVerifier(pqcVerifier)
 
 	// Pre-compute sovereign signatures.
@@ -1643,65 +1588,49 @@ func TestWotanStateConsistencyE2E(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+// A packet that is not the one signed does not pass, and does not use up the
+// sequence number of the one that is.
+func TestForgedPacketRefused(t *testing.T) {
+	kp, signer, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := makeSignedPacket(signer, kp.PublicKey, 1, 1, 1, 10, 11)
+	v := shield.NewPQCVerifier()
+	load := func(key []byte) {
+		sp.PubKey = key
+		loadIntoVerifier(v, sp, uint8(pqc.AlgoMLDSA), uint8(pqc.MLDSA65), uint8(policy.TierStandard), sophiaPkg.KeyStatusActive)
+	}
+	refused := func(name string, pkt shield.PQCPacketInfo, step shield.PQCVerificationStep) {
+		t.Helper()
+		if r := v.Verify(&pkt); r.Passed || r.FailStep != step {
+			t.Errorf("%s: passed %v, step %s, want refused at %s", name, r.Passed, r.FailStep, step)
+		}
+	}
 
-// realCryptoVerify implements the pluggable crypto verification function using
-// the real circl ML-DSA verifiers. It dispatches based on AlgoID.
-func realCryptoVerify(algoID uint8, message, signature, pubKey []byte) (bool, error) {
-	switch pqc.AlgoID(algoID) {
-	case pqc.AlgoMLDSA:
-		// Determine parameter set from signature length.
-		var ps pqc.ParameterSet
-		_, sigSize44, _, _, ok44 := pqc.MLDSAParamInfo(pqc.MLDSA44)
-		_, sigSize65, _, _, ok65 := pqc.MLDSAParamInfo(pqc.MLDSA65)
-		_, sigSize87, _, _, ok87 := pqc.MLDSAParamInfo(pqc.MLDSA87)
-
-		switch {
-		case ok44 && len(signature) == sigSize44:
-			ps = pqc.MLDSA44
-		case ok65 && len(signature) == sigSize65:
-			ps = pqc.MLDSA65
-		case ok87 && len(signature) == sigSize87:
-			ps = pqc.MLDSA87
-		default:
-			return false, pqc.ErrInvalidSignatureSize
-		}
-
-		verifier, err := pqc.NewMLDSAVerifier(ps)
-		if err != nil {
-			return false, err
-		}
-		return verifier.Verify(message, signature, pubKey)
-
-	case pqc.AlgoSLHDSA:
-		// Determine SLH-DSA parameter set from signature length.
-		slhParams := []pqc.ParameterSet{
-			pqc.SLHDSA_SHA2_128s, pqc.SLHDSA_SHA2_128f,
-			pqc.SLHDSA_SHA2_192s, pqc.SLHDSA_SHA2_192f,
-			pqc.SLHDSA_SHA2_256s, pqc.SLHDSA_SHA2_256f,
-		}
-		var slhPS pqc.ParameterSet
-		found := false
-		for _, p := range slhParams {
-			_, sigSz, _, _, ok := pqc.SLHDSAParamInfo(p)
-			if ok && len(signature) == sigSz {
-				slhPS = p
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false, pqc.ErrInvalidSignatureSize
-		}
-		slhVerifier, err := pqc.NewSLHDSAVerifier(slhPS)
-		if err != nil {
-			return false, err
-		}
-		return slhVerifier.Verify(message, signature, pubKey)
-
-	default:
-		return false, pqc.ErrAlgorithmNotAvailable
+	load(other.PublicKey)
+	refused("another key", *sp.Pkt, shield.StepCryptoVerify)
+	load(kp.PublicKey)
+	changed := *sp.Pkt
+	changed.PseudoHeader = bytes.Clone(sp.PhBytes)
+	changed.PseudoHeader[31] ^= 1 // the destination
+	refused("another destination", changed, shield.StepCryptoVerify)
+	plain, err := signer.Sign(sp.PhBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.LoadSignature(2, &shield.SigEntry{AlgoID: uint8(pqc.AlgoMLDSA), ParamSet: uint8(pqc.MLDSA65), Tier: uint8(policy.TierStandard), Signature: plain})
+	other2 := *sp.Pkt
+	other2.SigRef, other2.HashPfx = 2, pqc.HashPrefix(plain)
+	refused("a signature not made for a packet", other2, shield.StepCryptoVerify)
+	prefix := *sp.Pkt
+	prefix.HashPfx[3] ^= 1
+	refused("another hash prefix", prefix, shield.StepHashPfxMatch)
+	if r := v.Verify(sp.Pkt); !r.Passed {
+		t.Errorf("the signed packet: %s: %s", r.FailStep, r.FailMsg)
 	}
 }

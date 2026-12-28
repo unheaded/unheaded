@@ -78,9 +78,40 @@ func TestPublisher_SetEnabled(t *testing.T) {
 		t.Error("SetEnabled(false) should disable")
 	}
 
+	p.Run(nil, zerolog.FatalLevel, "unwanted") // fatal: sent before Run returns
+	if n := conn.count(); n != 0 {
+		t.Errorf("a disabled publisher sent %d entries", n)
+	}
+
 	p.SetEnabled(true)
 	if !p.Enabled() {
 		t.Error("SetEnabled(true) should enable")
+	}
+}
+
+// deadlineConnection hangs like a stalled Wotan but honours its context.
+type deadlineConnection struct{ mockConnection }
+
+func (*deadlineConnection) Publish(ctx context.Context, _ string, _ []byte) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// One stalled publish does not hold the worker for good.
+func TestPublisher_PublishHasADeadline(t *testing.T) {
+	p := NewPublisher("svc", &deadlineConnection{})
+	defer p.Close()
+	p.Run(nil, zerolog.InfoLevel, "x")
+	waitFor(t, func() bool { return p.Failed() == 1 })
+}
+
+func TestBufferHook(t *testing.T) {
+	buf := NewRingBuffer(4)
+	l := zerolog.New(io.Discard).Hook(NewBufferHook("svc", buf))
+	l.Warn().Msg("m")
+	got := buf.Query(LogQuery{})
+	if len(got) != 1 || got[0].Service != "svc" || got[0].Level != "warn" || got[0].Message != "m" || got[0].Timestamp.IsZero() {
+		t.Errorf("buffer = %+v", got)
 	}
 }
 
@@ -112,7 +143,7 @@ func (m *mockConnection) count() int {
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return

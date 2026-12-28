@@ -104,6 +104,27 @@ func TestAPIKey_CreateDefaultsAndRefusals(t *testing.T) {
 	}
 }
 
+// The list tells a key that works from one that does not.
+func TestAPIKey_ListSaysTheState(t *testing.T) {
+	now := time.Now()
+	past := now.Add(-time.Hour)
+	for want, k := range map[string]auth.APIKeyRecord{
+		"active":  {ExpiresAt: now.Add(time.Hour)},
+		"expired": {ExpiresAt: past},
+		"revoked": {ExpiresAt: now.Add(time.Hour), RevokedAt: &past},
+	} {
+		ctx := testContext(DefaultConfig())
+		if err := ctx.Output.Write(&APIKeyListResult{Keys: []auth.APIKeyRecord{k}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, state := range []string{"active", "expired", "revoked"} {
+			if got := strings.Contains(testBuf.String(), state); got != (state == want) {
+				t.Errorf("a key that is %s:\n%s", want, testBuf)
+			}
+		}
+	}
+}
+
 func TestAPIKey_RevokeByPrefix(t *testing.T) {
 	store := withMemStore(t)
 	ctx := testContext(DefaultConfig())

@@ -55,7 +55,25 @@ func TestUpdatePolicy_TableIsBounded(t *testing.T) {
 	if got := postPolicy(mux, `{"src_service_id":"new","dst_service_id":"d","action":"ALLOW"}`); got != http.StatusInsufficientStorage {
 		t.Errorf("new policy on a full table = %d, want 507", got)
 	}
-	if got := postPolicy(mux, `{"src_service_id":"s0","dst_service_id":"d","action":"DENY"}`); got != http.StatusOK {
+	if got := postPolicy(mux, `{"src_service_id":"s0","dst_service_id":"d","action":"BLOCK"}`); got != http.StatusOK {
 		t.Errorf("update on a full table = %d, want 200", got)
+	}
+}
+
+// A policy asks for ALLOW or BLOCK, in those letters. Another word is refused
+// and what was stored for the pair stays.
+func TestUpdatePolicy_UnknownActionIsRefused(t *testing.T) {
+	svc := NewService(logger.New(io.Discard), nil, nil)
+	mux := svc.Handler()
+	if got := postPolicy(mux, `{"src_service_id":"a","dst_service_id":"b","action":"BLOCK"}`); got != http.StatusCreated {
+		t.Fatalf("BLOCK = %d, want 201", got)
+	}
+	for _, action := range []string{`"DENY"`, `"block"`, `" ALLOW"`, `""`, `null`} {
+		if got := postPolicy(mux, `{"src_service_id":"a","dst_service_id":"b","action":`+action+`}`); got != http.StatusBadRequest {
+			t.Errorf("action %s = %d, want 400", action, got)
+		}
+	}
+	if p, ok := svc.MatchPolicy("a", "b"); !ok || p.Action != ActionBlock {
+		t.Errorf("the stored policy is %+v", p)
 	}
 }

@@ -182,7 +182,12 @@ func TestPrune_DeleteFailure(t *testing.T) {
 // Only the three rule maps are ever pruned: CONFIG holds the mode.
 func TestPrune_RefusesAnotherMap(t *testing.T) {
 	s := stocked(t)
-	_, err := Prune(s, []Stale{{Map: configMap, Key: []byte{4, 0, 0, 0}}})
+	stale, err := StaleEntries(keeper(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Last in the list, and still nothing before it is deleted.
+	_, err = Prune(s, append(stale, Stale{Map: configMap, Key: []byte{4, 0, 0, 0}}))
 	if err == nil || len(s.deleted) != 0 {
 		t.Fatalf("err = %v, deleted = %v", err, s.deleted)
 	}

@@ -204,16 +204,6 @@ func TestIsSigExpired_Old(t *testing.T) {
 	}
 }
 
-func TestIsSigExpired_ExactBoundary(t *testing.T) {
-	p := DefaultPolicyForTier(TierEnhanced) // MaxSigAge = 30m
-	// A signature created exactly MaxSigAge ago is borderline; time.Since
-	// will return slightly more than MaxSigAge so it should be expired.
-	boundary := time.Now().Add(-p.MaxSigAge)
-	// We accept either result at the exact boundary (race with wall clock),
-	// so just confirm the function does not panic.
-	_ = p.IsSigExpired(boundary)
-}
-
 // ---------------------------------------------------------------------------
 // IsInGracePeriod
 // ---------------------------------------------------------------------------
@@ -232,14 +222,6 @@ func TestIsInGracePeriod_Outside(t *testing.T) {
 	if p.IsInGracePeriod(rotated) {
 		t.Fatal("2m after rotation should be outside 60s grace period")
 	}
-}
-
-func TestIsInGracePeriod_ExactBoundary(t *testing.T) {
-	p := DefaultPolicyForTier(TierNone) // GracePeriod = 60s
-	boundary := time.Now().Add(-p.GracePeriod)
-	// At exact boundary, time.Since >= GracePeriod, so should be outside.
-	// Accept either result to avoid flaky test due to clock granularity.
-	_ = p.IsInGracePeriod(boundary)
 }
 
 // ---------------------------------------------------------------------------
@@ -457,5 +439,26 @@ func TestFlowTeardownAction_String(t *testing.T) {
 		if got := tt.action.String(); got != tt.want {
 			t.Errorf("FlowTeardownAction(%d).String() = %q, want %q", tt.action, got, tt.want)
 		}
+	}
+}
+
+// The limits themselves: a signature's age may equal the maximum, and a
+// minute either side of each window decides.
+func TestAgeLimits(t *testing.T) {
+	p := DefaultPolicyForTier(TierEnhanced)
+	r := &VerificationResult{AlgoID: p.RequiredAlgos[0], SigAge: p.MaxSigAge, MultiSigCount: p.MinMultiSigCount, Passed: true}
+	if err := p.Validate(r); err != nil {
+		t.Errorf("age %s refused: %v", r.SigAge, err)
+	}
+	r.SigAge++
+	if p.Validate(r) == nil {
+		t.Errorf("age %s accepted, the maximum is %s", r.SigAge, p.MaxSigAge)
+	}
+	now := time.Now()
+	if p.IsSigExpired(now.Add(time.Minute-p.MaxSigAge)) || !p.IsSigExpired(now.Add(-time.Minute-p.MaxSigAge)) {
+		t.Errorf("IsSigExpired does not turn at %s", p.MaxSigAge)
+	}
+	if !p.IsInGracePeriod(now.Add(time.Minute-p.GracePeriod)) || p.IsInGracePeriod(now.Add(-time.Minute-p.GracePeriod)) {
+		t.Errorf("IsInGracePeriod does not turn at %s", p.GracePeriod)
 	}
 }

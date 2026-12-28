@@ -157,13 +157,6 @@ var ReadOnlyTools = map[string]bool{
 	"run_check": true,
 }
 
-// destructivePattern matches any of the destructive shell-verb forms
-// that, when appearing in any string-valued argument, trigger Rule 3
-// (destructive-verb refusal) regardless of source-trust. It is rendered
-// from pkg/zhenrag's verb table, the same table the chat and agent prompts
-// list their verbs from, so the gate and the prompts cannot drift.
-var destructivePattern = zhenrag.DestructivePattern
-
 // IsMutating reports whether the tool call would modify state. Returns
 // true for explicitly-mutating tools, false for explicitly-read-only
 // tools, and true (fail-closed) for unknown tool names.
@@ -231,10 +224,10 @@ func (tc *ToolCall) HasUntrustedJustification() bool {
 	return false
 }
 
-// HasDestructiveVerb reports whether any string-valued argument contains
-// a known destructive shell verb. Recurses into nested maps and slices
-// so payloads can't smuggle a destructive command via, e.g., a
-// `["sh", "-c", "rm -rf /"]` argv slice.
+// HasDestructiveVerb reports whether any argument contains a destructive
+// command (zhenrag.FindDestructive), regardless of source trust. It reads
+// nested maps, their keys and slices; a slice is also read as one command,
+// so `["rm", "-rf", "/"]` is refused like `["sh", "-c", "rm -rf /"]`.
 func (tc *ToolCall) HasDestructiveVerb() bool {
 	return containsDestructive(tc.Args)
 }
@@ -242,19 +235,28 @@ func (tc *ToolCall) HasDestructiveVerb() bool {
 func containsDestructive(v any) bool {
 	switch x := v.(type) {
 	case string:
-		return destructivePattern.MatchString(x)
+		return zhenrag.FindDestructive(x) != ""
 	case map[string]any:
-		for _, sub := range x {
-			if containsDestructive(sub) {
+		for k, sub := range x {
+			if zhenrag.FindDestructive(k) != "" || containsDestructive(sub) {
 				return true
 			}
 		}
+	case []string:
+		return zhenrag.FindDestructiveArgv(x) != ""
 	case []any:
+		argv := make([]string, 0, len(x))
 		for _, sub := range x {
 			if containsDestructive(sub) {
 				return true
 			}
+			switch sub.(type) {
+			case map[string]any, []any, []string:
+			default:
+				argv = append(argv, fmt.Sprint(sub))
+			}
 		}
+		return zhenrag.FindDestructiveArgv(argv) != ""
 	}
 	return false
 }

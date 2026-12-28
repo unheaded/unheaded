@@ -47,6 +47,8 @@ func TestParseSpec_Refusals(t *testing.T) {
 		{"family with a slash", block("family: ../x\ncheck: go-test\npath: .\n"), ErrBadSpec},
 		{"negative budget", block("family: repo-task\ncheck: go-test\npath: .\nmax_claude_usd: -1\n"), ErrBadSpec},
 		{"huge budget", block("family: repo-task\ncheck: go-test\npath: .\nmax_claude_usd: 50\n"), ErrBadSpec},
+		{"budget not a number", block("family: repo-task\ncheck: go-test\npath: .\nmax_claude_usd: .nan\n"), ErrBadSpec},
+		{"git's own files", block("family: repo-task\ncheck: go-test\npath: pkg/.git/hooks\n"), ErrBadSpec},
 		{"not a map", block("- a\n- b\n"), ErrBadSpec},
 		{"1 MB description", block("family: repo-task\ncheck: go-test\npath: .\n") + strings.Repeat("x", 1<<20), ErrDescriptionTooLarge},
 	}
@@ -112,9 +114,14 @@ func TestBranchFor(t *testing.T) {
 	if got, _ := BranchFor("go-nil-map", 2); got != "zhen/go-nil-map-2" {
 		t.Errorf("second attempt = %q", got)
 	}
-	for _, bad := range []string{"", "-x", "a/b", "a..b", strings.Repeat("a", 61), "é"} {
+	for _, bad := range []string{"", "-x", "a/b", "a..b", "a--b", strings.Repeat("a", 61), "é"} {
 		if b, err := BranchFor(bad, 1); err == nil {
 			t.Errorf("BranchFor(%q) = %q, want an error", bad, b)
+		}
+	}
+	for _, n := range []int{0, MaxAttempts + 1} {
+		if b, err := BranchFor("a", n); err == nil {
+			t.Errorf("attempt %d = %q, want an error", n, b)
 		}
 	}
 }

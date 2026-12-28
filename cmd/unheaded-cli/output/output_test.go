@@ -777,6 +777,9 @@ func TestTableColumnWidthTracking(t *testing.T) {
 	if !strings.Contains(lines[2], "a very long cell value") {
 		t.Errorf("row should contain long value, got %q", lines[2])
 	}
+	if h, a, b := strings.Index(lines[0], "B"), strings.Index(lines[1], "x"), strings.LastIndex(lines[2], "y"); h != b || a != b {
+		t.Errorf("column B starts at %d, %d and %d:\n%s", h, a, b, output)
+	}
 }
 
 func TestTableSingleColumn(t *testing.T) {

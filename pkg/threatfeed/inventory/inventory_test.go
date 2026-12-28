@@ -126,6 +126,7 @@ func TestScanTree(t *testing.T) {
 	write("other/requirements-dev.txt", "ruff==0.17.3\n")
 	write("sbom/python-pip-freeze.txt", "tqdm==4.70.1\n")
 	write("testdata/go.mod", "module x\n\nrequire example.test/skipped v1.0.0\n")
+	write("vendor/go.mod", "module x\n\nrequire example.test/skipped v1.0.0\n")
 	write("target/Cargo.lock", "[[package]]\nname = \"skipped\"\nversion = \"1\"\nsource = \"registry+x\"\n")
 	comps, unpinned, unread, err := ScanTree(root)
 	if err != nil {
@@ -193,5 +194,17 @@ func TestScanTreeUnreadableDir(t *testing.T) {
 	defer func() { _ = os.Chmod(root, 0o700) }() // restore so TempDir can clean up
 	if _, _, _, err := ScanTree(root); err == nil {
 		t.Error("an unreadable root scanned without an error")
+	}
+}
+
+// A line past the reader's bound is an error, not the end of the file; a long
+// one below it is read.
+func TestReadRequirementsLongLines(t *testing.T) {
+	long := "# " + strings.Repeat("x", 100<<10) + "\nruff==0.17.3\n"
+	if got, _, err := ReadRequirements(strings.NewReader(long), "r.txt"); err != nil || len(got) != 1 {
+		t.Errorf("a comment of 100 KiB: %+v, %v", got, err)
+	}
+	if got, _, err := ReadRequirements(strings.NewReader("ruff==0.17.3\n"+strings.Repeat("x", maxLine+1)), "r.txt"); err == nil {
+		t.Errorf("a line of over 1 MiB ended the list quietly: %+v", got)
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -35,30 +34,6 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	if cfg.DefaultKernelParams != "console=ttyS0,115200n8" {
 		t.Errorf("DefaultKernelParams = %s", cfg.DefaultKernelParams)
-	}
-}
-
-func TestBootModeConstants(t *testing.T) {
-	if BootModeBIOS != "bios" {
-		t.Errorf("BootModeBIOS = %s", BootModeBIOS)
-	}
-	if BootModeUEFI != "uefi" {
-		t.Errorf("BootModeUEFI = %s", BootModeUEFI)
-	}
-}
-
-func TestClientStateConstants(t *testing.T) {
-	states := map[ClientState]string{
-		ClientStatePending:    "pending",
-		ClientStateBooting:    "booting",
-		ClientStateInstalling: "installing",
-		ClientStateComplete:   "complete",
-		ClientStateFailed:     "failed",
-	}
-	for s, expected := range states {
-		if string(s) != expected {
-			t.Errorf("ClientState %s != %s", s, expected)
-		}
 	}
 }
 
@@ -94,14 +69,6 @@ func TestNewServer(t *testing.T) {
 	if srv.dhcpProxy == nil {
 		t.Error("nil dhcpProxy")
 	}
-}
-
-func TestNewServer_DefaultConfig(t *testing.T) {
-	// With nil config, it uses DefaultConfig which will try to create real dirs.
-	// This tests the nil path. It may fail due to permissions, which is fine.
-	_, err := NewServer(nil)
-	// We don't check err because it depends on filesystem permissions
-	_ = err
 }
 
 func TestServer_ConfigureClient(t *testing.T) {
@@ -333,11 +300,19 @@ func TestServer_WaitForBoot_Success(t *testing.T) {
 
 	// Notify boot in background
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		for { // until the wait has begun
+			srv.bootMu.Lock()
+			waiting := len(srv.bootCallbacks) > 0
+			srv.bootMu.Unlock()
+			if waiting {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
 		srv.NotifyBoot(mac)
 	}()
 
-	err := srv.WaitForBoot(context.Background(), mac, 5*time.Second)
+	err := srv.WaitForBoot(context.Background(), mac, time.Minute)
 	if err != nil {
 		t.Fatalf("WaitForBoot: %v", err)
 	}
@@ -374,11 +349,19 @@ func TestServer_WaitForInstallation_Success(t *testing.T) {
 	})
 
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		for { // until the wait has begun
+			srv.installMu.Lock()
+			waiting := len(srv.installCallbacks) > 0
+			srv.installMu.Unlock()
+			if waiting {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
 		srv.NotifyInstallComplete(mac)
 	}()
 
-	err := srv.WaitForInstallation(context.Background(), mac, 5*time.Second)
+	err := srv.WaitForInstallation(context.Background(), mac, time.Minute)
 	if err != nil {
 		t.Fatalf("WaitForInstallation: %v", err)
 	}
@@ -872,27 +855,75 @@ func TestArchConstants(t *testing.T) {
 
 // --- Concurrent access ---
 
-func TestConcurrentPXEOperations(t *testing.T) {
+// pxelinux asks for pxelinux.cfg/01- and its MAC address joined by dashes. The
+// file says what the client boots, and is gone with the client.
+func TestServer_ConfigFileIsTheOnePxelinuxAsksFor(t *testing.T) {
 	srv := testServer(t)
-	os.MkdirAll(filepath.Join(srv.config.TFTPRoot, "pxelinux.cfg"), 0755)
 	ctx := context.Background()
-
-	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			mac := "00:11:22:33:44:" + string(rune('a'+i)) + string(rune('a'+i))
-			// These will fail with invalid MAC which is fine for concurrency testing
-			_ = srv.ConfigureClient(ctx, &ClientConfig{
-				MACAddress: "00:11:22:33:44:5" + string(rune('0'+i%10)),
-				KernelPath: "/kernel",
-				InitrdPath: "/initrd",
-			})
-			_ = mac
-		}(i)
+	if err := srv.ConfigureClient(ctx, &ClientConfig{
+		MACAddress: "00-11-22-33-44-AB", KernelPath: "/images/kernel", InitrdPath: "/images/initrd", KernelParams: "root=nfs",
+	}); err != nil {
+		t.Fatal(err)
 	}
-	wg.Wait()
+	file := filepath.Join(srv.config.TFTPRoot, "pxelinux.cfg", "01-00-11-22-33-44-ab")
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"KERNEL /images/kernel\n",
+		"APPEND initrd=/images/initrd console=ttyS0 root=nfs callback=http://localhost:17000/callback/00:11:22:33:44:ab\n",
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("config %q lacks %q", got, want)
+		}
+	}
+	if err := srv.RemoveClient(ctx, "00:11:22:33:44:ab"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Errorf("the config is still there: %v", err)
+	}
+}
+
+// The cache counts what it holds and drops the least recently read first.
+func TestTFTPServer_CacheSize(t *testing.T) {
+	srv, _ := NewTFTPServerWithOptions(":0", t.TempDir(), true)
+	srv.maxCache = 100
+	for _, name := range []string{"a", "b"} {
+		if err := srv.WriteFile(name, []byte("12345")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 { // write and read again: the old entry is not counted twice
+		for _, name := range []string{"a", "b"} {
+			if _, err := srv.ReadFile(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if srv.cacheSize != 10 || len(srv.cache) != 2 {
+			t.Fatalf("cache holds %d bytes in %d files, want 10 in 2", srv.cacheSize, len(srv.cache))
+		}
+		if err := srv.WriteFile("a", []byte("12345")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := srv.RemoveFile("a"); err != nil || srv.cacheSize != 5 {
+		t.Fatalf("after a remove the cache counts %d bytes, want 5 (%v)", srv.cacheSize, err)
+	}
+	now := time.Now()
+	srv.cache = map[string]*cachedFile{"old": {size: 60, lastAccess: now.Add(-time.Minute)}, "new": {size: 30, lastAccess: now}}
+	srv.cacheSize = 90
+	srv.addToCache("c", make([]byte, 20))
+	srv.addToCache("c", make([]byte, 20)) // two readers that both missed
+	if srv.cache["old"] != nil || srv.cache["new"] == nil || srv.cacheSize != 50 {
+		t.Errorf("after eviction: %v, %d bytes", srv.cache, srv.cacheSize)
+	}
+	srv.cache["new"].lastAccess = now.Add(-time.Hour)
+	srv.cleanupCache()
+	if srv.cache["new"] != nil || srv.cache["c"] == nil || srv.cacheSize != 20 {
+		t.Errorf("after cleanup: %v, %d bytes", srv.cache, srv.cacheSize)
+	}
 }
 
 // ReadFile and HandleRead take the name a TFTP client asks for: it must stay in the

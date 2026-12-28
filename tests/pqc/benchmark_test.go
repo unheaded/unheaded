@@ -19,6 +19,9 @@ import (
 	"unheaded/services/shield"
 )
 
+// noCrypto stands in for the signature check in benchmarks of the rest.
+func noCrypto(uint8, []byte, []byte, []byte) (bool, error) { return true, nil }
+
 // buildBenchPseudoHeader constructs a pseudo-header byte slice for benchmarks.
 // Unlike makeSignedPacket, this does not sign the result -- it is used for
 // benchmarks that skip real crypto verification.
@@ -51,7 +54,7 @@ func BenchmarkCachedVerification(b *testing.B) {
 	}
 
 	verifier := shield.NewPQCVerifier()
-	// Do NOT set cryptoVerify -- benchmarks the cached fast path.
+	verifier.SetCryptoVerify(noCrypto)
 
 	hashPfx := pqc.HashPrefix(sig)
 	var sigRef uint32 = 1
@@ -82,8 +85,8 @@ func BenchmarkCachedVerification(b *testing.B) {
 			SigRef:       sigRef,
 			KeyRef:       keyRef,
 			HashPfx:      hashPfx,
-			SeqNum:       uint16(i + 1),
-			SrcSvcID:     10,
+			SeqNum:       uint16(i),
+			SrcSvcID:     uint16(i >> 16), // a sequence number is good once per flow
 			DstSvcID:     11,
 			PseudoHeader: ph,
 		}
@@ -115,8 +118,6 @@ func BenchmarkFirstPacketVerification(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		// Each iteration creates a fresh verifier (cold path).
 		v := shield.NewPQCVerifier()
-		v.SetCryptoVerify(realCryptoVerify)
-
 		v.LoadSignature(sigRef, &shield.SigEntry{
 			AlgoID:    uint8(pqc.AlgoMLDSA),
 			ParamSet:  uint8(pqc.MLDSA65),
@@ -138,8 +139,8 @@ func BenchmarkFirstPacketVerification(b *testing.B) {
 			SigRef:       sigRef,
 			KeyRef:       keyRef,
 			HashPfx:      sp.HashPfx,
-			SeqNum:       uint16(i + 1),
-			SrcSvcID:     10,
+			SeqNum:       uint16(i),
+			SrcSvcID:     uint16(i >> 16), // a sequence number is good once per flow
 			DstSvcID:     11,
 			PseudoHeader: sp.PhBytes,
 		}
@@ -300,7 +301,7 @@ func BenchmarkSeqTrackerCheck(b *testing.B) {
 	}
 
 	verifier := shield.NewPQCVerifier()
-	// No crypto verify -- just measure the map lookup + seqnum path.
+	verifier.SetCryptoVerify(noCrypto)
 
 	hashPfx := pqc.HashPrefix(sig)
 	var sigRef uint32 = 1
@@ -331,8 +332,8 @@ func BenchmarkSeqTrackerCheck(b *testing.B) {
 			SigRef:       sigRef,
 			KeyRef:       keyRef,
 			HashPfx:      hashPfx,
-			SeqNum:       uint16(i + 1),
-			SrcSvcID:     10,
+			SeqNum:       uint16(i),
+			SrcSvcID:     uint16(i >> 16), // a sequence number is good once per flow
 			DstSvcID:     11,
 			PseudoHeader: ph,
 		}
@@ -506,9 +507,7 @@ func BenchmarkTierVerification(b *testing.B) {
 	}
 
 	v := shield.NewPQCVerifier()
-	v.SetCryptoVerify(func(algoID uint8, message, signature, pubKey []byte) (bool, error) {
-		return true, nil // Skip real crypto for dispatch benchmark
-	})
+	v.SetCryptoVerify(noCrypto)
 	sv := shield.NewSovereignVerifier(v)
 	pe := shield.NewLayer2PolicyEngine()
 	sm := wotan.NewPQCStateManager()
@@ -538,8 +537,8 @@ func BenchmarkTierVerification(b *testing.B) {
 			SigRef:       1,
 			KeyRef:       1,
 			HashPfx:      sp.HashPfx,
-			SeqNum:       uint16(i + 1),
-			SrcSvcID:     10,
+			SeqNum:       uint16(i),
+			SrcSvcID:     uint16(i >> 16), // a sequence number is good once per flow
 			DstSvcID:     11,
 			PseudoHeader: sp.PhBytes,
 		}
@@ -547,49 +546,6 @@ func BenchmarkTierVerification(b *testing.B) {
 		if !result.Passed() {
 			b.Fatalf("verify failed at %d", i)
 		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// BenchmarkSovereignVerification — sovereign multi-sig verification
-// ---------------------------------------------------------------------------
-
-func BenchmarkSovereignVerification(b *testing.B) {
-	v := shield.NewPQCVerifier()
-	v.SetCryptoVerify(func(algoID uint8, message, signature, pubKey []byte) (bool, error) {
-		return true, nil
-	})
-
-	sig := []byte("bench-sovereign-sig")
-	hashPfx := pqc.HashPrefix(sig)
-
-	v.LoadSignature(1, &shield.SigEntry{AlgoID: 0x01, Tier: 0x03, Signature: sig, CreatedAt: time.Now()})
-	v.LoadSignature(2, &shield.SigEntry{AlgoID: 0x02, Tier: 0x03, Signature: sig, CreatedAt: time.Now()})
-	v.LoadKey(1, &shield.KeyEntry{AlgoID: 0x01, TrustTier: 0x03, Status: 0x01, PublicKey: []byte("pk")})
-
-	sv := shield.NewSovereignVerifier(v)
-	ph := buildBenchPseudoHeader(1, 1, hashPfx, 1)
-
-	b.ResetTimer()
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		pkt := &shield.PQCPacketInfo{
-			Flags:        monad.FlagPQCActive,
-			SigRef:       1,
-			KeyRef:       1,
-			HashPfx:      hashPfx,
-			SeqNum:       uint16(i + 1),
-			SrcSvcID:     10,
-			DstSvcID:     11,
-			PseudoHeader: ph,
-		}
-		sov := &shield.SovereignSig{
-			Sigs: [3]shield.SovereignSigSlot{
-				{SigRef: 1, AlgoID: 0x01},
-				{SigRef: 2, AlgoID: 0x02},
-			},
-		}
-		_ = sv.VerifySovereign(pkt, sov)
 	}
 }
 

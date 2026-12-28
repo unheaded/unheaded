@@ -45,8 +45,15 @@ func TestDiscoverSubnets(t *testing.T) {
 	if _, err := discoverSubnets(bad, ""); err == nil {
 		t.Fatal("a bad prefix was accepted")
 	}
-	if _, err := discoverSubnets("", "0.0.0.0/0"); err == nil {
-		t.Fatal("a /0 was accepted")
+	for _, broad := range []string{"0.0.0.0/0", "10.0.0.0/15", "::/0", "fd00::/47"} {
+		if _, err := discoverSubnets("", broad); err == nil {
+			t.Errorf("%s was accepted", broad)
+		}
+	}
+	for _, fits := range []string{"10.1.0.0/16", "fd00::/48"} {
+		if _, err := discoverSubnets("", fits); err != nil {
+			t.Errorf("%s: %v", fits, err)
+		}
 	}
 }
 

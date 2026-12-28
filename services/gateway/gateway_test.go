@@ -38,7 +38,7 @@ func TestTokenBucket(t *testing.T) {
 	})
 
 	t.Run("blocks requests over limit", func(t *testing.T) {
-		bucket := middleware.NewTokenBucket(1, 1)
+		bucket := middleware.NewTokenBucket(0, 1)
 
 		if !bucket.Allow() {
 			t.Error("First request should be allowed")
@@ -95,7 +95,9 @@ func TestCircuitBreaker(t *testing.T) {
 	})
 
 	t.Run("blocks requests when open", func(t *testing.T) {
-		cb := proxy.NewCircuitBreaker(cfg, log)
+		long := *cfg
+		long.Timeout = time.Hour // not over before Allow is asked, however slow the machine
+		cb := proxy.NewCircuitBreaker(&long, log)
 
 		// Open the circuit
 		for i := 0; i < 3; i++ {

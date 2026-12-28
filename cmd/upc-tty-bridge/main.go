@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -105,14 +106,8 @@ func (h *Hub) broadcastTty(instance uint8, data []byte) {
 // values (<0 or >255). Pure function — unit-testable.
 func parseInstanceParam(raw string) uint8 {
 	const defaultInstance uint8 = 0xDE
-	if raw == "" {
-		return defaultInstance
-	}
-	var n int
-	if _, err := fmt.Sscanf(raw, "%d", &n); err != nil {
-		return defaultInstance
-	}
-	if n < 0 || n > 255 {
+	n, err := strconv.ParseUint(raw, 10, 8)
+	if err != nil {
 		return defaultInstance
 	}
 	return uint8(n)

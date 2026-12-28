@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode"
 
 	"unheaded/cmd/unheaded-cli/output"
@@ -151,6 +152,70 @@ func TestContainer_CreateListDeleteGoThroughCuirass(t *testing.T) {
 	}
 	if _, ok := k.desired["web"]; ok {
 		t.Error("web still desired")
+	}
+}
+
+// A create that lacks its image or misspells a label asks for nothing.
+func TestContainer_CreateRefuses(t *testing.T) {
+	k, ctx, _ := newKingdom(t)
+	for _, args := range [][]string{{"web"}, {"--image", "nixos"}, {"--image", "nixos", "a", "b"},
+		{"--image", "nixos", "--labels", "tier", "web"}, {"--image", "nixos", "--labels", "=app", "web"}, {"--image", "nixos", "--memory", "lots", "web"}} {
+		if err := run(t, ctx, NewContainerCommand(), "create", args...); err == nil {
+			t.Errorf("create %q accepted", args)
+		}
+	}
+	if len(k.requests) != 0 {
+		t.Errorf("a refused create sent %v", k.requests)
+	}
+}
+
+func TestContainer_ListFilter(t *testing.T) {
+	k, ctx, out := newKingdom(t)
+	k.desired["web"] = map[string]any{"id": "web"}
+	for filter, want := range map[string]bool{"Missing": true, "running": false} {
+		out.Reset()
+		if err := run(t, ctx, NewContainerCommand(), "list", "--filter", filter); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "web"); got != want {
+			t.Errorf("--filter %s:\n%s", filter, out)
+		}
+	}
+}
+
+// UNHEADED_ENDPOINT decides where a write goes, as config list says; a
+// context that is not there is never another one.
+func TestContainer_GoesToTheEndpointAsked(t *testing.T) {
+	k, ctx, _ := newKingdom(t)
+	other := ctx.Config.Contexts["local"].Endpoint
+	ctx.Config.Contexts["local"] = Cluster{Name: "local", Endpoint: "http://127.0.0.1:1"}
+	t.Setenv("UNHEADED_ENDPOINT", other)
+	if err := run(t, ctx, NewContainerCommand(), "create", "--image", "nixos", "web"); err != nil || k.desired["web"] == nil {
+		t.Errorf("create through UNHEADED_ENDPOINT: %v", err)
+	}
+	ctx.Context = "prod"
+	if err := run(t, ctx, NewContainerCommand(), "delete", "web"); err == nil || k.desired["web"] == nil {
+		t.Errorf("delete in a context that is not there: %v", err)
+	}
+}
+
+// An answer past the cap is an error, not a shortened list.
+func TestCallJSON_AnswerPastTheCap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(append([]byte("[]"), bytes.Repeat([]byte(" "), apiMaxResponse)...))
+	}))
+	defer srv.Close()
+	var out []string
+	if err := callJSON(http.MethodGet, srv.URL, nil, &out); err == nil {
+		t.Error("an answer past the cap was read")
+	}
+}
+
+func TestFormatAge(t *testing.T) {
+	for ago, want := range map[time.Duration]string{90 * time.Minute: "1h", 5*time.Minute + 30*time.Second: "5m", 50 * time.Hour: "2d"} {
+		if got := formatAge(time.Now().Add(-ago)); got != want {
+			t.Errorf("%v ago = %q, want %q", ago, got, want)
+		}
 	}
 }
 

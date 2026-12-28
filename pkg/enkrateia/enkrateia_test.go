@@ -32,30 +32,6 @@ func TestDriftEventEmitsAlert(t *testing.T) {
 	}
 }
 
-func TestNoFileSystemMutationsOnDrift(t *testing.T) {
-	// HARD CONDITION #1: enkrateia must NOT mutate the filesystem.
-	// This test verifies by inspection that no os.* write functions are called.
-	// A future enhancement could use a syscall tracer for stronger validation.
-	a := NewAggregator(10)
-
-	// Trigger a drift event with all fields populated
-	a.HandleDrift(DriftEvent{
-		NodeID:       "test-node",
-		Path:         "/test/path",
-		HashActual:   []byte("actual"),
-		HashExpected: []byte("expected"),
-		Severity:     "alert",
-		DetectedAt:   time.Now(),
-	})
-
-	// Drain alert
-	select {
-	case <-a.Alerts():
-	case <-time.After(time.Second):
-		t.Fatal("expected alert")
-	}
-}
-
 // TestImportsCannotTouchTheFilesystem makes HARD CONDITION #1 a check that
 // can fail (LICH-012 L12c): TestNoFileSystemMutationsOnDrift above only
 // exercises the path. The package may import nothing that reaches the

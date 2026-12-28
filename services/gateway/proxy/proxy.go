@@ -407,11 +407,19 @@ func dropForwardingHeaders(h http.Header) {
 	}
 }
 
-// copyHeaders copies headers from src to dst.
+// copyHeaders copies the end-to-end headers of src to dst. The others are for
+// the next hop alone: the known ones, and those Connection names (RFC 9110,
+// section 7.6.1). Only src loses a header by its Connection, so what the
+// gateway itself sets on dst, before or after, stands.
 func copyHeaders(dst, src http.Header) {
+	named := make(map[string]bool)
+	for _, v := range src.Values("Connection") {
+		for _, name := range strings.Split(v, ",") {
+			named[http.CanonicalHeaderKey(strings.TrimSpace(name))] = true
+		}
+	}
 	for k, vv := range src {
-		// Skip hop-by-hop headers
-		if isHopByHopHeader(k) {
+		if hopByHopHeaders[k] || named[k] {
 			continue
 		}
 		for _, v := range vv {
@@ -420,19 +428,17 @@ func copyHeaders(dst, src http.Header) {
 	}
 }
 
-// isHopByHopHeader checks if a header is a hop-by-hop header.
-func isHopByHopHeader(header string) bool {
-	hopByHopHeaders := map[string]bool{
-		"Connection":          true,
-		"Keep-Alive":          true,
-		"Proxy-Authenticate":  true,
-		"Proxy-Authorization": true,
-		"Te":                  true,
-		"Trailer":             true,
-		"Transfer-Encoding":   true,
-		"Upgrade":             true,
-	}
-	return hopByHopHeaders[header]
+// hopByHopHeaders are never passed on, named in Connection or not.
+var hopByHopHeaders = map[string]bool{
+	"Connection":          true,
+	"Proxy-Connection":    true,
+	"Keep-Alive":          true,
+	"Proxy-Authenticate":  true,
+	"Proxy-Authorization": true,
+	"Te":                  true,
+	"Trailer":             true,
+	"Transfer-Encoding":   true,
+	"Upgrade":             true,
 }
 
 // getScheme is the scheme the client used: https if the gateway ended TLS

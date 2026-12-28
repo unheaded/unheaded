@@ -27,7 +27,10 @@ func TestSampleDeclared(t *testing.T) {
 
 func TestLint_FindsEachProblem(t *testing.T) {
 	for body, want := range map[string]string{
-		"x 1\n": "sample x has no preceding # TYPE",
+		"# TYPE x\n":            "bad TYPE line",
+		"# HELP\n# HELP \n":     "malformed line",
+		"# TYPE x counter\nx\n": "malformed sample line",
+		"x 1\n":                 "sample x has no preceding # TYPE",
 		"# TYPE x counter\n# TYPE x counter\nx 1\n":     "# TYPE for x appears twice",
 		"# HELP x a\n# HELP x b\n# TYPE x gauge\nx 1\n": "# HELP for x appears twice",
 		"# TYPE x countr\nx 1\n":                        `bad TYPE line`,

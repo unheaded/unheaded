@@ -157,6 +157,9 @@ func TestCORS_SpecificOriginAllowed(t *testing.T) {
 	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "http://good.com" {
 		t.Fatalf("expected http://good.com, got %q", got)
 	}
+	if got := rr.Header().Get("Vary"); got != "Origin" {
+		t.Fatalf("Vary = %q: a cache would give one origin's answer to another", got)
+	}
 }
 
 func TestCORS_OriginNotAllowed(t *testing.T) {
@@ -586,8 +589,8 @@ func TestAuth_ValidAPIKey(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rr.Code)
 	}
-	if capturedAPIKey == "" {
-		t.Fatal("expected API key context value to be set")
+	if capturedAPIKey == "" || strings.Contains(capturedAPIKey, "key-abc-123") {
+		t.Fatalf("the context names the key as %q, want a hash of it", capturedAPIKey)
 	}
 }
 
@@ -981,7 +984,7 @@ func TestLoggingMiddleware_Handler(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestTokenBucket_Allow(t *testing.T) {
-	tb := NewTokenBucket(10, 5) // 10/s, burst 5
+	tb := NewTokenBucket(0, 5) // nothing comes back, however slow the machine
 	for i := 0; i < 5; i++ {
 		if !tb.Allow() {
 			t.Fatalf("expected allow on iteration %d", i)
@@ -990,6 +993,15 @@ func TestTokenBucket_Allow(t *testing.T) {
 	// Bucket should be empty now
 	if tb.Allow() {
 		t.Fatal("expected deny when bucket is empty")
+	}
+}
+
+// An hour of quiet is worth one burst, not an hour of requests.
+func TestTokenBucket_HoldsOneBurst(t *testing.T) {
+	tb := NewTokenBucket(10, 5)
+	tb.lastRefill = tb.lastRefill.Add(-time.Hour)
+	if got := tb.Tokens(); got != 5 {
+		t.Fatalf("%v tokens after an hour, want 5", got)
 	}
 }
 
@@ -1003,7 +1015,7 @@ func TestTokenBucket_Refill(t *testing.T) {
 }
 
 func TestTokenBucket_Tokens(t *testing.T) {
-	tb := NewTokenBucket(10, 5)
+	tb := NewTokenBucket(0, 5)
 	initial := tb.Tokens()
 	if initial != 5 {
 		t.Fatalf("expected 5 tokens, got %f", initial)
@@ -1063,11 +1075,12 @@ func TestRateLimiter_AllowsWithinLimit(t *testing.T) {
 func TestRateLimiter_DeniesOverLimit(t *testing.T) {
 	cfg := &config.RateLimitConfig{
 		Enabled:        true,
-		RequestsPerSec: 1,
+		RequestsPerSec: 0, // nothing comes back, however slow the machine
 		BurstSize:      2,
 		CleanupPeriod:  time.Hour,
 	}
-	rl := NewRateLimiter(cfg, testLogger(), nil)
+	reg := metrics.NewRegistry()
+	rl := NewRateLimiter(cfg, testLogger(), reg)
 	defer rl.Stop()
 
 	handler := rl.Handler(okHandler())
@@ -1091,6 +1104,10 @@ func TestRateLimiter_DeniesOverLimit(t *testing.T) {
 	}
 	if rr.Header().Get("Retry-After") == "" {
 		t.Fatal("expected Retry-After header")
+	}
+	var scrape bytes.Buffer
+	if err := reg.Gather(&scrape); err != nil || !strings.Contains(scrape.String(), "gateway_rate_limit_exceeded_total 1") {
+		t.Fatalf("the refusal is not counted (%v): %s", err, scrape.String())
 	}
 }
 
@@ -1126,26 +1143,29 @@ func TestRateLimiter_PerClientBuckets(t *testing.T) {
 }
 
 func TestRateLimiter_XForwardedFor(t *testing.T) {
-	cfg := &config.RateLimitConfig{
-		Enabled:        true,
-		RequestsPerSec: 1,
-		BurstSize:      1,
-		CleanupPeriod:  time.Hour,
-	}
-	rl := NewRateLimiter(cfg, testLogger(), nil)
-	defer rl.Stop()
-
-	handler := rl.Handler(okHandler())
-
-	// Use X-Forwarded-For so same RemoteAddr but different real client
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.RemoteAddr = "proxy:8080"
-	req.Header.Set("X-Forwarded-For", "1.2.3.4")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rr.Code)
+	for _, tt := range []struct {
+		name    string
+		trusted []string
+		second  int
+	}{
+		{"any peer: a made-up address is no new bucket", nil, http.StatusTooManyRequests},
+		{"trusted proxy: a bucket for each client", []string{"192.0.2.1"}, http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rl := NewRateLimiter(&config.RateLimitConfig{Enabled: true, BurstSize: 1, CleanupPeriod: time.Hour, TrustedProxies: tt.trusted}, testLogger(), nil)
+			defer rl.Stop()
+			handler := rl.Handler(okHandler())
+			for i, want := range []int{http.StatusOK, tt.second} {
+				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				req.RemoteAddr = "192.0.2.1:8080"
+				req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i+1))
+				rr := httptest.NewRecorder()
+				handler.ServeHTTP(rr, req)
+				if rr.Code != want {
+					t.Fatalf("request %d: %d, want %d", i+1, rr.Code, want)
+				}
+			}
+		})
 	}
 }
 

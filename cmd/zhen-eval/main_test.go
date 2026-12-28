@@ -128,7 +128,7 @@ func TestJudgeCheck(t *testing.T) {
 func TestApplyBlocks_SymlinkEscape(t *testing.T) {
 	dir, outside := t.TempDir(), t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 	if err := applyBlocks(dir, []FileBlock{{Path: "sub/x.go", Content: "x"}}); err == nil {
 		t.Error("a write through a symlinked directory was allowed")

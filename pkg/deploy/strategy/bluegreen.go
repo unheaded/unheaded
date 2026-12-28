@@ -133,7 +133,9 @@ func (s *BlueGreenStrategy) Execute(ctx context.Context, params *ExecuteParams) 
 	// abandonGreen deletes green (blue still serves) and fails the result.
 	abandonGreen := func(msg string, err error) (*Result, error) {
 		// A cancelled ctx must not stop the cleanup.
-		deleteAll(context.WithoutCancel(ctx), cb, deployment.greenInstances, res.Metrics, "bluegreen")
+		if failed := deleteAll(context.WithoutCancel(ctx), cb, deployment.greenInstances, res.Metrics, "bluegreen"); failed > 0 {
+			msg += fmt.Sprintf("; %d green instances could not be deleted", failed)
+		}
 		res.Success = false
 		res.Message = msg
 		res.Duration = time.Since(startTime)

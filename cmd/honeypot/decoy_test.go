@@ -121,6 +121,17 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("never: %s", what)
 }
 
+// ended wants c closed by the other side: a read that merely runs into this
+// side's own deadline is a connection left open.
+func ended(t *testing.T, what string, c net.Conn) {
+	t.Helper()
+	_, err := io.Copy(io.Discard, c)
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		t.Fatalf("%s: still open", what)
+	}
+}
+
 func (r *rig) conns(name string) float64 { return r.s.m.conns[name].Value() }
 
 func TestDecoyCountsAtAccept(t *testing.T) {
@@ -131,7 +142,8 @@ func TestDecoyCountsAtAccept(t *testing.T) {
 	c := r.dial(t, "t") // not a byte sent
 	eventually(t, "counted", func() bool { return r.conns("t") == 1 })
 	c.Close()
-	eventually(t, "logged", func() bool { return strings.Contains(r.log.String(), `"decoy":"t"`) })
+	want := fmt.Sprintf(`"event":"connection","decoy":"t","port":%d,"src":"%s"`, r.port["t"], c.LocalAddr())
+	eventually(t, "logged with who and where", func() bool { return strings.Contains(r.log.String(), want) })
 }
 
 func TestDecoyBannerOnceThenReads(t *testing.T) {
@@ -155,9 +167,7 @@ func TestDecoyStopsAtReadBytes(t *testing.T) {
 	r := start(t, "read_timeout: 5s, read_bytes: 100, log_bytes: 10", "t, kind: silent")
 	c := r.dial(t, "t")
 	_, _ = c.Write(bytes.Repeat([]byte("x"), 5000))
-	if _, err := c.Read(make([]byte, 1)); err == nil {
-		t.Fatal("still open after read_bytes")
-	}
+	ended(t, "after read_bytes", c)
 	eventually(t, "bytes counted", func() bool { return r.s.m.bytes["t"].Value() == 100 })
 }
 
@@ -192,9 +202,7 @@ func TestDecoyCaps(t *testing.T) {
 	r.dial(t, "u")
 	eventually(t, "two open", func() bool { return r.conns("t")+r.conns("u") == 2 })
 	c := r.dial(t, "t") // third from this address
-	if _, err := c.Read(make([]byte, 1)); err == nil {
-		t.Fatal("over the per-source cap and open")
-	}
+	ended(t, "over the per-source cap", c)
 	if v := r.s.m.refused["max_conns_per_source"].Value(); v != 1 {
 		t.Fatalf("refused %v", v)
 	}
@@ -208,9 +216,7 @@ func TestDecoyMaxConns(t *testing.T) {
 	r.dial(t, "t")
 	eventually(t, "one open", func() bool { return r.conns("t") == 1 })
 	c := r.dial(t, "t")
-	if _, err := c.Read(make([]byte, 1)); err == nil {
-		t.Fatal("over max_conns and open")
-	}
+	ended(t, "over max_conns", c)
 	if r.s.m.refused["max_conns"].Value() != 1 {
 		t.Fatal("not counted")
 	}
@@ -394,6 +400,27 @@ func TestSSHPublicKeyAndKeyboard(t *testing.T) {
 	eventually(t, "logged", func() bool { return strings.Count(r.log.String(), `"event":"connection"`) == 2 })
 	if strings.Contains(r.log.String(), pw) {
 		t.Fatal("the typed password is in the log")
+	}
+}
+
+// One connection may try six times; each try is counted, and the log line
+// holds every password's HMAC and length. The handshake is longer than
+// read_bytes and never kept.
+func TestSSHManyTriesOnOneConnection(t *testing.T) {
+	r := start(t, "read_timeout: 10s, read_bytes: 100, log_bytes: 100", "s, kind: ssh")
+	n := 0
+	if sshTry(r, "root", ssh.RetryableAuthMethod(ssh.PasswordCallback(func() (string, error) {
+		n++
+		return strings.Repeat("p", n), nil
+	}), 20)) == nil {
+		t.Fatal("let in")
+	}
+	eventually(t, "logged", func() bool { return strings.Contains(r.log.String(), `"event":"connection"`) })
+	if v := r.s.m.auth["s"]["password"].Value(); v != maxAttempts {
+		t.Errorf("%v passwords tried on one connection, want %d", v, maxAttempts)
+	}
+	if l := r.log.String(); !strings.Contains(l, `"pw_lens":[1,2,3,4,5,6]`) || strings.Contains(l, `"data"`) {
+		t.Errorf("log: %s", l)
 	}
 }
 

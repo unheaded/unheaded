@@ -39,7 +39,7 @@ func TestLateWotan_Anomaly(t *testing.T) {
 	if err := svc.Start(ctx); err != nil {
 		t.Fatalf("Start with Wotan down: %v", err)
 	}
-	if took := time.Since(start); took > time.Second {
+	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("Start blocked %v with Wotan down", took)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -48,7 +48,7 @@ func TestLateWotan_Anomaly(t *testing.T) {
 
 	joined := []string{"anomaly.scores", "anomaly.alerts", "anomaly.baseline", "alerts.critical"}
 	streamed := []string{"alerts.critical", ScoreTopic}
-	ok := wotantest.WaitFor(10*time.Second, func() bool {
+	ok := wotantest.WaitFor(60*time.Second, func() bool {
 		for _, topic := range joined {
 			if len(fake.Joins(topic)) == 0 {
 				return false

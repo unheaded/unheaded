@@ -150,8 +150,11 @@ func (d *Discovery) scan(ctx context.Context) []*Hardware {
 		for _, ip := range ips {
 			select {
 			case <-ctx.Done():
-				return discovered
 			case sem <- struct{}{}:
+			}
+			if ctx.Err() != nil { // both may have been ready
+				wg.Wait()
+				return discovered
 			}
 
 			wg.Add(1)
@@ -224,7 +227,7 @@ func (d *Discovery) probeHost(ctx context.Context, ip string) *Hardware {
 // checkPort checks if a port is open.
 func (d *Discovery) checkPort(ctx context.Context, ip string, port int) bool {
 	addr := net.JoinHostPort(ip, strconv.Itoa(port))
-	conn, err := net.DialTimeout("tcp", addr, d.config.Timeout)
+	conn, err := (&net.Dialer{Timeout: d.config.Timeout}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return false
 	}

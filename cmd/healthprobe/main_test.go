@@ -90,3 +90,20 @@ func TestRun_TLSHealthyAndPlainRefused(t *testing.T) {
 		t.Fatalf("no args: exit %d, want 2", code)
 	}
 }
+
+// A redirect is no healthy answer and is not followed.
+func TestRun_FollowsNoRedirect(t *testing.T) {
+	t.Setenv("UNHEADED_TLS_ENABLED", "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			http.Redirect(w, r, "/elsewhere", http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+	if code := run([]string{srv.URL + "/elsewhere"}, io.Discard); code != 0 {
+		t.Fatalf("a 200: exit %d", code)
+	}
+	if code := run([]string{srv.URL + "/health"}, io.Discard); code != 1 {
+		t.Errorf("a redirect: exit %d, want 1", code)
+	}
+}

@@ -18,7 +18,7 @@ func TestEveryBinaryUsesCmdline(t *testing.T) {
 	root := filepath.Join("..", "..", "cmd")
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		t.Skipf("cmd/ not reachable from the test directory: %v", err)
+		t.Fatal(err)
 	}
 	var dirs []string
 	for _, e := range entries {
@@ -39,6 +39,7 @@ func TestEveryBinaryUsesCmdline(t *testing.T) {
 	}
 	dirs = append(dirs, svc...)
 	var missing []string
+	mains := 0
 	for _, dir := range dirs {
 		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 			continue
@@ -75,9 +76,15 @@ func TestEveryBinaryUsesCmdline(t *testing.T) {
 				}
 			}
 		}
+		if hasMain {
+			mains++
+		}
 		if hasMain && !usesCmdline {
 			missing = append(missing, strings.TrimPrefix(dir, filepath.Join("..", "..")+string(filepath.Separator)))
 		}
+	}
+	if mains < 50 {
+		t.Errorf("only %d programs looked at", mains)
 	}
 	if len(missing) > 0 {
 		t.Errorf("binaries without pkg/cmdline (help/version/usage-error conventions): %v", missing)

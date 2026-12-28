@@ -109,20 +109,21 @@ func TestMockBackendDeleteNonexistent(t *testing.T) {
 	}
 }
 
-func TestBPFBackendStubsReturnErrors(t *testing.T) {
-	b := NewBPFBackend("/sys/fs/bpf/test")
+// A map that is not pinned is an error, never an empty answer.
+func TestBPFBackendMissingMapIsAnError(t *testing.T) {
+	b := NewBPFBackend(t.TempDir())
 
 	if _, err := b.ReadMap("flows", []byte("key")); err == nil {
-		t.Error("BPFBackend.ReadMap should return error (not implemented)")
+		t.Error("BPFBackend.ReadMap: no error")
 	}
 	if err := b.WriteMap("flows", []byte("key"), []byte("val")); err == nil {
-		t.Error("BPFBackend.WriteMap should return error (not implemented)")
+		t.Error("BPFBackend.WriteMap: no error")
 	}
 	if err := b.DeleteMap("flows", []byte("key")); err == nil {
-		t.Error("BPFBackend.DeleteMap should return error (not implemented)")
+		t.Error("BPFBackend.DeleteMap: no error")
 	}
 	if err := b.IterateMap("flows", func(k, v []byte) error { return nil }); err == nil {
-		t.Error("BPFBackend.IterateMap should return error (not implemented)")
+		t.Error("BPFBackend.IterateMap: no error")
 	}
 }
 
@@ -145,10 +146,4 @@ func TestIsMockModeDefault(t *testing.T) {
 	if IsMockMode() {
 		t.Error("IsMockMode() with BPFBackend should return false")
 	}
-}
-
-func TestBackendInterfaceCompliance(t *testing.T) {
-	// Compile-time check that both types satisfy Backend.
-	var _ Backend = (*MockBackend)(nil)
-	var _ Backend = (*BPFBackend)(nil)
 }

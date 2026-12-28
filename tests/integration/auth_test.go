@@ -11,7 +11,6 @@ package integration
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -383,6 +382,3 @@ func TestIntegration_MultipleEndpoints(t *testing.T) {
 		})
 	}
 }
-
-// Verify the errors package is imported (used in type assertions).
-var _ = errors.Is

@@ -516,6 +516,9 @@ func (s *session) toolExec(tool string, args map[string]any) (*toolExecResponse,
 	if jerr := json.Unmarshal(raw, &out); jerr != nil {
 		return nil, fmt.Errorf("status %d, decode: %w (body: %.200s)", resp.StatusCode, jerr, raw)
 	}
+	if out.Status == "" { // refused before the tool: bad credentials, a rate limit
+		return nil, fmt.Errorf("zhen-agentd answered %d: %.200s", resp.StatusCode, raw)
+	}
 	return &out, nil
 }
 

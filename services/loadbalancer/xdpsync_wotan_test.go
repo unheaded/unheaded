@@ -58,6 +58,7 @@ func TestXDPSync_JoinsBeforePublish(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	svc := NewXDPSync(logger.New(nil), client)
+	svc.port = 0
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := svc.Start(ctx); err != nil {

@@ -17,6 +17,8 @@
 //   - Verbs is the one destructive-verb table. The prompts' prose lists and
 //     DestructivePattern (the Champion's Rule 3) are both rendered from it,
 //     so a verb cannot be added to one and forgotten in the other.
+//     FindDestructive is the whole rule: that pattern, then a reading of the
+//     text as commands (shellread.go).
 //   - CodeCommentReminder and CodeCommentExample are the per-turn reminder
 //     and the worked exchange cmd/zhen-rag and the web UI send.
 //   - Python gets the same values as literals in a generated module,

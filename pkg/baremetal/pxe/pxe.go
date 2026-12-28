@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 )
@@ -405,9 +406,7 @@ func (s *Server) WaitForInstallation(ctx context.Context, macAddress string, tim
 
 // generatePXEConfig generates the PXE configuration file for a client.
 func (s *Server) generatePXEConfig(config *ClientConfig) error {
-	// Convert MAC to PXE filename format (01-xx-xx-xx-xx-xx-xx)
-	mac, _ := net.ParseMAC(config.MACAddress)
-	pxeFilename := fmt.Sprintf("01-%s", mac.String())
+	pxeFilename := pxeConfigName(config.MACAddress)
 
 	// Build kernel parameters
 	kernelParams := s.config.DefaultKernelParams
@@ -434,8 +433,11 @@ LABEL install
 
 // removePXEConfig removes the PXE configuration file for a client.
 func (s *Server) removePXEConfig(macAddress string) error {
-	mac, _ := net.ParseMAC(macAddress)
-	pxeFilename := fmt.Sprintf("01-%s", mac.String())
+	return s.tftpServer.RemoveFile("pxelinux.cfg/" + pxeConfigName(macAddress))
+}
 
-	return s.tftpServer.RemoveFile(fmt.Sprintf("pxelinux.cfg/%s", pxeFilename))
+// pxeConfigName is the name pxelinux asks for: the hardware type and the MAC
+// address, lower case, joined by dashes (01-xx-xx-xx-xx-xx-xx).
+func pxeConfigName(macAddress string) string {
+	return "01-" + strings.ReplaceAll(strings.ToLower(macAddress), ":", "-")
 }

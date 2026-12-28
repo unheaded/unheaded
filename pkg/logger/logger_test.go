@@ -317,10 +317,7 @@ func TestAsyncWriter(t *testing.T) {
 		log.Info().Int("i", i).Msg("async message")
 	}
 
-	// Give async writer time to process.
-	time.Sleep(100 * time.Millisecond)
-
-	writer.Close()
+	writer.Close() // writes what waits
 
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 	if len(lines) != 10 {
@@ -399,6 +396,9 @@ func TestStackTrace(t *testing.T) {
 
 func TestGlobalLogger(t *testing.T) {
 	buf := &bytes.Buffer{}
+	original := globalLogger
+	defer SetGlobalLogger(original)
+	SetGlobalLogger(New(nil))
 	SetOutput(buf)
 	SetLevel(InfoLevel)
 
@@ -498,7 +498,7 @@ func TestConsoleWriter(t *testing.T) {
 func TestBurstSampler(t *testing.T) {
 	sampler := &BurstSampler{
 		Burst:  5,
-		Period: 100 * time.Millisecond,
+		Period: time.Hour,
 	}
 
 	// First burst should all pass.
@@ -513,8 +513,7 @@ func TestBurstSampler(t *testing.T) {
 		t.Error("expected sample after burst to fail")
 	}
 
-	// Wait for period reset.
-	time.Sleep(150 * time.Millisecond)
+	sampler.resetAt = time.Now().UnixNano() - 1 // the period is over
 
 	// Should pass again.
 	if !sampler.Sample(InfoLevel) {

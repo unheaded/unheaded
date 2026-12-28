@@ -301,4 +301,57 @@ func TestTrustedAncestors(t *testing.T) {
 	if _, err := loadApproverKey(p, uid, uid+1); err != nil {
 		t.Fatalf("a sticky ancestor: %v", err)
 	}
+	// Not only the nearest one is looked at.
+	if err := os.Chmod(mid, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(base, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadApproverKey(p, uid, uid+1); err == nil {
+		t.Fatal("an ancestor further up that anyone can write is trusted")
+	}
+}
+
+// Verify holds the rules of an approval itself: a true signature over a call
+// that no daemon runs approves nothing.
+func TestVerifyRefusesASignedBadApproval(t *testing.T) {
+	s, pub := keypair(t, 1)
+	for name, edit := range map[string]func(*Approval){
+		"tool":       func(a *Approval) { a.Tool = "runbook_execute" },
+		"root":       func(a *Approval) { a.ProjectRoot = "/var/zhen/../../etc" },
+		"deployment": func(a *Approval) { a.Deployment = "" },
+		"by":         func(a *Approval) { a.ApprovedBy = "" },
+	} {
+		a := sample()
+		edit(&a)
+		sig, err := s.SignEvidenceDetached(a.message(), Purpose)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Verify(pub, a, sig, now, time.Minute); err == nil {
+			t.Errorf("%s: verified", name)
+		}
+		if _, err := a.DeviceMessage(); err == nil {
+			t.Errorf("%s: given to a security key to sign", name)
+		}
+	}
+}
+
+func TestLoadDeploymentRefusesABadName(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	uid := os.Getuid()
+	for name, text := range map[string]string{"empty": "", "short": "short", "two": "kingdom-west-01\nkingdom-east-01\n",
+		"path": "../../etc/kingdom", "long": "kingdom-west-01" + strings.Repeat("\n", 128)} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if d, err := loadDeployment(p, uid, uid+1); err == nil {
+			t.Errorf("%s: %q", name, d)
+		}
+	}
 }

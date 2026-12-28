@@ -5,62 +5,14 @@ package main
 
 import (
 	"bytes"
-	"encoding/binary"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"unheaded/pkg/logger"
 )
-
-// TestDisassembleMBC tests the MBC instruction disassembler.
-func TestDisassembleMBC(t *testing.T) {
-	tests := []struct {
-		name     string
-		insn     uint32
-		contains string
-	}{
-		{
-			name:     "ADD instruction",
-			insn:     0x01_1_2_0000, // opcode=0x01, dst=1, src=2, imm=0
-			contains: "ADD",
-		},
-		{
-			name:     "MOVI instruction",
-			insn:     0x0F_5_0_0100, // opcode=0x0F, dst=5, src=0, imm=0x0100
-			contains: "MOVI",
-		},
-		{
-			name:     "JMP instruction",
-			insn:     0x20_0_0_0042, // opcode=0x20, dst=0, src=0, imm=0x0042
-			contains: "JMP",
-		},
-		{
-			name:     "SYSCALL DRAW_FRAME",
-			insn:     0x40_0_0_0001, // opcode=0x40, imm=0x0001 (DRAW_FRAME)
-			contains: "DRAW_FRAME",
-		},
-		{
-			name:     "RET instruction",
-			insn:     0x28_0_0_0000, // opcode=0x28 (RET)
-			contains: "RET",
-		},
-		{
-			name:     "MOV instruction",
-			insn:     0x0E_3_7_0000, // opcode=0x0E, dst=3, src=7
-			contains: "MOV",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := disassembleMBC(tt.insn)
-			if !bytes.Contains([]byte(got), []byte(tt.contains)) {
-				t.Errorf("disassembleMBC(0x%08X) = %q, want to contain %q", tt.insn, got, tt.contains)
-			}
-		})
-	}
-}
 
 // TestDefaultCpuState tests the default CPU state initialization.
 func TestDefaultCpuState(t *testing.T) {
@@ -76,41 +28,6 @@ func TestDefaultCpuState(t *testing.T) {
 
 	if cpu.Flags != 0 {
 		t.Errorf("Flags = %d, want 0", cpu.Flags)
-	}
-}
-
-// TestLoadRomDryRun tests loading ROM in dry-run mode (no BPF).
-func TestLoadRomDryRun(t *testing.T) {
-	// Create a temporary .mbc file with 3 instructions
-	tmpdir := t.TempDir()
-	mbcFile := filepath.Join(tmpdir, "test.mbc")
-
-	// Write 3 little-endian u32 instructions
-	instructions := []uint32{
-		0x0F_1_0_0000, // MOVI r1, 0
-		0x01_1_2_0005, // ADD r1, r2, 5
-		0x28_0_0_0000, // RET
-	}
-
-	var buf bytes.Buffer
-	for _, insn := range instructions {
-		binary.Write(&buf, binary.LittleEndian, insn)
-	}
-
-	if err := os.WriteFile(mbcFile, buf.Bytes(), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	// Create test context
-	ctx := &Context{
-		MapPinDir: "/nonexistent", // Non-existent BPF pin directory
-		Logger:    logger.New(os.Stderr),
-	}
-
-	// Run load-rom in dry-run mode (should succeed)
-	err := loadRom(ctx, 0x123456, mbcFile, "/nonexistent", true, false, false)
-	if err != nil {
-		t.Errorf("loadRom: %v", err)
 	}
 }
 
@@ -171,5 +88,72 @@ func BenchmarkDisassembleMBC(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		disassembleMBC(insn)
+	}
+}
+
+func TestDisassembleMBC(t *testing.T) {
+	for insn, want := range map[uint32]string{
+		0x01_12_0005: "ADD      r1, r2, 5",
+		0x01_12_FFFF: "ADD      r1, r2, -1",
+		0x0F_50_0100: "MOVI     r5, 256",
+		0x0F_50_FFFE: "MOVI     r5, -2",
+		0x0E_37_0000: "MOV      r3, r7",
+		0x20_00_0042: "JMP      0x0042",
+		0x27_00_FFFF: "CALL     0xFFFF",
+		0x28_00_0000: "RET",
+		0x29_40_0000: "JMPR     r4",
+		0x2A_40_0000: "CALLR    r4",
+		0x40_00_0001: "SYSCALL  DRAW_FRAME",
+		0x40_00_0010: "SYSCALL  0x0010",
+		0x77_12_0003: "UNKNOWN(0x77) r1, r2, 3",
+	} {
+		if got := disassembleMBC(insn); got != want {
+			t.Errorf("%#08x: %q, want %q", insn, got, want)
+		}
+	}
+}
+
+// Without the pinned maps load-rom only says what it would do; a file that is
+// missing or not whole words is refused before that.
+func TestLoadRomDryRun(t *testing.T) {
+	dir := t.TempDir()
+	put := func(name string, data []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	rom := put("rom.mbc", []byte{0, 0, 0x10, 0x0F, 5, 0, 0x12, 0x01, 0, 0, 0, 0x28}) // little-endian words
+	ctx := &Context{Logger: logger.New(io.Discard)}
+
+	out, err := os.Create(filepath.Join(dir, "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = out
+	err = loadRom(ctx, 0x123456, rom, filepath.Join(dir, "no-maps"), true, true)
+	os.Stdout = stdout
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"[DRY-RUN] Would load 3 instructions", "[DRY-RUN] Would initialize CPU state for flow label 0x123456",
+		"Size: 12 bytes", "000000: MOVI     r1, 0\n", "000001: ADD      r1, r2, 5\n", "000002: RET\n",
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+
+	for _, bad := range []string{put("odd.mbc", make([]byte, 6)), filepath.Join(dir, "gone.mbc")} {
+		if err := loadRom(ctx, 1, bad, filepath.Join(dir, "no-maps"), false, false); err == nil {
+			t.Errorf("%s: loaded", bad)
+		}
 	}
 }

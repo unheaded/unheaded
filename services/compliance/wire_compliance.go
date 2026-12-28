@@ -176,6 +176,7 @@ type WireComplianceService struct {
 	policies   map[string]*ServicePolicy // "src->dst" -> policy
 	violations []Violation               // violation store
 	auditLog   []AuditEntry              // audit trail, newest MaxAuditEntries
+	audited    int64                     // audit entries ever written, trimmed ones too
 	zones      map[string]*GeoZone       // zone_id -> zone
 	score      ComplianceScore           // running score
 	// extraMetrics, when set, writes the mounting process's own families at
@@ -323,10 +324,14 @@ func (s *WireComplianceService) handleHealth(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// handleReady responds with readiness status.
+// handleReady answers 200 once started and 503 before the start and after Stop.
 func (s *WireComplianceService) handleReady(w http.ResponseWriter, r *http.Request) {
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"ready":   atomic.LoadInt32(&s.started) == 1,
+	ready, status := atomic.LoadInt32(&s.started) == 1, http.StatusOK
+	if !ready {
+		status = http.StatusServiceUnavailable
+	}
+	httputil.WriteJSON(w, status, map[string]interface{}{
+		"ready":   ready,
 		"service": "wire-compliance",
 	})
 }
@@ -336,8 +341,7 @@ func (s *WireComplianceService) handleMetrics(w http.ResponseWriter, r *http.Req
 	s.mu.RLock()
 	sc := s.score
 	policyCount := len(s.policies)
-	violationCount := len(s.violations)
-	auditCount := len(s.auditLog)
+	audited := s.audited
 	zoneCount := len(s.zones)
 	extra := s.extraMetrics
 	s.mu.RUnlock()
@@ -355,13 +359,13 @@ func (s *WireComplianceService) handleMetrics(w http.ResponseWriter, r *http.Req
 	fmt.Fprintf(w, "compliance_total_packets %d\n", sc.TotalPackets)
 	fmt.Fprintf(w, "# HELP compliance_violations_total Total violations recorded\n")
 	fmt.Fprintf(w, "# TYPE compliance_violations_total counter\n")
-	fmt.Fprintf(w, "compliance_violations_total %d\n", violationCount)
+	fmt.Fprintf(w, "compliance_violations_total %d\n", sc.Blocked)
 	fmt.Fprintf(w, "# HELP compliance_policies_total Total active policies\n")
 	fmt.Fprintf(w, "# TYPE compliance_policies_total gauge\n")
 	fmt.Fprintf(w, "compliance_policies_total %d\n", policyCount)
-	fmt.Fprintf(w, "# HELP compliance_audit_entries_total Total audit log entries\n")
+	fmt.Fprintf(w, "# HELP compliance_audit_entries_total Audit log entries written, those trimmed since included\n")
 	fmt.Fprintf(w, "# TYPE compliance_audit_entries_total counter\n")
-	fmt.Fprintf(w, "compliance_audit_entries_total %d\n", auditCount)
+	fmt.Fprintf(w, "compliance_audit_entries_total %d\n", audited)
 	fmt.Fprintf(w, "# HELP compliance_zones_total Total geographic zones\n")
 	fmt.Fprintf(w, "# TYPE compliance_zones_total gauge\n")
 	fmt.Fprintf(w, "compliance_zones_total %d\n", zoneCount)
@@ -528,6 +532,10 @@ func (s *WireComplianceService) updatePolicy(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "src_service_id and dst_service_id are required", http.StatusBadRequest)
 		return
 	}
+	if policy.Action != ActionAllow && policy.Action != ActionBlock {
+		http.Error(w, fmt.Sprintf("action must be %s or %s", ActionAllow, ActionBlock), http.StatusBadRequest)
+		return
+	}
 
 	now := time.Now()
 	key := policyKey(policy.SrcServiceID, policy.DstServiceID)
@@ -577,8 +585,21 @@ func (s *WireComplianceService) handleAudit(w http.ResponseWriter, r *http.Reque
 
 	traceID := r.URL.Query().Get("trace_id")
 	violationTypeFilter := r.URL.Query().Get("violation_type")
-	startStr := r.URL.Query().Get("start")
-	endStr := r.URL.Query().Get("end")
+	// A time that cannot be read is refused: an answer with every entry in it
+	// would pass for the one that was asked for.
+	var start, end time.Time
+	for name, at := range map[string]*time.Time{"start": &start, "end": &end} {
+		v := r.URL.Query().Get(name)
+		if v == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			http.Error(w, name+" is not an RFC 3339 time", http.StatusBadRequest)
+			return
+		}
+		*at = t
+	}
 
 	s.mu.RLock()
 	results := make([]AuditEntry, 0)
@@ -589,19 +610,8 @@ func (s *WireComplianceService) handleAudit(w http.ResponseWriter, r *http.Reque
 		if violationTypeFilter != "" && string(entry.ViolationType) != violationTypeFilter {
 			continue
 		}
-		if startStr != "" {
-			if start, err := time.Parse(time.RFC3339, startStr); err == nil {
-				if entry.Timestamp.Before(start) {
-					continue
-				}
-			}
-		}
-		if endStr != "" {
-			if end, err := time.Parse(time.RFC3339, endStr); err == nil {
-				if entry.Timestamp.After(end) {
-					continue
-				}
-			}
+		if !start.IsZero() && entry.Timestamp.Before(start) || !end.IsZero() && entry.Timestamp.After(end) {
+			continue
 		}
 		results = append(results, entry)
 	}
@@ -678,14 +688,6 @@ func (s *WireComplianceService) rescoreLocked() {
 			s.score.ScorePct = 0
 		}
 	}
-
-	// Trim violations if over max
-	if len(s.violations) > s.config.MaxViolations {
-		s.violations = s.violations[len(s.violations)-s.config.MaxViolations:]
-	}
-	if len(s.auditLog) > s.config.MaxAuditEntries {
-		s.auditLog = s.auditLog[len(s.auditLog)-s.config.MaxAuditEntries:]
-	}
 }
 
 // MatchPolicy evaluates a request against policies and returns the matching policy.
@@ -736,6 +738,7 @@ func (s *WireComplianceService) RecordViolation(v Violation) {
 
 // appendAudit keeps the newest MaxAuditEntries entries. The caller holds s.mu.
 func (s *WireComplianceService) appendAudit(e AuditEntry) {
+	s.audited++
 	s.auditLog = append(s.auditLog, e)
 	if over := len(s.auditLog) - s.config.MaxAuditEntries; over > 0 && s.config.MaxAuditEntries > 0 {
 		s.auditLog = s.auditLog[over:]

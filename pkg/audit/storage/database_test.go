@@ -6,6 +6,7 @@ package storage
 import (
 	"database/sql"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -215,31 +216,28 @@ func TestBuildWhereClause_Outcomes(t *testing.T) {
 	}
 }
 
+// Every filter of a query is in the clause, on its own column and with its
+// own values: one that is dropped gives more events than were asked for.
 func TestBuildWhereClause_AllFilters(t *testing.T) {
 	ds := &DatabaseStorage{}
+	start, end := time.Unix(1, 0), time.Unix(2, 0)
 	where, args := ds.buildWhereClause(&audit.AuditQuery{
-		StartTime:  time.Now().Add(-time.Hour),
-		EndTime:    time.Now(),
-		Types:      []audit.EventType{audit.EventTypeAuthentication},
-		Severities: []audit.Severity{audit.SeverityInfo},
-		ActorIDs:   []string{"alice"},
-		Actions:    []string{"login"},
-		Outcomes:   []audit.Outcome{audit.OutcomeSuccess},
+		StartTime:     start,
+		EndTime:       end,
+		Types:         []audit.EventType{audit.EventTypeAuthentication},
+		Severities:    []audit.Severity{audit.SeverityInfo},
+		ActorIDs:      []string{"alice", "bob"},
+		ResourceTypes: []string{"tool"},
+		Actions:       []string{"login"},
+		Outcomes:      []audit.Outcome{audit.OutcomeSuccess},
 	})
-
-	if !strings.HasPrefix(where, "WHERE ") {
-		t.Errorf("expected WHERE prefix, got %s", where)
+	const want = "WHERE occurred_at >= $1 AND occurred_at <= $2 AND event_type IN ($3) AND severity IN ($4)" +
+		" AND actor_id IN ($5,$6) AND resource_type IN ($7) AND action IN ($8) AND outcome IN ($9)"
+	if where != want {
+		t.Errorf("%s\nwant %s", where, want)
 	}
-	// 7 conditions: startTime, endTime, types, severities, actorIDs, actions, outcomes
-	andCount := strings.Count(where, " AND ")
-	if andCount != 6 {
-		t.Errorf("expected 6 AND connectors, got %d", andCount)
-	}
-	if len(args) != 8 { // 2 time + 1 type + 1 severity + 1 actor + 1 action + 1 outcome = 7... wait, let me count
-		// startTime(1) + endTime(1) + types(1) + severities(1) + actorIDs(1) + actions(1) + outcomes(1) = 7
-		if len(args) != 7 {
-			t.Errorf("expected 7 args, got %d", len(args))
-		}
+	if !reflect.DeepEqual(args, []any{start, end, "authentication", "info", "alice", "bob", "tool", "login", "success"}) {
+		t.Errorf("values %v", args)
 	}
 }
 

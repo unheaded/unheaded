@@ -960,6 +960,9 @@ func TestConnectionLimit(t *testing.T) {
 	}
 	a, b := hold(), hold()
 	defer func() { _ = b.Close() }()
+	if n := f.m.connections.Value(); n != 2 {
+		t.Errorf("connections %v, want 2", n)
+	}
 
 	// The third TCP connection is queued by the kernel, never served.
 	third, err := net.DialTimeout("tcp", f.addr, 5*time.Second)
@@ -1009,6 +1012,90 @@ func TestErrorLogWriterDoesNotFlood(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "TLS handshake error") {
 		t.Errorf("the message was lost: %s", buf.String())
+	}
+}
+
+// So are the failures of the app: every request to a dead app is one.
+func TestADeadAppDoesNotFloodTheLog(t *testing.T) {
+	var buf bytes.Buffer
+	f := newFront(config{socket: filepath.Join(socketDir(t), "absent.sock"), timeout: time.Second, maxBody: defaultMaxBody, maxConns: defaultMaxConns}, zerolog.New(&buf))
+	h := f.handler()
+	for range 10 * errorLogBurst {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+	}
+	// Twice the burst: the minute may turn over in between.
+	if n := strings.Count(buf.String(), "the app did not answer"); n == 0 || n > 2*errorLogBurst {
+		t.Errorf("%d lines for %d failures, want 1 to %d", n, 10*errorLogBurst, 2*errorLogBurst)
+	}
+}
+
+// failingListener fails every accept, as one out of file descriptors does.
+type failingListener struct{ net.Listener }
+
+func (failingListener) Accept() (net.Conn, error) { return nil, errors.New("too many open files") }
+
+// A failed accept gives its place back: else --max-conns of them would stop
+// the front for good.
+func TestAFailedAcceptHoldsNoPlace(t *testing.T) {
+	f := newFront(config{timeout: time.Second, maxBody: defaultMaxBody, maxConns: 2}, zerolog.Nop())
+	ln := f.limit(failingListener{})
+	for range 2 {
+		if _, err := ln.Accept(); err == nil {
+			t.Fatal("no error")
+		}
+	}
+	if n := len(f.slots); n != 0 {
+		t.Errorf("%d places held by nobody", n)
+	}
+}
+
+// Any right at all for other users is one too many.
+func TestCheckSocketModes(t *testing.T) {
+	for mode, ok := range map[os.FileMode]bool{0o600: true, 0o660: true, 0o661: false, 0o662: false, 0o664: false} {
+		f := newFront(config{socket: startApp(t, mode).socket, timeout: time.Second, maxBody: defaultMaxBody, maxConns: 1}, zerolog.Nop())
+		if err := f.checkSocket(); (err == nil) != ok {
+			t.Errorf("%04o: %v", mode, err)
+		}
+	}
+}
+
+// Places and the gauge go back when a client leaves, and once however often
+// its connection is closed.
+func TestTheConnectionsGaugeGoesDown(t *testing.T) {
+	f := newFront(config{timeout: time.Second, maxBody: defaultMaxBody, maxConns: 2}, zerolog.Nop())
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln := f.limit(raw)
+	defer func() { _ = ln.Close() }()
+	out, err := net.Dial("tcp", raw.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = out.Close() }()
+	in, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := f.m.connections.Value(); n != 1 {
+		t.Errorf("connections %v, want 1", n)
+	}
+	_, _ = in.Close(), in.Close()
+	if n := f.m.connections.Value(); n != 0 || len(f.slots) != 0 {
+		t.Errorf("connections %v with %d places held, want none", n, len(f.slots))
+	}
+}
+
+// A client that leaves is not counted against the app.
+func TestAClientThatLeftIsNoFailureOfTheApp(t *testing.T) {
+	app := startApp(t, 0o600)
+	f := newFront(config{socket: app.socket, timeout: time.Minute, maxBody: defaultMaxBody, maxConns: 1}, zerolog.Nop())
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	f.handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/slow", nil).WithContext(ctx))
+	if n := f.m.upstreamErrors.WithLabelValues(reasonCanceled).Value(); n != 1 {
+		t.Errorf("client_gone %v, want 1", n)
 	}
 }
 

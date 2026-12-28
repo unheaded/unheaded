@@ -4,8 +4,8 @@
 package main
 
 import (
+	"bytes"
 	"context"
-	"encoding/hex"
 	"testing"
 
 	pb "unheaded/proto/unheaded/v1"
@@ -338,7 +338,7 @@ func TestMonadEncodeOverflow(t *testing.T) {
 	encodeReq := &pb.EncodeRequest{
 		FlowLabel:     0xFFFFFFFF, // Should be masked to 20 bits
 		KingdomMode:   pb.KingdomMode_KINGDOM_MODE_CLOSED,
-		Timestamp:     0x9999999999, // Should be masked to 40 bits
+		Timestamp:     0xFF9999999999, // Should be masked to 40 bits
 		SophiaDictId:  0xFFFF,
 		WotanSequence: 0xFFFFFFFF, // Should be masked
 	}
@@ -358,14 +358,23 @@ func TestMonadEncodeOverflow(t *testing.T) {
 		t.Fatalf("Decode() error = %v", err)
 	}
 
-	// Flow label should be masked to 20 bits (0xFFFFF)
-	if decodeResp.FlowLabel > 0xFFFFF {
-		t.Errorf("flow_label = %x, must be <= 0xFFFFF", decodeResp.FlowLabel)
+	if !decodeResp.CrcValid || decodeResp.FlowLabel != 0xFFFFF || decodeResp.Timestamp != 0x9999999999 ||
+		decodeResp.SophiaDictId != 0xFFFF || decodeResp.WotanSequence != 0xFFFF || decodeResp.KingdomMode != pb.KingdomMode_KINGDOM_MODE_CLOSED {
+		t.Errorf("decoded %+v", decodeResp)
 	}
+}
 
-	// Timestamp should be masked to 40 bits
-	if decodeResp.Timestamp > 0xFFFFFFFFFF {
-		t.Errorf("timestamp = %x, must be <= 0xFFFFFFFFFF", decodeResp.Timestamp)
+// The register's bytes, which a roundtrip through one codec does not fix.
+func TestMonadLayout(t *testing.T) {
+	resp, err := (&monadServer{}).Encode(context.Background(), &pb.EncodeRequest{
+		FlowLabel: 0x12345, KingdomMode: pb.KingdomMode_KINGDOM_MODE_CLOSING, Timestamp: 0xFF0102030405, SophiaDictId: 0xA1A2, WotanSequence: 0xB1B2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{0x12, 0x34, 0x50, 0x08, 1, 2, 3, 4, 5, 0xA1, 0xA2, 0xB1, 0xB2, 0, 0, 0, 0, 0}
+	if !bytes.Equal(resp.Data[:18], want) {
+		t.Errorf("register % x, want % x", resp.Data[:18], want)
 	}
 }
 
@@ -440,45 +449,4 @@ func FuzzMonadDecode(f *testing.F) {
 		// We don't care about the error, just that it doesn't panic
 		_ = err
 	})
-}
-
-// TestHexEncodingExamples provides examples of hex-encoded Monad registers
-func TestHexEncodingExamples(t *testing.T) {
-	examples := []struct {
-		name string
-		hex  string
-	}{
-		{
-			name: "Example 1: simple idle flow",
-			hex:  "0000000000000000000000000000000000001234",
-		},
-		{
-			name: "Example 2: active flow with CRC",
-			hex:  "12345600112233445566778899aabbccddeeff00",
-		},
-	}
-
-	server := &monadServer{}
-
-	for _, ex := range examples {
-		t.Run(ex.name, func(t *testing.T) {
-			data, err := hex.DecodeString(ex.hex)
-			if err != nil {
-				t.Fatalf("Invalid hex string: %v", err)
-			}
-
-			if len(data) != 20 {
-				t.Logf("Hex example not 20 bytes: %d", len(data))
-				return
-			}
-
-			decodeReq := &pb.DecodeRequest{Data: data}
-			decodeResp, err := server.Decode(context.Background(), decodeReq)
-			if err != nil {
-				t.Fatalf("Decode() error = %v", err)
-			}
-
-			_ = decodeResp // Use the response
-		})
-	}
 }

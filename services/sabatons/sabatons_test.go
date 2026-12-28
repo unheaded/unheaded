@@ -139,7 +139,7 @@ func TestStartStop(t *testing.T) {
 	}
 }
 
-func TestStart_HeartbeatLoopExitsOnCancel(t *testing.T) {
+func TestHeartbeatLoopTicksAndExitsOnCancel(t *testing.T) {
 	t.Parallel()
 	cfg := &Config{
 		PXEServerAddress:  "0.0.0.0:69",
@@ -149,17 +149,30 @@ func TestStart_HeartbeatLoopExitsOnCancel(t *testing.T) {
 		WotanTopic:        "test",
 	}
 	svc := newTestService(cfg)
+	m := registerTestMachine(t, svc, testMachine("gone", "gone-host"))
+	svc.mu.Lock()
+	m.State = StateOn
+	svc.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); svc.heartbeatLoop(ctx) }()
 
-	if err := svc.Start(ctx); err != nil {
-		t.Fatalf("Start: %v", err)
+	state := func() MachineState {
+		svc.mu.RLock()
+		defer svc.mu.RUnlock()
+		return m.State
 	}
-
-	// Let the heartbeat loop tick at least once.
-	time.Sleep(50 * time.Millisecond)
+	for deadline := time.Now().Add(10 * time.Second); state() != StateUnknown; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no tick marked the silent machine")
+		}
+	}
 	cancel()
-	// Allow goroutine to wind down; if it leaks the race detector will catch it.
-	time.Sleep(30 * time.Millisecond)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop outlived its context")
+	}
 }
 
 // ---------------------------------------------------------------------------

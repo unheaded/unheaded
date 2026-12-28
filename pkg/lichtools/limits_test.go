@@ -33,7 +33,7 @@ exec "$@"
 	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &netnsSandbox{unshareBin: fake, shBin: "/bin/sh"}
+	return &netnsSandbox{unshareBin: fake, prlimitBin: fake, shBin: "/bin/sh"}
 }
 
 // gone reports whether pid ends soon; a zombie nobody reaped has ended.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -255,15 +256,14 @@ func TestViolationAggregation(t *testing.T) {
 				DstServiceID:  "svc-b",
 				ViolationType: ViolationPolicy,
 				ActionTaken:   ActionBlock,
-				TraceID:       "trace-trim",
+				TraceID:       strconv.Itoa(i),
 			})
 		}
 
 		svc.aggregateViolations(context.Background())
 
-		violations := svc.ListViolations()
-		if len(violations) > 5 {
-			t.Errorf("len(violations) = %d, want <= 5 after trimming", len(violations))
+		if v := svc.ListViolations(); len(v) != 5 || v[0].TraceID != "5" || v[4].TraceID != "9" {
+			t.Errorf("kept %+v, want the newest five", v)
 		}
 	})
 
@@ -527,7 +527,7 @@ func TestHTTPZones(t *testing.T) {
 	}
 }
 
-func TestHTTPHealthAndReady(t *testing.T) {
+func TestHTTPHealthAndMetrics(t *testing.T) {
 	svc := newTestService(t)
 
 	mux := http.NewServeMux()
@@ -540,16 +540,6 @@ func TestHTTPHealthAndReady(t *testing.T) {
 
 		if rec.Code != http.StatusOK {
 			t.Errorf("GET /health status = %d, want 200", rec.Code)
-		}
-	})
-
-	t.Run("ready", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/ready", nil)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-
-		if rec.Code != http.StatusOK {
-			t.Errorf("GET /ready status = %d, want 200", rec.Code)
 		}
 	})
 

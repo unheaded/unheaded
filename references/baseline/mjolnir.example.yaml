@@ -12,6 +12,9 @@ spec:
     distro: debian
     release: bookworm
     digest: sha256:DEADBEEF
+  # sha256 is always checked; mode (octal) and owner (USER or USER:GROUP, names
+  # or numbers) where they are given. A manifest with spec.packages is refused:
+  # packages are not checked yet.
   files:
     - path: /etc/ssh/sshd_config
       sha256: BEEFCAFE
@@ -21,8 +24,3 @@ spec:
       sha256: F00DC0DE
       mode: "0644"
       owner: "root:root"
-  packages:
-    - name: openssh-server
-      version: ">=9.2"
-    - name: dm-verity-tools
-      version: ">=2.04"

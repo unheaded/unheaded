@@ -5,6 +5,8 @@ package upc
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -501,9 +503,15 @@ func TestBootFilesystemRamdiskLayout(t *testing.T) {
 }
 
 func TestBootMemoryWithRamdiskFilesystem(t *testing.T) {
-	// Test PrepareBootMemory with an on-disk kernel, then verify the
-	// boot params contain correct ramdisk address and size.
+	fs, err := CreateBootFilesystem()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := DefaultBootConfig()
+	cfg.RamdiskPath = filepath.Join(t.TempDir(), "ramdisk")
+	if err := os.WriteFile(cfg.RamdiskPath, mbcWordsToBytes(fs), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	mem, err := PrepareBootMemory(cfg)
 	if err != nil {
@@ -520,6 +528,12 @@ func TestBootMemoryWithRamdiskFilesystem(t *testing.T) {
 	memSize := mem[BootParamsBaseWord+2]
 	if memSize != DefaultMemorySize {
 		t.Errorf("memory size = %d, want %d", memSize, DefaultMemorySize)
+	}
+	if addr, size := mem[BootParamsBaseWord+3], mem[BootParamsBaseWord+4]; addr != RamdiskBase || size != uint32(len(fs)*4) {
+		t.Errorf("ramdisk at 0x%X of %d bytes, want 0x%X of %d", addr, size, RamdiskBase, len(fs)*4)
+	}
+	if got := mem[RamdiskBase>>2]; got != UNFSMagic {
+		t.Errorf("the ramdisk begins with 0x%X in memory", got)
 	}
 }
 

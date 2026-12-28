@@ -12,18 +12,12 @@ import (
 	pb "unheaded/proto/unheaded/v1"
 )
 
-// setupMockMode enables mock mode for integration tests and returns a cleanup function.
-func setupMockMode(t *testing.T) {
-	t.Helper()
-	globalMockMode = true
-}
-
 // ============================================================================
 // Test 1: Monad Encode -> Decode roundtrip
 // ============================================================================
 
 func TestIntegrationMonadEncodeDecodeRoundtrip(t *testing.T) {
-	setupMockMode(t)
+	ensureMockMode(t)
 	ctx := context.Background()
 	monadSvc := &monadServer{}
 
@@ -137,7 +131,7 @@ func TestIntegrationMonadEncodeDecodeRoundtrip(t *testing.T) {
 // ============================================================================
 
 func TestIntegrationMonadEncodeValidate(t *testing.T) {
-	setupMockMode(t)
+	ensureMockMode(t)
 	ctx := context.Background()
 	monadSvc := &monadServer{}
 
@@ -191,7 +185,7 @@ func TestIntegrationMonadEncodeValidate(t *testing.T) {
 // ============================================================================
 
 func TestIntegrationSophiaDictionaryOperations(t *testing.T) {
-	setupMockMode(t)
+	ensureMockMode(t)
 	ctx := context.Background()
 
 	// Create a fresh sophiaServer with mock dictionaries
@@ -290,7 +284,7 @@ func TestIntegrationSophiaDictionaryOperations(t *testing.T) {
 // ============================================================================
 
 func TestIntegrationWotanWriteReadRoundtrip(t *testing.T) {
-	setupMockMode(t)
+	ensureMockMode(t)
 	ctx := context.Background()
 
 	// Create a fresh wotanServer with empty storage
@@ -409,7 +403,7 @@ func TestIntegrationWotanWriteReadRoundtrip(t *testing.T) {
 // ============================================================================
 
 func TestIntegrationFlowLifecycle(t *testing.T) {
-	setupMockMode(t)
+	ensureMockMode(t)
 	ctx := context.Background()
 
 	// Create a fresh flowServer with empty state
@@ -542,7 +536,7 @@ func TestIntegrationFlowLifecycle(t *testing.T) {
 // ============================================================================
 
 func TestIntegrationAnamnesisEventTracking(t *testing.T) {
-	setupMockMode(t)
+	ensureMockMode(t)
 	ctx := context.Background()
 
 	// Create a fresh anamnesisServer with empty event log
@@ -719,7 +713,7 @@ func TestIntegrationAnamnesisEventTracking(t *testing.T) {
 // ============================================================================
 
 func TestIntegrationCrossServicePipeline(t *testing.T) {
-	setupMockMode(t)
+	ensureMockMode(t)
 	ctx := context.Background()
 
 	monadSvc := &monadServer{}

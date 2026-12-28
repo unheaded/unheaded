@@ -3,7 +3,10 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -88,6 +91,9 @@ func defaultConfig() Config {
 	}
 }
 
+// loadConfig reads path over the defaults. A key it does not know is an error
+// that names the key: a misspelt one would leave its default in place without
+// a word.
 func loadConfig(path string) (Config, error) {
 	cfg := defaultConfig()
 	if path == "" {
@@ -100,8 +106,13 @@ func loadConfig(path string) (Config, error) {
 		}
 		return cfg, err
 	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) { // an empty file is all defaults
 		return cfg, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return cfg, fmt.Errorf("%s: more than one YAML document", path)
 	}
 	return cfg, nil
 }

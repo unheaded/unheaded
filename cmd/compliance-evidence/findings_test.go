@@ -390,3 +390,23 @@ func TestRunFindings_EnforceReady(t *testing.T) {
 		}
 	}
 }
+
+// What makes a finding worse than it looks is said in its row: that it is past
+// its date, that the acceptance it rests on has ended; and evidence too old to
+// count is listed as that.
+func TestRenderFindings_WhatIsPastItsTime(t *testing.T) {
+	at := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+	e := &crosswalk.RegisterEntry{Severity: crosswalk.SeverityHigh, Class: "firewall", Plan: "do it",
+		Accepted: &crosswalk.Acceptance{Until: "2026-09-01"}}
+	f := crosswalk.Finding{Key: "k", Severity: crosswalk.SeverityHigh, Entry: e, Due: at.AddDate(0, 0, -1), Overdue: true, Accepted: true, AcceptanceExpired: true}
+	out := renderFindings(&crosswalk.FindingsReport{At: at, Open: []crosswalk.Finding{f}, Stale: []string{"host-probe:east:old"}})
+	for _, want := range []string{"2026-09-29 **overdue**", "**acceptance expired** accepted until 2026-09-01; do it", "Stale (latest pass", "`host-probe:east:old`"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("render lacks %q\n%s", want, out)
+		}
+	}
+	f.Overdue, f.AcceptanceExpired = false, false
+	if out := renderFindings(&crosswalk.FindingsReport{At: at, Open: []crosswalk.Finding{f}}); strings.Contains(out, "**overdue**") || strings.Contains(out, "expired") || strings.Contains(out, "Stale") {
+		t.Errorf("said of a finding in its time:\n%s", out)
+	}
+}

@@ -45,9 +45,6 @@ spec:
       sha256: deadbeef
       mode: "0644"
       owner: root
-  packages:
-    - name: bash
-      version: "5.2"
 `
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -65,8 +62,8 @@ spec:
 	if len(m.Spec.Files) != 1 || m.Spec.Files[0].SHA256 != "deadbeef" {
 		t.Errorf("Spec.Files unexpected: %+v", m.Spec.Files)
 	}
-	if len(m.Spec.Packages) != 1 || m.Spec.Packages[0].Name != "bash" {
-		t.Errorf("Spec.Packages unexpected: %+v", m.Spec.Packages)
+	if f := m.Spec.Files[0]; f.Mode != "0644" || f.Owner != "root" {
+		t.Errorf("mode %q, owner %q", f.Mode, f.Owner)
 	}
 }
 
@@ -131,7 +128,7 @@ func TestHashFile_ReturnsLowercaseHexSHA256(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := hashFile(path)
+	got, _, err := hashFile(path)
 	if err != nil {
 		t.Fatalf("hashFile: %v", err)
 	}
@@ -156,7 +153,7 @@ func TestHashFile_EmptyFileMatchesEmptySHA256(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := hashFile(path)
+	got, _, err := hashFile(path)
 	if err != nil {
 		t.Fatalf("hashFile: %v", err)
 	}
@@ -168,7 +165,7 @@ func TestHashFile_EmptyFileMatchesEmptySHA256(t *testing.T) {
 
 func TestHashFile_MissingFileErrors(t *testing.T) {
 	t.Parallel()
-	_, err := hashFile("/nonexistent/file.bin")
+	_, _, err := hashFile("/nonexistent/file.bin")
 	if err == nil {
 		t.Fatal("expected error for missing file, got nil")
 	}
@@ -291,7 +288,7 @@ func TestRun_StopsWhenSealStopsVerifying(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed, pub := keyPair(t, dir, 7)
-	run := func(ttl time.Duration, during func()) error {
+	run := func(ttl, most time.Duration, during func()) error {
 		if err := os.WriteFile(path, []byte(sealedManifest), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -304,13 +301,13 @@ func TestRun_StopsWhenSealStopsVerifying(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := &Heimdall{nodeID: "t", manifestPath: path, trust: trust, manifest: m, aggregator: enkrateia.NewAggregator(16)}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), most)
 		defer cancel()
 		during()
 		return h.Run(ctx, 20*time.Millisecond)
 	}
 
-	err := run(time.Hour, func() {
+	err := run(time.Hour, 20*time.Second, func() {
 		tampered := strings.Replace(sealedManifest, `sha256: "00"`, `sha256: "01"`, 1)
 		if err := os.WriteFile(path, []byte(tampered), 0o644); err != nil {
 			t.Fatal(err)
@@ -320,11 +317,11 @@ func TestRun_StopsWhenSealStopsVerifying(t *testing.T) {
 		t.Fatalf("manifest swapped after startup: %v", err)
 	}
 
-	if err := run(time.Second, func() {}); !errors.Is(err, gungnir.ErrSealExpired) {
+	if err := run(time.Second, 20*time.Second, func() {}); !errors.Is(err, gungnir.ErrSealExpired) {
 		t.Fatalf("seal expiring while running: %v", err)
 	}
 
-	if err := run(time.Hour, func() {}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := run(time.Hour, 2*time.Second, func() {}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a valid seal must keep running: %v", err)
 	}
 }

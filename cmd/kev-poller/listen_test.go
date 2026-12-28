@@ -19,6 +19,7 @@ import (
 // L11: with no flags the poller binds loopback; --port keeps meaning the
 // port, and --listen names addresses.
 func TestListenList(t *testing.T) {
+	t.Setenv("KEV_LISTEN", "")
 	for _, tc := range []struct {
 		args []string
 		want string

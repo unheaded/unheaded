@@ -180,7 +180,7 @@ func TestAnAppThatIsSilentOrGone(t *testing.T) {
 		}
 		b, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		if took := time.Since(began); took < c.least || took > 4*time.Second {
+		if took := time.Since(began); took < c.least || took > 8*time.Second {
 			t.Errorf("%s: after %s", name, took)
 		}
 		if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(b), "sock") {

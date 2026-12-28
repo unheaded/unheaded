@@ -150,6 +150,9 @@ func conformance(t *testing.T, s Store, addCard func(Card), prefix string) {
 	}
 	found := false
 	for _, r := range ex {
+		if r.CardID == id("race") {
+			t.Error("a run whose lease still holds was abandoned")
+		}
 		if r.ID == stale.ID && r.Status == StatusAbandoned {
 			found = true
 		}
@@ -157,8 +160,14 @@ func conformance(t *testing.T, s Store, addCard func(Card), prefix string) {
 	if !found {
 		t.Errorf("expired = %+v", ex)
 	}
-	if rs, err := s.List(ctx, 100); err != nil || len(rs) < 3 {
+	rs, err := s.List(ctx, 100)
+	if err != nil || len(rs) < 3 {
 		t.Errorf("list = %d, %v", len(rs), err)
+	}
+	for i := 1; i < len(rs); i++ {
+		if rs[i].ClaimedAt.After(rs[i-1].ClaimedAt) {
+			t.Errorf("list is not newest first: %v before %v", rs[i-1].ClaimedAt, rs[i].ClaimedAt)
+		}
 	}
 }
 
@@ -227,6 +236,40 @@ func TestMemStore_Conformance(t *testing.T) {
 	scheduledConformance(t, m, m.AddCard, "m-")
 	if c, _ := m.CardState("m-ok"); c.Status != "review" || len(c.Commits) != 1 || c.Commits[0].Run == "" {
 		t.Errorf("card = %+v", c)
+	}
+}
+
+// A card with an active run or MaxAttempts counted ones, or off the board, is
+// not offered; a cancelled run costs nothing.
+func TestMemStore_Candidates(t *testing.T) {
+	past := func(status string) Run { return Run{Status: status} }
+	for name, tc := range map[string]struct {
+		card Card
+		runs []Run
+		want bool
+	}{
+		"no runs":       {want: true},
+		"one failed":    {runs: []Run{past(StatusFailed)}, want: true},
+		"cancelled":     {runs: []Run{past(StatusCancelled), past(StatusCancelled), past(StatusFailed)}, want: true},
+		"tried twice":   {runs: []Run{past(StatusAbandoned), past(StatusRejected)}},
+		"claimed":       {runs: []Run{past(StatusClaimed)}},
+		"running":       {runs: []Run{past(StatusRunning)}},
+		"deleted card":  {card: Card{Deleted: true}},
+		"archived card": {card: Card{Archived: true}},
+	} {
+		m := NewMemStore()
+		c := tc.card
+		c.ID, c.Owner, c.Status, c.Type, c.OptInSHA256 = "c", Owner, "todo", "task", CardSHA256("", "")
+		m.AddCard(c)
+		for _, r := range tc.runs {
+			r.ID, r.CardID = NewRunID(), "c"
+			m.runs[r.ID] = &r
+			m.order = append(m.order, r.ID)
+		}
+		got, err := m.Candidates(context.Background(), 5)
+		if err != nil || (len(got) == 1) != tc.want {
+			t.Errorf("%s: %d candidates (%v), want offered %v", name, len(got), err, tc.want)
+		}
 	}
 }
 

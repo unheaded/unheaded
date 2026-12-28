@@ -7,11 +7,28 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 )
 
 // buildImage mirrors upc-cartridge's Image::encode (ADR-108 ABI v0).
 func buildImage(stage uint8, maxInsn, entry, loopBound, flags uint16, rom, data []uint32) []byte {
+	return resum(buildUnsummed(stage, maxInsn, entry, loopBound, flags, rom, data))
+}
+
+// resum writes the sha256 that fits b's header and body, so that a refusal of
+// b is for what its header says.
+func resum(b []byte) []byte {
+	h := sha256.New()
+	h.Write(b[:20])
+	h.Write(b[HeaderLen:])
+	copy(b[20:HeaderLen], h.Sum(nil))
+	return b
+}
+
+func buildUnsummed(stage uint8, maxInsn, entry, loopBound, flags uint16, rom, data []uint32) []byte {
 	b := make([]byte, 0, HeaderLen+4*(len(rom)+len(data)))
 	b = append(b, 'M', 'B', 'C', 'C', 0, stage)
 	b = binary.LittleEndian.AppendUint16(b, maxInsn)
@@ -21,15 +38,11 @@ func buildImage(stage uint8, maxInsn, entry, loopBound, flags uint16, rom, data 
 	b = binary.LittleEndian.AppendUint16(b, loopBound)
 	b = binary.LittleEndian.AppendUint16(b, flags)
 	b = binary.LittleEndian.AppendUint16(b, 0)
-	var body []byte
+	b = append(b, make([]byte, sha256.Size)...)
 	for _, w := range append(append([]uint32{}, rom...), data...) {
-		body = binary.LittleEndian.AppendUint32(body, w)
+		b = binary.LittleEndian.AppendUint32(b, w)
 	}
-	h := sha256.New()
-	h.Write(b[:20])
-	h.Write(body)
-	b = append(b, h.Sum(nil)...)
-	return append(b, body...)
+	return b
 }
 
 func TestDecodeImage(t *testing.T) {
@@ -83,6 +96,41 @@ func TestDecodeImage_Hostile(t *testing.T) {
 	}
 }
 
+// The sha256 is no secret: whoever makes an image can make it fit. So each
+// rule of the header has to refuse by itself, on an image whose sha is right.
+func TestDecodeImage_HeaderRulesHoldWithARightSHA(t *testing.T) {
+	t.Parallel()
+	one := []uint32{0xFF000000}
+	put := func(off int, v uint16) []byte {
+		b := buildImage(StageXDP, 64, 0, 0, 0, one, nil)
+		binary.LittleEndian.PutUint16(b[off:], v)
+		return resum(b)
+	}
+	for name, c := range map[string]struct {
+		b    []byte
+		want string
+	}{
+		"version":     {put(4, 1), "version"},
+		"stage":       {buildImage(2, 64, 0, 0, 0, one, nil), "stage"},
+		"no rom":      {buildImage(StageXDP, 64, 0, 0, 0, nil, one), "rom_words"},
+		"rom 1025":    {buildImage(StageXDP, 64, 0, 0, 0, make([]uint32, SlotWords+1), nil), "rom_words"},
+		"data 1025":   {buildImage(StageXDP, 64, 0, 0, 0, one, make([]uint32, SlotWords+1)), "data_words"},
+		"rom too few": {put(8, 2), "length"},
+		"trailing":    {resum(append(buildImage(StageXDP, 64, 0, 0, 0, one, nil), 0)), "length"},
+		"reserved":    {put(18, 1), "reserved"},
+		"flag":        {buildImage(StageXDP, 64, 0, 0, FlagFailClosed|2, one, nil), "flag"},
+		"entry":       {buildImage(StageXDP, 64, 1, 0, 0, one, nil), "entry"},
+	} {
+		if _, err := DecodeImage(c.b); !errors.Is(err, ErrImage) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want ErrImage naming %q", name, err, c.want)
+		}
+	}
+	full := buildImage(StageTick, 64, SlotWords-1, 0, 0, make([]uint32, SlotWords), make([]uint32, SlotWords))
+	if _, err := DecodeImage(full); err != nil {
+		t.Errorf("a full slot: %v", err)
+	}
+}
+
 func FuzzDecodeImage(f *testing.F) {
 	f.Add(buildImage(StageTick, 256, 0, 4, 0, []uint32{0, 0xFF000000}, []uint32{1, 2}))
 	f.Fuzz(func(t *testing.T, b []byte) { _, _ = DecodeImage(b) })
@@ -96,28 +144,42 @@ func TestSlotCfgEncoding(t *testing.T) {
 	if string(b) != string(want) {
 		t.Fatalf("got % x\nwant % x", b, want)
 	}
-	if len(b) != SlotCfgSize {
-		t.Fatal("size")
+	if got, err := UnmarshalSlotCfg(b); err != nil || got != c {
+		t.Fatalf("read back %+v %v", got, err)
+	}
+	if _, err := UnmarshalSlotCfg(b[1:]); err == nil {
+		t.Fatal("short config accepted")
 	}
 }
 
-// fakeMaps records the order of every map write.
-type fakeMaps struct{ log []string }
+// fakeMaps records every map write and fails the one named failOn.
+type fakeMaps struct {
+	log    []string
+	failOn string
+}
 
-func (f *fakeMaps) putROM(slot, i int, w uint32) error  { f.log = append(f.log, "rom"); return nil }
-func (f *fakeMaps) putData(slot, i int, w uint32) error { f.log = append(f.log, "data"); return nil }
-func (f *fakeMaps) putSlot(slot int, c SlotCfg) error {
-	if c.Active == 0 {
-		f.log = append(f.log, "slot-off")
-	} else {
-		f.log = append(f.log, "slot-on")
+var errFake = errors.New("fake map failure")
+
+func (f *fakeMaps) put(s string) error {
+	if s == f.failOn {
+		return errFake
 	}
+	f.log = append(f.log, s)
 	return nil
+}
+func (f *fakeMaps) putROM(slot, i int, w uint32) error {
+	return f.put(fmt.Sprintf("rom %d[%d]=%d", slot, i, w))
+}
+func (f *fakeMaps) putData(slot, i int, w uint32) error {
+	return f.put(fmt.Sprintf("data %d[%d]=%d", slot, i, w))
+}
+func (f *fakeMaps) putSlot(slot int, c SlotCfg) error {
+	return f.put(fmt.Sprintf("slot %d %+v", slot, c))
 }
 
 func TestWriteSlot_GenLast(t *testing.T) {
 	t.Parallel()
-	img, err := DecodeImage(buildImage(StageXDP, 64, 0, 0, 0, []uint32{1, 2}, []uint32{3}))
+	img, err := DecodeImage(buildImage(StageTick, 64, 1, 9, FlagFailClosed, []uint32{11, 12}, []uint32{13}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,17 +187,23 @@ func TestWriteSlot_GenLast(t *testing.T) {
 	if err := writeSlot(f, 2, img, 7); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"slot-off", "rom", "rom", "data", "slot-on"}
-	if len(f.log) != len(want) {
-		t.Fatalf("log %v", f.log)
+	off := fmt.Sprintf("slot 2 %+v", SlotCfg{})
+	on := fmt.Sprintf("slot 2 %+v", SlotCfg{Active: 1, Stage: StageTick, Flags: FlagFailClosed, MaxInsn: 64, ROMWords: 2, DataWords: 1, Entry: 1, LoopBound: 9, Gen: 7})
+	want := []string{off, "rom 2[0]=11", "rom 2[1]=12", "data 2[0]=13", on}
+	if !slices.Equal(f.log, want) {
+		t.Fatalf("writes %q\nwant   %q (config with the new gen must be written LAST)", f.log, want)
 	}
-	for i := range want {
-		if f.log[i] != want[i] {
-			t.Fatalf("order %v, want %v (config with the new gen must be written LAST)", f.log, want)
+	// A write that fails stops there: the slot stays off.
+	for i, w := range want {
+		f := &fakeMaps{failOn: w}
+		if err := writeSlot(f, 2, img, 7); !errors.Is(err, errFake) || !slices.Equal(f.log, want[:i]) {
+			t.Errorf("failing %q: err = %v, wrote %q", w, err, f.log)
 		}
 	}
-	if err := writeSlot(f, Slots, img, 1); err == nil {
-		t.Fatal("slot out of range accepted")
+	for _, slot := range []int{-1, Slots} {
+		if err := writeSlot(f, slot, img, 1); err == nil {
+			t.Errorf("slot %d accepted", slot)
+		}
 	}
 }
 
@@ -179,6 +247,25 @@ func TestDecodeState(t *testing.T) {
 	}
 	if _, err := DecodeState(b[:10]); err == nil {
 		t.Fatal("short state accepted")
+	}
+}
+
+func TestDecodeEvent(t *testing.T) {
+	t.Parallel()
+	b := make([]byte, CartEventSize)
+	le := binary.LittleEndian
+	le.PutUint64(b[0:], 1<<40)
+	b[8], b[8+32], b[8+36] = 10, 0x35, 17 // src[0], sport lo, proto
+	le.PutUint32(b[48:], 0x41)
+	le.PutUint32(b[52:], 100)
+	le.PutUint32(b[56:], 7)
+	b[60], b[61] = 2, StageTick
+	want := Event{TsNS: 1 << 40, Flow: FlowKey{Src: [16]byte{10}, Sport: 0x35, Proto: 17}, Kind: 0x41, A: 100, B: 7, Slot: 2, Stage: StageTick}
+	if got, err := DecodeEvent(b); err != nil || got != want {
+		t.Fatalf("got %+v %v, want %+v", got, err, want)
+	}
+	if _, err := DecodeEvent(b[1:]); err == nil {
+		t.Fatal("short event accepted")
 	}
 }
 

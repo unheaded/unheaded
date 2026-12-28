@@ -37,6 +37,10 @@ func TestRender(t *testing.T) {
 		{"no bare localhost", "http://localhost:20001\n", "<p>http://localhost:20001</p>\n"},
 		{"escapes and entities", `\*not\* &amp; &copy; &bogus;` + "\n", "<p>*not* &amp; © &amp;bogus;</p>\n"},
 		{"thematic", "***\n", "<hr>\n"},
+		{"image and link text", "![a\"><b](p \"t\\\"><i\") [x](/y \"u\\\">\")\n", `<p><img src="p" alt="a&quot;&gt;&lt;b" title="t&quot;&gt;&lt;i"> <a href="/y" title="u&quot;&gt;">x</a></p>` + "\n"},
+		{"fence language", "```a\"onclick=\"x\ny\n```\n", `<pre><code class="language-a&quot;onclick=&quot;x">y` + "\n</code></pre>\n"},
+		{"percent signs", "[a](/50%-%2F%zz)\n", `<p><a href="/50%25-%2F%25zz">a</a></p>` + "\n"},
+		{"NUL", "a\x00b\n", "<p>a\uFFFDb</p>\n"},
 		{"url escaped", "[a](/x y)\n[b](</x y>)\n", "<p>[a](/x y)\n<a href=\"/x%20y\">b</a></p>\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -91,7 +95,7 @@ func TestNoHTMLFromInput(t *testing.T) {
 func TestDangerousURL(t *testing.T) {
 	for u, want := range map[string]bool{
 		"javascript:x": true, "JAVASCRIPT:x": true, "vbscript:x": true, "file:///x": true, "data:text/html,x": true,
-		"data:image/svg+xml;base64,x": true, "data:image/png;base64,x": false, "https://x": false, "/wiki/x": false, "#a": false,
+		"data:image/svg+xml;base64,x": true, " javascript:x": true, "data:image/png;base64,x": false, "https://x": false, "/wiki/x": false, "#a": false,
 	} {
 		if got := DangerousURL(u); got != want {
 			t.Errorf("%q: %v", u, got)
@@ -119,6 +123,19 @@ func TestHostileInputIsBounded(t *testing.T) {
 		if d := time.Since(start); d > raceSlowdown*time.Second {
 			t.Errorf("%s took %s", name, d)
 		}
+	}
+}
+
+// Parse drops what lies past MaxInput; ParseLimited, which shows a text
+// whole, reads none of its marks.
+func TestInputPastTheBound(t *testing.T) {
+	src := []byte("*a*\n\n" + strings.Repeat("\n", MaxInput) + "last\n")
+	if out := ToHTML(src); out != "<p><em>a</em></p>\n" {
+		t.Errorf("Parse: %.100q", out)
+	}
+	doc, cut := ParseLimited(src, Limits{})
+	if len(doc.Children) != 1 || doc.Children[0].Kind != Plain || doc.Children[0].Literal != string(src) || cut != (Cut{Nodes: true}) {
+		t.Errorf("ParseLimited: %d nodes, cut %+v", len(doc.Children), cut)
 	}
 }
 

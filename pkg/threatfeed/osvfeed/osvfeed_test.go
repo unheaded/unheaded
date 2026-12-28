@@ -120,6 +120,9 @@ func TestPullThenNotModified(t *testing.T) {
 	if fi, err := os.Stat(Current(dir, "Go")); err != nil || fi.Mode().Perm()&0o050 != 0o050 {
 		t.Fatalf("records directory mode %v %v: the group cannot read it", fi.Mode(), err)
 	}
+	if fi, err := os.Stat(filepath.Join(dir, "Go", "state.json")); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("state.json %v %v: the group cannot read it", fi.Mode(), err)
+	}
 	res, err = pull(t, dir, b, Options{Now: func() time.Time { return time.Now().Add(time.Hour) }})
 	if err != nil || res.Changed || b.notMo.Load() != 1 {
 		t.Fatalf("second pull: %+v %v (304s %d)", res, err, b.notMo.Load())
@@ -143,6 +146,7 @@ func TestRefusalsKeepTheCurrentCopy(t *testing.T) {
 		{"unpacks too large", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`}, Options{MaxTotalBytes: 300}},
 		{"too many files", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`}, Options{MaxRecords: 4}},
 		{"too many invalid", &bucket{body: zipOf(t, append(goodRecords(2), member{"BAD-1.json", []byte("{")}, member{"BAD-2.json", []byte("{")})...), etag: `"x"`}, Options{MaxRejected: 1}},
+		{"too many invalid by default", &bucket{body: zipOf(t, append(goodRecords(20), member{"BAD-1.json", []byte("{")}, member{"BAD-2.json", []byte("{")})...), etag: `"x"`}, Options{}},
 		{"not a zip", &bucket{body: []byte("not a zip"), etag: `"x"`}, Options{}},
 		{"no valid record", &bucket{body: zipOf(t, member{"BAD.json", []byte("[]")}), etag: `"x"`}, Options{}},
 	} {
@@ -227,4 +231,59 @@ func crc32c(body []byte) string {
 	var b [4]byte
 	binary.BigEndian.PutUint32(b[:], crc32.Checksum(body, crc32.MakeTable(crc32.Castagnoli)))
 	return base64.StdEncoding.EncodeToString(b[:])
+}
+
+// "Not modified" says nothing to a host that has no records: it was taken for
+// a good pull of none.
+func TestNotModifiedWithoutACopyIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotModified) }))
+	defer srv.Close()
+	dir := t.TempDir()
+	if res, err := Pull(context.Background(), dir, "Go", Options{BaseURL: srv.URL, Client: srv.Client()}); err == nil {
+		t.Fatalf("taken: %+v", res)
+	}
+	if _, err := ReadState(dir, "Go"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a state was written: %v", err)
+	}
+}
+
+// A dump with far fewer records than are held is refused and the copy stays;
+// one a little smaller is taken, and so is any first one.
+func TestADumpThatShrankIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		held, got, percent int
+		refused            bool
+	}{
+		{10, 8, 0, false}, // the default: 20 percent
+		{10, 7, 0, true},
+		{10, 9, 5, true},
+		{10, 1, 100, false},
+		{0, 1, 0, false},
+	} {
+		t.Run(fmt.Sprintf("%d to %d at %d", c.held, c.got, c.percent), func(t *testing.T) {
+			dir, want := t.TempDir(), c.got
+			if c.held > 0 {
+				if _, err := pull(t, dir, &bucket{body: zipOf(t, goodRecords(c.held)...), etag: `"v1"`}, Options{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := pull(t, dir, &bucket{body: zipOf(t, goodRecords(c.got)...), etag: `"v2"`}, Options{MaxShrinkPercent: c.percent})
+			if c.refused {
+				want = c.held
+				if !errors.Is(err, ErrShrunk) || !errors.Is(err, ErrRefused) {
+					t.Errorf("err %v, want ErrShrunk", err)
+				}
+			} else if err != nil {
+				t.Error(err)
+			}
+			vulns, err := osv.LoadDir(Current(dir, "Go"))
+			st, serr := ReadState(dir, "Go")
+			if err != nil || serr != nil || len(vulns) != want || st.Records != want {
+				t.Errorf("%d records held, state says %d, want %d: %v %v", len(vulns), st.Records, want, err, serr)
+			}
+			if dirs, _ := filepath.Glob(filepath.Join(dir, "Go", "records-*")); c.refused && len(dirs) != 1 {
+				t.Errorf("the refused records are still there: %v", dirs)
+			}
+		})
+	}
 }

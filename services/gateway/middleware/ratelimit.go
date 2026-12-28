@@ -4,6 +4,8 @@
 package middleware
 
 import (
+	"container/heap"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -24,6 +26,12 @@ type TokenBucket struct {
 	refillRate float64 // tokens per second
 	lastRefill time.Time
 	mu         sync.Mutex
+
+	// The limiter's, under its lock: whose bucket this is, and a time before
+	// which it is not full. Use only moves that time on, so an old value is
+	// early, never late.
+	client string
+	due    time.Time
 }
 
 // NewTokenBucket creates a new token bucket.
@@ -60,9 +68,8 @@ func (b *TokenBucket) refill() {
 	b.lastRefill = now
 }
 
-// Tokens returns the current number of tokens. It counts the time since the
-// last request: cleanupBuckets takes a full bucket for an idle client's, and
-// one that had been used was never full again, so none was ever removed.
+// Tokens returns the current number of tokens, with what the time since the
+// last request has brought.
 func (b *TokenBucket) Tokens() float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -70,14 +77,52 @@ func (b *TokenBucket) Tokens() float64 {
 	return b.tokens
 }
 
-// RateLimiter manages rate limits per client.
+// fullAt is when the bucket is full again if nobody uses it: from then on it
+// says no more than a new one.
+func (b *TokenBucket) fullAt() time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	missing := b.maxTokens - b.tokens
+	if missing <= 0 {
+		return b.lastRefill
+	}
+	ns := math.Ceil(missing / b.refillRate * 1e9)
+	if !(ns < float64(math.MaxInt64)) { // a rate of 0: never
+		return b.lastRefill.Add(math.MaxInt64)
+	}
+	return b.lastRefill.Add(time.Duration(ns))
+}
+
+// bucketQueue is a heap of buckets, the one that can be full first on top.
+type bucketQueue []*TokenBucket
+
+func (q bucketQueue) Len() int           { return len(q) }
+func (q bucketQueue) Less(i, j int) bool { return q[i].due.Before(q[j].due) }
+func (q bucketQueue) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
+func (q *bucketQueue) Push(x any)        { *q = append(*q, x.(*TokenBucket)) }
+func (q *bucketQueue) Pop() any {
+	old := *q
+	b := old[len(old)-1]
+	old[len(old)-1] = nil
+	*q = old[:len(old)-1]
+	return b
+}
+
+// RateLimiter manages rate limits per client. It keeps at most
+// cfg.MaxClients buckets. When the table is full a new client takes the place
+// of one whose bucket is full, which loses nothing by it; while there is none,
+// all new clients share one bucket. So a flood of addresses costs no more
+// memory, and it frees no client that is over its limit.
 type RateLimiter struct {
 	trustedProxies   map[string]bool
 	cfg              *config.RateLimitConfig
 	log              *logger.Logger
 	metrics          *metrics.Registry
 	rateLimitCounter *metrics.Counter
+	untracked        *metrics.Counter
 	buckets          map[string]*TokenBucket
+	queue            bucketQueue  // every bucket of the table
+	overflow         *TokenBucket // the clients without a place
 	mu               sync.RWMutex
 	stopCh           chan struct{}
 }
@@ -90,8 +135,15 @@ func NewRateLimiter(cfg *config.RateLimitConfig, log *logger.Logger, metricsReg 
 		nil,
 	)
 
+	untracked := metrics.NewCounter(
+		"gateway_rate_limit_untracked_total",
+		"Requests of new clients that shared one bucket because the limiter's table was full",
+		nil,
+	)
+
 	if metricsReg != nil {
 		_ = metricsReg.Register(rateLimitCounter)
+		_ = metricsReg.Register(untracked)
 	}
 
 	rl := &RateLimiter{
@@ -100,7 +152,9 @@ func NewRateLimiter(cfg *config.RateLimitConfig, log *logger.Logger, metricsReg 
 		metrics:          metricsReg,
 		rateLimitCounter: rateLimitCounter,
 		trustedProxies:   TrustedProxySet(cfg.TrustedProxies),
+		untracked:        untracked,
 		buckets:          make(map[string]*TokenBucket),
+		overflow:         NewTokenBucket(cfg.RequestsPerSec, cfg.BurstSize),
 		stopCh:           make(chan struct{}),
 	}
 
@@ -143,7 +197,8 @@ func (rl *RateLimiter) Handler(next http.Handler) http.Handler {
 	})
 }
 
-// getBucket returns or creates a token bucket for a client.
+// getBucket returns or creates a token bucket for a client, or the shared one
+// when the table has no place.
 func (rl *RateLimiter) getBucket(clientIP string) *TokenBucket {
 	rl.mu.RLock()
 	bucket, ok := rl.buckets[clientIP]
@@ -161,9 +216,38 @@ func (rl *RateLimiter) getBucket(clientIP string) *TokenBucket {
 		return bucket
 	}
 
+	limit := rl.cfg.MaxClients
+	if limit <= 0 {
+		limit = config.DefaultMaxClients
+	}
+	if len(rl.buckets) >= limit && !rl.dropFull(time.Now()) {
+		rl.untracked.Inc()
+		return rl.overflow
+	}
 	bucket = NewTokenBucket(rl.cfg.RequestsPerSec, rl.cfg.BurstSize)
+	bucket.client, bucket.due = clientIP, bucket.lastRefill
 	rl.buckets[clientIP] = bucket
+	heap.Push(&rl.queue, bucket)
 	return bucket
+}
+
+// dropFull removes one bucket that is full at now, and says whether there was
+// one. rl.mu is held. A bucket used since it was queued goes back with its new
+// time, so a call costs one step for each client that came back, not a walk of
+// the table.
+func (rl *RateLimiter) dropFull(now time.Time) bool {
+	for len(rl.queue) > 0 && !rl.queue[0].due.After(now) {
+		b := rl.queue[0]
+		if at := b.fullAt(); at.After(now) {
+			b.due = at
+			heap.Fix(&rl.queue, 0)
+			continue
+		}
+		heap.Pop(&rl.queue)
+		delete(rl.buckets, b.client)
+		return true
+	}
+	return false
 }
 
 // getClientIP is the client address this limiter keys on.
@@ -257,10 +341,7 @@ func (rl *RateLimiter) cleanupBuckets() {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	for ip, bucket := range rl.buckets {
-		if bucket.Tokens() >= bucket.maxTokens*0.99 {
-			delete(rl.buckets, ip)
-		}
+	for now := time.Now(); rl.dropFull(now); {
 	}
 
 	rl.log.Debug().

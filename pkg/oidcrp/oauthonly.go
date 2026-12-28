@@ -90,7 +90,7 @@ func accountID(raw []byte, path string) (id, name string, err error) {
 	if len(raw) > maxUserReply {
 		return bad("over 64 KiB")
 	}
-	if err := noDuplicateKeys(raw); err != nil {
+	if err := noDuplicateKeys(raw, nil); err != nil {
 		return bad("not one strict JSON object")
 	}
 	var obj map[string]json.RawMessage
@@ -99,7 +99,7 @@ func accountID(raw []byte, path string) (id, name string, err error) {
 	}
 	if p, ok := strings.CutPrefix(path, "data."); ok {
 		inner, found := obj["data"]
-		if !found || noDuplicateKeys(inner) != nil {
+		if !found || noDuplicateKeys(inner, nil) != nil {
 			return bad("no data object")
 		}
 		obj = nil

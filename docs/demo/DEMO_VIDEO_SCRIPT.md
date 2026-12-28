@@ -138,7 +138,7 @@ done
    - NONE: Development, no enforcement
    - STANDARD: TLS 1.3, API keys, audit logging
    - HARDENED: mTLS, JWT federation, RBAC, seccomp profiles
-   - SOVEREIGN: Post-quantum crypto, air-gapped deployment, full SIEM integration
+   - SOVEREIGN (not implemented: its multi-signature check refuses every packet; do not show it as working): Post-quantum crypto, air-gapped deployment, full SIEM integration
 
    Explain: "You choose the tier. The platform enforces it. No half-measures."
 

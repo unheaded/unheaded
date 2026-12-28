@@ -164,6 +164,11 @@ func (a Affected) Matches(eco, name, version string) (bool, error) {
 		if strings.TrimPrefix(v, "v") == want {
 			return true, nil
 		}
+		// 1.0 and 1.0.0 are one version, written as the registry or the pin
+		// has it.
+		if c, err := Compare(eco, v, version); err == nil && c == 0 {
+			return true, nil
+		}
 	}
 	for _, r := range a.Ranges {
 		if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {

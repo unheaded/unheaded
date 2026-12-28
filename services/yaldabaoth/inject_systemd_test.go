@@ -15,14 +15,14 @@ func east() (string, error) { return "east", nil }
 func west() (string, error) { return "west", nil }
 
 func sysdStop(run CommandRunner, host func() (string, error)) *SystemdInjector {
-	s := NewSystemdStop(run, host, nil)
+	s := NewSystemdStop(run, "east", host, nil)
 	s.inactiveGrace = 10 * time.Millisecond
 	s.poll = 2 * time.Millisecond
 	return s
 }
 
 func sysdKill(run CommandRunner, host func() (string, error)) *SystemdInjector {
-	s := NewSystemdKill(run, host, nil)
+	s := NewSystemdKill(run, "east", host, nil)
 	s.inactiveGrace = 10 * time.Millisecond
 	s.poll = 2 * time.Millisecond
 	return s
@@ -30,11 +30,33 @@ func sysdKill(run CommandRunner, host func() (string, error)) *SystemdInjector {
 
 const timeguru = "unheaded-timeguru.service"
 
-func TestSystemd_RefusesOffEast(t *testing.T) {
+func TestSystemd_RefusesOffTheHost(t *testing.T) {
 	inj := sysdStop(&fakeRunner{}, west)
 	if _, err := inj.Plan(t.Context(), ResolvedTarget{Kind: KindSystemd, ID: timeguru}, nil); err == nil ||
 		!strings.Contains(err.Error(), "east") {
-		t.Fatalf("err = %v, want an east-only refusal", err)
+		t.Fatalf("err = %v, want a refusal naming the allowed host", err)
+	}
+}
+
+// The host is the allowlist's, whatever its name; with none named, or for the
+// revert-all that has no allowlist, nothing is injected and a revert still runs.
+func TestSystemd_TheAllowlistNamesTheHost(t *testing.T) {
+	target := ResolvedTarget{Kind: KindSystemd, ID: timeguru}
+	lab := func() (string, error) { return "lab-3", nil }
+	for _, c := range []struct {
+		allowed string
+		host    func() (string, error)
+		ok      bool
+	}{{"lab-3", lab, true}, {"lab-3", east, false}, {"", lab, false}, {"", func() (string, error) { return "", nil }, false}} {
+		run := &fakeRunner{active: true}
+		for _, inj := range []*SystemdInjector{NewSystemdStop(run, c.allowed, c.host, nil), NewSystemdKill(run, c.allowed, c.host, nil)} {
+			if _, err := inj.Plan(t.Context(), target, nil); (err == nil) != c.ok {
+				t.Errorf("systemd.host %q: %v", c.allowed, err)
+			}
+			if err := inj.Revert(t.Context(), Recipe{"unit": timeguru}); err != nil {
+				t.Errorf("systemd.host %q: the revert: %v", c.allowed, err)
+			}
+		}
 	}
 }
 

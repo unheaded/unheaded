@@ -48,7 +48,9 @@ Through the MCP server (`cmd/lich-mcp`) a harness runs in a sandbox, whose limit
 
 A campaign that could not run (an unknown name; D1, D2, D5 and D6 when the gateway does not answer) is `[ERROR]`, not a pass. A test that had nothing to look at is named and its campaign is `[INCOMPLETE]`: D3 when Wotan does not answer or the gateway speaks no TLS, D4 without a source tree or a gateway. The exit code is 1 for an error, an incomplete campaign or a finding.
 
-No module tests these; until 2026-12-28 they were counted as passed: expired, wrongly signed, altered and replayed tokens, a missing service token (D1); log and header injection (D2); a missing client certificate, the redirect to HTTPS (D3); altered role claims, one user reaching another's data (D5); a slow client, rate limits (D6).
+D1's token tests need to sign tokens: `-token-key` is the private key of a service that the tested one trusts and lets call it, `-token-caller` its name, `-token-audience` the tested service's name, `-token-url` a guarded URL of it. A good token, valid for one minute, must be accepted first; then the same token expired, altered, signed by another key, for another audience, from another issuer and unsigned must each be refused. Without a key, or when the good token is refused, they are named as not tested. A replayed token is not tested: a token is good until it expires (5 minutes for a service, 15 for a user), by design, and its audience stops its use at another service. Tokens of users are not tested: only their issuer can sign them.
+
+No module tests these; until 2026-12-28 they were counted as passed: a missing service token (D1); log and header injection (D2); a missing client certificate, the redirect to HTTPS (D3); altered role claims, one user reaching another's data (D5); a slow client, rate limits (D6).
 
 ## Workflow
 

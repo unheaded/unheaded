@@ -375,12 +375,3 @@ func generate(o options, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "\nGenerated %d service certificates in %s\n", len(specs), o.out)
 	return nil
 }
-
-func lookupDefaultIP(name string) string {
-	for _, svc := range defaultServices {
-		if svc.Name == name {
-			return svc.IP
-		}
-	}
-	return ""
-}

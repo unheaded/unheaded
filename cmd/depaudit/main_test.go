@@ -48,6 +48,9 @@ func TestAuditMarksStaleDirectOnly(t *testing.T) {
 	if rows := audit(mods, true, 24, now, get); len(rows) != 3 {
 		t.Errorf("--all adds the indirect module: %+v", rows)
 	}
+	if rows := audit(mods, false, 53, now, get); rows[0].Stale {
+		t.Error("a module as old as the limit is not past it")
+	}
 	errRows := audit(mods, false, 24, now, func(string) (latest, error) { return latest{}, errors.New("boom") })
 	if errRows[0].Err == "" {
 		t.Error("a lookup failure must be reported, not skipped")
@@ -82,5 +85,24 @@ func TestFetchLatest(t *testing.T) {
 	}
 	if _, err := fetchLatest(c, srv.URL, "example.com/empty"); err == nil {
 		t.Error("an answer without version/time should be an error")
+	}
+}
+
+func TestFailed(t *testing.T) {
+	for _, c := range []struct {
+		r           row
+		plain, gate bool
+	}{
+		{row{Direct: true}, false, false},
+		{row{Direct: true, Stale: true}, false, true},
+		{row{Stale: true}, false, false},
+		{row{Err: "x"}, true, true},
+	} {
+		if got := failed([]row{{}, c.r}, false); got != c.plain {
+			t.Errorf("%+v: %v", c.r, got)
+		}
+		if got := failed([]row{{}, c.r}, true); got != c.gate {
+			t.Errorf("%+v with --fail-on-stale-direct: %v", c.r, got)
+		}
 	}
 }

@@ -930,3 +930,46 @@ func TestHashPrefixWithMLDSASignature(t *testing.T) {
 		t.Error("HashPrefix produced same prefix for different signatures (unlikely collision)")
 	}
 }
+
+// A signature or a ciphertext of another size is refused by its size, for
+// every set, and nothing panics on it.
+func TestWrongSizesAreRefused(t *testing.T) {
+	for _, ps := range []ParameterSet{MLDSA44, MLDSA65, MLDSA87} {
+		kp, signer, err := GenerateMLDSAKeyPair(ps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := signer.Sign([]byte("m"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range [][]byte{nil, sig[:len(sig)-1], append(bytes.Clone(sig), 0)} {
+			if ok, err := VerifySignature(AlgoMLDSA, ps, []byte("m"), bad, kp.PublicKey); ok || !errors.Is(err, ErrInvalidSignatureSize) {
+				t.Errorf("ML-DSA set %d, %d bytes: %v, %v", ps, len(bad), ok, err)
+			}
+		}
+	}
+	kp, _, err := GenerateSLHDSAKeyPair(SLHDSA_SHA2_128f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := VerifySignature(AlgoSLHDSA, SLHDSA_SHA2_128f, []byte("m"), make([]byte, 7856), kp.PublicKey); ok || !errors.Is(err, ErrInvalidSignatureSize) {
+		t.Errorf("SLH-DSA: %v, %v", ok, err)
+	}
+	for _, ps := range []ParameterSet{MLKEM512, MLKEM768, MLKEM1024} {
+		kp, err := GenerateMLKEMKeyPair(ps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := NewMLKEMDecapsulator(ps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, _, size, _, _ := MLKEMParamInfo(ps)
+		for _, n := range []int{0, size - 1, size + 1} {
+			if ss, err := d.Decapsulate(make([]byte, n), kp.SecretKey); ss != nil || !errors.Is(err, ErrInvalidCiphertextSize) {
+				t.Errorf("ML-KEM set %d, %d bytes: %v", ps, n, err)
+			}
+		}
+	}
+}

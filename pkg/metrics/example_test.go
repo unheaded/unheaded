@@ -82,16 +82,24 @@ func Example_histogram() {
 	})
 
 	// Observe some values
-	requestDuration.Observe(0.005)
-	requestDuration.Observe(0.02)
-	requestDuration.Observe(0.08)
-	requestDuration.Observe(0.3)
+	requestDuration.Observe(0.0078125)
+	requestDuration.Observe(0.03125)
+	requestDuration.Observe(0.0625)
+	requestDuration.Observe(0.25)
 	requestDuration.Observe(2.5)
 
-	fmt.Println("Histogram recorded 5 observations")
+	requestDuration.Write(os.Stdout)
 
 	// Output:
-	// Histogram recorded 5 observations
+	// http_request_duration_seconds_bucket{le="0.01"} 1
+	// http_request_duration_seconds_bucket{le="0.05"} 2
+	// http_request_duration_seconds_bucket{le="0.1"} 3
+	// http_request_duration_seconds_bucket{le="0.5"} 4
+	// http_request_duration_seconds_bucket{le="1"} 4
+	// http_request_duration_seconds_bucket{le="5"} 5
+	// http_request_duration_seconds_bucket{le="+Inf"} 5
+	// http_request_duration_seconds_sum 2.8515625
+	// http_request_duration_seconds_count 5
 }
 
 // Example_registry demonstrates the registry and HTTP handler.

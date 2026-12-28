@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -394,8 +395,15 @@ func TestHandleReady_UnreadableDir(t *testing.T) {
 	}
 
 	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "not_ready") {
-		t.Errorf("expected not_ready status in body: %s", body)
+	var got map[string]string
+	if err := json.Unmarshal(body, &got); err != nil || got["status"] != "not_ready" || got["error"] == "" {
+		t.Errorf("not the JSON of a wiki that is not ready: %s", body)
+	}
+	if strings.Contains(string(body), ws.wikiDir) {
+		t.Errorf("the answer names the directory: %s", body)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type %q", ct)
 	}
 }
 
@@ -419,75 +427,6 @@ func TestSlugToTitle_MultipleHyphens(t *testing.T) {
 	got := slugToTitle("a-b-c-d")
 	if got != "A B C D" {
 		t.Errorf("slugToTitle('a-b-c-d') = %q, want 'A B C D'", got)
-	}
-}
-
-// --- Root redirect handler via mux ---
-
-func TestRootRedirect(t *testing.T) {
-	ws := setupTestWiki(t)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" {
-			http.Redirect(w, r, "/wiki/", http.StatusFound)
-			return
-		}
-		http.NotFound(w, r)
-	})
-	mux.HandleFunc("/wiki/", ws.handleWiki)
-	mux.HandleFunc("/health", ws.handleHealth)
-	mux.HandleFunc("/ready", ws.handleReady)
-
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	// Test root redirect (don't follow redirects).
-	client := &http.Client{
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-
-	resp, err := client.Get(ts.URL + "/")
-	if err != nil {
-		t.Fatalf("GET / failed: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusFound {
-		t.Errorf("expected 302 redirect from /, got %d", resp.StatusCode)
-	}
-	loc := resp.Header.Get("Location")
-	if loc != "/wiki/" {
-		t.Errorf("expected redirect to /wiki/, got %q", loc)
-	}
-}
-
-func TestUnknownPath(t *testing.T) {
-	ws := setupTestWiki(t)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" {
-			http.Redirect(w, r, "/wiki/", http.StatusFound)
-			return
-		}
-		http.NotFound(w, r)
-	})
-	mux.HandleFunc("/wiki/", ws.handleWiki)
-
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/unknown-path")
-	if err != nil {
-		t.Fatalf("GET /unknown-path failed: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("expected 404 for /unknown-path, got %d", resp.StatusCode)
 	}
 }
 
@@ -562,118 +501,6 @@ func TestLogf_OddKVPairs(t *testing.T) {
 	// "orphan" should NOT appear as a key=value pair.
 	if strings.Contains(s, "orphan=") {
 		t.Errorf("orphan key without value should not appear: %s", s)
-	}
-}
-
-// --- Full mux integration tests ---
-
-func TestFullMux_HealthViaServer(t *testing.T) {
-	ws := setupTestWiki(t)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" {
-			http.Redirect(w, r, "/wiki/", http.StatusFound)
-			return
-		}
-		http.NotFound(w, r)
-	})
-	mux.HandleFunc("/wiki/", ws.handleWiki)
-	mux.HandleFunc("/health", ws.handleHealth)
-	mux.HandleFunc("/ready", ws.handleReady)
-
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/health")
-	if err != nil {
-		t.Fatalf("GET /health failed: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("expected 200, got %d", resp.StatusCode)
-	}
-
-	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "healthy") {
-		t.Errorf("expected healthy in body: %s", body)
-	}
-}
-
-func TestFullMux_ReadyViaServer(t *testing.T) {
-	ws := setupTestWiki(t)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/ready", ws.handleReady)
-
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/ready")
-	if err != nil {
-		t.Fatalf("GET /ready failed: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("expected 200, got %d", resp.StatusCode)
-	}
-}
-
-func TestFullMux_WikiPageViaServer(t *testing.T) {
-	ws := setupTestWiki(t)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/wiki/", ws.handleWiki)
-
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/wiki/test-page")
-	if err != nil {
-		t.Fatalf("GET /wiki/test-page failed: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("expected 200, got %d", resp.StatusCode)
-	}
-
-	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "Test Page") {
-		t.Error("response should contain Test Page")
-	}
-}
-
-// --- NavItem and PageData struct tests ---
-
-func TestNavItem_Fields(t *testing.T) {
-	nav := NavItem{Slug: "test-slug", Title: "Test Slug"}
-	if nav.Slug != "test-slug" {
-		t.Errorf("expected slug 'test-slug', got %q", nav.Slug)
-	}
-	if nav.Title != "Test Slug" {
-		t.Errorf("expected title 'Test Slug', got %q", nav.Title)
-	}
-}
-
-func TestPageData_Fields(t *testing.T) {
-	pd := PageData{
-		Title:      "Test",
-		Content:    "<p>Hello</p>",
-		NavGroups:  []NavGroup{{Blocks: []NavBlock{{Items: []NavEntry{{Slug: "a", Title: "A"}}}}}},
-		ActiveSlug: "a",
-		Version:    "1.0",
-	}
-	if pd.Title != "Test" {
-		t.Error("PageData Title mismatch")
-	}
-	if pd.Version != "1.0" {
-		t.Error("PageData Version mismatch")
-	}
-	if len(pd.NavGroups) != 1 {
-		t.Error("PageData NavGroups count mismatch")
 	}
 }
 
@@ -971,17 +798,16 @@ func TestHandleWiki_500ForNonFileError(t *testing.T) {
 
 	resp := w.Result()
 	// The path traversal should result in 500 (internal server error), not 404.
-	if resp.StatusCode == http.StatusOK {
-		t.Error("should not return 200 for path traversal attempt")
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("path traversal attempt: %d, want 500", resp.StatusCode)
 	}
 }
 
 // --- NewWikiServer with relative path ---
 
 func TestNewWikiServer_RelativePath(t *testing.T) {
-	// Create a temp dir and use a relative path to verify Abs resolution works.
-	dir := t.TempDir()
-	ws, err := NewWikiServer(dir)
+	t.Chdir(t.TempDir())
+	ws, err := NewWikiServer(".")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

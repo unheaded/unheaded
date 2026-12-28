@@ -60,20 +60,6 @@ func TestNewManager_SkipDirectoryInit(t *testing.T) {
 	}
 }
 
-func TestNewManager_DefaultsForNilConfig(t *testing.T) {
-	// Pass nil: it will use DefaultConfig which tries to create system dirs.
-	// This will fail without privileges, confirming nil config path is taken.
-	_, err := NewManager(nil)
-	if err == nil {
-		// If running as root, this might succeed; just verify manager is non-nil
-		return
-	}
-	// Expected to fail creating /var/lib/baremetal/images
-	if !strings.Contains(err.Error(), "creating directory") {
-		t.Errorf("unexpected error: %v", err)
-	}
-}
-
 func testManager(t *testing.T) *Manager {
 	t.Helper()
 	storageDir := t.TempDir()
@@ -518,35 +504,6 @@ func TestLoadImages_SkipsFiles(t *testing.T) {
 	if info.RootFSSize != int64(len("rootfs-data")) {
 		t.Errorf("RootFSSize = %d", info.RootFSSize)
 	}
-}
-
-func TestExtractNetbootArtifacts_KernelFound(t *testing.T) {
-	b := NewNixOSBuilder(t.TempDir())
-
-	// Create a fake store path with kernel and initrd
-	storePath := t.TempDir()
-	os.WriteFile(filepath.Join(storePath, "kernel"), []byte("vmlinuz"), 0644)
-	os.WriteFile(filepath.Join(storePath, "initrd"), []byte("initramfs"), 0644)
-	os.WriteFile(filepath.Join(storePath, "kernel-params"), []byte("root=/dev/sda1 quiet"), 0644)
-
-	result, err := b.extractNetbootArtifacts(context.Background(), storePath)
-	// Will fail at buildSquashFS (no mksquashfs), but we can verify the paths were found
-	// before that point by checking if KernelPath was set
-	_ = err
-	_ = result
-	// The function will fail at buildSquashFS, but we tested path discovery logic
-}
-
-func TestExtractNetbootArtifacts_BzImageFallback(t *testing.T) {
-	b := NewNixOSBuilder(t.TempDir())
-
-	// Create fake store path with bzImage instead of kernel
-	storePath := t.TempDir()
-	os.WriteFile(filepath.Join(storePath, "bzImage"), []byte("bzimage-data"), 0644)
-
-	_, err := b.extractNetbootArtifacts(context.Background(), storePath)
-	// Will fail at buildSquashFS but the bzImage fallback path is exercised
-	_ = err
 }
 
 func TestGenerateInstallerScript_Substitution(t *testing.T) {

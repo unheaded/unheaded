@@ -109,6 +109,21 @@ func TestRunRetriesWithinTheCap(t *testing.T) {
 	}
 }
 
+// One good pull ends the waiting: the next failure is tried again in a minute.
+func TestRunStartsTheWaitAfresh(t *testing.T) {
+	poll := func(at time.Duration) error {
+		if near(at, minutes(15)) {
+			return nil
+		}
+		return refused(at)
+	}
+	got := runFor(t, 4*time.Hour+minutes(20), 15*time.Minute, right, poll)
+	later := 4*time.Hour + minutes(15)
+	if want := []time.Duration{0, minutes(1), minutes(3), minutes(7), minutes(15), later, later + minutes(1), later + minutes(3)}; !same(got, want) {
+		t.Errorf("pulls at %v, want %v", got, want)
+	}
+}
+
 func TestParseFlagsRetryMax(t *testing.T) {
 	t.Setenv("KEV_PULL_INTERVAL", "")
 	t.Setenv("KEV_RETRY_MAX", "")

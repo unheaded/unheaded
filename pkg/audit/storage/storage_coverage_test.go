@@ -75,46 +75,22 @@ func TestMemoryStorage_Query_SortBySeverity_Ascending(t *testing.T) {
 	}
 }
 
+// An event with no actor or no resource is not one of the actor or the type
+// asked for, as in the Well, where NULL is in no list.
 func TestMemoryStorage_Query_NilActorResourceFilters(t *testing.T) {
 	s := NewMemoryStorage()
 	ctx := context.Background()
-
-	// Event with nil actor and nil resource
-	ev := &audit.AuditEvent{
-		ID:        "nil-ar",
-		Timestamp: time.Now().UTC(),
-		Type:      audit.EventTypeSystem,
-		Severity:  audit.SeverityInfo,
-		Action:    "test",
-		Outcome:   audit.OutcomeSuccess,
-		Hash:      "hash-nil-ar",
+	ev := makeMinimalEvent("bare")
+	ev.Actor = nil
+	if err := s.Store(ctx, ev); err != nil {
+		t.Fatal(err)
 	}
-	// Note: Actor is nil, Resource is nil
-	_ = s.Store(ctx, ev)
-
-	// Query with ActorIDs filter - should not crash on nil Actor
-	events, err := s.Query(ctx, &audit.AuditQuery{
-		ActorIDs: []string{"someone"},
-	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-	// Nil actor means the filter check is skipped (event passes the actor filter)
-	// Looking at the code: if len(query.ActorIDs) > 0 && event.Actor != nil
-	// Since Actor is nil, this condition is false, so event matches
-	if len(events) != 1 {
-		t.Errorf("expected 1 event (nil actor passes filter), got %d", len(events))
-	}
-
-	// Query with ResourceTypes filter - should not crash on nil Resource
-	events, err = s.Query(ctx, &audit.AuditQuery{
-		ResourceTypes: []string{"document"},
-	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-	// Nil resource means the filter check is skipped
-	if len(events) != 1 {
-		t.Errorf("expected 1 event (nil resource passes filter), got %d", len(events))
+	for name, q := range map[string]*audit.AuditQuery{
+		"actor":    {ActorIDs: []string{"someone"}},
+		"resource": {ResourceTypes: []string{"document"}},
+	} {
+		if events, err := s.Query(ctx, q); err != nil || len(events) != 0 {
+			t.Errorf("%s: %d events, %v; want none", name, len(events), err)
+		}
 	}
 }

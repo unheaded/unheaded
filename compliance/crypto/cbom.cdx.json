@@ -191,7 +191,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/heimdall-daemon/main.go:33:sig-import",
+      "bom-ref": "cmd/heimdall-daemon/main.go:35:sig-import",
       "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -228,7 +228,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/heimdall-daemon/main.go:33"
+          "value": "cmd/heimdall-daemon/main.go:35"
         }
       ]
     },
@@ -420,7 +420,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/lich-security/campaigns/d1_auth_bypass.go:156:tls-config",
+      "bom-ref": "cmd/lich-security/campaigns/d1_auth_bypass.go:159:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -456,7 +456,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/lich-security/campaigns/d1_auth_bypass.go:156"
+          "value": "cmd/lich-security/campaigns/d1_auth_bypass.go:159"
         }
       ]
     },
@@ -499,6 +499,45 @@
         {
           "name": "unheaded:source",
           "value": "cmd/lich-security/campaigns/d3_transport_security.go:71"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "cmd/lich-security/campaigns/tokens.go:8:sig-import",
+      "name": "Ed25519 (crypto/ed25519)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "Ed25519",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "classical-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "cmd/lich-security/campaigns/tokens.go:8"
         }
       ]
     },
@@ -6405,7 +6444,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "services/gateway/gateway.go:351:tls-config",
+      "bom-ref": "services/gateway/gateway.go:352:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -6445,7 +6484,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "services/gateway/gateway.go:351"
+          "value": "services/gateway/gateway.go:352"
         }
       ]
     },

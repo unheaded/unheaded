@@ -386,3 +386,67 @@ func TestDiscoveryFailureBacksOff(t *testing.T) {
 		t.Fatalf("after the backoff, a fixed provider: %v", err)
 	}
 }
+
+// A parameter sent twice, or a code beside an error, is refused before the
+// provider is asked: the two halves of a front could each read another one.
+func TestFlowAmbiguousCallbackRefused(t *testing.T) {
+	f := fakeidp.New(t, clientID, cbA)
+	f.Set(fakeidp.Switches{IssParam: "right"})
+	rp := newRP(t, nil, providerFor("a", f, cbA))
+	for name, c := range map[string]struct {
+		edit func(url.Values)
+		want error
+	}{
+		"state twice":         {func(q url.Values) { q.Add("state", "x") }, oidcrp.ErrState},
+		"iss twice":           {func(q url.Values) { q.Add("iss", "https://other.example") }, oidcrp.ErrIssResp},
+		"code twice":          {func(q url.Values) { q.Add("code", "x") }, oidcrp.ErrToken},
+		"a code of 2049":      {func(q url.Values) { q.Set("code", strings.Repeat("c", 2049)) }, oidcrp.ErrToken},
+		"an error and a code": {func(q url.Values) { q.Set("error", "access_denied") }, oidcrp.ErrDenied},
+	} {
+		u, h, err := rp.Begin(context.Background(), "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := f.Callback(t, u)
+		c.edit(q)
+		if _, err := rp.Finish(context.Background(), "a", q, h); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	if n := f.TokenCalls.Load(); n != 0 {
+		t.Errorf("the token endpoint was asked %d times", n)
+	}
+}
+
+func TestFlowUnverifiedEmailStaysUnverified(t *testing.T) {
+	f := fakeidp.New(t, clientID, cbA)
+	f.As(fakeidp.Person{Sub: "1", Email: "jo@example.org"})
+	id, err := login(t, newRP(t, nil, providerFor("a", f, cbA)), f, "a")
+	if err != nil || id.Email != "jo@example.org" || id.EmailVerified {
+		t.Fatalf("%+v, %v: want the address, not verified", id, err)
+	}
+}
+
+// Discovery is read again after an hour; one that went wrong since does not
+// lock people out.
+func TestDiscoveryIsReadAgainAndKept(t *testing.T) {
+	clk := &skewClock{}
+	f := fakeidp.New(t, clientID, cbA)
+	rp := newRP(t, clk, providerFor("a", f, cbA))
+	begin := func(want int64) {
+		t.Helper()
+		if _, _, err := rp.Begin(context.Background(), "a"); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.DiscoveryCalls.Load(); int64(n) != want {
+			t.Fatalf("discovery read %d times, want %d", n, want)
+		}
+	}
+	begin(1)
+	begin(1)
+	clk.Add(time.Hour)
+	begin(2)
+	f.Set(fakeidp.Switches{DiscoveryIssuer: "https://wrong.example"})
+	clk.Add(time.Hour)
+	begin(3)
+}

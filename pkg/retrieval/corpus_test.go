@@ -5,6 +5,7 @@ package retrieval
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,7 @@ func buildCorpus(t *testing.T, root string) *CorpusBackend {
 // The corpus kept in this repository answers through the same Federated the
 // agent asks, from files alone: the backend has no client to reach anything with.
 func TestCorpus_KnownTermsFindTheirFiles(t *testing.T) {
-	f := New([]Backend{buildCorpus(t, filepath.Join("..", "..", "tomb", "grimoire"))}, time.Second, nil)
+	f := New([]Backend{buildCorpus(t, filepath.Join("..", "..", "tomb", "grimoire"))}, time.Minute, nil)
 	for query, want := range map[string]string{
 		"Rogue BPF Program": "threat-models/kingdom-threat-model.md",
 		"exponent-encoded":  "threat-models/monad-protocol-threats.md",
@@ -106,7 +107,7 @@ func TestCorpus_Trust(t *testing.T) {
 		t.Fatal("no refs")
 	}
 	for _, r := range refs {
-		if champion.TrustedSourceLabels[r.SourceTrust] {
+		if champion.TrustedSourceLabels[r.SourceTrust] || r.SourceKind != "user-source" {
 			t.Fatalf("third-party text is trusted: %+v", r)
 		}
 	}
@@ -128,6 +129,14 @@ func TestCorpus_Trust(t *testing.T) {
 	r.Digest = champion.ReferenceDigest(contents[0].Content)
 	if err := champion.VerifyReference(r, func(string) (string, bool) { return contents[0].Content, true }); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCorpus_StopsAtItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if refs, _, err := buildCorpus(t, stixCorpus(t)).Retrieve(ctx, "T1566", 1); !errors.Is(err, context.Canceled) || refs != nil {
+		t.Fatalf("refs %+v, err %v", refs, err)
 	}
 }
 

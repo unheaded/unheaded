@@ -51,7 +51,8 @@ func TestParseTable(t *testing.T) {
 	if s.left["apt"] != 1790*time.Second || s.left["fwupd"] != 0 {
 		t.Fatalf("%+v", s.left)
 	}
-	for name, j := range map[string]string{"empty": "", "not json": "hello", "no table": `{"nftables":[]}`, "negative": strings.Replace(tableJSON, `"packets": 12`, `"packets": -12`, 1),
+	for name, j := range map[string]string{"empty": "", "not json": "hello", "no table": `{"nftables":[]}`, "another table": `{"nftables":[{"table":{"name":"unheaded","family":"inet"}}]}`, "another family": `{"nftables":[{"table":{"name":"unheaded_watch","family":"ip"}}]}`,
+		"negative": strings.Replace(tableJSON, `"packets": 12`, `"packets": -12`, 1),
 		"trailing": tableJSON + "x"} {
 		if _, err := parseTable([]byte(j)); err == nil {
 			t.Errorf("%s: accepted", name)

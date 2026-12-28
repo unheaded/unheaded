@@ -280,7 +280,7 @@ and not yet live. The Postgres store keeps no signature (no column).
 `heimdall-daemon --wotan-grpc ADDR --drift-sign-key SEED` publishes each drift
 alert to `drift.detected.<node_id>` (node ID normalized to `[a-z0-9-]`) as
 display name `heimdall`, signed with a key that must differ from the manifest
-keys (`--sign-key`, `--pubkey`). Body: `node_id, path, kind, expected_sha256,
+keys (`--sign-key`, `--pubkey`). Body: `node_id, path, kind (missing, modified, attributes), detail, expected_sha256,
 actual_sha256, detected_at, manifest_name, manifest_version`. Without
 `--wotan-grpc` it prints alerts only. The unit is
 `deploy/systemd/unheaded-heimdall.service` (account `unheaded-heimdall`, uid

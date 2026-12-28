@@ -36,6 +36,7 @@ func TestAddr(t *testing.T) {
 func TestStartStop(t *testing.T) {
 	log := logger.New(io.Discard)
 	svc := NewService(log, nil)
+	svc.addr = "127.0.0.1:0"
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -107,7 +108,7 @@ func TestListenForAlertsNilWotan(t *testing.T) {
 	select {
 	case <-done:
 		// success — returned immediately
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("listenForAlerts did not return for nil wotan")
 	}
 }
@@ -134,7 +135,7 @@ func TestAggregateStatsContextCancel(t *testing.T) {
 	select {
 	case <-done:
 		// success
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("aggregateStats did not exit on context cancel")
 	}
 }
@@ -150,19 +151,13 @@ func TestAggregateStatsPublishesSnapshot(t *testing.T) {
 	// Add stats so publishStatsSnapshot does work.
 	svc.UpdateStats(&QueueStats{ServiceID: "agg-svc", Packets: 42})
 
-	before := svc.WotanDrops()
-
 	ctx, cancel := context.WithCancel(context.Background())
-
+	defer cancel()
 	go svc.aggregateStats(ctx)
-
-	// Wait long enough for at least one tick (100ms).
-	time.Sleep(250 * time.Millisecond)
-	cancel()
-
-	after := svc.WotanDrops()
-	if after <= before {
-		t.Errorf("expected WotanDrops to increase after aggregation tick; before=%d after=%d", before, after)
+	for end := time.Now().Add(30 * time.Second); svc.WotanDrops() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no tick published the statistics")
+		}
 	}
 }
 

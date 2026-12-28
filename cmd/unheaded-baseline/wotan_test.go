@@ -150,16 +150,38 @@ func TestWotan_NoPublishWhenClean(t *testing.T) {
 	}
 }
 
-func TestWotan_NoPublishWithoutAddr(t *testing.T) {
+// A critical event is told even when no check deviates.
+func TestWotan_PublishesACriticalEventAlone(t *testing.T) {
 	fw := newFakeWotan(t)
+	f := newFixture(t)
+	if err := os.WriteFile(f.opts.baselinePath,
+		[]byte("version: 1\nsources:\n  - {kind: host-sysctl, ref: \"east:kernel.kptr_restrict>=1\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.opts.stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.opts.stateDir, "soak.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.opts.wotanAddr = fw.addr()
+	if rep, err := f.run(t); err != nil || rep.Deviations != 0 || len(rep.CriticalEvents) != 1 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	if len(fw.payloads) != 1 {
+		t.Errorf("%d publishes, want 1", len(fw.payloads))
+	}
+}
+
+func TestWotan_NoPublishWithoutAddr(t *testing.T) {
 	f := newFixture(t) // wotanAddr empty
 	if _, err := f.run(t); err != nil {
 		t.Fatal(err)
 	}
-	fw.mu.Lock()
-	defer fw.mu.Unlock()
-	if fw.subscribe != 0 || len(fw.payloads) != 0 {
-		t.Errorf("run without -wotan-addr talked to Wotan: %d subscribes, %d publishes", fw.subscribe, len(fw.payloads))
+	if strings.Contains(f.logBuf.String(), "wotan") {
+		t.Errorf("a run without -wotan-addr tried to publish:\n%s", f.logBuf.String())
 	}
 }
 

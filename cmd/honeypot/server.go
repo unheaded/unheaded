@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -258,12 +259,13 @@ func (s *server) release(c net.Conn, src netip.Addr) {
 }
 
 // capture reads through a connection, counting every byte and keeping the
-// first few for the log. It ends at the read limit.
+// first few for the log. It ends at the read limit. n is read while an ssh
+// connection's own reader may still be in Read.
 type capture struct {
 	net.Conn
 	left int
 	keep int
-	n    int64
+	n    atomic.Int64
 	head []byte
 }
 
@@ -273,7 +275,7 @@ func (c *capture) Read(p []byte) (int, error) {
 	}
 	n, err := c.Conn.Read(p[:min(len(p), c.left)])
 	c.left -= n
-	c.n += int64(n)
+	c.n.Add(int64(n))
 	if room := c.keep - len(c.head); room > 0 {
 		c.head = append(c.head, p[:min(n, room)]...)
 	}
@@ -306,8 +308,9 @@ func (s *server) serveConn(nc net.Conn, d Decoy) {
 		}
 		_, _ = io.Copy(io.Discard, c)
 	}
-	s.m.bytes[d.Name].Add(float64(c.n))
-	ev.Int64("bytes", c.n).Dur("duration_ms", time.Since(t0))
+	read := c.n.Load()
+	s.m.bytes[d.Name].Add(float64(read))
+	ev.Int64("bytes", read).Dur("duration_ms", time.Since(t0))
 	if len(c.head) > 0 {
 		ev.Str("data", escape(c.head, s.c.Limits.LogBytes))
 	}

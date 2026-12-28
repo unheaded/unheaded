@@ -164,3 +164,26 @@ func TestModuleOf(t *testing.T) {
 		}
 	}
 }
+
+// What Fragments refuses is there to be found: a file above the modules, one
+// beside a module, and a module that is a symlink.
+func TestFragments_FindsNothingOutsideAModule(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "modules")
+	t.Setenv(EnvDir, dir)
+	writeFile(t, filepath.Join(dir, "zhen", "x"))
+	writeFile(t, filepath.Join(dir, "beside"))
+	writeFile(t, filepath.Join(base, "above"))
+	writeFile(t, filepath.Join(base, "real", "x"))
+	if err := os.Symlink(filepath.Join(base, "real"), filepath.Join(dir, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"../beside", "../../above", "a/../../beside", "/x", "/zhen/x"} {
+		if got := Fragments(rel); got != nil {
+			t.Errorf("Fragments(%q) = %v, want nil", rel, got)
+		}
+	}
+	if got := Fragments("a/../x"); !reflect.DeepEqual(got, []string{filepath.Join(dir, "zhen", "x")}) {
+		t.Errorf("Fragments(a/../x) = %v, want the one of zhen alone", got)
+	}
+}

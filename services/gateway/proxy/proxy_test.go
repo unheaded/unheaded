@@ -434,27 +434,22 @@ func TestRandom_NoBackends(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestLeastConn_PicksLeast(t *testing.T) {
-	backends := []string{"a", "b", "c"}
-	lb := NewLeastConnectionsLoadBalancer(backends, testLogger())
-
-	// Pick first backend (all at 0 connections, picks one)
-	b1, err := lb.Next()
-	if err != nil {
-		t.Fatal(err)
+	lb := NewLeastConnectionsLoadBalancer([]string{"a", "b", "c"}, testLogger())
+	used := map[string]bool{}
+	for range 3 {
+		b, err := lb.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if used[b] {
+			t.Fatalf("%s got a second connection while another had none", b)
+		}
+		used[b] = true
 	}
-	// b1 now has 1 connection
-
-	// Next pick should prefer one of the backends with 0 connections
-	b2, err := lb.Next()
-	if err != nil {
-		t.Fatal(err)
+	lb.ReleaseConnection("b")
+	if b, err := lb.Next(); err != nil || b != "b" {
+		t.Fatalf("Next = %q, %v; want b, the one with none", b, err)
 	}
-	if b2 == b1 {
-		// Unlikely but possible if only b1 had 0 conns -- check that b1 has the most conns
-		// Actually b1 now has 1, b2 should be different since others have 0
-		t.Log("note: same backend selected (acceptable if implementation quirk)")
-	}
-	_ = b2
 }
 
 func TestLeastConn_NoBackends(t *testing.T) {
@@ -558,22 +553,6 @@ func TestSingleJoiningSlash(t *testing.T) {
 		got := singleJoiningSlash(tt.a, tt.b)
 		if got != tt.want {
 			t.Fatalf("singleJoiningSlash(%q, %q) = %q, want %q", tt.a, tt.b, got, tt.want)
-		}
-	}
-}
-
-func TestIsHopByHopHeader(t *testing.T) {
-	hops := []string{"Connection", "Keep-Alive", "Transfer-Encoding", "Upgrade"}
-	for _, h := range hops {
-		if !isHopByHopHeader(h) {
-			t.Fatalf("expected %q to be hop-by-hop", h)
-		}
-	}
-
-	nonHops := []string{"Content-Type", "Authorization", "X-Custom"}
-	for _, h := range nonHops {
-		if isHopByHopHeader(h) {
-			t.Fatalf("expected %q to NOT be hop-by-hop", h)
 		}
 	}
 }
@@ -812,8 +791,8 @@ func TestReverseProxy_ForwardsHeaders(t *testing.T) {
 	if capturedHeaders.Get("X-Forwarded-For") == "" {
 		t.Fatal("expected X-Forwarded-For to be set")
 	}
-	if capturedHeaders.Get("X-Forwarded-Host") == "" {
-		t.Fatal("expected X-Forwarded-Host to be set")
+	if got := capturedHeaders.Get("X-Forwarded-Host"); got != "example.com" {
+		t.Fatalf("X-Forwarded-Host = %q, want the host the client asked for", got)
 	}
 }
 

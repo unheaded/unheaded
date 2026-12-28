@@ -50,22 +50,19 @@ func dialTestGRPC(t *testing.T, cfg auth.ServiceAuthConfig) *grpc.ClientConn {
 }
 
 // streamCode opens Anamnesis.Stream and returns the status its first Recv
-// ends with: OK when the stream was let through and is waiting for events.
+// ends with: OK when the stream was let through and sent an event.
 func streamCode(t *testing.T, conn *grpc.ClientConn, md metadata.MD) codes.Code {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if md != nil {
 		ctx = metadata.NewOutgoingContext(ctx, md)
 	}
-	st, err := pb.NewAnamnesisServiceClient(conn).Stream(ctx, &pb.StreamRequest{})
+	st, err := pb.NewAnamnesisServiceClient(conn).Stream(ctx, &pb.StreamRequest{IncludeHistorical: true})
 	if err != nil {
 		return status.Code(err)
 	}
 	_, err = st.Recv()
-	if status.Code(err) == codes.DeadlineExceeded {
-		return codes.OK
-	}
 	return status.Code(err)
 }
 
@@ -101,7 +98,7 @@ func TestGRPC_APIKey(t *testing.T) {
 	if c := streamCode(t, conn, metadata.Pairs("x-api-key", "sample")); c != codes.OK {
 		t.Errorf("Stream with the key: %v, want OK", c)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_, err := pb.NewSophiaServiceClient(conn).List(ctx, &pb.DictionaryListRequest{})
 	if c := status.Code(err); c != codes.Unauthenticated {
@@ -211,7 +208,7 @@ func TestStreamMock_RemovesSubscriberOnExit(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- as.streamMock(&pb.StreamRequest{}, &endingStream{ctx: ctx}) }()
-		for deadline := time.Now().Add(2 * time.Second); ; {
+		for deadline := time.Now().Add(30 * time.Second); ; {
 			as.subMu.RLock()
 			n := len(as.subscribers)
 			as.subMu.RUnlock()

@@ -227,12 +227,18 @@ groups:
       # Silence: a unit that usually logs at least a line a minute has logged
       # nothing for 10 minutes while the rest of its host's journal still
       # ships (so a stopped Vector is VectorDown, not a silence per unit).
-      # A dead process looks like this.
+      # A dead process looks like this. A unit that logs only when something
+      # happens (docker, the kernel, networkd) does not count: the last line
+      # asks that it logged in at least 9 of 10 hours of the 6 days before
+      # yesterday's same minute. That is the cheapest form: one look an hour at
+      # a recorded series (144 a unit), where [7d] would read 10,080. The day's
+      # offset keeps a silence from ending its own alert.
       - alert: LogSilence
         expr: |
           host_unit:unheaded_log_lines:baseline7d * 60 >= 1
           unless on (host, unit) host_unit:unheaded_log_lines:rate10m > 0
           and on (host) (sum by (host) (host_unit:unheaded_log_lines:rate10m) > 0)
+          and on (host, unit) quantile_over_time(0.1, host_unit:unheaded_log_lines:rate10m[6d:1h] offset 1d) > 0
         for: 30m
         labels:
           severity: warning

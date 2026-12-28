@@ -108,3 +108,23 @@ func TestMFA_AnUnansweredStepGivesBackOneCharge(t *testing.T) {
 		t.Fatalf("after two wrong passwords: %d, want 429", code)
 	}
 }
+
+// Adding keys is no guessing: what the issuer took costs nothing, however
+// often it is begun.
+func TestKeys_AStepTheIssuerTookCostsNothing(t *testing.T) {
+	a := newApp(t, nil)
+	pw := a.is.AddKeyUser(t, "boss", "admin")
+	pc := pendingCookie(t, a.do(http.MethodPost, "/auth/login", loginBody("boss", pw), withXRW()))
+	sc := sessionCookie(t, a.do(http.MethodPost, "/auth/mfa", assertionsBody(bfftest.GoodAssertion), withXRW(), withCookie(pc)))
+	_, perClient := a.b.LoginFailureBudgets()
+	for i := range perClient + 2 {
+		rec := a.do(http.MethodPost, "/auth/keys/begin", enrolBody(pw, ""), withXRW(), withCookie(sc))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("begin %d: %d %s", i+1, rec.Code, rec.Body)
+		}
+		rec = a.do(http.MethodPost, "/auth/keys/touch", enrolBody(pw, bfftest.GoodAssertion), withXRW(), withCookie(sc), withCookie(pendingCookie(t, rec)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("touch %d: %d %s", i+1, rec.Code, rec.Body)
+		}
+	}
+}

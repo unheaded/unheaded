@@ -53,7 +53,7 @@ Source grep (no finding-to-public-surface path):
 
 ```
 grep -rnE 'Publish|http\.Post|git push' pkg/lichtools/*.go | grep -v _test.go
-# -> only config.go's `AutoPublish bool` field (defaults false). No code path.
+# -> nothing. No code path, and no setting for one.
 ```
 
 ## Findings this session

@@ -35,8 +35,8 @@ func buildZhenMCP(t *testing.T) string {
 }
 
 // TestRealZhenMCPServer drives cmd/zhen-mcp (built for the test). It calls
-// only read-only tools: runbook_list, service_health (probes local /health
-// ports), runbook_show with bad arguments (refused before the Champion
+// only read-only tools, and none that asks the host's own services
+// (service_health has its test in cmd/zhen-mcp): runbook_list, runbook_show with bad arguments (refused before the Champion
 // runs it), local_llm against a port nothing listens on (an isError
 // result, not a hang), and a tool name that does not exist.
 func TestRealZhenMCPServer(t *testing.T) {
@@ -53,7 +53,7 @@ func TestRealZhenMCPServer(t *testing.T) {
 	deadURL := "http://" + testport.Unheard(t)
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "ZHEN_LOCAL_LLM_") && !strings.HasPrefix(kv, "ZHEN_CAPTURE_DIR=") && !strings.HasPrefix(kv, "ZHEN_MCP_PROJECT_ROOT=") {
+		if !strings.HasPrefix(kv, "ZHEN_") {
 			env = append(env, kv)
 		}
 	}
@@ -97,13 +97,10 @@ func TestRealZhenMCPServer(t *testing.T) {
 			t.Errorf("tool %s missing", want)
 		}
 	}
-	// Mutating tools are listed only when the server's env opts in.
-	for tool, flag := range map[string]string{
-		"file_write": "ZHEN_MCP_ALLOW_WRITE", "file_patch": "ZHEN_MCP_ALLOW_WRITE",
-		"runbook_execute": "ZHEN_MCP_ALLOW_EXEC",
-	} {
-		if want := os.Getenv(flag) == "1"; got[tool] != want {
-			t.Errorf("tool %s listed=%v, want %v (%s=%q)", tool, got[tool], want, flag, os.Getenv(flag))
+	// Mutating tools are listed only when the server's env opts in, and here it does not.
+	for _, tool := range []string{"file_write", "file_patch", "runbook_execute"} {
+		if got[tool] {
+			t.Errorf("tool %s is listed", tool)
 		}
 	}
 	if skipped := c.Diagnostics().SkippedTools; len(skipped) > 0 {
@@ -118,15 +115,6 @@ func TestRealZhenMCPServer(t *testing.T) {
 		t.Errorf("runbook_list = %+v", res)
 	}
 	t.Logf("runbook_list: %.200s", res.Text)
-
-	res, err = c.Call(ctx, "service_health", json.RawMessage(`{}`))
-	if err != nil {
-		t.Fatalf("service_health: %v", err)
-	}
-	if res.IsError || !strings.HasPrefix(res.Text, "Kingdom Service Health: ") {
-		t.Errorf("service_health = %+v", res)
-	}
-	t.Logf("service_health: %.120s", res.Text)
 
 	res, err = c.Call(ctx, "runbook_show", json.RawMessage(`{}`))
 	if err != nil {

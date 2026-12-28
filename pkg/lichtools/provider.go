@@ -231,7 +231,7 @@ func (p *Provider) runHarness(ctx context.Context, in runHarnessInput) (zhentool
 	if p.sandbox == nil {
 		return zhentools.Result{
 			IsError: true,
-			Text:    "lich_run_harness: scope OK, but no confinement substrate is available (fail-closed; no unconfined execution)",
+			Text:    "lich_run_harness: scope OK, but refused (fail-closed): " + ErrNoConfinement.Error(),
 		}, nil
 	}
 	if p.ks != nil && p.ks.Tripped() {

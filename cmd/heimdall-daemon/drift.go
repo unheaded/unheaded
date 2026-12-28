@@ -56,7 +56,8 @@ type DriftPublisher interface {
 type DriftRecord struct {
 	NodeID          string    `json:"node_id"`
 	Path            string    `json:"path"`
-	Kind            string    `json:"kind"` // "missing" or "modified"
+	Kind            string    `json:"kind"`             // "missing", "modified" or "attributes" (the content is as expected)
+	Detail          string    `json:"detail,omitempty"` // how mode and owner differ
 	ExpectedSHA256  string    `json:"expected_sha256"`
 	ActualSHA256    string    `json:"actual_sha256"`
 	DetectedAt      time.Time `json:"detected_at"`
@@ -260,12 +261,16 @@ func (h *Heimdall) driftRecord(a enkrateia.Alert) DriftRecord {
 		NodeID:         h.nodeID,
 		Path:           a.Event.Path,
 		Kind:           "modified",
+		Detail:         a.Event.Attrs,
 		ExpectedSHA256: string(a.Event.HashExpected),
 		ActualSHA256:   string(a.Event.HashActual),
 		DetectedAt:     a.Event.DetectedAt.UTC(),
 	}
-	if len(a.Event.HashActual) == 0 {
+	switch {
+	case len(a.Event.HashActual) == 0:
 		r.Kind = "missing"
+	case r.ActualSHA256 == r.ExpectedSHA256:
+		r.Kind = "attributes"
 	}
 	h.mu.RLock()
 	if h.manifest != nil {

@@ -7,7 +7,8 @@
 // Responsibilities:
 //  1. Load Mjölnir baseline manifest + verify its GungnirSeal
 //  2. Read BPF ringbuf events from heimdall-bpf kprobes (vfs_write, execve, mmap)
-//  3. Byte-level diff against Mjölnir manifest → DriftEvent
+//  3. Byte-level diff against Mjölnir manifest, and the mode and owner where
+//     it names them → DriftEvent
 //  4. Publish DriftEvents to Wotan (drift.detected.<node_id>) ML-DSA signed
 //  5. Listen for Gjallarhorn UPC trigger packets (BootstrapBroadcast / ReverifyUnicast)
 //
@@ -15,6 +16,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -104,8 +106,9 @@ type Heimdall struct {
 	// serves; nil records nothing.
 	metrics *heimdallMetrics
 
-	// lastSeen is the hash each watched path had at the previous scan
-	// ("" = missing), so event-driven scans alert on changes only.
+	// lastSeen is the hash each watched path had at the previous scan and
+	// how its mode and owner differed, so event-driven scans alert on
+	// changes only.
 	lastSeen map[string]string
 }
 
@@ -155,14 +158,27 @@ func LoadManifest(path string, trust Trust) (*MjolnirManifest, error) {
 		return nil, ErrUnverified
 	}
 	var m MjolnirManifest
-	if err := yaml.Unmarshal(data, &m); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&m); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse manifest: %w", err)
+	}
+	// The files of a second document would be watched by nobody.
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("parse manifest: more than one YAML document")
 	}
 	if m.Kind != "BaselineManifest" {
 		return nil, fmt.Errorf("unexpected kind: %s", m.Kind)
 	}
 	if len(m.Spec.Files) == 0 {
 		return nil, ErrNoFiles
+	}
+	if len(m.Spec.Packages) > 0 {
+		return nil, ErrPackages
+	}
+	for _, f := range m.Spec.Files {
+		if err := checkAttrs(f.Path, f.Mode, f.Owner); err != nil {
+			return nil, fmt.Errorf("manifest: %w", err)
+		}
 	}
 	return &m, nil
 }
@@ -191,10 +207,15 @@ func (h *Heimdall) scan(onlyChanged bool) {
 	}
 
 	for _, f := range h.manifest.Spec.Files {
-		actual, err := hashFile(f.Path)
+		actual, fi, err := hashFile(f.Path)
+		attrs := ""
+		if err == nil {
+			attrs = attrDrift(fi, f.Mode, f.Owner)
+		}
+		state := actual + " " + attrs // " " when missing
 		prev, known := h.lastSeen[f.Path]
-		h.lastSeen[f.Path] = actual // "" when missing
-		if onlyChanged && known && prev == actual {
+		h.lastSeen[f.Path] = state
+		if onlyChanged && known && prev == state {
 			continue
 		}
 		if err != nil {
@@ -208,12 +229,13 @@ func (h *Heimdall) scan(onlyChanged bool) {
 			})
 			continue
 		}
-		if actual != f.SHA256 {
+		if actual != f.SHA256 || attrs != "" {
 			h.alert(enkrateia.DriftEvent{
 				NodeID:       h.nodeID,
 				Path:         f.Path,
 				HashActual:   []byte(actual),
 				HashExpected: []byte(f.SHA256),
+				Attrs:        attrs,
 				Severity:     "alert",
 				DetectedAt:   time.Now(),
 			})
@@ -230,25 +252,29 @@ func (h *Heimdall) alert(ev enkrateia.DriftEvent) {
 
 // hashFile hashes a regular file and refuses anything else. Whoever can swap
 // a watched file must not be able to blind the scan with it: opening a FIFO
-// waits for a writer, and /dev/zero behind a symlink never ends.
-func hashFile(path string) (string, error) {
+// waits for a writer, and /dev/zero behind a symlink never ends. The file's
+// information is that of the file that was hashed.
+func hashFile(path string) (string, os.FileInfo, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s is not a regular file (%v)", path, fi.Mode().Type())
+		return "", nil, fmt.Errorf("%s is not a regular file (%v)", path, fi.Mode().Type())
 	}
 	f, err := os.Open(path) // #nosec G304 -- a file the manifest names; only its hash leaves here
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer func() { _ = f.Close() }()
+	if fi, err = f.Stat(); err != nil {
+		return "", nil, err
+	}
 	sum := sha256.New()
 	if _, err := io.Copy(sum, f); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return hex.EncodeToString(sum.Sum(nil)), nil
+	return hex.EncodeToString(sum.Sum(nil)), fi, nil
 }
 
 // Reload reads and verifies the manifest again. A seal checked once at
@@ -508,9 +534,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "load manifest: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Loaded Mjölnir: %s v%s (%d files, %d packages)\n",
-		manifest.Metadata.Name, manifest.Metadata.Version,
-		len(manifest.Spec.Files), len(manifest.Spec.Packages))
+	fmt.Printf("Loaded Mjölnir: %s v%s (%d files)\n",
+		manifest.Metadata.Name, manifest.Metadata.Version, len(manifest.Spec.Files))
 
 	hm := newHeimdallMetrics()
 	h := &Heimdall{

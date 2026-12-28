@@ -4,6 +4,7 @@
 package tlv
 
 import (
+	"bytes"
 	"testing"
 )
 
@@ -66,8 +67,10 @@ func FuzzParseSerializeRoundtrip(f *testing.F) {
 		// Serialize the parsed block.
 		serialized, err := Serialize(block1)
 		if err != nil {
-			// Serialize can fail if the block was somehow invalid.
-			return
+			t.Fatalf("Serialize of a parsed block: %v", err)
+		}
+		if !bytes.Equal(serialized, data) {
+			t.Fatalf("%x serialises back as %x", data, serialized)
 		}
 
 		// Re-parse.
@@ -106,7 +109,9 @@ func FuzzValidateBlock(f *testing.F) {
 			return
 		}
 
-		// ValidateBlock should not panic on any parsed block.
-		_ = ValidateBlock(block)
+		// ValidateBlock looks at counts and lengths, which Parse holds too.
+		if err := ValidateBlock(block); err != nil {
+			t.Errorf("ValidateBlock(%x) = %v", data, err)
+		}
 	})
 }

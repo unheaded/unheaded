@@ -5,6 +5,7 @@ package shield
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,28 +68,28 @@ func TestTierVerifier_STANDARD_Verifies(t *testing.T) {
 	}
 }
 
-func TestTierVerifier_SOVEREIGN_RequiresMultiSig(t *testing.T) {
-	v := NewPQCVerifier()
+func TestTierVerifier_SOVEREIGN_RefusesAndSaysWhy(t *testing.T) {
+	v := newTestVerifier()
+	sig, _ := loadTestData(v)
 	sv := NewSovereignVerifier(v)
 	pe := NewLayer2PolicyEngine()
 	sm := wotan.NewPQCStateManager()
 
 	tv := NewTierVerifier(v, sv, pe, sm)
-	tv.TransitionTier(policy.TierSovereign)
-
-	pkt := &PQCPacketInfo{
-		Flags:    0x0A,
-		SigRef:   1,
-		KeyRef:   1,
-		SeqNum:   1,
-		SrcSvcID: 10,
-		DstSvcID: 11,
+	pkt := makePacket(sig)
+	if !tv.VerifyPacket(pkt, nil).Passed() {
+		t.Fatal("STANDARD refused the packet: the test shows nothing")
 	}
-
-	// Without sovereign sig, should fail.
-	result := tv.VerifyPacket(pkt, nil)
-	if result.Passed() {
-		t.Fatal("SOVEREIGN without multi-sig should fail")
+	tv.TransitionTier(policy.TierSovereign)
+	pkt.SeqNum++
+	for _, sov := range []*SovereignSig{nil, {Sigs: [3]SovereignSigSlot{{SigRef: 1, AlgoID: 0x02}}}} {
+		result := tv.VerifyPacket(pkt, sov)
+		if result.Passed() || result.SovereignResult == nil || !strings.Contains(result.SovereignResult.FailReason, "not implemented") {
+			t.Fatalf("a packet with a valid signature at SOVEREIGN: %+v", result)
+		}
+	}
+	if s := sm.Read(); s.VerifyFail != 2 {
+		t.Errorf("%d refusals counted, want 2", s.VerifyFail)
 	}
 }
 

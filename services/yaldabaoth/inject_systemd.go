@@ -16,11 +16,11 @@ import (
 	"unheaded/pkg/logger"
 )
 
-// The systemd injector (S-REAL-STEEL D-23), east only. It runs a fixed
+// The systemd injector (S-REAL-STEEL D-23), for one host. It runs a fixed
 // systemctl argv as the unheaded-chaos user; authorization is systemd's own,
 // granted by a polkit rule rendered from the same allowlist (render-polkit).
 // There is no sudo, no root helper and no wildcard. The injector refuses on
-// any host but east and hard-denies *.target, ssh*, systemd-* and dbus* even
+// any host but the allowlist's systemd.host and hard-denies *.target, ssh*, systemd-* and dbus* even
 // if the allowlist somehow listed them. Revert is `start`, verified with
 // `systemctl is-active`; for a kill it leans on the unit's own Restart= first
 // and only starts the unit if it is still inactive after a grace window.
@@ -28,6 +28,7 @@ import (
 // SystemdInjector stops or kills (SIGKILL) one allowlisted unit.
 type SystemdInjector struct {
 	runner        CommandRunner
+	host          string // the allowlist's systemd.host; "" refuses every fault
 	hostname      func() (string, error)
 	verb          string // "stop" or "kill"
 	inactiveGrace time.Duration
@@ -35,31 +36,32 @@ type SystemdInjector struct {
 	log           *logger.Logger
 }
 
-func newSystemd(verb string, runner CommandRunner, hostname func() (string, error), log *logger.Logger) *SystemdInjector {
+func newSystemd(verb string, runner CommandRunner, host string, hostname func() (string, error), log *logger.Logger) *SystemdInjector {
 	if runner == nil {
 		runner = ExecRunner{}
 	}
 	if log == nil {
 		log = logger.New(io.Discard)
 	}
-	return &SystemdInjector{runner: runner, hostname: hostname, verb: verb, inactiveGrace: 30 * time.Second, poll: 2 * time.Second, log: log}
+	return &SystemdInjector{runner: runner, host: host, hostname: hostname, verb: verb, inactiveGrace: 30 * time.Second, poll: 2 * time.Second, log: log}
 }
 
-// NewSystemdStop builds the service_stop injector (clean stop).
-func NewSystemdStop(runner CommandRunner, hostname func() (string, error), log *logger.Logger) *SystemdInjector {
-	return newSystemd("stop", runner, hostname, log)
+// NewSystemdStop builds the service_stop injector (clean stop) for the host
+// the allowlist names. Without one it injects nothing and still reverts.
+func NewSystemdStop(runner CommandRunner, host string, hostname func() (string, error), log *logger.Logger) *SystemdInjector {
+	return newSystemd("stop", runner, host, hostname, log)
 }
 
 // NewSystemdKill builds the process_kill injector (SIGKILL).
-func NewSystemdKill(runner CommandRunner, hostname func() (string, error), log *logger.Logger) *SystemdInjector {
-	return newSystemd("kill", runner, hostname, log)
+func NewSystemdKill(runner CommandRunner, host string, hostname func() (string, error), log *logger.Logger) *SystemdInjector {
+	return newSystemd("kill", runner, host, hostname, log)
 }
 
-// requireEast returns the unit after checking the host is east and the unit
-// is not hard-denied. It never widens the allowlist; the allowlist already
+// requireHost checks that this is the allowlist's host and that the unit is
+// not hard-denied. It never widens the allowlist; the allowlist already
 // checked the host, the explicit unit list and the deny patterns before the
 // experiment started. This is the injector's own, independent check.
-func (n *SystemdInjector) requireEast(unit string) error {
+func (n *SystemdInjector) requireHost(unit string) error {
 	if n.hostname == nil {
 		return errors.New("systemd: no hostname function")
 	}
@@ -67,8 +69,8 @@ func (n *SystemdInjector) requireEast(unit string) error {
 	if err != nil {
 		return fmt.Errorf("systemd: cannot read hostname: %w", err)
 	}
-	if host != "east" {
-		return fmt.Errorf("systemd faults run only on east, this is %q", host)
+	if n.host == "" || host != n.host {
+		return fmt.Errorf("systemd faults run only on the allowlist's systemd.host %q, this is %q", n.host, host)
 	}
 	if !unitNameRe.MatchString(unit) || deniedUnitRe.MatchString(unit) {
 		return fmt.Errorf("systemd: %q is never a chaos target", unit)
@@ -81,7 +83,7 @@ func (n *SystemdInjector) Plan(ctx context.Context, t ResolvedTarget, _ Params) 
 	if t.Kind != KindSystemd || t.ID == "" {
 		return nil, fmt.Errorf("systemd fault needs a systemd target, got %q/%q", t.Kind, t.ID)
 	}
-	if err := n.requireEast(t.ID); err != nil {
+	if err := n.requireHost(t.ID); err != nil {
 		return nil, err
 	}
 	// The revert starts the unit: one that did not run before would run after.
@@ -94,7 +96,7 @@ func (n *SystemdInjector) Plan(ctx context.Context, t ResolvedTarget, _ Params) 
 // Inject stops or kills the unit.
 func (n *SystemdInjector) Inject(ctx context.Context, _ ResolvedTarget, _ Params, r Recipe) error {
 	unit := r["unit"]
-	if err := n.requireEast(unit); err != nil {
+	if err := n.requireHost(unit); err != nil {
 		return err
 	}
 	var argv []string
@@ -110,6 +112,15 @@ func (n *SystemdInjector) Inject(ctx context.Context, _ ResolvedTarget, _ Params
 		return fmt.Errorf("systemd %s %s: %w", n.verb, unit, err)
 	}
 	return nil
+}
+
+// RevertBudget leaves a killed unit's grace window whole and gives the start
+// after it, and the verification, the usual time.
+func (n *SystemdInjector) RevertBudget() time.Duration {
+	if n.verb == "kill" {
+		return n.inactiveGrace + n.poll + revertTimeout
+	}
+	return revertTimeout
 }
 
 // Revert brings the unit back to active. For a kill it waits for the unit's

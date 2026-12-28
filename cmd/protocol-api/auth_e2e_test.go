@@ -121,6 +121,30 @@ func TestAuthE2E_ProtocolAPIGRPCWriteNeedsAWriteRole(t *testing.T) {
 	}
 }
 
+// With both set, a good token does not stand in for the key.
+func TestAuthE2E_ProtocolAPIGRPCTokenAndKey(t *testing.T) {
+	ensureMockMode(t)
+	globalAPIKey = "sample"
+	f := authtest.New(t, "protocol-api", "unheaded-cli")
+	conn := dialTestGRPC(t, f.Config("protocol-api", "unheaded-cli"))
+	bearer := f.Bearer("unheaded-cli", "protocol-api")
+	for _, tc := range []struct {
+		md   metadata.MD
+		want codes.Code
+	}{
+		{metadata.Pairs("authorization", bearer), codes.Unauthenticated},
+		{metadata.Pairs("authorization", bearer, apiKeyMetadata, "sample"), codes.OK},
+	} {
+		if c := streamCode(t, conn, tc.md); c != tc.want {
+			t.Errorf("stream with %d credentials: %v, want %v", len(tc.md), c, tc.want)
+		}
+		_, err := pb.NewSophiaServiceClient(conn).List(metadata.NewOutgoingContext(t.Context(), tc.md), &pb.DictionaryListRequest{})
+		if c := status.Code(err); c != tc.want {
+			t.Errorf("unary call with %d credentials: %v, want %v", len(tc.md), c, tc.want)
+		}
+	}
+}
+
 func TestAuthE2E_ProtocolAPIRefusesBadConfig(t *testing.T) {
 	f := authtest.New(t, "protocol-api")
 	cfg := f.Config("protocol-api")

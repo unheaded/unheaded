@@ -93,7 +93,11 @@ func TestMarshalConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MarshalConfig failed: %v", err)
 	}
-	if len(data) == 0 {
-		t.Error("expected non-empty YAML output")
+	back, err := LoadServiceConfigFromBytes(data)
+	if err != nil {
+		t.Fatalf("what MarshalConfig wrote does not load: %v", err)
+	}
+	if back.Service != (ServiceMeta{Name: "marshal-test", DisplayName: "Marshal Test", Version: "0.1.0"}) || back.Network.Port != 19500 || back.Network.Protocol != "http" {
+		t.Errorf("read back %+v", back)
 	}
 }

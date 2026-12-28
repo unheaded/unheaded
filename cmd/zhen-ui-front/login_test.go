@@ -1097,6 +1097,42 @@ func TestLogin_AnotherAnswerEndsTheOldYes(t *testing.T) {
 	}
 }
 
+// The question carries a token that names a person: it goes to the daemon's
+// own address, through no proxy, and to nowhere an answer points at.
+func TestTheQuestionGoesNowhereElse(t *testing.T) {
+	w := newLoginWorld(t)
+	lg := w.front(startApp(t, 0o600), nil).front.login
+	asked := w.daemon.asked.Load()
+	away := httptest.NewServer(http.RedirectHandler(w.daemon.srv.URL+"/api/v1/whoami", http.StatusTemporaryRedirect))
+	t.Cleanup(away.Close)
+	p, err := newDaemonProof(away.URL, lg.minter, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.confirmed(t.Context()); err == nil || w.daemon.asked.Load() != asked {
+		t.Errorf("a redirect: %v, and %d questions where it pointed", err, w.daemon.asked.Load()-asked)
+	}
+	if tr, ok := p.client.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+		t.Error("the question would go through the environment's proxy")
+	}
+}
+
+// One answer serves every request that waits for it: a browser that leaves
+// while it is asked does not turn it into a no for the others.
+func TestABrowserThatLeavesDoesNotCutTheQuestion(t *testing.T) {
+	w := newLoginWorld(t)
+	lg := w.front(startApp(t, 0o600), nil).front.login
+	p, err := newDaemonProof(w.daemon.srv.URL, lg.minter, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := p.confirmed(gone); err != nil {
+		t.Errorf("asked for a browser that left: %v", err)
+	}
+}
+
 func TestAgentdBase(t *testing.T) {
 	for raw, want := range map[string]string{
 		"":                              "http://127.0.0.1:20111",

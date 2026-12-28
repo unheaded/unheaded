@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 )
 
 // MaxClientData caps the client data JSON a browser sends.
@@ -32,6 +33,9 @@ type clientData struct {
 	Origin      *string `json:"origin"`
 	CrossOrigin *bool   `json:"crossOrigin"`
 }
+
+// clientDataFields are clientData's names, as they are written.
+var clientDataFields = []string{"type", "challenge", "origin", "crossOrigin"}
 
 // checkClientData holds the client data JSON to typ, the challenge and the
 // relying party's origins. Fields a browser adds are tolerated; a key twice
@@ -67,7 +71,9 @@ func checkClientData(rp RelyingParty, typ string, challenge, raw []byte) error {
 }
 
 // noDuplicateKeys walks a JSON document and refuses an object with a key
-// twice (encoding/json keeps the last one silently).
+// twice (encoding/json keeps the last one silently), or with one of client
+// data's fields in other letters ("ORIGIN"), which encoding/json takes for the
+// field.
 func noDuplicateKeys(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	var walk func(depth int) error
@@ -94,6 +100,9 @@ func noDuplicateKeys(raw []byte) error {
 				ks, _ := k.(string)
 				if seen[ks] {
 					return fmt.Errorf("key %q twice", ks)
+				}
+				if depth == 0 && slices.ContainsFunc(clientDataFields, func(f string) bool { return ks != f && strings.EqualFold(ks, f) }) {
+					return fmt.Errorf("key %q is a field's name in other letters", ks)
 				}
 				seen[ks] = true
 				if err := walk(depth + 1); err != nil {

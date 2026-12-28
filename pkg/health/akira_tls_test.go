@@ -67,6 +67,14 @@ func TestCheckService_TLSFromEnv(t *testing.T) {
 	if r := a.CheckService(ServiceTarget{Name: "llama", Host: "127.0.0.1", Port: port(plainSrv), Scheme: "http"}); !r.Healthy {
 		t.Fatalf("plain target marked http unhealthy: %s", r.Error)
 	}
+	// A discovered target is dialled by address and checked by its name: the
+	// certificate of another service is not its own.
+	if r := a.CheckService(ServiceTarget{Name: "svc", Host: "127.0.0.1", Port: port(tlsSrv), ServerName: "svc"}); !r.Healthy {
+		t.Fatalf("discovered target unhealthy: %s", r.Error)
+	}
+	if r := a.CheckService(ServiceTarget{Name: "other", Host: "127.0.0.1", Port: port(tlsSrv), ServerName: "other"}); r.Healthy {
+		t.Fatal("another service's certificate passed for this one")
+	}
 	// A plaintext first-party target is not trusted as healthy over TLS.
 	if r := a.CheckService(ServiceTarget{Name: "plain", Host: "127.0.0.1", Port: port(plainSrv)}); r.Healthy {
 		t.Fatal("a plaintext server passed an https check")

@@ -324,7 +324,14 @@ func (m *Manager) BuildNixOS(ctx context.Context, flakeRef, system string) (*Ima
 
 	// Import the built image
 	id := fmt.Sprintf("nixos-%s-%d", system, time.Now().Unix())
-	return m.ImportImage(ctx, id, result.KernelPath, result.InitrdPath, result.RootFSPath)
+	info, err := m.ImportImage(ctx, id, result.KernelPath, result.InitrdPath, result.RootFSPath)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	info.KernelParams = result.KernelParams
+	m.mu.Unlock()
+	return info, nil
 }
 
 // VerifyImage verifies an image's checksums.

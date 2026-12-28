@@ -5,10 +5,13 @@ package middleware
 
 import (
 	"bytes"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"unheaded/pkg/logger"
@@ -16,24 +19,101 @@ import (
 	"unheaded/services/gateway/config"
 )
 
+func newLimiter(rate float64, burst, clients int, reg *metrics.Registry) *RateLimiter {
+	return NewRateLimiter(&config.RateLimitConfig{Enabled: true, RequestsPerSec: rate, BurstSize: burst, CleanupPeriod: 24 * time.Hour, MaxClients: clients}, logger.New(&bytes.Buffer{}), reg)
+}
+
+// ask is one request of ip and whether it was let through.
+func ask(rl *RateLimiter, ip string) bool {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = net.JoinHostPort(ip, "1234")
+	w := httptest.NewRecorder()
+	rl.Handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(w, r)
+	return w.Code == http.StatusOK
+}
+
 // A client that has been idle long enough leaves the limiter's table.
 func TestSweepIdleBucketsAreRemoved(t *testing.T) {
-	rl := NewRateLimiter(&config.RateLimitConfig{Enabled: true, RequestsPerSec: 1, BurstSize: 5, CleanupPeriod: time.Hour}, logger.New(&bytes.Buffer{}), nil)
-	defer rl.Stop()
-	for _, ip := range []string{"192.0.2.1", "192.0.2.2"} {
+	synctest.Test(t, func(t *testing.T) {
+		rl := newLimiter(1, 5, 0, nil)
+		defer rl.Stop()
 		for range 3 {
-			rl.getBucket(ip).Allow()
+			ask(rl, "192.0.2.1")
 		}
-	}
-	b := rl.getBucket("192.0.2.1")
-	b.lastRefill = b.lastRefill.Add(-time.Minute)
-	rl.cleanupBuckets()
-	if _, there := rl.buckets["192.0.2.1"]; there {
-		t.Error("a client idle for a minute is still in the table")
-	}
-	if _, there := rl.buckets["192.0.2.2"]; !there {
-		t.Error("a client in the middle of its burst was forgotten")
-	}
+		time.Sleep(2 * time.Second)
+		for range 3 {
+			ask(rl, "192.0.2.2")
+		}
+		time.Sleep(time.Second)
+		rl.cleanupBuckets()
+		if _, there := rl.buckets["192.0.2.1"]; there {
+			t.Error("a client idle long enough is still in the table")
+		}
+		if _, there := rl.buckets["192.0.2.2"]; !there || len(rl.queue) != 1 {
+			t.Error("a client in the middle of its burst was forgotten")
+		}
+	})
+}
+
+// A flood of new addresses neither grows the table nor frees a client that is
+// over its limit; those without a place share one bucket.
+func TestLimiterTableIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reg := metrics.NewRegistry()
+		rl := newLimiter(1, 3, 10, reg)
+		defer rl.Stop()
+		const greedy = "192.0.2.1"
+		for range 3 {
+			ask(rl, greedy)
+		}
+		through := 0
+		for i := range 1000 {
+			if ask(rl, fmt.Sprintf("2001:db8::%x", i+1)) {
+				through++
+			}
+		}
+		if n := len(rl.buckets); n != 10 || len(rl.queue) != n {
+			t.Errorf("%d clients in the table, %d in the queue, want 10", n, len(rl.queue))
+		}
+		if through != 9+3 { // nine places, then one burst for all the others
+			t.Errorf("%d of the flood were let through, want 12", through)
+		}
+		if ask(rl, greedy) {
+			t.Error("the flood gave a client over its limit a fresh burst")
+		}
+		var scrape bytes.Buffer
+		if err := reg.Gather(&scrape); err != nil || !strings.Contains(scrape.String(), "gateway_rate_limit_untracked_total 991") {
+			t.Errorf("the requests without a place are not counted (%v): %s", err, scrape.String())
+		}
+	})
+}
+
+// At the bound the client whose bucket is full makes room, whatever the order
+// they came in, and one still in its burst keeps what it has used.
+func TestLimiterRoomIsMadeByIdleClients(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := newLimiter(1, 3, 3, nil)
+		defer rl.Stop()
+		ask(rl, "192.0.2.1")
+		ask(rl, "192.0.2.2")
+		ask(rl, "192.0.2.3")
+		time.Sleep(time.Second) // all three are full again
+		for range 3 {
+			ask(rl, "192.0.2.1") // the oldest, busy again
+		}
+		ask(rl, "192.0.2.3")
+		if !ask(rl, "192.0.2.4") {
+			t.Error("a new client was refused though an idle one could go")
+		}
+		for ip, want := range map[string]bool{"192.0.2.1": true, "192.0.2.2": false, "192.0.2.3": true, "192.0.2.4": true} {
+			if _, there := rl.buckets[ip]; there != want {
+				t.Errorf("%s in the table: %v, want %v", ip, there, want)
+			}
+		}
+		if ask(rl, "192.0.2.1") {
+			t.Error("a client over its limit was let through")
+		}
+	})
 }
 
 // What a caller sends as an id goes into the logs only when it reads as one.

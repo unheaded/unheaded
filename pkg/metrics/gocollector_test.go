@@ -6,11 +6,13 @@ package metrics
 import (
 	"bufio"
 	"bytes"
+	"maps"
 	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // family is one metric family parsed out of text exposition.
@@ -169,10 +171,21 @@ func TestGoCollector_MemstatsIdentities(t *testing.T) {
 	}
 }
 
-// Every family in one Gather must come from one runtime reading, or
-// heap_sys != heap_inuse + heap_idle can appear within a single scrape.
-func TestGoCollector_OneReadingPerScrape(t *testing.T) {
+// Every family serves its own field of one reading, shared by the whole
+// scrape: with a reading of distinct numbers in place, each must come out
+// under its own name and none may be read anew.
+func TestGoCollector_EachFamilyServesItsField(t *testing.T) {
 	gc := NewGoCollector()
+	gc.ttl, gc.taken = time.Hour, time.Now()
+	gc.snap = goSnapshot{
+		goroutines: 1, threads: 2, gcCount: 3, gcPauseSum: 4, lastGC: 5, mallocs: 6, frees: 7, totalAlloc: 8,
+		sys: 9, lookups: 10, alloc: 11, heapAlloc: 12, heapInuse: 13, heapReleased: 14, heapIdle: 15, heapSys: 16,
+		heapObjects: 17, stackInuse: 18, stackSys: 19, mspanInuse: 20, mspanSys: 21, mcacheInuse: 22, mcacheSys: 23,
+		buckHashSys: 24, gcSys: 25, otherSys: 26, nextGC: 27, gomaxprocs: 28, gomemlimit: 29, gogc: 30,
+	}
+	for i := range gc.snap.gcQuantiles {
+		gc.snap.gcQuantiles[i] = float64(40 + i)
+	}
 	reg := NewRegistry()
 	if err := gc.Register(reg); err != nil {
 		t.Fatal(err)
@@ -181,11 +194,44 @@ func TestGoCollector_OneReadingPerScrape(t *testing.T) {
 	if err := reg.Gather(&buf); err != nil {
 		t.Fatal(err)
 	}
-	fams := parseExposition(t, buf.String())
-	v := func(n string) float64 { return fams[n].samples[n] }
-	if v("go_memstats_heap_sys_bytes") != v("go_memstats_heap_inuse_bytes")+v("go_memstats_heap_idle_bytes") {
-		t.Errorf("scrape mixed readings: sys %g inuse %g idle %g",
-			v("go_memstats_heap_sys_bytes"), v("go_memstats_heap_inuse_bytes"), v("go_memstats_heap_idle_bytes"))
+	want := map[string]float64{
+		"go_goroutines": 1, "go_threads": 2, "go_gc_duration_seconds_count": 3, "go_gc_duration_seconds_sum": 4,
+		"go_memstats_last_gc_time_seconds": 5, "go_memstats_mallocs_total": 6, "go_memstats_frees_total": 7,
+		"go_memstats_alloc_bytes_total": 8, "go_memstats_sys_bytes": 9, "go_memstats_lookups_total": 10,
+		"go_memstats_alloc_bytes": 11, "go_memstats_heap_alloc_bytes": 12, "go_memstats_heap_inuse_bytes": 13,
+		"go_memstats_heap_released_bytes": 14, "go_memstats_heap_idle_bytes": 15, "go_memstats_heap_sys_bytes": 16,
+		"go_memstats_heap_objects": 17, "go_memstats_stack_inuse_bytes": 18, "go_memstats_stack_sys_bytes": 19,
+		"go_memstats_mspan_inuse_bytes": 20, "go_memstats_mspan_sys_bytes": 21, "go_memstats_mcache_inuse_bytes": 22,
+		"go_memstats_mcache_sys_bytes": 23, "go_memstats_buck_hash_sys_bytes": 24, "go_memstats_gc_sys_bytes": 25,
+		"go_memstats_other_sys_bytes": 26, "go_memstats_next_gc_bytes": 27, "go_sched_gomaxprocs_threads": 28,
+		"go_gc_gomemlimit_bytes": 29, "go_gc_gogc_percent": 30,
+		`go_gc_duration_seconds{quantile="0"}`: 40, `go_gc_duration_seconds{quantile="0.25"}`: 41,
+		`go_gc_duration_seconds{quantile="0.5"}`: 42, `go_gc_duration_seconds{quantile="0.75"}`: 43,
+		`go_gc_duration_seconds{quantile="1"}`: 44, `go_info{version="` + runtime.Version() + `"}`: 1,
+	}
+	got := map[string]float64{}
+	for _, f := range parseExposition(t, buf.String()) {
+		for series, v := range f.samples {
+			got[series] = v
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+	// Past its time a reading is taken again.
+	gc.taken = time.Now().Add(-2 * time.Hour)
+	if s := gc.snapshot(); s.lookups != 0 {
+		t.Errorf("an old reading was served again: %+v", s)
+	}
+}
+
+// The runtime dates a collection in nanoseconds; the series is in seconds.
+func TestGoCollector_LastGCIsInSeconds(t *testing.T) {
+	before := float64(time.Now().Unix())
+	runtime.GC()
+	s := NewGoCollector().snapshot()
+	if s.lastGC < before || s.lastGC > float64(time.Now().Unix()+1) || s.gcCount == 0 {
+		t.Errorf("last collection at %f, %d of them; one ended after %f", s.lastGC, s.gcCount, before)
 	}
 }
 
@@ -267,11 +313,13 @@ func TestGoCollector_EveryRuntimeKeyExists(t *testing.T) {
 // Developer D22, 1.6): GOMAXPROCS from the cgroup, GOMEMLIMIT and GOGC from
 // the environment. No service exported them, so none could be read.
 func TestGoCollectorRuntimeLimits(t *testing.T) {
+	gogc, limit := debug.SetGCPercent(73), debug.SetMemoryLimit(5<<30)
+	t.Cleanup(func() { debug.SetGCPercent(gogc); debug.SetMemoryLimit(limit) })
 	got := gatherOurs(t)
 	for name, want := range map[string]float64{
 		"go_sched_gomaxprocs_threads": float64(runtime.GOMAXPROCS(0)),
-		"go_gc_gomemlimit_bytes":      float64(debug.SetMemoryLimit(-1)),
-		"go_gc_gogc_percent":          100,
+		"go_gc_gomemlimit_bytes":      5 << 30,
+		"go_gc_gogc_percent":          73,
 	} {
 		f := got[name]
 		if f == nil || f.typ != "gauge" {

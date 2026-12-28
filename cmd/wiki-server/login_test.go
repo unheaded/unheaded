@@ -70,6 +70,9 @@ func TestWikiLogin(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 			t.Errorf("GET %s anonymous: Content-Type %q", p, ct)
 		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("GET %s anonymous: Cache-Control %q; a kept copy asks for a login after the login", p, cc)
+		}
 		if rec.Header().Get("WWW-Authenticate") != "" {
 			t.Errorf("GET %s anonymous: WWW-Authenticate left on the page", p)
 		}

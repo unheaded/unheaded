@@ -33,6 +33,9 @@ func (d *D1AuthBypass) Run(ctx context.Context, cfg Config) CampaignResult {
 		{"invalid_api_key", d.testInvalidAPIKey},
 		{"bearer_without_token", d.testBearerWithoutToken},
 	}
+	tokens, notes := tokenChecks(ctx, cfg)
+	tests = append(tests, tokens...)
+	result.Notes = notes
 
 	runTests(ctx, cfg, &result, tests)
 	return result

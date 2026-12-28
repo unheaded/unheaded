@@ -102,11 +102,10 @@ type Service struct {
 	policies map[string]*QoSPolicy
 	stats    map[string]*QueueStats
 
-	// Alert handling
-	alertsCh   chan *wotanClient.Message
 	wotanDrops int64
 
 	// HTTP server
+	addr     string
 	server   *http.Server
 	listener net.Listener
 }
@@ -118,7 +117,7 @@ func NewService(log *logger.Logger, wotan *wotanClient.Client) *Service {
 		wotan:    wotan,
 		policies: make(map[string]*QoSPolicy),
 		stats:    make(map[string]*QueueStats),
-		alertsCh: make(chan *wotanClient.Message, 100),
+		addr:     ports.DefaultAddr(ports.QoS),
 	}
 }
 
@@ -152,10 +151,9 @@ func (s *Service) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 
-	addr := ports.DefaultAddr(ports.QoS)
-	ln, err := net.Listen("tcp", addr)
+	ln, err := net.Listen("tcp", s.addr)
 	if err != nil {
-		return fmt.Errorf("qos: listen on %s: %w", addr, err)
+		return fmt.Errorf("qos: listen on %s: %w", s.addr, err)
 	}
 	s.listener = ln
 
@@ -167,7 +165,7 @@ func (s *Service) Start(ctx context.Context) error {
 		MaxHeaderBytes:    1 << 20,
 	}
 
-	s.log.Info().Str("addr", addr).Int("port", ports.QoS).Msg("qos service starting")
+	s.log.Info().Str("addr", ln.Addr().String()).Msg("qos service starting")
 
 	go func() {
 		if err := s.server.Serve(ln); err != nil && err != http.ErrServerClosed {
@@ -190,7 +188,6 @@ func (s *Service) Stop() error {
 		}
 	}
 
-	close(s.alertsCh)
 	return nil
 }
 
@@ -265,8 +262,8 @@ func (s *Service) handlePolicyByService(w http.ResponseWriter, r *http.Request) 
 
 	case http.MethodPost:
 		var p QoSPolicy
-		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-			http.Error(w, fmt.Sprintf(`{"error":"invalid policy: %s"}`, err.Error()), http.StatusBadRequest)
+		if code, err := httputil.ReadJSON(w, r, 64<<10, &p); err != nil {
+			writeJSON(w, code, map[string]string{"error": "invalid policy: " + err.Error()})
 			return
 		}
 

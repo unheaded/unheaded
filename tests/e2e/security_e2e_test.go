@@ -47,7 +47,7 @@ func newSecurityTestHarness(t *testing.T) *securityTestHarness {
 
 	jwtAuth := auth.NewJWTAuthenticator(auth.JWTConfig{
 		SigningKey: signingKey,
-		Issuer:    "unheaded-security-test",
+		Issuer:     "unheaded-security-test",
 	})
 
 	mux := http.NewServeMux()
@@ -345,11 +345,8 @@ func TestSecurity_RateLimiting(t *testing.T) {
 		}
 	}
 
-	if successCount == 0 {
-		t.Error("Expected at least some successful requests")
-	}
-	if rateLimitedCount == 0 {
-		t.Error("Expected some requests to be rate limited (429)")
+	if successCount != rateLimit || rateLimitedCount != 5 {
+		t.Errorf("%d requests passed and %d were limited, want %d and 5", successCount, rateLimitedCount, rateLimit)
 	}
 
 	t.Logf("Rate limiting: %d successful, %d rate-limited (limit=%d/min)",
@@ -498,7 +495,7 @@ func TestSecurity_AuthMiddlewareChain(t *testing.T) {
 	// Create JWT authenticator.
 	jwtAuth := auth.NewJWTAuthenticator(auth.JWTConfig{
 		SigningKey: signingKey,
-		Issuer:    "unheaded-multi-auth-test",
+		Issuer:     "unheaded-multi-auth-test",
 	})
 
 	// Create API key authenticator.
@@ -594,7 +591,7 @@ func TestSecurity_ServiceTokenGeneration(t *testing.T) {
 
 	// Create a service token manager for "timeguru".
 	manager, err := auth.NewServiceTokenManager(auth.ServiceTokenConfig{
-		SigningKey:   signingKey,
+		SigningKey:  signingKey,
 		ServiceName: "timeguru",
 		TTL:         5 * time.Minute,
 	})
@@ -614,7 +611,7 @@ func TestSecurity_ServiceTokenGeneration(t *testing.T) {
 
 	// Validate with a validator configured for "captain".
 	captainManager, err := auth.NewServiceTokenManager(auth.ServiceTokenConfig{
-		SigningKey:   signingKey,
+		SigningKey:  signingKey,
 		ServiceName: "captain",
 	})
 	if err != nil {

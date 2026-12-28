@@ -8,11 +8,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +63,7 @@ func newFakeAgentd(t *testing.T, respond func(toolExecRequest) toolExecResponse)
 func newTestSession(agentdURL string) *session {
 	return &session{
 		agentdURL: agentdURL,
-		client:    &http.Client{Timeout: 5 * time.Second},
+		client:    &http.Client{Timeout: time.Minute},
 		maxChars:  200,
 	}
 }
@@ -137,18 +140,6 @@ func TestRunbookExec_BareNameDispatchesAsExecute(t *testing.T) {
 	}
 }
 
-// TestRunbookExec_DenialIsHandled asserts a denied response from the
-// daemon does NOT raise a panic and is rendered as an error.
-func TestRunbookExec_DenialIsHandled(t *testing.T) {
-	f := newFakeAgentd(t, func(req toolExecRequest) toolExecResponse {
-		return toolExecResponse{Status: "denied", Reason: "Champion rule 2: untrusted justification"}
-	})
-	s := newTestSession(f.srv.URL)
-	// Should not panic; output goes to stderr (not asserted here — covered
-	// by the broader rendering tests in handleRunbook).
-	s.handleRunbook([]string{"exec", "destructive/wipe-everything"})
-}
-
 // TestRunbookExec_PendingConfirmationIsSurfaced asserts the
 // pending_confirmation status path threads token + reason without
 // auto-confirming.
@@ -169,36 +160,48 @@ func TestRunbookExec_PendingConfirmationIsSurfaced(t *testing.T) {
 	}
 }
 
-// TestToolExec_DecodesValidResponseShapes covers all the documented
-// status values from cmd/zhen-agentd/toolexec.go.
-func TestToolExec_DecodesValidResponseShapes(t *testing.T) {
-	cases := []struct {
-		name   string
-		status string
-	}{
-		{"ok", "ok"},
-		{"denied", "denied"},
-		{"pending_confirmation", "pending_confirmation"},
-		{"unknown_tool", "unknown"},
-		{"used_token", "used"},
-		{"expired_token", "expired"},
-		{"error_path", "error"},
-	}
-	for _, c := range cases {
-		c := c
-		t.Run(c.name, func(t *testing.T) {
-			f := newFakeAgentd(t, func(req toolExecRequest) toolExecResponse {
-				return toolExecResponse{Status: c.status, Reason: "test"}
-			})
-			s := newTestSession(f.srv.URL)
-			resp, err := s.toolExec("noop", map[string]any{})
-			if err != nil {
-				t.Fatalf("toolExec: %v", err)
-			}
-			if resp.Status != c.status {
-				t.Errorf("status round-trip: got %q want %q", resp.Status, c.status)
-			}
+// A tool that did not run says so, and why, on the error stream.
+func TestToolExec_RefusalsArePrinted(t *testing.T) {
+	for _, status := range []string{"denied", "unknown", "used", "expired", "error"} {
+		f := newFakeAgentd(t, func(toolExecRequest) toolExecResponse {
+			return toolExecResponse{Status: status, Reason: "the reason"}
 		})
+		s := newTestSession(f.srv.URL)
+		var out, errOut bytes.Buffer
+		s.out, s.errOut = &out, &errOut
+		s.handleRunbook([]string{"exec", "infra/restart-wotan"})
+		if out.Len() != 0 || !strings.Contains(errOut.String(), status) || !strings.Contains(errOut.String(), "the reason") {
+			t.Errorf("%s: stdout %q, stderr %q", status, out.String(), errOut.String())
+		}
+	}
+}
+
+// A request refused before the tool has another body: its text is not lost.
+func TestToolExec_RefusedRequest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":"invalid api key"}`)
+	}))
+	t.Cleanup(srv.Close)
+	if _, err := newTestSession(srv.URL).toolExec("runbook_list", nil); err == nil || !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "invalid api key") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// One question that gets no answer exits 1, with nothing on stdout.
+func TestOneShotFailureExitsOne(t *testing.T) {
+	if os.Getenv("ZHEN_CLI_TEST_MAIN") == "1" {
+		os.Args = []string{"zhen-cli", "-q", "x"}
+		main()
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOneShotFailureExitsOne$")
+	cmd.Env = append(os.Environ(), "ZHEN_CLI_TEST_MAIN=1", "XDG_CONFIG_HOME="+t.TempDir(),
+		"VOR_URL=http://127.0.0.1:1", "LLAMA_URL=http://127.0.0.1:1", "ZHEN_AGENTD_URL=http://127.0.0.1:1")
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(out) != 0 || !strings.Contains(string(exit.Stderr), "vor search") {
+		t.Errorf("err %v, stdout %q", err, out)
 	}
 }
 

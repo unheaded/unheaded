@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -148,5 +149,17 @@ func TestDefaultPath(t *testing.T) {
 	t.Setenv("GPU_LOCK", "/x/y.lock")
 	if got := DefaultPath(); got != "/x/y.lock" {
 		t.Errorf("DefaultPath with GPU_LOCK = %q", got)
+	}
+}
+
+// A directory of another user could hold the GPU for good: /usr stands in.
+func TestRefusesAnotherUsersDir(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root owns /usr")
+	}
+	l, err := Exclusive(context.Background(), "/usr/gpu.lock", 0)
+	if err == nil || !strings.Contains(err.Error(), "not owned by this user") {
+		_ = l.Release()
+		t.Errorf("err = %v", err)
 	}
 }

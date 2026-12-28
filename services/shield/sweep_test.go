@@ -95,17 +95,6 @@ func TestCheckReplay_LastSequenceNumberReturns(t *testing.T) {
 	}
 }
 
-// The slot's own claim says nothing about which family signed.
-func TestVerifySovereign_FamilyIsTheSignatures(t *testing.T) {
-	v := newTestVerifier()
-	sig, _ := loadTestData(v) // ML-DSA
-	res := NewSovereignVerifier(v).VerifySovereign(makePacket(sig),
-		&SovereignSig{Sigs: [3]SovereignSigSlot{{SigRef: 1, AlgoID: 0x01}}})
-	if got := res.SlotResults[0]; !got.Valid || got.Family != FamilyLattice || got.AlgoID != 0x02 {
-		t.Fatalf("slot = %+v, want a valid lattice signature", got)
-	}
-}
-
 func TestVerifyPacket_UnknownTierIsNotAPass(t *testing.T) {
 	v := newTestVerifier()
 	pe := NewLayer2PolicyEngine()

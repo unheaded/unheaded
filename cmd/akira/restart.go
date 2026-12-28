@@ -46,6 +46,13 @@ func restartUnits(targets []health.ServiceTarget) map[string]string {
 	return units
 }
 
+// attach makes r answer a's verdicts. An outage is over, and its attempts are
+// forgotten, once the service is below the threshold or has no votes left.
+func (r *restarter) attach(a *health.Akira) {
+	a.OnAlert(r.onAlert)
+	a.OnClear(func(service string) { delete(r.counts, service) })
+}
+
 func (r *restarter) onAlert(v health.Verdict) {
 	if r.noUnit[v.Service] {
 		// An exec check (cert-expiry) has no unit to restart: its own

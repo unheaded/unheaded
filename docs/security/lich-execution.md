@@ -452,38 +452,43 @@ These are native Go fuzzers (Go 1.18+ compatible) for protocol encoding function
 
 ### Targets
 
-1. **FuzzVarintRoundtrip** - Varint encoding/decoding
-2. **FuzzExponentRoundtrip** - Floating-point exponent encoding
-3. **FuzzCRC16CCITT** - CRC-16-CCITT computation
-4. **FuzzTLVRoundtrip** - Type-Length-Value encoding
+The targets are in `pkg/protocol/encoding`:
+
+1. **FuzzDecodeVarint**, **FuzzEncodeVarint** - Varint encoding/decoding
+2. **FuzzDecodeExponent** - Exponent decoding
+3. **FuzzCRC16CCITT**, **FuzzCRC32MPEG2** - Checksums
+4. **FuzzDecodeTLV**, **FuzzDecodeTLVSequence** - Type-Length-Value encoding
 
 ### Running the Fuzzers
 
 #### Run all Go fuzzers
 ```bash
 cd /path/to/unheaded
-go test -fuzz=. -fuzztime=300s -parallel=4 ./pkg/protocol/fuzz
+# go test fuzzes one target at a time.
+for f in $(go test -list '^Fuzz' ./pkg/protocol/encoding | grep '^Fuzz'); do
+  go test -run '^$' -fuzz="^$f\$" -fuzztime=300s -parallel=4 ./pkg/protocol/encoding
+done
 ```
 
 #### Run specific fuzzer
 ```bash
-go test -fuzz=FuzzVarintRoundtrip -fuzztime=300s ./pkg/protocol/fuzz
+go test -fuzz=FuzzDecodeVarint -fuzztime=300s ./pkg/protocol/encoding
 ```
 
 #### With coverage
 ```bash
-go test -fuzz=. -fuzztime=300s -cover ./pkg/protocol/fuzz
+go test -fuzz=FuzzDecodeVarint -fuzztime=300s -cover ./pkg/protocol/encoding
 ```
 
 #### Continuous fuzzing (1 hour)
 ```bash
-go test -fuzz=. -fuzztime=3600s -parallel=8 ./pkg/protocol/fuzz
+go test -fuzz=FuzzDecodeVarint -fuzztime=3600s -parallel=8 ./pkg/protocol/encoding
 ```
 
 #### Reproduce specific crash
 ```bash
 # Go automatically saves crash inputs in testdata/fuzz/<FuzzName>/
-go test -run=FuzzVarintRoundtrip/hash-value-from-failure ./pkg/protocol/fuzz
+go test -run=FuzzDecodeVarint/hash-value-from-failure ./pkg/protocol/encoding
 ```
 
 ### Corpus Management
@@ -492,11 +497,11 @@ Go automatically manages corpus in `testdata/fuzz/` subdirectories:
 
 ```bash
 # View discovered test cases
-find pkg/protocol/fuzz/testdata -name "*" -type f
+find pkg/protocol/encoding/testdata -name "*" -type f
 
 # Add custom seeds
-mkdir -p pkg/protocol/fuzz/testdata/fuzz/FuzzVarintRoundtrip
-echo "custom_seed_data" > pkg/protocol/fuzz/testdata/fuzz/FuzzVarintRoundtrip/seed_001
+mkdir -p pkg/protocol/encoding/testdata/fuzz/FuzzDecodeVarint
+printf 'go test fuzz v1\n[]byte("\\x40\\x40")\n' > pkg/protocol/encoding/testdata/fuzz/FuzzDecodeVarint/seed_001
 ```
 
 ---
@@ -572,7 +577,7 @@ cargo +nightly fuzz run lich_009_flow_collision \
 (cargo +nightly fuzz run lich_010_wal_integrity \
   -j 4 ebpf/fuzz/seeds/lich_010_wal_integrity \
   -max_total_time=172800 &)
-(go test -fuzz=. -fuzztime=3600s -parallel=4 ./pkg/protocol/fuzz &)
+(go test -fuzz=FuzzDecodeVarint -fuzztime=3600s -parallel=4 ./pkg/protocol/encoding &)
 
 wait
 ```

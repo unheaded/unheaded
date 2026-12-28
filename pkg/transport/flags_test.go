@@ -5,7 +5,6 @@ package transport
 
 import (
 	"flag"
-	"os"
 	"testing"
 	"time"
 )
@@ -57,20 +56,22 @@ func TestRegisterFlags_Parsing(t *testing.T) {
 	}
 }
 
+// clearEnv empties what ConfigFromEnv reads, whatever the shell has set.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"TRANSPORT_TYPE", "WOTAN_GRPC_ADDR", "WOTAN_ADDR", "WOTAN_HTTP_ADDR", "CONNECT_TIMEOUT"} {
+		t.Setenv(k, "")
+	}
+}
+
 func TestConfigFromEnv(t *testing.T) {
 	cfg := DefaultConfig()
 
-	// Set env vars
-	os.Setenv("TRANSPORT_TYPE", "http")
-	os.Setenv("WOTAN_GRPC_ADDR", "grpc.test:9999")
-	os.Setenv("WOTAN_HTTP_ADDR", "http://http.test:8888")
-	os.Setenv("CONNECT_TIMEOUT", "15s")
-	defer func() {
-		os.Unsetenv("TRANSPORT_TYPE")
-		os.Unsetenv("WOTAN_GRPC_ADDR")
-		os.Unsetenv("WOTAN_HTTP_ADDR")
-		os.Unsetenv("CONNECT_TIMEOUT")
-	}()
+	clearEnv(t)
+	t.Setenv("TRANSPORT_TYPE", "http")
+	t.Setenv("WOTAN_GRPC_ADDR", "grpc.test:9999")
+	t.Setenv("WOTAN_HTTP_ADDR", "http://http.test:8888")
+	t.Setenv("CONNECT_TIMEOUT", "15s")
 
 	ConfigFromEnv(&cfg)
 
@@ -91,33 +92,20 @@ func TestConfigFromEnv(t *testing.T) {
 func TestConfigFromEnv_EmptyDoesNotOverride(t *testing.T) {
 	cfg := DefaultConfig()
 
-	// Clear env vars
-	os.Unsetenv("TRANSPORT_TYPE")
-	os.Unsetenv("WOTAN_GRPC_ADDR")
-	os.Unsetenv("WOTAN_HTTP_ADDR")
-	os.Unsetenv("CONNECT_TIMEOUT")
-
+	clearEnv(t)
 	ConfigFromEnv(&cfg)
-
-	// Should still have defaults
-	if cfg.Type != Auto {
-		t.Errorf("Type = %q, want %q (default)", cfg.Type, Auto)
-	}
-	if cfg.WotanGRPCAddr != "localhost:18001" {
-		t.Errorf("WotanGRPCAddr = %q, want default", cfg.WotanGRPCAddr)
+	if cfg != DefaultConfig() {
+		t.Errorf("empty variables changed the defaults: %+v", cfg)
 	}
 }
 
 func TestConfigFromEnv_InvalidDuration(t *testing.T) {
 	cfg := DefaultConfig()
-	os.Setenv("CONNECT_TIMEOUT", "not-a-duration")
-	defer os.Unsetenv("CONNECT_TIMEOUT")
-
+	clearEnv(t)
+	t.Setenv("CONNECT_TIMEOUT", "not-a-duration")
 	ConfigFromEnv(&cfg)
-
-	// Invalid duration should be silently ignored, keeping default
 	if cfg.ConnectTimeout != 5*time.Second {
-		t.Errorf("ConnectTimeout = %v, want %v (default, invalid duration ignored)", cfg.ConnectTimeout, 5*time.Second)
+		t.Errorf("ConnectTimeout = %v, want the default 5s: an invalid duration is ignored", cfg.ConnectTimeout)
 	}
 }
 
@@ -154,5 +142,21 @@ func TestConfigFromEnv_WotanAddr(t *testing.T) {
 				t.Errorf("WotanHTTPAddr = %q, want %q", cfg.WotanHTTPAddr, want)
 			}
 		})
+	}
+}
+
+// A flag given at its default value still counts as given: that is what lets
+// it outrank the environment.
+func TestFlagWasSet(t *testing.T) {
+	old := flag.CommandLine
+	t.Cleanup(func() { flag.CommandLine = old })
+	flag.CommandLine = flag.NewFlagSet("x", flag.ContinueOnError)
+	flag.String("wotan-addr", "localhost:18000", "")
+	flag.String("wotan-http-addr", "", "")
+	if err := flag.CommandLine.Parse([]string{"-wotan-addr", "localhost:18000"}); err != nil {
+		t.Fatal(err)
+	}
+	if !FlagWasSet("wotan-addr") || FlagWasSet("wotan-http-addr") || FlagWasSet("nope") {
+		t.Errorf("wotan-addr %v, wotan-http-addr %v, nope %v; want only the first", FlagWasSet("wotan-addr"), FlagWasSet("wotan-http-addr"), FlagWasSet("nope"))
 	}
 }

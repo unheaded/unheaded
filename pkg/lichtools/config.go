@@ -105,8 +105,7 @@ type Config struct {
 	DailyCapUSD  float64 `yaml:"daily_cap_usd"`
 
 	Findings struct {
-		AutoPublish bool   `yaml:"auto_publish"`
-		Register    string `yaml:"register"`
+		Register string `yaml:"register"`
 	} `yaml:"findings"`
 
 	// APIKey / Secret / Token: tripwires. If any is set in the file, fail loud.

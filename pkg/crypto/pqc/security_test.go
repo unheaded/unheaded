@@ -4,10 +4,10 @@
 package pqc
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"unheaded/pkg/monad"
 )
@@ -256,6 +256,7 @@ func TestAlgoConfusionGuard_ConcurrentAccess(t *testing.T) {
 
 func TestSigRefRateLimiter_AllowsUpToMaxRate(t *testing.T) {
 	limiter := NewSigRefRateLimiter(10, 1000, 0.9)
+	limiter.windowStart = time.Now().Add(time.Hour) // the second does not end in a slow run
 
 	// Should allow exactly maxRate allocations.
 	for i := int64(0); i < 10; i++ {
@@ -267,6 +268,7 @@ func TestSigRefRateLimiter_AllowsUpToMaxRate(t *testing.T) {
 
 func TestSigRefRateLimiter_BlocksBeyondMaxRate(t *testing.T) {
 	limiter := NewSigRefRateLimiter(5, 1000, 0.9)
+	limiter.windowStart = time.Now().Add(time.Hour) // the second does not end in a slow run
 
 	// Exhaust the rate limit.
 	for i := int64(0); i < 5; i++ {
@@ -283,6 +285,10 @@ func TestSigRefRateLimiter_BlocksBeyondMaxRate(t *testing.T) {
 	// Multiple additional calls should also be blocked.
 	if limiter.Allow() {
 		t.Fatal("Allow() should still return false beyond maxRate")
+	}
+	limiter.windowStart = time.Now().Add(-time.Second)
+	if !limiter.Allow() || limiter.count != 1 {
+		t.Fatal("the next second does not begin at nought")
 	}
 }
 
@@ -396,57 +402,6 @@ func TestTierDowngradePrevention(t *testing.T) {
 	// Original algorithm still works.
 	if err := guard.Check("secure-flow", highTierAlgo); err != nil {
 		t.Fatalf("original algo should still work: %v", err)
-	}
-}
-
-// --- TOCTOU Pinning ---
-
-func TestTOCTOUPinning_SigBinding(t *testing.T) {
-	// TOCTOU (Time-Of-Check-Time-Of-Use) pinning ensures that the result
-	// verified at check time cannot be swapped before use time.
-	// We create a SHA-256 binding of (flow_id || result) that pins the
-	// verified result to its flow context.
-	flowID := []byte("toctou-flow-001")
-	result := []byte("verified-pqc-result-data")
-
-	// Create binding: SHA-256(flow_id || result).
-	h := sha256.New()
-	h.Write(flowID)
-	h.Write(result)
-	var binding [32]byte
-	copy(binding[:], h.Sum(nil))
-
-	// Verify the binding matches.
-	h2 := sha256.New()
-	h2.Write(flowID)
-	h2.Write(result)
-	var expected [32]byte
-	copy(expected[:], h2.Sum(nil))
-
-	if binding != expected {
-		t.Fatal("TOCTOU binding should be deterministic")
-	}
-
-	// Attacker swaps the result: binding should not match.
-	h3 := sha256.New()
-	h3.Write(flowID)
-	h3.Write([]byte("attacker-swapped-result"))
-	var attackerBinding [32]byte
-	copy(attackerBinding[:], h3.Sum(nil))
-
-	if binding == attackerBinding {
-		t.Fatal("TOCTOU binding should differ for swapped result")
-	}
-
-	// Attacker swaps the flow ID: binding should not match.
-	h4 := sha256.New()
-	h4.Write([]byte("attacker-flow"))
-	h4.Write(result)
-	var wrongFlowBinding [32]byte
-	copy(wrongFlowBinding[:], h4.Sum(nil))
-
-	if binding == wrongFlowBinding {
-		t.Fatal("TOCTOU binding should differ for different flow ID")
 	}
 }
 

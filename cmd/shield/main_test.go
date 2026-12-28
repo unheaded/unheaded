@@ -129,6 +129,44 @@ func TestEvaluate_RejectsNonPost(t *testing.T) {
 	}
 }
 
+// A rule added over the API decides, a refused one does not, and a removed one
+// no longer does.
+func TestRuleLifecycle(t *testing.T) {
+	t.Parallel()
+	mux, _ := newTestMux(t)
+	call := func(method, path, body string, want int) map[string]any {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if w.Code != want {
+			t.Fatalf("%s %s: %d, want %d: %s", method, path, w.Code, want, w.Body)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	const req = `{"id":"q","source_ip":"192.0.2.1","method":"GET","path":"/admin"}`
+	const rules = "/api/v1/rules"
+	call(http.MethodPost, rules, `{"id":"r1","enabled":true,"action":"block","conditions":[{"field":"path","operator":"prefix","value":"/admin"}]}`, http.StatusBadRequest)
+	if d := call(http.MethodPost, "/api/v1/evaluate", req, http.StatusOK); d["action"] != "allow" {
+		t.Errorf("no rules: %v", d)
+	}
+	call(http.MethodPost, rules, `{"id":"r1","enabled":true,"action":"block","conditions":[{"field":"path","value":"/admin"}]}`, http.StatusCreated)
+	if d := call(http.MethodPost, "/api/v1/evaluate", req, http.StatusOK); d["action"] != "block" || d["rule_id"] != "r1" || d["request_id"] != "q" {
+		t.Errorf("with the rule: %v", d)
+	}
+	if l := call(http.MethodGet, rules, "", http.StatusOK); l["count"] != float64(1) {
+		t.Errorf("list: %v", l)
+	}
+	call(http.MethodDelete, rules+"/r1", "", http.StatusOK)
+	call(http.MethodDelete, rules+"/r1", "", http.StatusNotFound)
+	if d := call(http.MethodPost, "/api/v1/evaluate", req, http.StatusOK); d["action"] != "allow" {
+		t.Errorf("rule removed: %v", d)
+	}
+}
+
 func TestEvaluate_RejectsInvalidJSON(t *testing.T) {
 	t.Parallel()
 	mux, _ := newTestMux(t)

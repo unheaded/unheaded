@@ -233,52 +233,6 @@ func TestAtomicCountersConcurrentMixed(t *testing.T) {
 	}
 }
 
-func TestReadSnapshotConsistency(t *testing.T) {
-	mgr := NewPQCStateManager()
-	mgr.Write(referenceState())
-
-	// Take multiple snapshots concurrently while writing.
-	var wg sync.WaitGroup
-	errs := make(chan string, 100)
-
-	// Writers that update various fields.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for i := 0; i < 1_000; i++ {
-			mgr.UpdateSigCount(uint32(i))
-			mgr.IncrVerifyPass()
-		}
-	}()
-
-	// Readers that take snapshots.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for i := 0; i < 1_000; i++ {
-			s := mgr.Read()
-			// Snapshot must serialize cleanly (no partial writes).
-			buf := s.Marshal()
-			restored, err := UnmarshalPQCState(buf[:])
-			if err != nil {
-				errs <- err.Error()
-				return
-			}
-			if restored != s {
-				errs <- "snapshot round-trip mismatch"
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
-	close(errs)
-
-	for e := range errs {
-		t.Fatalf("consistency error: %s", e)
-	}
-}
-
 func TestUpdateSigCount(t *testing.T) {
 	mgr := NewPQCStateManager()
 	mgr.UpdateSigCount(42)

@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math/big"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -118,6 +119,10 @@ func TestAssertionRefuses(t *testing.T) {
 		}, ErrClientData},
 		{"client data with a duplicate key", wt.ES256, false, func(t *testing.T, p *parts) {
 			p.cd = append(p.cd[:len(p.cd)-1], []byte(`,"origin":"https://evil.example"}`)...)
+			resign(p)
+		}, ErrClientData},
+		{"client data with a field in capitals", wt.ES256, false, func(t *testing.T, p *parts) {
+			p.cd = append([]byte(`{"ORIGIN":"https://evil.example",`), p.cd[1:]...)
 			resign(p)
 		}, ErrClientData},
 		{"short authData", wt.ES256, false, func(t *testing.T, p *parts) {
@@ -244,6 +249,33 @@ func TestRegistrationRefuses(t *testing.T) {
 			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
 		}, ErrKey},
 		{"an attestation object over 4 KiB", func(r *reg) { r.att = append(r.att, make([]byte, MaxAttestationObject)...) }, ErrAttestation},
+		{"a well-formed one over 4 KiB", func(r *reg) {
+			ad := r.a.AuthData(true)
+			ad[32] |= byte(FlagED)
+			ad = append(ad, wt.Map(wt.Text("x"), wt.Bytes(make([]byte, MaxAttestationObject)))...)
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
+		}, ErrAttestation},
+		{"a fourth member", func(r *reg) {
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(r.a.AuthData(true)), wt.Text("x"), wt.Int(1))
+		}, ErrAttestation},
+		{"a statement that is no map", func(r *reg) {
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Text("x"), wt.Text("authData"), wt.Bytes(r.a.AuthData(true)))
+		}, ErrAttestation},
+		{"a credential id longer than the data", func(r *reg) {
+			ad := r.a.AuthData(true)[:60]
+			ad[53], ad[54] = 0, 200
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
+		}, ErrAuthData},
+		{"client data nested too deep", func(r *reg) {
+			deep := `,"x":` + strings.Repeat("[", 20) + strings.Repeat("]", 20) + `}`
+			r.cd = append(r.cd[:len(r.cd)-1:len(r.cd)-1], deep...)
+		}, ErrClientData},
+		{"extensions that are no map", func(r *reg) {
+			ad := r.a.AuthData(true)
+			ad[32] |= byte(FlagED)
+			ad = append(ad, wt.Int(1)...)
+			r.att = wt.Map(wt.Text("fmt"), wt.Text("none"), wt.Text("attStmt"), wt.Map(), wt.Text("authData"), wt.Bytes(ad))
+		}, ErrAuthData},
 		{"user presence off", func(r *reg) {
 			r.a.UP = false
 			_, r.att = r.a.Register(chal)
@@ -273,6 +305,21 @@ func TestRegistrationRecords(t *testing.T) {
 		a, cred := enrolled(t, wt.EdDSA, uv)
 		if cred.UVRequired != uv || !bytes.Equal(cred.ID, a.CredID) || cred.Alg != AlgEdDSA {
 			t.Fatalf("uv=%v: %+v", uv, cred)
+		}
+	}
+}
+
+// Every field of the client data is refused in other letters; a browser's own
+// field is not looked at.
+func TestClientDataFieldsInOtherLetters(t *testing.T) {
+	ct := reflect.TypeFor[clientData]()
+	for i := range ct.NumField() {
+		name := ct.Field(i).Tag.Get("json")
+		if noDuplicateKeys([]byte(`{"`+strings.ToUpper(name)+`":1}`)) == nil {
+			t.Errorf("%s in capitals is taken", name)
+		}
+		if err := noDuplicateKeys([]byte(`{"` + name + `":1,"Other":{"TYPE":1},"other":2}`)); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

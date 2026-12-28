@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // TestLoadServiceConfig tests loading a single service config file.
@@ -765,30 +764,6 @@ func TestHealthCheckDefaults(t *testing.T) {
 
 	if cfg.Health.Retries != 3 {
 		t.Errorf("expected default Retries 3, got %d", cfg.Health.Retries)
-	}
-}
-
-// TestServiceStatus tests the ServiceStatus type.
-func TestServiceStatus(t *testing.T) {
-	status := ServiceStatus{
-		Name:                "test-service",
-		Healthy:             true,
-		LastCheck:           time.Now(),
-		Latency:             100 * time.Millisecond,
-		Message:             "OK",
-		ConsecutiveFailures: 0,
-	}
-
-	if status.Name != "test-service" {
-		t.Errorf("expected name 'test-service', got %q", status.Name)
-	}
-
-	if !status.Healthy {
-		t.Error("expected service to be healthy")
-	}
-
-	if status.ConsecutiveFailures != 0 {
-		t.Errorf("expected 0 consecutive failures, got %d", status.ConsecutiveFailures)
 	}
 }
 

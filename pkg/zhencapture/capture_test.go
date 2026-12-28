@@ -443,3 +443,18 @@ func TestWriteLinkingFields(t *testing.T) {
 		}
 	}
 }
+
+// A directory that is there already, some levels down in a work tree, is in it.
+func TestCheckDirRefusesADirectoryDeepInAWorkTree(t *testing.T) {
+	repo := privateDir(t)
+	deep := filepath.Join(repo, "a", "b")
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git"), []byte("gitdir: elsewhere\n"), 0o600); err != nil { // as in a linked work tree
+		t.Fatal(err)
+	}
+	if _, err := CheckDir(deep); err == nil || !strings.Contains(err.Error(), "git work tree") {
+		t.Errorf("CheckDir(%s): %v", deep, err)
+	}
+}

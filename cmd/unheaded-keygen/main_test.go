@@ -146,6 +146,9 @@ func TestRotateKeepsOldPubUntilRetire(t *testing.T) {
 	if got := mode(t, filepath.Join(keys, "cuirass.key")); got != 0o400 {
 		t.Errorf("rotated key mode %04o", got)
 	}
+	if left, err := os.ReadDir(keys); err != nil || len(left) != 2 {
+		t.Errorf("the key directory holds %v (%v), want the key and its public half", left, err)
+	}
 	if got := trustKids(t, trust); len(got) != 2 {
 		t.Fatalf("after rotate trust kids %v, want old and new", got)
 	}
@@ -244,11 +247,19 @@ func TestUsage(t *testing.T) {
 		{},
 		{"a", "b"},
 		{"Bad.Name"},
-		{"-rotate", "-retire", "0123456789abcdef", "x"},
 		{"-no-such-flag", "x"},
 	} {
 		if r := runKeygen(t, args...); r.code != 2 {
 			t.Errorf("args %q: exit %d, want 2", args, r.code)
+		}
+	}
+	keys, trust := dirs(t)
+	if r := runKeygen(t, "-dir", keys, "-trust-dir", trust, "x"); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	for _, both := range [][]string{{"-rotate", "-retire", "0123456789abcdef"}, {"-rotate", "-print-kid"}, {"-retire", "0123456789abcdef", "-print-kid"}} {
+		if r := runKeygen(t, append(append([]string{"-dir", keys, "-trust-dir", trust}, both...), "x")...); r.code != 2 || !strings.Contains(r.stderr, "exclusive") {
+			t.Errorf("%v: exit %d, %q", both, r.code, r.stderr)
 		}
 	}
 	r := runKeygen(t, "-h")
@@ -268,7 +279,16 @@ func TestSameDirRefused(t *testing.T) {
 	// Pointing -trust-dir at the key directory would leave a private key
 	// where only public keys belong; refuse it.
 	keys, _ := dirs(t)
-	if r := runKeygen(t, "-dir", keys, "-trust-dir", keys, "cuirass"); r.code != 2 {
-		t.Errorf("same dir for keys and trust: exit %d, want 2", r.code)
+	if err := os.Mkdir(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := keys + "-link"
+	if err := os.Symlink(keys, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, trust := range []string{keys, keys + "/../keys/", link} {
+		if r := runKeygen(t, "-dir", keys, "-trust-dir", trust, "cuirass"); r.code != 2 {
+			t.Errorf("trust dir %s for the keys' own: exit %d, want 2", trust, r.code)
+		}
 	}
 }

@@ -39,7 +39,7 @@ import (
 func BenchmarkMaxVerificationThroughput(b *testing.B) {
 	b.Run("Cached", func(b *testing.B) {
 		v := shield.NewPQCVerifier()
-		// No crypto verify function — tests cached fast path only.
+		v.SetCryptoVerify(noCrypto)
 
 		// Pre-load signature and key entries for N flows.
 		const numFlows = 64
@@ -90,10 +90,12 @@ func BenchmarkMaxVerificationThroughput(b *testing.B) {
 					DstSvcID:     101,
 					PseudoHeader: buildBenchPseudoHeader(myFlow, uint16(myFlow), hashPfx, seq),
 				}
-				v.Verify(pkt)
-				seq++
-				if seq == 0 {
-					seq = 1 // Avoid wrap-around replay rejection.
+				if r := v.Verify(pkt); !r.Passed {
+					b.Errorf("%s: %s", r.FailStep, r.FailMsg)
+					return
+				}
+				if seq++; seq == 0 {
+					mySrc += 1024 // a sequence number is good once per flow
 				}
 			}
 		})
@@ -106,7 +108,6 @@ func BenchmarkMaxVerificationThroughput(b *testing.B) {
 		}
 
 		v := shield.NewPQCVerifier()
-		v.SetCryptoVerify(realCryptoVerify)
 
 		var ops int64
 		var goroutineCounter2 int64
@@ -119,9 +120,12 @@ func BenchmarkMaxVerificationThroughput(b *testing.B) {
 			sigBase := uint32(goroutineID * 100000)
 			for pb.Next() {
 				sigRef := sigBase + uint32(seq)
-				sp := makeSignedPacket(signer, kp.PublicKey, sigRef, 0, seq, 100, 101)
+				sp := makeSignedPacket(signer, kp.PublicKey, sigRef, 0, seq, uint16(goroutineID), 101)
 				loadIntoVerifier(v, sp, 0x02, 0x02, 0x01, 0x01)
-				v.Verify(sp.Pkt)
+				if r := v.Verify(sp.Pkt); !r.Passed {
+					b.Errorf("%s: %s", r.FailStep, r.FailMsg)
+					return
+				}
 				seq++
 				if seq == 0 {
 					seq = 1
@@ -153,6 +157,7 @@ func BenchmarkConcurrencyScaling(b *testing.B) {
 	for _, level := range levels {
 		b.Run(fmt.Sprintf("goroutines-%d", level), func(b *testing.B) {
 			v := shield.NewPQCVerifier()
+			v.SetCryptoVerify(noCrypto)
 
 			// Pre-load entries.
 			const numEntries = 128
@@ -195,10 +200,12 @@ func BenchmarkConcurrencyScaling(b *testing.B) {
 						DstSvcID:     101,
 						PseudoHeader: buildBenchPseudoHeader(sigRef, keyRef, [4]byte(h[:4]), seq),
 					}
-					v.Verify(pkt)
-					seq++
-					if seq == 0 {
-						seq = 1
+					if r := v.Verify(pkt); !r.Passed {
+						b.Errorf("%s: %s", r.FailStep, r.FailMsg)
+						return
+					}
+					if seq++; seq == 0 {
+						mySrc += 1024
 					}
 				}
 			})
@@ -257,8 +264,8 @@ func BenchmarkVerificationStepCosts(b *testing.B) {
 		if err != nil {
 			b.Fatalf("keygen: %v", err)
 		}
-		message := make([]byte, 52)
-		sig, err := signer.Sign(message)
+		message := make([]byte, monad.PseudoHeaderSize)
+		sig, err := pqc.SignPacket(signer, message)
 		if err != nil {
 			b.Fatalf("sign: %v", err)
 		}
@@ -266,7 +273,9 @@ func BenchmarkVerificationStepCosts(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			realCryptoVerify(0x02, message, sig, kp.PublicKey)
+			if ok, err := pqc.VerifyPacket(pqc.AlgoMLDSA, pqc.MLDSA65, message, sig, kp.PublicKey); err != nil || !ok {
+				b.Fatalf("verify: %v %v", ok, err)
+			}
 		}
 	})
 
@@ -385,7 +394,9 @@ func BenchmarkMemoryPerFlow(b *testing.B) {
 							KeyRef: uint16(i % 65536),
 							SeqNum: 1,
 						}
-						sh.Validate(pkt, fmt.Sprintf("flow-%d", i))
+						if err := sh.Validate(pkt, fmt.Sprintf("flow-%d", i)); err != nil {
+							b.Fatal(err)
+						}
 					}
 
 					b.StopTimer()
@@ -423,6 +434,7 @@ func BenchmarkSustainedLoadMemory(b *testing.B) {
 			runtime.ReadMemStats(&before)
 
 			v := shield.NewPQCVerifier()
+			v.SetCryptoVerify(noCrypto)
 			// Pre-load entries for all flows.
 			for f := uint32(0); f < numFlows; f++ {
 				sig := make([]byte, 3309)
@@ -451,11 +463,13 @@ func BenchmarkSustainedLoadMemory(b *testing.B) {
 					KeyRef:       uint16(flow),
 					HashPfx:      [4]byte(h[:4]),
 					SeqNum:       seq,
-					SrcSvcID:     100,
+					SrcSvcID:     uint16(flow),
 					DstSvcID:     101,
 					PseudoHeader: buildBenchPseudoHeader(flow, uint16(flow), [4]byte(h[:4]), seq),
 				}
-				v.Verify(pkt)
+				if r := v.Verify(pkt); !r.Passed {
+					b.Fatalf("%s: %s", r.FailStep, r.FailMsg)
+				}
 			}
 
 			b.StopTimer()

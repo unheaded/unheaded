@@ -73,6 +73,9 @@ func TestMaglevTableBuild(t *testing.T) {
 			counts[idx]++
 		}
 
+		if len(counts) != 2 {
+			t.Fatalf("%d backends have slots, want 2", len(counts))
+		}
 		for idx, count := range counts {
 			pct := float64(count) / float64(tableSize) * 100
 			// With equal weights and 2 backends, each should get roughly 50%.
@@ -115,20 +118,20 @@ func TestMaglevTableBuild(t *testing.T) {
 		table3 := BuildTable(backends3, tableSize)
 		table2 := BuildTable(backends2, tableSize)
 
-		// Count how many slots changed.
-		changed := 0
+		// The removed backend's slots must change; a hash by modulo would
+		// change half of the others'.
+		kept, moved := 0, 0
 		for i := range table3 {
+			if table3[i] == 2 {
+				continue
+			}
+			kept++
 			if table3[i] != table2[i] {
-				changed++
+				moved++
 			}
 		}
-		// Maglev guarantees that only slots belonging to the removed backend
-		// should change. With 3 backends, roughly 1/3 of slots should change.
-		changePct := float64(changed) / float64(tableSize) * 100
-		// Allow generous tolerance; the key property is that the change is
-		// bounded, not 100%.
-		if changePct > 80 {
-			t.Errorf("too many slots changed: %.1f%% (expected < 80%% for minimal disruption)", changePct)
+		if kept == 0 || moved*4 > kept {
+			t.Errorf("%d of %d slots of the backends that stayed moved, want under a quarter", moved, kept)
 		}
 	})
 }

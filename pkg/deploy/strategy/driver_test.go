@@ -229,6 +229,13 @@ func TestStrategies_NeverHealthyFails(t *testing.T) {
 			if err == nil && res != nil && res.Success {
 				t.Fatalf("%s succeeded with instances that never became healthy", s.Type())
 			}
+			if err == nil {
+				t.Error("no error")
+			}
+			// All but recreate, which deletes first, leave the old version serving.
+			if v := strings.Join(d.versions(), " "); s.Type() != TypeRecreate && strings.Count(v, "v1") != 3 {
+				t.Errorf("live after the failure: %s, want all three v1", v)
+			}
 		})
 	}
 }

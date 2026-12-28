@@ -4,6 +4,8 @@
 package encoding
 
 import (
+	"bytes"
+	"math/bits"
 	"testing"
 )
 
@@ -111,12 +113,17 @@ func FuzzDecodeExponent(f *testing.F) {
 	f.Add(uint16(0xFFFF)) // all bits set
 
 	f.Fuzz(func(t *testing.T, encoded uint16) {
+		exp, mantissa := int(encoded>>8), encoded>>4&0xF
 		val, err := DecodeExponent(encoded)
 		if err != nil {
-			return // overflow errors are expected
+			if exp-4+bits.Len16(mantissa) <= 64 && exp < 68 {
+				t.Errorf("DecodeExponent(0x%04x) refused a value that fits", encoded)
+			}
+			return
 		}
-		// The decoded value should be representable as uint64 (no panic).
-		_ = val
+		if bits.Len64(val) > exp || (exp >= 4 && val>>(exp-4) != uint64(mantissa)) {
+			t.Errorf("DecodeExponent(0x%04x) = %#x", encoded, val)
+		}
 	})
 }
 
@@ -146,6 +153,10 @@ func FuzzDecodeTLV(f *testing.F) {
 		if len(tlv.Value) != int(tlv.Length) {
 			t.Errorf("value len=%d, declared length=%d", len(tlv.Value), tlv.Length)
 		}
+
+		if b, err := EncodeTLV(tlv.Type, tlv.Value); err != nil || !bytes.Equal(b, data[:n]) {
+			t.Errorf("%x encodes back as %x, %v", data[:n], b, err)
+		}
 	})
 }
 
@@ -159,25 +170,24 @@ func FuzzDecodeTLVSequence(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		tlvs, n, err := DecodeTLVSequence(data)
-		if err != nil {
-			// Partial decode is valid -- just verify no panic.
-			_ = tlvs
-			_ = n
-			return
+		if (err == nil) != (n == len(data)) {
+			t.Fatalf("consumed %d of %d bytes, %v", n, len(data), err)
 		}
-
-		// Invariant: total consumed bytes should equal sum of individual TLV sizes.
-		totalExpected := 0
+		var back []byte
 		for _, tlv := range tlvs {
-			totalExpected += 2 + int(tlv.Length)
+			b, err := EncodeTLV(tlv.Type, tlv.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back = append(back, b...)
 		}
-		if n != totalExpected {
-			t.Errorf("DecodeTLVSequence consumed %d bytes, expected %d", n, totalExpected)
+		if !bytes.Equal(back, data[:n]) {
+			t.Errorf("%x encodes back as %x", data[:n], back)
 		}
 	})
 }
 
-// FuzzCRC16CCITT verifies CRC-16 is deterministic on any input.
+// FuzzCRC16CCITT: any single flipped bit changes the checksum.
 func FuzzCRC16CCITT(f *testing.F) {
 	f.Add([]byte("123456789"))
 	f.Add([]byte{})
@@ -185,15 +195,21 @@ func FuzzCRC16CCITT(f *testing.F) {
 	f.Add([]byte{0xFF, 0xFF, 0xFF, 0xFF})
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		a := CRC16CCITT(data)
-		b := CRC16CCITT(data)
-		if a != b {
-			t.Errorf("CRC16CCITT not deterministic: 0x%04X != 0x%04X", a, b)
+		if len(data) > 256 {
+			return
+		}
+		want := CRC16CCITT(data)
+		for bit := range len(data) * 8 {
+			data[bit/8] ^= 1 << (bit % 8)
+			if CRC16CCITT(data) == want {
+				t.Errorf("flipping bit %d of %x is not seen", bit, data)
+			}
+			data[bit/8] ^= 1 << (bit % 8)
 		}
 	})
 }
 
-// FuzzCRC32MPEG2 verifies CRC-32 is deterministic on any input.
+// FuzzCRC32MPEG2: any single flipped bit changes the checksum.
 func FuzzCRC32MPEG2(f *testing.F) {
 	f.Add([]byte("123456789"))
 	f.Add([]byte{})
@@ -201,10 +217,16 @@ func FuzzCRC32MPEG2(f *testing.F) {
 	f.Add([]byte{0xFF, 0xFF, 0xFF, 0xFF})
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		a := CRC32MPEG2(data)
-		b := CRC32MPEG2(data)
-		if a != b {
-			t.Errorf("CRC32MPEG2 not deterministic: 0x%08X != 0x%08X", a, b)
+		if len(data) > 256 {
+			return
+		}
+		want := CRC32MPEG2(data)
+		for bit := range len(data) * 8 {
+			data[bit/8] ^= 1 << (bit % 8)
+			if CRC32MPEG2(data) == want {
+				t.Errorf("flipping bit %d of %x is not seen", bit, data)
+			}
+			data[bit/8] ^= 1 << (bit % 8)
 		}
 	})
 }

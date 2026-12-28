@@ -217,8 +217,7 @@ loop:
 			}
 		}
 	}
-	// The revert runs on its own context: a signal must not cut it short.
-	return finishPacket(context.WithoutCancel(ctx), out, inj, js, item, why)
+	return finishPacket(ctx, out, inj, js, item, why)
 }
 
 // abortFilePresent is the controller's own reading of the file: anything but
@@ -231,8 +230,12 @@ func abortFilePresent(path string) bool {
 	return err == nil || !errors.Is(err, os.ErrNotExist)
 }
 
+// finishPacket takes the fault away, checks that it is gone, and only then
+// drops its journal entry. It runs on its own context: a signal must not cut
+// it short, whether it came while the fault stood or half-way into it.
 func finishPacket(ctx context.Context, out io.Writer, inj *packet.Injector, js packetJournalStore, item packetJournalItem, why string) int {
 	recipe := item.Recipe
+	ctx = context.WithoutCancel(ctx)
 	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	err := inj.Revert(rctx, recipe)

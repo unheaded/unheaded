@@ -4,6 +4,7 @@
 package shield
 
 import (
+	"errors"
 	"fmt"
 
 	"unheaded/pkg/sophia"
@@ -30,109 +31,46 @@ func AlgoFamily(algoID uint8) string {
 	}
 }
 
-// SovereignSig holds 3 cross-algorithm signatures for SOVEREIGN tier.
+// SovereignSig names up to three signatures over one packet, for the
+// SOVEREIGN tier.
 type SovereignSig struct {
 	Sigs [3]SovereignSigSlot
 }
 
 // SovereignSigSlot is one of the 3 signature slots.
 type SovereignSigSlot struct {
-	SigRef  uint32
-	AlgoID  uint8
-	Valid   bool
-	Checked bool
-}
-
-// SovereignVerifier validates SOVEREIGN tier 2-of-3 multi-sig.
-// Requires signatures from DISTINCT algorithm families.
-//
-// (mu sync.RWMutex previously here; the embedded PQCVerifier owns its own
-// concurrency primitive and SovereignVerifier holds no other mutable state.)
-type SovereignVerifier struct {
-	verifier *PQCVerifier
-}
-
-// NewSovereignVerifier creates a new sovereign verifier.
-func NewSovereignVerifier(verifier *PQCVerifier) *SovereignVerifier {
-	return &SovereignVerifier{
-		verifier: verifier,
-	}
-}
-
-// SovereignResult holds the multi-sig verification result.
-type SovereignResult struct {
-	Passed           bool
-	ValidCount       int
-	TotalChecked     int
-	DistinctFamilies int
-	FailReason       string
-	SlotResults      [3]SlotResult
-}
-
-// SlotResult is the result for one signature slot.
-type SlotResult struct {
 	SigRef uint32
 	AlgoID uint8
-	Family string
-	Valid  bool
-	Error  string
 }
 
-// VerifySovereign validates 2-of-3 cross-algorithm multi-sig.
-func (sv *SovereignVerifier) VerifySovereign(pkt *PQCPacketInfo, sov *SovereignSig) *SovereignResult {
-	result := &SovereignResult{}
+// ErrSovereignNotImplemented is why nothing passes at the SOVEREIGN tier.
+var ErrSovereignNotImplemented = errors.New("the SOVEREIGN tier's 2-of-3 multi-signature check is not implemented: " +
+	"a packet carries one key reference, one hash prefix and one sequence number, so it can vouch for one signature only")
 
-	familiesSeen := make(map[string]bool)
+// SovereignVerifier stands where the SOVEREIGN tier's 2-of-3 check belongs. It
+// refuses every packet.
+type SovereignVerifier struct{}
 
-	for i, slot := range sov.Sigs {
-		if slot.SigRef == 0 {
-			continue
-		}
+// NewSovereignVerifier takes the verifier that a real check would use.
+func NewSovereignVerifier(_ *PQCVerifier) *SovereignVerifier {
+	return &SovereignVerifier{}
+}
 
-		result.TotalChecked++
-		sr := SlotResult{
-			SigRef: slot.SigRef,
-			AlgoID: slot.AlgoID,
-			Family: AlgoFamily(slot.AlgoID),
-		}
+// SovereignResult is the verdict on a packet at the SOVEREIGN tier.
+type SovereignResult struct {
+	Passed     bool
+	FailReason string
+}
 
-		// Create a modified packet for this sig
-		slotPkt := *pkt
-		slotPkt.SigRef = slot.SigRef
-
-		verifyResult := sv.verifier.Verify(&slotPkt)
-		if verifyResult.Passed {
-			// The family is that of the signature verified, not the one the
-			// slot claims: two of one family must not count as two.
-			sr.AlgoID = verifyResult.AlgoID
-			sr.Family = AlgoFamily(verifyResult.AlgoID)
-			sr.Valid = true
-			result.ValidCount++
-			familiesSeen[sr.Family] = true
-		} else {
-			sr.Error = verifyResult.FailMsg
-		}
-
-		result.SlotResults[i] = sr
-	}
-
-	result.DistinctFamilies = len(familiesSeen)
-
-	// SOVEREIGN requires 2-of-3 valid signatures from distinct families
-	if result.ValidCount >= 2 && result.DistinctFamilies >= 2 {
-		result.Passed = true
-	} else if result.ValidCount < 2 {
-		result.FailReason = fmt.Sprintf("insufficient valid signatures: %d/3 (need 2)", result.ValidCount)
-	} else {
-		result.FailReason = fmt.Sprintf("insufficient distinct families: %d (need 2)", result.DistinctFamilies)
-	}
-
-	return result
+// VerifySovereign refuses, with ErrSovereignNotImplemented as the reason. It
+// checks no signature, so the packet's sequence number is not used up.
+func (sv *SovereignVerifier) VerifySovereign(*PQCPacketInfo, *SovereignSig) *SovereignResult {
+	return &SovereignResult{FailReason: ErrSovereignNotImplemented.Error()}
 }
 
 // PrecomputeSovereignSigs pre-signs a pseudo-header with multiple signers
-// and stores the results in Sophia maps. This is used in the control plane
-// to prepare sovereign signatures before data plane transmission.
+// and stores the results in Sophia maps. Nothing verifies them yet
+// (ErrSovereignNotImplemented).
 func (sv *SovereignVerifier) PrecomputeSovereignSigs(
 	pseudoHeader []byte,
 	signers []SovereignSigner,
@@ -192,45 +130,16 @@ type SovereignSigner struct {
 	Sign     func(message []byte) ([]byte, error)
 }
 
-// VerifySovereignFromSophia loads a sovereign signature entry from Sophia
-// maps and verifies it. This is the data plane path where the entry was
-// previously stored by PrecomputeSovereignSigs.
+// VerifySovereignFromSophia looks up a sovereign signature entry and refuses
+// the packet as VerifySovereign does. The entry's statuses stay as they are: no
+// signature was checked.
 func (sv *SovereignVerifier) VerifySovereignFromSophia(
 	pkt *PQCPacketInfo,
 	mapMgr *sophia.PQCMapManager,
 	sovSigRef uint32,
 ) (*SovereignResult, error) {
-	entry, err := mapMgr.LookupSovereignSig(sovSigRef)
-	if err != nil {
+	if _, err := mapMgr.LookupSovereignSig(sovSigRef); err != nil {
 		return nil, fmt.Errorf("shield: sovereign lookup: %w", err)
 	}
-
-	// Build SovereignSig from Sophia entry.
-	sov := &SovereignSig{
-		Sigs: [3]SovereignSigSlot{
-			{SigRef: entry.SigRef1, AlgoID: entry.AlgoID1},
-			{SigRef: entry.SigRef2, AlgoID: entry.AlgoID2},
-			{SigRef: entry.SigRef3, AlgoID: entry.AlgoID3},
-		},
-	}
-
-	result := sv.VerifySovereign(pkt, sov)
-
-	// Update Sophia entry with verification results.
-	updateStatus := func(passed bool) uint8 {
-		if passed {
-			return 0x01
-		}
-		return 0x02
-	}
-	entry.Status1 = updateStatus(result.SlotResults[0].Valid)
-	entry.Status2 = updateStatus(result.SlotResults[1].Valid)
-	entry.Status3 = updateStatus(result.SlotResults[2].Valid)
-	entry.Consensus = sophia.EvaluateConsensus(entry)
-
-	if storeErr := mapMgr.LoadSovereignSig(sovSigRef, entry); storeErr != nil {
-		return result, fmt.Errorf("shield: sovereign update status: %w", storeErr)
-	}
-
-	return result, nil
+	return sv.VerifySovereign(pkt, nil), nil
 }

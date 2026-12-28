@@ -720,20 +720,25 @@ func TestHealthMonitorLoop(t *testing.T) {
 
 	svc.mu.Lock()
 	svc.endpoints["ep-loop"].LatencyBuckets = [5]uint64{500, 200, 100, 100, 100}
+	svc.endpoints["ep-loop"].HealthScore = 1000 // no score: a tick replaces it
 	svc.mu.Unlock()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	go svc.healthMonitorLoop(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); svc.healthMonitorLoop(ctx) }()
 
-	// Let it run at least one tick
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-
-	ep, _ := svc.GetEndpoint("ep-loop")
-	// After evaluation, health score should reflect actual latency data
-	if ep.HealthScore == 0 {
-		t.Error("HealthScore should be recalculated after monitor loop tick")
+	score := func() int {
+		svc.mu.RLock()
+		defer svc.mu.RUnlock()
+		return svc.endpoints["ep-loop"].HealthScore
 	}
+	for deadline := time.Now().Add(10 * time.Second); score() == 1000; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no tick gave the endpoint a score")
+		}
+	}
+	cancel()
+	<-done
 }
 
 // ---------------------------------------------------------------------------
@@ -941,15 +946,6 @@ func TestAutoFailoverNoBackup(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-func TestCircuitStateConstants(t *testing.T) {
-	states := []CircuitState{CircuitClosed, CircuitOpen, CircuitHalfOpen}
-	for _, s := range states {
-		if s == "" {
-			t.Error("circuit state constant should not be empty")
-		}
-	}
-}
 
 func TestHTTPHealthAndReady(t *testing.T) {
 	svc := newTestService(t)

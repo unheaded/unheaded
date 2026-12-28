@@ -259,3 +259,19 @@ func TestWriteNotFound(t *testing.T) {
 		t.Errorf("expected application/json, got %s", ct)
 	}
 }
+
+// A reload leaves nothing of the old routes.
+func TestRouter_ReplaceRoutes(t *testing.T) {
+	router := NewRouter(testLogger(), nil)
+	off := &config.CircuitConfig{Enabled: false}
+	router.ReplaceRoutes([]config.RouteConfig{{Name: "old", PathPrefix: "/old/"}, {Name: "both", PathPrefix: "/both/"}}, off)
+	router.ReplaceRoutes([]config.RouteConfig{{Name: "both", PathPrefix: "/both/"}, {Name: "new", PathPrefix: "/new/"}}, off)
+	for path, want := range map[string]bool{"/old/x": false, "/both/x": true, "/new/x": true} {
+		if got := router.Match(path) != nil; got != want {
+			t.Errorf("Match(%s) = %v, want %v", path, got, want)
+		}
+	}
+	if router.GetRoute("old") != nil || len(router.GetRoutes()) != 2 {
+		t.Errorf("%d routes, the old one among them: %v", len(router.GetRoutes()), router.GetRoute("old") != nil)
+	}
+}

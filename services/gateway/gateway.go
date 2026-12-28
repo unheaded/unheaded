@@ -169,23 +169,24 @@ func (g *Gateway) buildHandler() http.Handler {
 	// Start with the router
 	var handler http.Handler = g.router
 
-	// Add middleware (applied in reverse order)
-	// Logging should be outermost to capture all requests
+	// Add middleware (applied in reverse order: the last is the first to see
+	// a request)
+	authMw := middleware.NewAuthMiddleware(&g.cfg.Auth, g.log)
+	handler = authMw.Handler(handler)
+
+	// Rate limiting, before the login: a refused login costs its address a
+	// request, and no other address one.
+	handler = g.rateLimiter.Handler(handler)
+
+	// CORS, before both: a browser may read their refusals too
+	corsMw := middleware.NewCORSMiddleware(&g.cfg.CORS)
+	handler = corsMw.Handler(handler)
+
+	// The request log and metrics, before all that refuse a request
 	loggingMw := middleware.NewLoggingMiddleware(g.log, g.metrics)
 	loggingMw.SetTrustedProxies(g.cfg.RateLimit.TrustedProxies)
 	loggingMw.SetRouteLabel(g.routeLabel)
 	handler = loggingMw.Handler(handler)
-
-	// Rate limiting
-	handler = g.rateLimiter.Handler(handler)
-
-	// Authentication
-	authMw := middleware.NewAuthMiddleware(&g.cfg.Auth, g.log)
-	handler = authMw.Handler(handler)
-
-	// CORS
-	corsMw := middleware.NewCORSMiddleware(&g.cfg.CORS)
-	handler = corsMw.Handler(handler)
 
 	// Wotan event publishing, inside tracing: an event names its trace.
 	if g.wotan != nil {

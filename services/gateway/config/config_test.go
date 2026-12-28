@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -89,6 +90,17 @@ func TestValidate_InvalidPort(t *testing.T) {
 	}
 }
 
+// 0 clients is the default bound; a negative number is a mistake.
+func TestValidate_MaxClients(t *testing.T) {
+	for n, ok := range map[int]bool{0: true, 1: true, -1: false} {
+		cfg := DefaultConfig()
+		cfg.RateLimit.MaxClients = n
+		if err := cfg.Validate(); (err == nil) != ok {
+			t.Errorf("max_clients %d: %v", n, err)
+		}
+	}
+}
+
 func TestValidate_AuthEnabled_NoSecret(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Auth.Enabled = true
@@ -168,6 +180,21 @@ func TestLoadFromFile(t *testing.T) {
 	}
 	if loaded.Auth.JWTSecret != "test-secret" {
 		t.Errorf("expected JWT secret, got %q", loaded.Auth.JWTSecret)
+	}
+}
+
+// What a file leaves out keeps its default: the limiter stays on.
+func TestLoadFromFile_KeepsTheDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.json")
+	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, DefaultConfig()) {
+		t.Errorf("an empty file gives %+v", cfg)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -121,8 +122,9 @@ func TestDestructivePattern_EveryRowSeedMatches(t *testing.T) {
 		if len(v.Seeds) == 0 {
 			t.Errorf("row %q has a pattern but no seed", v.Pattern)
 		}
+		own := regexp.MustCompile("(?i)" + v.Pattern)
 		for _, s := range v.Seeds {
-			if !DestructivePattern.MatchString(s) {
+			if !own.MatchString(s) || !DestructivePattern.MatchString(s) {
 				t.Errorf("seed %q (row %q) not matched", s, v.Pattern)
 			}
 		}
@@ -167,7 +169,8 @@ func TestDestructivePattern_PreMoveBehaviour(t *testing.T) {
 		"rebootstrap the cluster", "format-string bug", "rm file.txt", "delete the card",
 		"ls -la", "git push origin main", "git reset --soft HEAD~1", "echo hi > /dev/null",
 		"chmod 0644 f", "kill -15 42", "departed", "shredder", "fdisking",
-		"dmsetup ls", "nvme list",
+		"dmsetup ls", "nvme list", "rm -i file.txt", "rm --verbose file.txt", "git push -u origin main",
+		"git push origin fix-form", "git push; tail -f log", "git reset --soft x; make --hard",
 	}
 	for _, s := range hit {
 		if !DestructivePattern.MatchString(s) {

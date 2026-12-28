@@ -4,6 +4,7 @@
 package oidcrp
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -38,6 +39,7 @@ func TestParseJWKSRefusals(t *testing.T) {
 		{"kty": "EC", "kid": "good-ec", "crv": "P-256", "x": e64(ex), "y": e64(ey)},
 		{"kty": "OKP", "kid": "good-ed", "crv": "Ed25519", "x": e64(pub)},
 		rsaKey(&small.PublicKey, "short", big.NewInt(65537).Bytes()),
+		{"kty": "RSA", "kid": "over-8192", "n": e64(bytes.Repeat([]byte{0xff}, 1025)), "e": "AQAB"},
 		rsaKey(&rk.PublicKey, "even-e", big.NewInt(65536).Bytes()),
 		rsaKey(&rk.PublicKey, "e-1", []byte{1}),
 		rsaKey(&rk.PublicKey, "e-long", []byte{1, 0, 0, 0, 1}),
@@ -64,7 +66,7 @@ func TestParseJWKSRefusals(t *testing.T) {
 		}
 		t.Fatalf("kept %v, want the three good keys", names)
 	}
-	for _, bad := range [][]byte{[]byte(`[]`), []byte(`{"keys":`), []byte(`{"keys":[` + strings.Repeat(`{},`, 32) + `{}]}`), make([]byte, 65<<10)} {
+	for _, bad := range [][]byte{[]byte(`[]`), []byte(`{"keys":`), []byte(`{"keys":[` + strings.Repeat(`{},`, 32) + `{}]}`), []byte(`{"keys":[]` + strings.Repeat(" ", 65<<10) + `}`)} {
 		if _, err := ParseJWKS(bad); err == nil {
 			t.Fatalf("JWKS %.30q accepted", bad)
 		}
@@ -93,7 +95,8 @@ func TestParseDiscoveryRefusals(t *testing.T) {
 		"no jwks":        enc(func(m map[string]any) { delete(m, "jwks_uri") }),
 		"issuer slash":   enc(func(m map[string]any) { m["issuer"] = iss + "/" }),
 		"duplicate":      []byte(`{"issuer":"https://idp.example","issuer":"https://idp.example"}`),
-		"too large":      append(enc(func(map[string]any) {}), make([]byte, 65<<10)...),
+		"in capitals":    enc(func(m map[string]any) { m["Token_Endpoint"] = "https://other.example/t" }),
+		"too large":      append(enc(func(map[string]any) {}), strings.Repeat(" ", 65<<10)...),
 		"not an object":  []byte(`[]`),
 		"jwks with user": enc(func(m map[string]any) { m["jwks_uri"] = "https://u:p@idp.example/j" }),
 	} {

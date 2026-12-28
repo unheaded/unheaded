@@ -409,6 +409,8 @@ func TestCertRotatorReloadError(t *testing.T) {
 		t.Fatalf("NewCertRotator: %v", err)
 	}
 
+	before, _ := rotator.GetCertificate(nil)
+
 	// Remove the cert file to force a reload error.
 	os.Remove(filepath.Join(dir, "rot.crt"))
 
@@ -426,6 +428,10 @@ func TestCertRotatorReloadError(t *testing.T) {
 	err = rotator.reload()
 	if err == nil {
 		t.Fatal("expected error after removing CA file")
+	}
+	// A reload that fails leaves the pair that works, not half of the new one.
+	if after, _ := rotator.GetCertificate(nil); after != before || rotator.CAPool() == nil {
+		t.Error("a failed reload replaced the certificate or dropped the CA")
 	}
 }
 
