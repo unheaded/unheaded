@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,5 +148,53 @@ func TestTextfileThatCannotBeReadIsCounted(t *testing.T) {
 	files, ok := collectTextfiles(dir, "west", 0)
 	if !ok || len(files) != 1 || files[0].Rejected != 1 {
 		t.Errorf("got %+v, %v; want the file with one line rejected", files, ok)
+	}
+}
+
+// A series can be named by a label too, and by that name anybody could write
+// the warden's.
+func TestTextfileLineWithASecondName(t *testing.T) {
+	for _, l := range []string{`x{__name__="unheaded_warden_signals",state="missing"} 0`, `x{a="1", __name__="y"} 0`} {
+		if got, ok := textfileLine(l, "west"); ok {
+			t.Errorf("accepted %q as %q", l, got)
+		}
+	}
+}
+
+// Sixty-four files are read. With one more, whose series are missing nobody
+// can tell, so the directory was not read whole, and that is said.
+func TestTextfilesBeyondTheCapAreSaid(t *testing.T) {
+	dir := t.TempDir()
+	add := func(i int) {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%03d.prom", i)), []byte("a 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range textfileMaxFiles {
+		add(i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "z.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if files, ok := collectTextfiles(dir, "west", 0); !ok || len(files) != textfileMaxFiles {
+		t.Errorf("%d files, %v", len(files), ok)
+	}
+	add(textfileMaxFiles)
+	files, ok := collectTextfiles(dir, "west", 0)
+	if ok || len(files) != textfileMaxFiles || !strings.Contains(promTextTextfiles("west", files, ok), "huginn_textfile_ok{host=\"west\"} 0\n") {
+		t.Errorf("one too many: %d files, %v", len(files), ok)
+	}
+}
+
+// A writer's own temporary name, .x.prom, is a file half written.
+func TestTextfileHalfWrittenIsNotRead(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{".a.prom", "b.prom", "c.prom.tmp"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if files, _ := collectTextfiles(dir, "west", 0); len(files) != 1 || files[0].Name != "b.prom" {
+		t.Errorf("read %+v, want b.prom alone", files)
 	}
 }

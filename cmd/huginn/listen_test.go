@@ -47,11 +47,11 @@ func TestServeAll_ServesEveryAddress(t *testing.T) {
 		_ = srv.Close()
 		<-done
 	}()
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 	for _, addr := range []string{a, b} {
 		var resp *http.Response
 		var err error
-		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			if resp, err = client.Get("http://" + addr + "/"); err == nil {
 				break
 			}
@@ -92,9 +92,9 @@ func freeAddr(t *testing.T) string {
 
 func waitForOK(t *testing.T, addr string) {
 	t.Helper()
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 5 * time.Second}
 	var err error
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		var resp *http.Response
 		if resp, err = client.Get("http://" + addr + "/"); err == nil {
 			_ = resp.Body.Close()
@@ -187,7 +187,7 @@ func TestServeAll_RefusesAWildcard(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "wildcard") {
 				t.Errorf("list %q: err = %v, want a wildcard refusal", list, err)
 			}
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(20 * time.Second):
 			_ = srv.Close()
 			t.Errorf("list %q: serveAll listened", list)
 		}

@@ -22,7 +22,9 @@
 //   huginn_textfile_rejected_lines{file}  lines dropped as malformed; one
 //                                         more for a file that cannot be
 //                                         read, or is cut at 64 KiB
-//   huginn_textfile_ok                    1 if the directory was read
+//   huginn_textfile_ok                    1 if the directory was read, whole: 0
+//                                         also when it holds more than 64
+//                                         files, of which 64 are forwarded
 
 package main
 
@@ -77,19 +79,22 @@ func wardens(line string) bool {
 }
 
 // collectTextfiles reads every regular *.prom file in dir (not recursive).
-// ok is false when the directory cannot be read. wardenUID is the account
-// whose files may carry the warden's series.
+// ok is false when the directory cannot be read, or holds more files than are
+// read. wardenUID is the account whose files may carry the warden's series.
 func collectTextfiles(dir, host string, wardenUID uint32) (files []TextFile, ok bool) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, false
 	}
+	ok = true
 	for _, e := range ents {
-		if len(files) >= textfileMaxFiles {
-			break
-		}
 		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".prom") || strings.HasPrefix(e.Name(), ".") {
 			continue
+		}
+		if len(files) >= textfileMaxFiles {
+			// Whose series are missing is not known: say that some are.
+			ok = false
+			break
 		}
 		info, err := e.Info()
 		if err != nil {
@@ -143,7 +148,7 @@ func collectTextfiles(dir, host string, wardenUID uint32) (files []TextFile, ok 
 		files = append(files, tf)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
-	return files, true
+	return files, ok
 }
 
 // textfileLine validates one line and adds host to a sample's labels
@@ -161,7 +166,9 @@ func textfileLine(line, host string) (string, bool) {
 	if strings.TrimSpace(labels) != "" {
 		for _, p := range splitLabels(labels) {
 			p = strings.TrimSpace(p)
-			if !textfileLabel.MatchString(p) {
+			// A label named __name__ is another name for the series, one
+			// that wardens never sees.
+			if !textfileLabel.MatchString(p) || strings.HasPrefix(p, "__") {
 				return "", false
 			}
 			if strings.HasPrefix(p, "host=") {
