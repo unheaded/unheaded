@@ -429,7 +429,7 @@ cmd/honeypot/persona_web.go	SWEPT	CLEAN
 cmd/honeypot/persona_web_test.go	SWEPT	CLEAN		
 cmd/honeypot/ready_test.go	SWEPT	CLEAN		
 cmd/honeypot/sanitize.go	SWEPT	CLEAN		
-cmd/honeypot/server.go	SWEPT	CLEAN		low: a refused connection is counted but has no journal line
+cmd/honeypot/server.go	SWEPT	TRIMMED	373c8960b	mended: a data race on the byte count of an SSH connection. Low: a refused connection is counted but has no journal line
 cmd/honeypot/ssh.go	SWEPT	CLEAN		
 cmd/honeypot/state_root_test.go	SWEPT	CLEAN		
 cmd/honeypot/sweep_test.go	SWEPT	TRIMMED	9ab7aca20	mended: no test held a persona's counts across its restart
