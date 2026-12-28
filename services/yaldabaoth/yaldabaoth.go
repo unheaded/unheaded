@@ -297,10 +297,11 @@ type Service struct {
 	onAbort    func() // told of every abort (OnAbort)
 	abortGen   uint64 // aborts so far; StartExperiment starts nothing across one
 
-	journal  *journal
-	revertMu sync.Mutex
-	ttlMu    sync.Mutex
-	ttl      map[string]*time.Timer
+	journal   *journal
+	revertMu  sync.Mutex
+	reverting map[string]*sync.Mutex // one lock per fault (lockRevert)
+	ttlMu     sync.Mutex
+	ttl       map[string]*time.Timer
 
 	abortPresent atomic.Bool
 	startedAt    time.Time
@@ -359,6 +360,7 @@ func NewService(cfg *Config, deps Deps) (*Service, error) {
 		refuseMsg:    map[ExperimentType]string{},
 		runs:         map[string]*running{},
 		ttl:          map[string]*time.Timer{},
+		reverting:    map[string]*sync.Mutex{},
 		aborts:       map[string]int{},
 		refusalLimit: newRateLimit(refusalPublishBurst, time.Minute),
 		seenAborts:   map[string]bool{},

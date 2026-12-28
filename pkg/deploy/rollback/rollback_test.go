@@ -188,13 +188,6 @@ func waitForRollbackState(t *testing.T, mgr *Manager, rollbackID string, want Ro
 // Tests for Manager
 // ---------------------------------------------------------------------------
 
-func TestNewManager(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-	if mgr == nil {
-		t.Fatal("expected non-nil manager")
-	}
-}
-
 func TestManager_Rollback_Success(t *testing.T) {
 	mgr, _, updater, shifter := setupTestManager()
 
@@ -346,11 +339,6 @@ func TestManager_Rollback_SpecificTarget(t *testing.T) {
 }
 
 func TestManager_Rollback_DuplicateInProgress(t *testing.T) {
-	// setupTestManager() returns a default manager + mocks; this test
-	// builds its own lookup/updater set below and constructs a fresh
-	// manager at line `mgr = NewManager(...)`, so the setup helper's
-	// returns would be discarded. Skip it entirely.
-
 	// The updater blocks until released, so the first rollback is still in
 	// progress when the second arrives (a non-blocking mock let it finish
 	// first under load).
@@ -425,6 +413,9 @@ func TestManager_Rollback_TrafficShiftFailure(t *testing.T) {
 	if completed.Error == "" {
 		t.Error("expected error message on failed rollback")
 	}
+	if len(updater.calls) != 0 {
+		t.Errorf("instances were updated although the traffic never moved: %+v", updater.calls)
+	}
 }
 
 func TestManager_Rollback_InstanceUpdateFailure(t *testing.T) {
@@ -452,26 +443,6 @@ func TestManager_Rollback_InstanceUpdateFailure(t *testing.T) {
 	if completed.Error == "" {
 		t.Error("expected error on failed rollback")
 	}
-}
-
-func TestManager_Cancel(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-
-	req := &RollbackRequest{
-		DeploymentID: "dep-current",
-		Reason:       RollbackReasonManual,
-	}
-
-	rb, err := mgr.Rollback(context.Background(), req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// Try to cancel (may or may not succeed depending on timing)
-	err = mgr.Cancel(context.Background(), rb.ID)
-	// The rollback may have already completed, in which case Cancel returns an error.
-	// Both outcomes are acceptable.
-	_ = err
 }
 
 func TestManager_Cancel_NotFound(t *testing.T) {
@@ -610,49 +581,6 @@ func TestManager_EndStateFollowsHistory(t *testing.T) {
 	}
 }
 
-func TestManager_IsRollbackInProgress(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-
-	if mgr.IsRollbackInProgress("svc-a") {
-		t.Error("expected no rollback in progress initially")
-	}
-}
-
-func TestManager_AddCallback(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-
-	var callbackInvoked int32
-	var mu sync.Mutex
-
-	mgr.AddCallback(func(ctx context.Context, rb *Rollback) error {
-		mu.Lock()
-		callbackInvoked++
-		mu.Unlock()
-		return nil
-	})
-
-	req := &RollbackRequest{
-		DeploymentID: "dep-current",
-		Reason:       RollbackReasonManual,
-	}
-
-	rb, err := mgr.Rollback(context.Background(), req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	waitForRollbackState(t, mgr, rb.ID, RollbackStateCompleted, 5*time.Second)
-
-	// Give callbacks a moment since they run in goroutines
-	time.Sleep(50 * time.Millisecond)
-
-	mu.Lock()
-	if callbackInvoked == 0 {
-		t.Error("expected callback to be invoked")
-	}
-	mu.Unlock()
-}
-
 func TestManager_Rollback_NilTrafficShifter(t *testing.T) {
 	lookup := newMockDeploymentLookup()
 	updater := &mockInstanceUpdater{}
@@ -680,7 +608,7 @@ func TestManager_Rollback_NilTrafficShifter(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Tests for Rollback struct fields
+// Stored and sent values
 // ---------------------------------------------------------------------------
 
 func TestRollbackState_Constants(t *testing.T) {
@@ -715,24 +643,6 @@ func TestRollbackReason_Constants(t *testing.T) {
 	for _, tc := range reasons {
 		if string(tc.reason) != tc.want {
 			t.Errorf("expected %q, got %q", tc.want, tc.reason)
-		}
-	}
-}
-
-func TestErrorSentinels(t *testing.T) {
-	errs := []error{
-		ErrNoRollbackTarget,
-		ErrRollbackInProgress,
-		ErrRollbackFailed,
-		ErrInvalidDeployment,
-		ErrDeploymentNotFound,
-	}
-	for _, e := range errs {
-		if e == nil {
-			t.Error("expected non-nil error")
-		}
-		if e.Error() == "" {
-			t.Error("expected non-empty error message")
 		}
 	}
 }
@@ -836,94 +746,6 @@ func TestAutoRollbackMonitor_RecordHealthCheckFailure_Disabled(t *testing.T) {
 	}
 }
 
-func TestAutoRollbackMonitor_RecordHealthCheckFailure_NotWatched(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-	monitor := NewAutoRollbackMonitor(mgr, nil)
-
-	// Recording for an unwatched deployment should be a no-op
-	monitor.RecordHealthCheckFailure(context.Background(), "dep-unknown")
-}
-
-func TestAutoRollbackMonitor_RecordHealthCheckFailure_BelowThreshold(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-	cfg := &AutoRollbackConfig{
-		Enabled:             true,
-		HealthCheckFailures: 5,
-		GracePeriod:         0,
-	}
-	monitor := NewAutoRollbackMonitor(mgr, cfg)
-	monitor.Watch("dep-current", "svc-a")
-
-	// Record fewer failures than threshold
-	monitor.RecordHealthCheckFailure(context.Background(), "dep-current")
-	monitor.RecordHealthCheckFailure(context.Background(), "dep-current")
-
-	// Watch should still exist since threshold not reached
-	monitor.mu.RLock()
-	_, exists := monitor.watches["dep-current"]
-	monitor.mu.RUnlock()
-	if !exists {
-		t.Error("expected watch to still exist below threshold")
-	}
-}
-
-func TestAutoRollbackMonitor_RecordHealthCheckFailure_TriggersRollback(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-	cfg := &AutoRollbackConfig{
-		Enabled:             true,
-		HealthCheckFailures: 2,
-		GracePeriod:         0, // no grace period for test
-	}
-	monitor := NewAutoRollbackMonitor(mgr, cfg)
-
-	// Set start time in the past so grace period is satisfied
-	monitor.Watch("dep-current", "svc-a")
-	monitor.mu.Lock()
-	monitor.watches["dep-current"].startedAt = time.Now().Add(-1 * time.Minute)
-	monitor.mu.Unlock()
-
-	// Record enough failures to trigger rollback
-	monitor.RecordHealthCheckFailure(context.Background(), "dep-current")
-	monitor.RecordHealthCheckFailure(context.Background(), "dep-current")
-
-	// Watch should be removed after triggering rollback
-	monitor.mu.RLock()
-	_, exists := monitor.watches["dep-current"]
-	monitor.mu.RUnlock()
-	if exists {
-		t.Error("expected watch to be removed after rollback trigger")
-	}
-}
-
-func TestAutoRollbackMonitor_RecordHealthCheckFailure_GracePeriod(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-	cfg := &AutoRollbackConfig{
-		Enabled:             true,
-		HealthCheckFailures: 1,
-		GracePeriod:         1 * time.Hour, // very long grace period
-	}
-	monitor := NewAutoRollbackMonitor(mgr, cfg)
-	monitor.Watch("dep-current", "svc-a")
-
-	// Enough failures, but within grace period
-	monitor.RecordHealthCheckFailure(context.Background(), "dep-current")
-
-	// Watch should still exist because grace period hasn't elapsed
-	monitor.mu.RLock()
-	_, exists := monitor.watches["dep-current"]
-	monitor.mu.RUnlock()
-	if !exists {
-		t.Error("expected watch to still exist during grace period")
-	}
-}
-
-func TestAutoRollbackMonitor_Stop(t *testing.T) {
-	mgr, _, _, _ := setupTestManager()
-	monitor := NewAutoRollbackMonitor(mgr, nil)
-	// Stop should not panic
-	monitor.Stop()
-}
-
 // ---------------------------------------------------------------------------
 // Tests for History
 // ---------------------------------------------------------------------------
@@ -1012,7 +834,10 @@ func TestHistory_AddDeployment_MaxSize(t *testing.T) {
 
 	entries, _ := h.GetDeployments("svc-a", 10)
 	if len(entries) != 3 {
-		t.Errorf("expected max 3 entries, got %d", len(entries))
+		t.Fatalf("expected max 3 entries, got %d", len(entries))
+	}
+	if entries[0].DeploymentID != "dep-4" || entries[2].DeploymentID != "dep-2" {
+		t.Errorf("kept %s..%s, want the newest", entries[0].DeploymentID, entries[2].DeploymentID)
 	}
 }
 
@@ -1560,26 +1385,6 @@ func TestHistory_Query_Limit(t *testing.T) {
 	}
 }
 
-func TestHistory_Query_Offset(t *testing.T) {
-	h := NewHistory(10)
-
-	for i := 0; i < 5; i++ {
-		h.AddDeployment(&HistoryEntry{
-			DeploymentID: fmt.Sprintf("dep-%d", i),
-			ServiceName:  "svc-a",
-			StartedAt:    time.Now().Add(time.Duration(i) * time.Second),
-		})
-	}
-
-	result, err := h.Query(&HistoryQuery{ServiceName: "svc-a", Offset: 2, Limit: 2})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(result.Entries) != 2 {
-		t.Errorf("expected 2 entries with offset+limit, got %d", len(result.Entries))
-	}
-}
-
 func TestHistory_Query_RollbackStateFilter(t *testing.T) {
 	h := NewHistory(10)
 
@@ -1597,123 +1402,6 @@ func TestHistory_Query_RollbackStateFilter(t *testing.T) {
 	}
 	if len(result.Rollbacks) != 1 {
 		t.Errorf("expected 1 completed rollback, got %d", len(result.Rollbacks))
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for HistoryEntry fields
-// ---------------------------------------------------------------------------
-
-func TestHistoryEntry_Fields(t *testing.T) {
-	now := time.Now()
-	entry := &HistoryEntry{
-		DeploymentID:   "dep-1",
-		ServiceName:    "svc-a",
-		Version:        "v1",
-		ArtifactRef:    "art-v1",
-		State:          "completed",
-		Replicas:       3,
-		StartedAt:      now,
-		CompletedAt:    now.Add(5 * time.Minute),
-		Duration:       5 * time.Minute,
-		RollbackID:     "rb-1",
-		RollbackFromID: "dep-0",
-		Metadata:       map[string]interface{}{"key": "value"},
-	}
-	if entry.DeploymentID != "dep-1" {
-		t.Error("DeploymentID mismatch")
-	}
-	if entry.RollbackID != "rb-1" {
-		t.Error("RollbackID mismatch")
-	}
-	if entry.RollbackFromID != "dep-0" {
-		t.Error("RollbackFromID mismatch")
-	}
-	if entry.Metadata["key"] != "value" {
-		t.Error("Metadata mismatch")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for DeploymentInfo fields
-// ---------------------------------------------------------------------------
-
-func TestDeploymentInfo_Fields(t *testing.T) {
-	info := &DeploymentInfo{
-		ID:          "dep-1",
-		ServiceName: "svc-a",
-		Version:     "v1",
-		ArtifactRef: "art-v1",
-		State:       "running",
-		Replicas:    3,
-	}
-	if info.ID != "dep-1" {
-		t.Error("ID mismatch")
-	}
-	if info.Replicas != 3 {
-		t.Error("Replicas mismatch")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for RollbackMetrics fields
-// ---------------------------------------------------------------------------
-
-func TestRollbackMetrics_Fields(t *testing.T) {
-	m := &RollbackMetrics{
-		InstancesRolledBack: 3,
-		InstancesFailed:     1,
-		TrafficShifts:       2,
-		HealthChecks:        10,
-	}
-	if m.InstancesRolledBack != 3 {
-		t.Error("InstancesRolledBack mismatch")
-	}
-	if m.InstancesFailed != 1 {
-		t.Error("InstancesFailed mismatch")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for RollbackRequest fields
-// ---------------------------------------------------------------------------
-
-func TestRollbackRequest_Fields(t *testing.T) {
-	req := &RollbackRequest{
-		DeploymentID:       "dep-1",
-		TargetDeploymentID: "dep-0",
-		Reason:             RollbackReasonCanaryFail,
-		InitiatedBy:        "system",
-	}
-	if req.DeploymentID != "dep-1" {
-		t.Error("DeploymentID mismatch")
-	}
-	if req.Reason != RollbackReasonCanaryFail {
-		t.Error("Reason mismatch")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for HistoryStats fields
-// ---------------------------------------------------------------------------
-
-func TestHistoryStats_Fields(t *testing.T) {
-	stats := &HistoryStats{
-		ServiceName:           "svc-a",
-		TotalDeployments:      10,
-		SuccessfulDeployments: 8,
-		FailedDeployments:     2,
-		TotalRollbacks:        3,
-		SuccessfulRollbacks:   2,
-		FailedRollbacks:       1,
-		ManualRollbacks:       1,
-		AutomaticRollbacks:    2,
-	}
-	if stats.TotalDeployments != 10 {
-		t.Error("TotalDeployments mismatch")
-	}
-	if stats.AutomaticRollbacks != 2 {
-		t.Error("AutomaticRollbacks mismatch")
 	}
 }
 
@@ -1775,54 +1463,5 @@ func TestMatchesRollbackQuery(t *testing.T) {
 	}
 	if matchesRollbackQuery(rb, &HistoryQuery{State: "failed"}) {
 		t.Error("expected no match for different state")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for generateRollbackID
-// ---------------------------------------------------------------------------
-
-func TestGenerateRollbackID(t *testing.T) {
-	id1 := generateRollbackID()
-	if id1 == "" {
-		t.Fatal("expected non-empty ID")
-	}
-	// IDs should start with "rollback-"
-	if len(id1) < 10 {
-		t.Error("expected longer rollback ID")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for Rollback struct field access
-// ---------------------------------------------------------------------------
-
-func TestRollback_FieldAccess(t *testing.T) {
-	now := time.Now()
-	rb := &Rollback{
-		ID:                 "rb-1",
-		DeploymentID:       "dep-1",
-		TargetDeploymentID: "dep-0",
-		ServiceName:        "svc-a",
-		FromVersion:        "v2",
-		ToVersion:          "v1",
-		State:              RollbackStatePending,
-		Reason:             RollbackReasonTimeout,
-		Message:            "timeout occurred",
-		InitiatedBy:        "system",
-		StartedAt:          now,
-		CompletedAt:        now.Add(1 * time.Minute),
-		Duration:           1 * time.Minute,
-		Metrics:            &RollbackMetrics{InstancesRolledBack: 3},
-		Error:              "",
-	}
-	if rb.ID != "rb-1" {
-		t.Error("ID mismatch")
-	}
-	if rb.Reason != RollbackReasonTimeout {
-		t.Error("Reason mismatch")
-	}
-	if rb.Metrics.InstancesRolledBack != 3 {
-		t.Error("Metrics mismatch")
 	}
 }

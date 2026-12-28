@@ -160,6 +160,7 @@ func (s *RollingStrategy) Execute(ctx context.Context, params *ExecuteParams) (*
 				}
 				break
 			}
+			inst.Healthy = false // it proves its health below, before an old one goes
 			newInstances = append(newInstances, *inst)
 			res.Metrics.InstancesCreated++
 			progressed = true

@@ -128,7 +128,7 @@ func TestCRC16GoldenVectors(t *testing.T) {
 func TestCRC16MatchesRustDocVector(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join(repoRoot, "ebpf", "monad-common", "src", "lib.rs"))
 	if err != nil {
-		t.Skipf("Rust source not present: %v", err)
+		t.Fatal(err)
 	}
 	re := regexp.MustCompile(`CrcCcitt::compute\(b"([^"]*)"\);\s*\n\s*///\s*assert_eq!\(crc,\s*0x([0-9A-Fa-f]{4})\)`)
 	m := re.FindSubmatch(src)

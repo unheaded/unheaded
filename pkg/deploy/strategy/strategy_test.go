@@ -427,46 +427,9 @@ func TestRollingStrategy_Execute_InvalidConfig(t *testing.T) {
 	}
 }
 
-func TestRollingStrategy_Execute_Cancelled(t *testing.T) {
-	s := NewRollingStrategy()
-	cfg := DefaultConfig(TypeRolling)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	// Cancel immediately so the loop aborts
-	cancel()
-
-	params := &ExecuteParams{
-		DeploymentID:   "dep-cancel",
-		ServiceName:    "svc-a",
-		CurrentVersion: "v1",
-		TargetVersion:  "v2",
-		Replicas:       5,
-		Config:         cfg,
-		Instances: []Instance{
-			{ID: "old-1", Version: "v1", State: InstanceRunning, Healthy: true},
-		},
-	}
-
-	result, err := s.Execute(ctx, params)
-	if err == nil {
-		// Depending on timing, the context could be detected before or
-		// after the loop. If no error, the result should indicate cancellation.
-		if result != nil && result.Success {
-			// It completed before noticing cancellation, acceptable.
-			return
-		}
-	}
-}
-
 func TestRollingStrategy_Execute_UnhealthyInstances(t *testing.T) {
 	s := NewRollingStrategy()
 	cfg := DefaultConfig(TypeRolling)
-
-	callbacks := &Callbacks{
-		OnHealthCheck: func(ctx context.Context, instanceID string) (bool, error) {
-			return false, nil
-		},
-	}
 
 	params := &ExecuteParams{
 		DeploymentID:   "dep-unhealthy",
@@ -479,7 +442,6 @@ func TestRollingStrategy_Execute_UnhealthyInstances(t *testing.T) {
 			{ID: "old-1", Version: "v1", State: InstanceRunning, Healthy: true},
 			{ID: "old-2", Version: "v1", State: InstanceRunning, Healthy: true},
 		},
-		Callbacks: callbacks,
 	}
 	d := newTestDriver(params.Instances...)
 	d.healthy = func(id string) bool { return !strings.Contains(id, "-v2-") }
@@ -648,24 +610,6 @@ func TestBlueGreenStrategy_Execute_TrafficShiftFailure(t *testing.T) {
 	cfg := DefaultConfig(TypeBlueGreen)
 	cfg.TestDuration = 0
 
-	callbacks := &Callbacks{
-		OnInstanceCreate: func(ctx context.Context, p *InstanceParams) (*Instance, error) {
-			return &Instance{
-				ID:      "green-inst",
-				Version: p.Version,
-				State:   InstanceRunning,
-				Healthy: true,
-			}, nil
-		},
-		OnHealthCheck: func(ctx context.Context, id string) (bool, error) {
-			return true, nil
-		},
-		OnTrafficShift: func(ctx context.Context, p *TrafficShiftParams) error {
-			return errors.New("switch failed")
-		},
-		OnProgress: func(ctx context.Context, p *Progress) {},
-	}
-
 	params := &ExecuteParams{
 		DeploymentID:   "bg-fail",
 		ServiceName:    "svc-bg",
@@ -676,7 +620,6 @@ func TestBlueGreenStrategy_Execute_TrafficShiftFailure(t *testing.T) {
 		Instances: []Instance{
 			{ID: "blue-1", Version: "v1", State: InstanceRunning, Healthy: true},
 		},
-		Callbacks: callbacks,
 	}
 	d := newTestDriver(params.Instances...)
 	d.shiftErr = errors.New("switch failed")
@@ -700,13 +643,6 @@ func TestBlueGreenStrategy_Execute_InstanceCreateFailure(t *testing.T) {
 	cfg := DefaultConfig(TypeBlueGreen)
 	cfg.TestDuration = 0
 
-	callbacks := &Callbacks{
-		OnInstanceCreate: func(ctx context.Context, p *InstanceParams) (*Instance, error) {
-			return nil, errors.New("create failed")
-		},
-		OnProgress: func(ctx context.Context, p *Progress) {},
-	}
-
 	params := &ExecuteParams{
 		DeploymentID:   "bg-create-fail",
 		ServiceName:    "svc-bg",
@@ -715,7 +651,6 @@ func TestBlueGreenStrategy_Execute_InstanceCreateFailure(t *testing.T) {
 		Replicas:       1,
 		Config:         cfg,
 		Instances:      []Instance{{ID: "blue-1", Version: "v1", State: InstanceRunning, Healthy: true}},
-		Callbacks:      callbacks,
 	}
 	d := newTestDriver(params.Instances...)
 	d.createErr = func(int) error { return errors.New("create failed") }
@@ -933,24 +868,6 @@ func TestCanaryStrategy_Execute_TrafficShiftFailure(t *testing.T) {
 		},
 	}
 
-	callbacks := &Callbacks{
-		OnInstanceCreate: func(ctx context.Context, p *InstanceParams) (*Instance, error) {
-			return &Instance{
-				ID:      "canary-inst",
-				Version: p.Version,
-				State:   InstanceRunning,
-				Healthy: true,
-			}, nil
-		},
-		OnHealthCheck: func(ctx context.Context, id string) (bool, error) {
-			return true, nil
-		},
-		OnTrafficShift: func(ctx context.Context, p *TrafficShiftParams) error {
-			return errors.New("traffic shift failed")
-		},
-		OnProgress: func(ctx context.Context, p *Progress) {},
-	}
-
 	params := &ExecuteParams{
 		DeploymentID:   "canary-ts-fail",
 		ServiceName:    "svc-canary",
@@ -961,7 +878,6 @@ func TestCanaryStrategy_Execute_TrafficShiftFailure(t *testing.T) {
 		Instances: []Instance{
 			{ID: "stable-1", Version: "v1", State: InstanceRunning, Healthy: true},
 		},
-		Callbacks: callbacks,
 	}
 	d := newTestDriver(params.Instances...)
 	d.shiftErr = errors.New("traffic shift failed")
@@ -989,13 +905,6 @@ func TestCanaryStrategy_Execute_InstanceCreateFailure(t *testing.T) {
 		},
 	}
 
-	callbacks := &Callbacks{
-		OnInstanceCreate: func(ctx context.Context, p *InstanceParams) (*Instance, error) {
-			return nil, errors.New("create failed")
-		},
-		OnProgress: func(ctx context.Context, p *Progress) {},
-	}
-
 	params := &ExecuteParams{
 		DeploymentID:   "canary-create-fail",
 		ServiceName:    "svc-canary",
@@ -1004,7 +913,6 @@ func TestCanaryStrategy_Execute_InstanceCreateFailure(t *testing.T) {
 		Replicas:       1,
 		Config:         cfg,
 		Instances:      []Instance{{ID: "s-1", Version: "v1", State: InstanceRunning, Healthy: true}},
-		Callbacks:      callbacks,
 	}
 	d := newTestDriver(params.Instances...)
 	d.createErr = func(int) error { return errors.New("create failed") }
@@ -1108,7 +1016,7 @@ func TestCanaryStrategy_Promote_NotFound(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Tests for Type constants and InstanceState constants
+// Tests for Type constants
 // ---------------------------------------------------------------------------
 
 func TestTypeConstants(t *testing.T) {
@@ -1125,242 +1033,5 @@ func TestTypeConstants(t *testing.T) {
 		if string(tc.typ) != tc.want {
 			t.Errorf("expected %q, got %q", tc.want, tc.typ)
 		}
-	}
-}
-
-func TestInstanceStateConstants(t *testing.T) {
-	cases := []struct {
-		state InstanceState
-		want  string
-	}{
-		{InstanceRunning, "running"},
-		{InstanceStarting, "starting"},
-		{InstanceStopping, "stopping"},
-		{InstanceStopped, "stopped"},
-		{InstanceFailed, "failed"},
-		{InstanceTerminating, "terminating"},
-	}
-	for _, tc := range cases {
-		if string(tc.state) != tc.want {
-			t.Errorf("expected %q, got %q", tc.want, tc.state)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for error sentinels
-// ---------------------------------------------------------------------------
-
-func TestErrorSentinels(t *testing.T) {
-	errs := []error{
-		ErrStrategyNotFound,
-		ErrInvalidConfig,
-		ErrInstanceUpdateFailed,
-		ErrRollbackRequired,
-		ErrTrafficShiftFailed,
-		ErrHealthCheckTimeout,
-	}
-	for _, e := range errs {
-		if e == nil {
-			t.Error("expected non-nil error sentinel")
-		}
-		if e.Error() == "" {
-			t.Error("expected non-empty error message")
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests for struct field coverage
-// ---------------------------------------------------------------------------
-
-func TestExecuteParams_Fields(t *testing.T) {
-	p := &ExecuteParams{
-		DeploymentID:   "dep-1",
-		ServiceName:    "svc",
-		CurrentVersion: "v1",
-		TargetVersion:  "v2",
-		Replicas:       3,
-		Config:         &Config{},
-		Instances:      []Instance{{ID: "i-1"}},
-		Callbacks:      &Callbacks{},
-	}
-	if p.DeploymentID != "dep-1" {
-		t.Error("DeploymentID mismatch")
-	}
-	if p.ServiceName != "svc" {
-		t.Error("ServiceName mismatch")
-	}
-	if p.Replicas != 3 {
-		t.Error("Replicas mismatch")
-	}
-}
-
-func TestResult_Fields(t *testing.T) {
-	r := &Result{
-		Success:  true,
-		Message:  "ok",
-		Duration: 5 * time.Second,
-		Instances: []Instance{
-			{ID: "i-1", Version: "v1", State: InstanceRunning, Healthy: true, Address: "10.0.0.1"},
-		},
-		Metrics: &ResultMetrics{
-			InstancesCreated: 1,
-			InstancesDeleted: 0,
-			InstancesUpdated: 1,
-			InstancesFailed:  0,
-			HealthChecks:     3,
-			TrafficShifts:    1,
-			AnalysisRuns:     0,
-		},
-	}
-	if !r.Success {
-		t.Error("expected success")
-	}
-	if r.Metrics.InstancesCreated != 1 {
-		t.Error("InstancesCreated mismatch")
-	}
-}
-
-func TestInstance_Labels(t *testing.T) {
-	inst := Instance{
-		ID:      "i-1",
-		Version: "v1",
-		Labels: map[string]string{
-			"env": "prod",
-		},
-	}
-	if inst.Labels["env"] != "prod" {
-		t.Error("expected label env=prod")
-	}
-}
-
-func TestCanaryStep_Fields(t *testing.T) {
-	step := CanaryStep{
-		Weight:   50,
-		Pause:    5 * time.Minute,
-		Analysis: true,
-	}
-	if step.Weight != 50 {
-		t.Error("Weight mismatch")
-	}
-	if !step.Analysis {
-		t.Error("expected Analysis true")
-	}
-}
-
-func TestAnalysisConfig_Fields(t *testing.T) {
-	ac := &AnalysisConfig{
-		ErrorRateThreshold:   0.01,
-		LatencyP99Threshold:  500 * time.Millisecond,
-		SuccessRateThreshold: 0.99,
-		SampleSize:           1000,
-		MinSampleSize:        100,
-		Interval:             30 * time.Second,
-	}
-	if ac.ErrorRateThreshold != 0.01 {
-		t.Error("ErrorRateThreshold mismatch")
-	}
-	if ac.MinSampleSize != 100 {
-		t.Error("MinSampleSize mismatch")
-	}
-}
-
-func TestHealthCheckConfig_Fields(t *testing.T) {
-	hc := &HealthCheckConfig{
-		Type:             "http",
-		Endpoint:         "http://localhost:8080/health",
-		Path:             "/health",
-		Port:             8080,
-		Interval:         10 * time.Second,
-		Timeout:          5 * time.Second,
-		SuccessThreshold: 1,
-		FailureThreshold: 3,
-	}
-	if hc.Port != 8080 {
-		t.Error("Port mismatch")
-	}
-	if hc.FailureThreshold != 3 {
-		t.Error("FailureThreshold mismatch")
-	}
-}
-
-func TestTrafficShiftParams_Fields(t *testing.T) {
-	p := &TrafficShiftParams{
-		OldVersion: "v1",
-		NewVersion: "v2",
-		Weight:     100,
-	}
-	if p.Weight != 100 {
-		t.Error("Weight mismatch")
-	}
-}
-
-func TestProgress_Fields(t *testing.T) {
-	p := &Progress{
-		Phase:            "rolling",
-		Message:          "in progress",
-		Percentage:       50,
-		UpdatedInstances: 3,
-		TotalInstances:   6,
-		CurrentWeight:    50,
-	}
-	if p.Percentage != 50 {
-		t.Error("Percentage mismatch")
-	}
-}
-
-func TestAnalysisMetrics_Fields(t *testing.T) {
-	m := &AnalysisMetrics{
-		ErrorRate:    0.01,
-		LatencyP50:   10 * time.Millisecond,
-		LatencyP99:   100 * time.Millisecond,
-		SuccessRate:  0.99,
-		RequestCount: 1000,
-		ErrorCount:   10,
-	}
-	if m.RequestCount != 1000 {
-		t.Error("RequestCount mismatch")
-	}
-}
-
-func TestAnalysisResult_Fields(t *testing.T) {
-	r := &AnalysisResult{
-		Pass:           true,
-		Message:        "ok",
-		ShouldRollback: false,
-		Metrics:        &AnalysisMetrics{ErrorRate: 0.001},
-	}
-	if !r.Pass {
-		t.Error("expected Pass")
-	}
-}
-
-func TestRollbackParams_Fields(t *testing.T) {
-	p := &RollbackParams{
-		DeploymentID:  "dep-1",
-		TargetVersion: "v1",
-		Instances:     []Instance{{ID: "i-1"}},
-		Callbacks:     &Callbacks{},
-	}
-	if p.DeploymentID != "dep-1" {
-		t.Error("DeploymentID mismatch")
-	}
-}
-
-func TestStatus_Fields(t *testing.T) {
-	s := &Status{
-		Phase: "running",
-		Progress: &Progress{
-			Percentage: 50,
-		},
-		Instances:     []Instance{{ID: "i-1", Healthy: true}},
-		Healthy:       1,
-		Unhealthy:     0,
-		TrafficWeight: 50,
-		Analysis:      &AnalysisResult{Pass: true},
-	}
-	if s.Healthy != 1 {
-		t.Error("Healthy mismatch")
 	}
 }

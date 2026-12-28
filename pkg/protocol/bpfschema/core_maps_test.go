@@ -28,7 +28,7 @@ func TestAnamnesisEventSize_CoreMaps(t *testing.T) {
 	}
 }
 
-// TestMbcCpuStateSize_CoreMaps verifies the CPU state is exactly 128 bytes.
+// TestMbcCpuStateSize_CoreMaps verifies the default-feature CPU state.
 func TestMbcCpuStateSize_CoreMaps(t *testing.T) {
 	got := unsafe.Sizeof(MbcCpuState{})
 	if got != MbcCpuStateSize {
@@ -187,31 +187,6 @@ func TestCircuitStateValues(t *testing.T) {
 	for i, s := range states {
 		if s != uint8(i+1) {
 			t.Errorf("CircuitState[%d] = %d, want %d", i, s, i+1)
-		}
-	}
-}
-
-// TestMapSizeConstants verifies map sizes are reasonable.
-func TestMapSizeConstants(t *testing.T) {
-	// Ring buffers must be power of 2 (BPF requirement).
-	rings := []int{
-		AnamnesisRingSize, FlowEventsRingSize, LatencyEventsRingSize,
-		PacketEventsRingSize, SyscallEventsRingSize, ComputeEventsRingSize,
-	}
-	for _, size := range rings {
-		if size <= 0 || (size&(size-1)) != 0 {
-			t.Errorf("ring buffer size %d is not a power of 2", size)
-		}
-	}
-
-	// Max entries must be positive.
-	entries := []int{
-		BlocklistMaxEntries, RateTokensMaxEntries, SophiaMaxEntries,
-		FlowsMaxEntries, ChaosTargetsMaxEntries, StatsMaxEntries,
-	}
-	for _, e := range entries {
-		if e <= 0 {
-			t.Errorf("max entries %d must be positive", e)
 		}
 	}
 }

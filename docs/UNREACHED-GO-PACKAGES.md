@@ -127,7 +127,6 @@ The G9 planes are not deleted (TRUE-WIRE C1-C6 defaults do not apply). `services
 - `pkg/monad` (G8)
 - `pkg/pqc_policy` (F3, S-QUANTUM-ARMOR)
 - `pkg/protocol/errors` (G8)
-- `pkg/protocol/fuzz` (G6)
 - `pkg/protocol/integrity` (G8)
 - `pkg/protocol/migration` (G8)
 - `pkg/protocol/sophiasync` (G8)

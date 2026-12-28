@@ -32,7 +32,8 @@ func NewHMACComputer(flowSecret [32]byte) *HMACComputer {
 	}
 }
 
-// DeriveFlowSecret derives a per-flow secret using HKDF-SHA256
+// DeriveFlowSecret derives a per-flow secret: HMAC-SHA256 keyed by the node
+// secret over the flow label (big-endian) and both addresses.
 // Parameters: nodeSecret, flowLabel, srcIP, dstIP
 func DeriveFlowSecret(nodeSecret []byte, flowLabel uint32, srcIP net.IP, dstIP net.IP) ([32]byte, error) {
 	if len(nodeSecret) == 0 {
@@ -47,8 +48,6 @@ func DeriveFlowSecret(nodeSecret []byte, flowLabel uint32, srcIP net.IP, dstIP n
 		return [32]byte{}, fmt.Errorf("destination IP cannot be empty")
 	}
 
-	// Use HMAC-SHA256 as a simple KDF
-	// Context: nodeSecret || flowLabel || srcIP || dstIP
 	h := hmac.New(sha256.New, nodeSecret)
 
 	// Write flow label (big-endian)

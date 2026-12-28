@@ -197,17 +197,51 @@ func (s *Service) JournalEntries() []JournalEntry {
 	return s.journal.list()
 }
 
+// revertTimeout bounds one revert and its verification.
 const revertTimeout = 30 * time.Second
+
+// revertBudgeter is an injector whose revert may need longer than
+// revertTimeout: a killed instance has its MTTR to come back in.
+type revertBudgeter interface {
+	RevertBudget() time.Duration
+}
+
+func revertBudget(inj Injector) time.Duration {
+	if b, ok := inj.(revertBudgeter); ok {
+		return max(b.RevertBudget(), revertTimeout)
+	}
+	return revertTimeout
+}
+
+// lockRevert lets one caller at a time revert id. Each fault has its own
+// lock: one that takes minutes to heal does not hold up the others.
+func (s *Service) lockRevert(id string) (unlock func()) {
+	s.revertMu.Lock()
+	m := s.reverting[id]
+	if m == nil {
+		m = &sync.Mutex{}
+		s.reverting[id] = m
+	}
+	s.revertMu.Unlock()
+	m.Lock()
+	return func() {
+		if s.journal.get(id) == nil { // reverted: nobody needs the lock again
+			s.revertMu.Lock()
+			delete(s.reverting, id)
+			s.revertMu.Unlock()
+		}
+		m.Unlock()
+	}
+}
 
 // revertEntry reverts and verifies one journaled fault. It reports whether
 // the fault is gone, and a High finding when it is not. Safe to call again
 // and from several places (end of run, TTL, abort, revert-all).
 func (s *Service) revertEntry(id, why string) (bool, *Finding) {
-	s.revertMu.Lock()
-	defer s.revertMu.Unlock()
 	if s.journal == nil {
 		return true, nil
 	}
+	defer s.lockRevert(id)()
 	e := s.journal.get(id)
 	if e == nil {
 		return true, nil // already reverted
@@ -226,7 +260,7 @@ func (s *Service) revertEntry(id, why string) (bool, *Finding) {
 	if inj == nil {
 		return fail("no injector registered for " + string(e.Type))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), revertTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), revertBudget(inj))
 	defer cancel()
 	if err := inj.Revert(ctx, e.Recipe); err != nil {
 		return fail("revert: " + err.Error())
@@ -254,12 +288,17 @@ func (s *Service) RevertAll(_ context.Context) (int, error) {
 	if s.journal == nil {
 		return 0, nil
 	}
-	var errs []error
-	for _, e := range s.journal.list() {
-		if ok, f := s.revertEntry(e.ID, "revert-all"); !ok && f != nil {
-			errs = append(errs, errors.New(f.Description))
-		}
+	entries := s.journal.list()
+	errs := make([]error, len(entries))
+	var wg sync.WaitGroup
+	for i, e := range entries {
+		wg.Go(func() {
+			if ok, f := s.revertEntry(e.ID, "revert-all"); !ok && f != nil {
+				errs[i] = errors.New(f.Description)
+			}
+		})
 	}
+	wg.Wait()
 	return len(s.journal.list()), errors.Join(errs...)
 }
 

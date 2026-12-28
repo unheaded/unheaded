@@ -73,8 +73,7 @@ func NewContainerInjector(c ContainerController, action string, mttr time.Durati
 	return &ContainerInjector{cuirass: c, action: action, mttr: mttr, poll: 2 * time.Second, log: log, now: time.Now}
 }
 
-// RevertBudget gives the revert the whole MTTR window plus a poll and grace,
-// so the shared revert timeout does not cut recovery short.
+// RevertBudget is the whole MTTR window plus a poll and the verification.
 func (n *ContainerInjector) RevertBudget() time.Duration { return n.mttr + n.poll + 10*time.Second }
 
 // Plan enforces the precondition: Cuirass must be enforcing and have chaos

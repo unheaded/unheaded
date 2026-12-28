@@ -112,6 +112,15 @@ func (n *SystemdInjector) Inject(ctx context.Context, _ ResolvedTarget, _ Params
 	return nil
 }
 
+// RevertBudget leaves a killed unit's grace window whole and gives the start
+// after it, and the verification, the usual time.
+func (n *SystemdInjector) RevertBudget() time.Duration {
+	if n.verb == "kill" {
+		return n.inactiveGrace + n.poll + revertTimeout
+	}
+	return revertTimeout
+}
+
 // Revert brings the unit back to active. For a kill it waits for the unit's
 // own Restart= first, and only runs an explicit start if the unit is still
 // inactive after the grace window.

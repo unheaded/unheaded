@@ -523,6 +523,44 @@ func TestRustSourceMapNames(t *testing.T) {
 	}
 }
 
+// TestRustSourceValueConstants reads the flag bits, circuit states and chaos
+// modes from monad-common.
+func TestRustSourceValueConstants(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(ebpfRoot, "monad-common", "src", "lib.rs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := regexp.MustCompile(`(?m)^    (?:pub const )?(\w+)(?:: u8)? = (0x[0-9A-Fa-f]+)[;,]`)
+	for head, want := range map[string]map[string]uint64{
+		"pub mod flags {": {"CHAOS": uint64(FlagChaos), "CANARY": uint64(FlagCanary), "TRACED": uint64(FlagTraced),
+			"ENCRYPT": uint64(FlagEncrypt), "SAMPLED": uint64(FlagSampled), "MIRROR": uint64(FlagMirror),
+			"CUSTOM": uint64(FlagCustom), "RSVD": uint64(FlagReserved)},
+		"pub mod circuit_state {": {"CLOSED": uint64(CircuitClosed), "OPEN": uint64(CircuitOpen), "HALF_OPEN": uint64(CircuitHalfOpen)},
+		"pub enum ChaosMode {": {"BitFlip": uint64(ChaosBitFlip), "Delay": uint64(ChaosDelay), "Duplicate": uint64(ChaosDuplicate),
+			"Truncate": uint64(ChaosTruncate), "ChaosMarker": uint64(ChaosMarker)},
+	} {
+		_, body, ok := strings.Cut(string(b), head)
+		if !ok {
+			t.Errorf("no %q in monad-common", head)
+			continue
+		}
+		body, _, _ = strings.Cut(body, "\n}\n")
+		got := map[string]uint64{}
+		for _, m := range value.FindAllStringSubmatch(body, -1) {
+			n, err := strconv.ParseUint(m[2], 0, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[m[1]] = n
+		}
+		for name, w := range want {
+			if g, ok := got[name]; !ok || g != w {
+				t.Errorf("%s %s: Rust %#x (found %v), Go %#x", head, name, g, ok, w)
+			}
+		}
+	}
+}
+
 // TestRustSourceParserSanity keeps the parser honest: it must find the
 // structs and maps the tests above depend on.
 func TestRustSourceParserSanity(t *testing.T) {

@@ -4,234 +4,120 @@
 package ebpf
 
 import (
-	"bytes"
 	"encoding/binary"
+	"os"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 )
 
-// ── ComputeHopEvent tests ────────────────────────────────────────────────────
-
-func TestComputeHopEvent_SizeAndAlignment(t *testing.T) {
-	// Verify the struct size matches Rust exactly: 96 bytes
-	// 8 (timestamp) + 1 (type) + 1 (hop) + 2 (pad) + 4 (flow) + 4 (pc) + 4 (insn) +
-	// 64 (regs[16]*4) + 1 (flags) + 1 (cache_hit) + 4 (miss_addr) = 94
-	// With repr(C) and possible padding from binary.Read: check actual struct size
-	evt := ComputeHopEvent{}
-	// Encode via binary to verify round-trip
-	var buf [94]byte
-	wrBuf := new(bytes.Buffer)
-	if err := binary.Write(
-		wrBuf,
-		binary.LittleEndian,
-		&struct {
-			TimestampNs uint64
-			EventType   uint8
-			HopID       uint8
-			Pad         [2]uint8
-			FlowLabel   uint32
-			PC          uint32
-			Instruction uint32
-			Regs        [16]uint32
-			Flags       uint8
-			CacheHit    uint8
-			MissAddr    uint32
-		}{
-			TimestampNs: 0x0102030405060708,
-			EventType:   EventComputeHop,
-			HopID:       5,
-			FlowLabel:   0x12345678,
-			PC:          100,
-			Instruction: 0xABCDEF00,
-			Flags:       0x05,
-			CacheHit:    1,
-			MissAddr:    0xDEADBEEF,
-		},
-	); err != nil {
-		t.Fatalf("binary.Write failed: %v", err)
-	}
-	copy(buf[:], wrBuf.Bytes())
-
-	// Now decode and verify
-	decoded, err := DecodeComputeHopEvent(buf[:])
+func monadCommon(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../ebpf/monad-common/src/lib.rs")
 	if err != nil {
-		t.Fatalf("DecodeComputeHopEvent failed: %v", err)
+		t.Fatal(err)
 	}
-
-	if decoded.TimestampNs != 0x0102030405060708 {
-		t.Errorf("TimestampNs = 0x%x, want 0x0102030405060708", decoded.TimestampNs)
-	}
-	if decoded.EventType != EventComputeHop {
-		t.Errorf("EventType = 0x%02x, want 0x%02x", decoded.EventType, EventComputeHop)
-	}
-	if decoded.HopID != 5 {
-		t.Errorf("HopID = %d, want 5", decoded.HopID)
-	}
-	if decoded.FlowLabel != 0x12345678 {
-		t.Errorf("FlowLabel = 0x%08x, want 0x12345678", decoded.FlowLabel)
-	}
-	if decoded.PC != 100 {
-		t.Errorf("PC = %d, want 100", decoded.PC)
-	}
-	if decoded.Instruction != 0xABCDEF00 {
-		t.Errorf("Instruction = 0x%08x, want 0xABCDEF00", decoded.Instruction)
-	}
-	if decoded.Flags != 0x05 {
-		t.Errorf("Flags = 0x%02x, want 0x05", decoded.Flags)
-	}
-	if decoded.CacheHit != 1 {
-		t.Errorf("CacheHit = %d, want 1", decoded.CacheHit)
-	}
-	if decoded.MissAddr != 0xDEADBEEF {
-		t.Errorf("MissAddr = 0x%08x, want 0xDEADBEEF", decoded.MissAddr)
-	}
-
-	_ = evt
+	return string(b)
 }
 
-func TestComputeHopEvent_DecodeErrors(t *testing.T) {
-	// Test too-short buffer
-	_, err := DecodeComputeHopEvent(make([]byte, 93))
-	if err == nil {
-		t.Fatal("expected error for buffer 1 byte too short")
-	}
-
-	// Test empty buffer
-	_, err = DecodeComputeHopEvent([]byte{})
-	if err == nil {
-		t.Fatal("expected error for empty buffer")
-	}
-
-	// Test exactly right size (94 bytes)
-	buf := make([]byte, 94)
-	buf[8] = EventComputeHop
-	decoded, err := DecodeComputeHopEvent(buf)
-	if err != nil {
-		t.Fatalf("94-byte buffer should decode: %v", err)
-	}
-	if decoded == nil {
-		t.Fatal("decoded event is nil")
-	}
-	if decoded.EventType != EventComputeHop {
-		t.Errorf("EventType = 0x%02x, want 0x%02x", decoded.EventType, EventComputeHop)
-	}
+type cField struct {
+	name         string
+	offset, size int
 }
 
-func TestComputeHopEvent_RegisterSnapshot(t *testing.T) {
-	// Test that register snapshot is preserved
-	var buf [94]byte
-	binary.LittleEndian.PutUint64(buf[0:8], 1000)
-	buf[8] = EventComputeHop
-	buf[9] = 3
-
-	// Fill registers with predictable pattern
-	for i := 0; i < 16; i++ {
-		offset := 24 + (i * 4)
-		binary.LittleEndian.PutUint32(buf[offset:offset+4], uint32(0x1000+i))
+// reprC lays out a repr(C) struct of monad-common the way the compiler does.
+func reprC(t *testing.T, src, name string) (fields []cField, size int) {
+	t.Helper()
+	m := regexp.MustCompile(`#\[repr\(C\)\]\n(?:#\[.*\n)*pub struct ` + name + ` \{\n([^}]*)\}`).FindStringSubmatch(src)
+	if m == nil {
+		t.Fatalf("no repr(C) struct %s in monad-common", name)
 	}
-
-	decoded, err := DecodeComputeHopEvent(buf[:])
-	if err != nil {
-		t.Fatalf("DecodeComputeHopEvent: %v", err)
+	maxAlign := 1
+	for _, f := range regexp.MustCompile(`(?m)^\s*pub (\w+): (?:\[(u\d+); (\d+)\]|(u\d+)),`).FindAllStringSubmatch(m[1], -1) {
+		n := 1
+		if f[3] != "" {
+			n, _ = strconv.Atoi(f[3])
+		}
+		align := map[string]int{"u8": 1, "u16": 2, "u32": 4, "u64": 8}[f[2]+f[4]]
+		maxAlign = max(maxAlign, align)
+		size = (size + align - 1) / align * align
+		fields = append(fields, cField{strings.ToLower(strings.ReplaceAll(f[1], "_", "")), size, n * align})
+		size += n * align
 	}
+	if len(fields) != strings.Count(m[1], "    pub ") {
+		t.Fatalf("%s: read %d fields: %+v", name, len(fields), fields)
+	}
+	return fields, (size + maxAlign - 1) / maxAlign * maxAlign
+}
 
-	for i := 0; i < 16; i++ {
-		if decoded.Regs[i] != uint32(0x1000+i) {
-			t.Errorf("Regs[%d] = 0x%08x, want 0x%08x", i, decoded.Regs[i], uint32(0x1000+i))
+// The Go structs are read field after field, so every byte of padding the
+// Rust compiler puts in has to be a field here.
+func TestComputeEvents_LayoutMatchesRust(t *testing.T) {
+	src := monadCommon(t)
+	for name, v := range map[string]any{"ComputeHopEvent": ComputeHopEvent{}, "MemWriteEvent": MemWriteEvent{}} {
+		want, size := reprC(t, src, name)
+		if got := binary.Size(v); got != size {
+			t.Errorf("%s is %d bytes, %d in Rust", name, got, size)
+		}
+		at := map[string]cField{}
+		off := 0
+		rt := reflect.TypeOf(v)
+		for i := range rt.NumField() {
+			f := rt.Field(i)
+			n := binary.Size(reflect.Zero(f.Type).Interface())
+			at[strings.ToLower(f.Name)] = cField{strings.ToLower(f.Name), off, n}
+			off += n
+		}
+		for _, w := range want {
+			if at[w.name] != w {
+				t.Errorf("%s: %+v, in Rust %+v", name, at[w.name], w)
+			}
 		}
 	}
 }
 
-func TestComputeEventType_Constants(t *testing.T) {
-	// Verify all event type constants are unique and in expected range
-	events := []uint8{
-		EventComputeHop,
-		EventCacheMiss,
-		EventMemWrite,
-		EventMemStaged,
-		EventScreenWrite,
-		EventKeyRead,
-		EventComputeHalt,
-		EventComputeStall,
+func TestDecodeComputeHopEvent(t *testing.T) {
+	b := make([]byte, ComputeHopEventSize)
+	le := binary.LittleEndian
+	le.PutUint64(b, 0x0102030405060708)
+	b[8], b[9] = EventCacheMiss, 5
+	le.PutUint32(b[12:], 0x12345678)
+	le.PutUint32(b[16:], 100)
+	le.PutUint32(b[20:], 0xABCDEF00)
+	want := ComputeHopEvent{TimestampNs: 0x0102030405060708, EventType: EventCacheMiss, HopID: 5, FlowLabel: 0x12345678,
+		PC: 100, Instruction: 0xABCDEF00, Flags: 5, CacheHit: 1, MissAddr: 0xDEADBEEF}
+	for i := range want.Regs {
+		want.Regs[i] = uint32(0x1000 + i)
+		le.PutUint32(b[24+4*i:], want.Regs[i])
 	}
+	b[88], b[89] = 5, 1
+	le.PutUint32(b[92:], 0xDEADBEEF)
 
-	for i, e := range events {
-		if e < 0x10 || e > 0x17 {
-			t.Errorf("Event[%d] = 0x%02x, expected in range [0x10, 0x17]", i, e)
-		}
+	got, err := DecodeComputeHopEvent(b)
+	if err != nil || *got != want {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
 	}
-
-	// Check uniqueness
-	seen := make(map[uint8]bool)
-	for _, e := range events {
-		if seen[e] {
-			t.Errorf("Event type 0x%02x is duplicated", e)
-		}
-		seen[e] = true
+	if _, err := DecodeComputeHopEvent(b[:len(b)-1]); err == nil {
+		t.Error("a record one byte short was decoded")
 	}
 }
-
-// ── MemWriteEvent tests ──────────────────────────────────────────────────────
-
-func TestMemWriteEvent_Size(t *testing.T) {
-	// MemWriteEvent is 8 + 1 + 3 + 4 + 4 + 1 + 3 + 4 = 28 bytes
-	// This is just documentation; Go doesn't enforce struct size at compile time
-	var evt MemWriteEvent
-	_ = evt
-}
-
-func TestMemWriteEvent_Roundtrip(t *testing.T) {
-	// Encode a MemWriteEvent manually
-	var buf [28]byte
-	binary.LittleEndian.PutUint64(buf[0:8], 0x0102030405060708)
-	buf[8] = EventMemWrite
-	// buf[9:12] = pad
-	binary.LittleEndian.PutUint32(buf[12:16], 0xABCDEF00)
-	binary.LittleEndian.PutUint32(buf[16:20], 0x12345678)
-	buf[20] = 4 // size = word
-	// buf[21:24] = pad2
-	binary.LittleEndian.PutUint32(buf[24:28], 0xDEADBEEF)
-
-	// Now we'd need to decode it manually since DecodeComputeHopEvent is for ComputeHopEvent
-	// This is just to show the layout matches.
-	if buf[8] != EventMemWrite {
-		t.Errorf("event_type = 0x%02x, want 0x%02x", buf[8], EventMemWrite)
-	}
-	if binary.LittleEndian.Uint32(buf[12:16]) != 0xABCDEF00 {
-		t.Error("flow_label mismatch")
-	}
-	if binary.LittleEndian.Uint32(buf[16:20]) != 0x12345678 {
-		t.Error("addr mismatch")
-	}
-	if buf[20] != 4 {
-		t.Error("size mismatch")
-	}
-	if binary.LittleEndian.Uint32(buf[24:28]) != 0xDEADBEEF {
-		t.Error("value mismatch")
-	}
-}
-
-// ── Cross-validation with Rust sizes ────────────────────────────────────────
 
 func TestComputeEventTypesMatchRust(t *testing.T) {
-	// Verify event type constants match Rust side exactly
-	tests := []struct {
-		name string
-		got  uint8
-		want uint8
-	}{
-		{"ComputeHop", EventComputeHop, 0x10},
-		{"CacheMiss", EventCacheMiss, 0x11},
-		{"MemWrite", EventMemWrite, 0x12},
-		{"MemStaged", EventMemStaged, 0x13},
-		{"ScreenWrite", EventScreenWrite, 0x14},
-		{"KeyRead", EventKeyRead, 0x15},
-		{"ComputeHalt", EventComputeHalt, 0x16},
-		{"ComputeStall", EventComputeStall, 0x17},
-	}
-
-	for _, tt := range tests {
-		if tt.got != tt.want {
-			t.Errorf("%s: got 0x%02x, want 0x%02x", tt.name, tt.got, tt.want)
+	src := monadCommon(t)
+	for name, got := range map[string]uint8{
+		"COMPUTE_HOP": EventComputeHop, "CACHE_MISS": EventCacheMiss, "MEM_WRITE": EventMemWrite,
+		"MEM_STAGED": EventMemStaged, "SCREEN_WRITE": EventScreenWrite, "KEY_READ": EventKeyRead,
+		"COMPUTE_HALT": EventComputeHalt, "COMPUTE_STALL": EventComputeStall,
+	} {
+		m := regexp.MustCompile(`pub const EVENT_` + name + `: u8 = (0x[0-9a-fA-F]+);`).FindStringSubmatch(src)
+		if m == nil {
+			t.Errorf("no EVENT_%s in monad-common", name)
+			continue
+		}
+		if want, err := strconv.ParseUint(m[1], 0, 8); err != nil || uint64(got) != want {
+			t.Errorf("%s = 0x%02x, 0x%02x in Rust (%v)", name, got, want, err)
 		}
 	}
 }

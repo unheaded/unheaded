@@ -5,7 +5,9 @@ package sophiasync
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,12 +48,6 @@ func TestNewEncoderStream(t *testing.T) {
 			topic:       "",
 			expectError: true,
 		},
-		{
-			name:        "nil logger",
-			client:      NewMockWotanClient(),
-			topic:       "control",
-			expectError: false,
-		},
 	}
 
 	for _, tt := range tests {
@@ -68,6 +64,18 @@ func TestNewEncoderStream(t *testing.T) {
 				t.Errorf("expected encoder stream, got nil")
 			}
 		})
+	}
+}
+
+func TestNilLoggerIsRefused(t *testing.T) {
+	if es, err := NewEncoderStream(NewMockWotanClient(), "control", nil); err == nil || es != nil {
+		t.Errorf("encoder = %v, %v", es, err)
+	}
+	if ds, err := NewDecoderStream("hop-1", nil); err == nil || ds != nil {
+		t.Errorf("decoder = %v, %v", ds, err)
+	}
+	if sm, err := NewSyncManager(NewMockWotanClient(), "control", nil); err == nil || sm != nil {
+		t.Errorf("manager = %v, %v", sm, err)
 	}
 }
 
@@ -146,8 +154,8 @@ func TestApplyDelta(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := sm.ApplyDelta(tt.delta)
 
-			if tt.expectError && err == nil {
-				t.Errorf("expected error, got nil")
+			if tt.expectError && (err == nil || !strings.Contains(err.Error(), tt.errorMsg)) {
+				t.Errorf("error = %v, want %q", err, tt.errorMsg)
 			}
 			if !tt.expectError && err != nil {
 				t.Errorf("unexpected error: %v", err)
@@ -222,32 +230,26 @@ func TestVersionMismatchDetection(t *testing.T) {
 }
 
 func TestGracePeriodExpiry(t *testing.T) {
-	log := logger.New(os.Stdout)
-	sm, _ := NewSyncManager(NewMockWotanClient(), "control", log)
-	sm.SetGracePeriod(100 * time.Millisecond)
-
-	// Apply several deltas
-	for i := uint64(1); i <= 3; i++ {
-		delta := &DictionaryDelta{
-			Version:   TableVersion(i),
-			Additions: []DictEntry{{Index: uint32(i), Value: "entry"}},
-		}
-		if err := sm.ApplyDelta(delta); err != nil {
-			t.Fatalf("failed to apply delta %d: %v", i, err)
+	sm, err := NewSyncManager(NewMockWotanClient(), "control", logger.New(os.Stdout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sm.SetGracePeriod(time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for i := TableVersion(1); i <= 3; i++ {
+		if err := sm.ApplyDelta(&DictionaryDelta{Version: i}); err != nil {
+			t.Fatal(err)
 		}
 	}
-
-	// Wait for grace period to expire
-	time.Sleep(150 * time.Millisecond)
-
-	// Cleanup expired versions
+	for _, v := range []TableVersion{0, 1} {
+		sm.expiredVersions[v] = time.Now().Add(-2 * time.Hour)
+	}
 	if err := sm.CleanupExpiredVersions(); err != nil {
-		t.Errorf("cleanup failed: %v", err)
+		t.Fatal(err)
 	}
-
-	// Verify old versions were cleaned up
-	if len(sm.expiredVersions) > 1 {
-		t.Errorf("expected at most 1 expired version remaining, got %d", len(sm.expiredVersions))
+	if _, kept := sm.expiredVersions[2]; !kept || len(sm.expiredVersions) != 1 {
+		t.Errorf("versions left: %v, want only 2", sm.expiredVersions)
 	}
 }
 
@@ -313,7 +315,7 @@ func TestWaitForAcks(t *testing.T) {
 	}()
 
 	// Wait for all ACKs with sufficient timeout
-	err := sm.WaitForAcks(ctx, 500*time.Millisecond)
+	err := sm.WaitForAcks(ctx, 30*time.Second)
 	if err != nil {
 		t.Errorf("WaitForAcks failed: %v", err)
 	}
@@ -335,8 +337,14 @@ func TestWaitForAcksTimeout(t *testing.T) {
 
 	// Wait with short timeout - should fail
 	err := sm.WaitForAcks(ctx, 100*time.Millisecond)
-	if err == nil {
-		t.Errorf("expected timeout error, got nil")
+	if err == nil || !strings.Contains(err.Error(), "2 hops still pending") {
+		t.Errorf("error = %v, want a timeout that counts both hops", err)
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := sm.WaitForAcks(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
 	}
 }
 
@@ -356,6 +364,10 @@ func TestDecoderStreamState(t *testing.T) {
 	// Update state
 	if err := ds.UpdateState(5); err != nil {
 		t.Errorf("failed to update state: %v", err)
+	}
+
+	if err := ds.UpdateState(0); err == nil {
+		t.Error("version 0 was accepted")
 	}
 
 	_, version = ds.GetState()

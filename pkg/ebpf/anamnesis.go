@@ -340,8 +340,8 @@ const (
 	EventComputeStall = uint8(0x17) // stall (cache miss, sleep)
 )
 
-// ComputeHopEvent mirrors the Rust ComputeHopEvent struct exactly.
-// Binary layout: 8+1+1+2+4+4+4+(16*4)+1+1+4 = 96 bytes
+// ComputeHopEvent mirrors the repr(C) ComputeHopEvent of monad-common,
+// padding included: binary.Read adds none of its own.
 type ComputeHopEvent struct {
 	TimestampNs uint64
 	EventType   uint8
@@ -353,32 +353,29 @@ type ComputeHopEvent struct {
 	Regs        [16]uint32
 	Flags       uint8
 	CacheHit    uint8
+	Pad2        [2]uint8
 	MissAddr    uint32
 }
 
+// ComputeHopEventSize is the size of a ComputeHopEvent record.
+const ComputeHopEventSize = 96
+
 // DecodeComputeHopEvent decodes a raw BPF ring buffer event into a ComputeHopEvent.
-// Returns error if length is wrong or binary.Read fails.
+// A record shorter than ComputeHopEventSize is an error.
 func DecodeComputeHopEvent(b []byte) (*ComputeHopEvent, error) {
-	// Exact size calculation:
-	// 8 (timestamp) + 1 (type) + 1 (hop) + 2 (pad) + 4 (flow) + 4 (pc) + 4 (insn) +
-	// 64 (regs 16*4) + 1 (flags) + 1 (cache_hit) + 4 (miss_addr) = 94 bytes
-	// But with repr(C) alignment padding, struct is actually:
-	// 8 + 1 + 1 + 2 + 4 + 4 + 4 + 64 + 1 + 1 + 4 = 94 bytes
-	// Let me verify by calculating from the struct definition.
-	const expectedSize = 94
-	if len(b) < expectedSize {
-		return nil, fmt.Errorf("DecodeComputeHopEvent: need %d bytes, got %d", expectedSize, len(b))
+	if len(b) < ComputeHopEventSize {
+		return nil, fmt.Errorf("DecodeComputeHopEvent: need %d bytes, got %d", ComputeHopEventSize, len(b))
 	}
 	evt := &ComputeHopEvent{}
-	r := bytes.NewReader(b[:expectedSize])
+	r := bytes.NewReader(b[:ComputeHopEventSize])
 	if err := binary.Read(r, binary.LittleEndian, evt); err != nil {
 		return nil, fmt.Errorf("DecodeComputeHopEvent: %w", err)
 	}
 	return evt, nil
 }
 
-// MemWriteEvent is emitted by monad-cpu-ebpf for MEM_WRITE events.
-// Binary layout: 8+1+3+4+4+1+3+4 = 28 bytes
+// MemWriteEvent mirrors the repr(C) MemWriteEvent of monad-common: 32 bytes
+// with the padding at its end.
 type MemWriteEvent struct {
 	TimestampNs uint64
 	EventType   uint8
@@ -388,6 +385,7 @@ type MemWriteEvent struct {
 	Size        uint8
 	Pad2        [3]uint8
 	Value       uint32
+	Pad3        [4]uint8
 }
 
 // ── AnamnesisEvent ──────────────────────────────────────────────────────────

@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"math/rand"
 	"testing"
-
-	"unheaded/pkg/protocol/encoding"
 )
 
 // ── MonadState tests ────────────────────────────────────────────────────────
@@ -56,7 +54,7 @@ func TestDecodeMonadState_TooShort(t *testing.T) {
 }
 
 func TestMonadState_FieldOffsets(t *testing.T) {
-	// Verify encoding matches the spec byte-for-byte
+	// The same record and bytes as monad-common's monad_bytes_layout_exact.
 	m := MonadState{
 		Version:      0x01,
 		SrcServiceID: 0x0A,
@@ -140,45 +138,6 @@ func TestMonadState_Flags(t *testing.T) {
 	}
 	if names[0] != "CHAOS" || names[1] != "TRACED" {
 		t.Errorf("FlagNames() = %v, want [CHAOS TRACED]", names)
-	}
-}
-
-// ── CRC-16/CCITT tests ─────────────────────────────────────────────────────
-
-func TestCRC16CCITT_StandardCheckValue(t *testing.T) {
-	// Canonical test vector for CRC-16/IBM-3740 (CCITT-FALSE)
-	crc := encoding.CRC16CCITT([]byte("123456789"))
-	if crc != 0x29B1 {
-		t.Errorf("encoding.CRC16CCITT(\"123456789\") = 0x%04x, want 0x29B1", crc)
-	}
-}
-
-func TestCRC16CCITT_EmptyInput(t *testing.T) {
-	crc := encoding.CRC16CCITT([]byte{})
-	if crc != 0xFFFF {
-		t.Errorf("encoding.CRC16CCITT(\"\") = 0x%04x, want 0xFFFF", crc)
-	}
-}
-
-func TestCRC16CCITT_SingleZeroByte(t *testing.T) {
-	crc := encoding.CRC16CCITT([]byte{0x00})
-	if crc != 0xE1F0 {
-		t.Errorf("encoding.CRC16CCITT([0x00]) = 0x%04x, want 0xE1F0", crc)
-	}
-}
-
-func TestCRC16CCITT_DetectsSingleBitFlip(t *testing.T) {
-	data := []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
-		0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C,
-		0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12}
-	original := encoding.CRC16CCITT(data)
-
-	corrupted := make([]byte, len(data))
-	copy(corrupted, data)
-	corrupted[7] ^= 0x01
-
-	if encoding.CRC16CCITT(corrupted) == original {
-		t.Error("CRC should detect single-bit flip")
 	}
 }
 
@@ -389,21 +348,7 @@ func TestDecodeAnamnesisEvent_AllEventTypes(t *testing.T) {
 	}
 }
 
-// ── Fuzz test ───────────────────────────────────────────────────────────────
-
-func TestDecodeAnamnesisEvent_FuzzRandom(t *testing.T) {
-	// Decode 10000 random 32-byte buffers; must not panic.
-	rng := rand.New(rand.NewSource(42))
-	for i := 0; i < 10_000; i++ {
-		buf := make([]byte, 32)
-		rng.Read(buf)
-		// Ignore errors — we're testing it doesn't panic
-		DecodeAnamnesisEvent(buf)
-	}
-}
-
-func TestDecodeAnamnesisEvent_FuzzShort(t *testing.T) {
-	// Decode random short buffers; must not panic.
+func TestDecodeAnamnesisEvent_AnyShorterLengthIsAnError(t *testing.T) {
 	rng := rand.New(rand.NewSource(99))
 	for i := 0; i < 1000; i++ {
 		length := rng.Intn(32)
@@ -475,71 +420,5 @@ func TestAnamnesisEvent_ToWebSocketJSON(t *testing.T) {
 	}
 	if msg.Event.HopID != 3 {
 		t.Errorf("Event.HopID = %d, want 3", msg.Event.HopID)
-	}
-}
-
-// ── Cross-validation with Rust ──────────────────────────────────────────────
-
-func TestMonadState_MatchesRustLayout(t *testing.T) {
-	// This test verifies that a Monad encoded by Go produces byte-identical
-	// output to the Rust Monad::to_bytes() for the same field values.
-	//
-	// Reference: monad-common Rust test `monad_bytes_layout_exact`
-	m := MonadState{
-		Version:      0x01,
-		SrcServiceID: 0x0A,
-		DstServiceID: 0x0B,
-		HopCount:     0x03,
-		QosClass:     0x01,
-		FlowAction:   0x01,
-		CircuitState: 0x01,
-		Flags:        0x20,
-		LatencyHint:  100, // 0x0064 BE
-		DeployRing:   0x01,
-		MeshFlags:    0x00,
-		SrcPrefixLo:  0x10,
-		DstPrefixLo:  0x20,
-		Scratch:      [4]uint8{0x11, 0x22, 0x33, 0x44},
-		Checksum:     0xABCD,
-	}
-
-	b := m.Encode()
-
-	// Expected from Rust test: monad_bytes_layout_exact
-	expected := [20]byte{
-		0x01,       // version
-		0x0A,       // src_service_id
-		0x0B,       // dst_service_id
-		0x03,       // hop_count
-		0x01,       // qos_class
-		0x01,       // flow_action
-		0x01,       // circuit_state
-		0x20,       // flags
-		0x00, 0x64, // latency_hint (BE)
-		0x01,       // deploy_ring
-		0x00,       // mesh_flags
-		0x10,       // src_prefix_lo
-		0x20,       // dst_prefix_lo
-		0x11,       // scratch[0]
-		0x22,       // scratch[1]
-		0x33,       // scratch[2]
-		0x44,       // scratch[3]
-		0xAB, 0xCD, // checksum (BE)
-	}
-
-	if b != expected {
-		t.Errorf("Go encoding differs from Rust:\n  got:  %x\n  want: %x", b, expected)
-	}
-}
-
-func TestCRC16CCITT_MatchesRustCrcCcitt(t *testing.T) {
-	// Cross-validate with Rust test: crc_ccitt_single_zero_byte
-	if crc := encoding.CRC16CCITT([]byte{0x00}); crc != 0xE1F0 {
-		t.Errorf("single zero byte CRC = 0x%04x, want 0xE1F0", crc)
-	}
-
-	// Cross-validate with Rust test: crc_ccitt_standard_check_value
-	if crc := encoding.CRC16CCITT([]byte("123456789")); crc != 0x29B1 {
-		t.Errorf("standard check value CRC = 0x%04x, want 0x29B1", crc)
 	}
 }

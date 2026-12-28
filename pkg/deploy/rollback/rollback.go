@@ -527,7 +527,7 @@ type AutoRollbackMonitor struct {
 	config  *AutoRollbackConfig
 	mu      sync.RWMutex
 	watches map[string]*deploymentWatch
-	stopCh  chan struct{}
+	stopped bool
 }
 
 type deploymentWatch struct {
@@ -547,7 +547,6 @@ func NewAutoRollbackMonitor(manager *Manager, config *AutoRollbackConfig) *AutoR
 		manager: manager,
 		config:  config,
 		watches: make(map[string]*deploymentWatch),
-		stopCh:  make(chan struct{}),
 	}
 }
 
@@ -578,7 +577,7 @@ func (m *AutoRollbackMonitor) RecordHealthCheckFailure(ctx context.Context, depl
 
 	m.mu.Lock()
 	watch, exists := m.watches[deploymentID]
-	if !exists {
+	if !exists || m.stopped {
 		m.mu.Unlock()
 		return
 	}
@@ -600,7 +599,9 @@ func (m *AutoRollbackMonitor) RecordHealthCheckFailure(ctx context.Context, depl
 	}
 }
 
-// Stop stops the auto-rollback monitor.
+// Stop ends the watching: no failure recorded from here on starts a rollback.
 func (m *AutoRollbackMonitor) Stop() {
-	close(m.stopCh)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopped = true
 }

@@ -26,6 +26,24 @@ func makeTestEvent(evType EventType, hopID uint8, flowLabel uint16, ts uint64) [
 	return ev.Encode()
 }
 
+// finalStats ends the reader and returns its counters: EventsRead is counted
+// after the send, so a receiver may be ahead of it.
+func finalStats(t *testing.T, r *AnamnesisReader, raw chan []byte, events <-chan *AnamnesisEvent) ReaderStats {
+	t.Helper()
+	close(raw)
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case _, ok := <-events:
+			if !ok {
+				return r.Stats()
+			}
+		case <-timeout:
+			t.Fatal("the reader did not end when its raw channel closed")
+		}
+	}
+}
+
 func TestAnamnesisReader_DecodesEvents(t *testing.T) {
 	rawCh := make(chan []byte, 10)
 	reader := NewAnamnesisReader(rawCh, 100)
@@ -51,12 +69,12 @@ func TestAnamnesisReader_DecodesEvents(t *testing.T) {
 			if ev.HopID != uint8(i) {
 				t.Errorf("event %d: hop_id = %d, want %d", i, ev.HopID, i)
 			}
-		case <-time.After(time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatalf("timeout waiting for event %d", i)
 		}
 	}
 
-	stats := reader.Stats()
+	stats := finalStats(t, reader, rawCh, events)
 	if stats.EventsRead != 5 {
 		t.Errorf("EventsRead = %d, want 5", stats.EventsRead)
 	}
@@ -92,11 +110,11 @@ func TestAnamnesisReader_SkipsInvalidEvents(t *testing.T) {
 		if ev.EventType != EventHop {
 			t.Errorf("type = %v, want Hop", ev.EventType)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timeout waiting for valid event")
 	}
 
-	stats := reader.Stats()
+	stats := finalStats(t, reader, rawCh, events)
 	if stats.DecodeErrors != 2 {
 		t.Errorf("DecodeErrors = %d, want 2", stats.DecodeErrors)
 	}
@@ -113,8 +131,7 @@ func TestAnamnesisReader_Backpressure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Don't consume the events channel — let it fill up
-	_ = reader.Poll(ctx)
+	events := reader.Poll(ctx)
 
 	// Send many events
 	for i := 0; i < 20; i++ {
@@ -122,17 +139,23 @@ func TestAnamnesisReader_Backpressure(t *testing.T) {
 		rawCh <- buf[:]
 	}
 
-	// Give the reader goroutine time to process
-	time.Sleep(50 * time.Millisecond)
-
-	stats := reader.Stats()
+	// Nothing reads the events until the reader has seen every record.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if s := reader.Stats(); s.EventsRead+s.EventsDropped >= 20 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("reader stopped at %+v", reader.Stats())
+		}
+	}
+	stats := finalStats(t, reader, rawCh, events)
 	total := stats.EventsRead + stats.EventsDropped
 	if total != 20 {
 		t.Errorf("EventsRead(%d) + EventsDropped(%d) = %d, want 20",
 			stats.EventsRead, stats.EventsDropped, total)
 	}
-	if stats.EventsDropped == 0 {
-		t.Error("expected some dropped events with buffer size 2")
+	if stats.EventsDropped != 18 {
+		t.Errorf("EventsDropped = %d, want all but the 2 that fit", stats.EventsDropped)
 	}
 }
 
@@ -156,11 +179,11 @@ func TestAnamnesisReader_ContextCancellation(t *testing.T) {
 				if ok {
 					t.Error("expected channel to close after context cancellation")
 				}
-			case <-time.After(time.Second):
+			case <-time.After(10 * time.Second):
 				t.Fatal("timeout waiting for channel close")
 			}
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timeout waiting for channel close")
 	}
 }
@@ -184,11 +207,11 @@ func TestAnamnesisReader_RawChannelClose(t *testing.T) {
 				if ok {
 					t.Error("expected channel to close when raw channel closes")
 				}
-			case <-time.After(time.Second):
+			case <-time.After(10 * time.Second):
 				t.Fatal("timeout waiting for channel close")
 			}
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timeout waiting for channel close")
 	}
 }
@@ -214,7 +237,7 @@ func TestAnamnesisReader_AllEventTypes(t *testing.T) {
 			if ev.EventType != et {
 				t.Errorf("type = %v, want %v", ev.EventType, et)
 			}
-		case <-time.After(time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatalf("timeout waiting for event type %v", et)
 		}
 	}
@@ -263,7 +286,7 @@ func TestAnamnesisReader_StatsAreAtomic(t *testing.T) {
 		select {
 		case <-events:
 			count++
-		case <-time.After(5 * time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatalf("timeout after reading %d events", count)
 		}
 	}
