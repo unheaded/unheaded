@@ -60,18 +60,22 @@ type FallbackStats struct {
 	Expired int64 // dropped unsent because older than the max age
 	Dropped int64 // dropped: queue full, topic left, or refused by Wotan on retry
 	Refused int64 // never buffered: control topic (chaos., config., deploy., cuirass.)
-	Pending int   // in the queue now
+	// Unconfirmed went out over HTTP and were not answered in time; Wotan may
+	// have them, so they are not sent again (ErrPublishUnconfirmed).
+	Unconfirmed int64
+	Pending     int // in the queue now
 }
 
 // FallbackStats returns the fallback queue's counters.
 func (c *Client) FallbackStats() FallbackStats {
 	return FallbackStats{
-		Queued:  atomic.LoadInt64(&c.fallbackQueued),
-		Flushed: atomic.LoadInt64(&c.fallbackFlushed),
-		Expired: atomic.LoadInt64(&c.fallbackExpired),
-		Dropped: atomic.LoadInt64(&c.fallbackDrops),
-		Refused: atomic.LoadInt64(&c.fallbackRefused),
-		Pending: c.FallbackQueueLen(),
+		Queued:      atomic.LoadInt64(&c.fallbackQueued),
+		Flushed:     atomic.LoadInt64(&c.fallbackFlushed),
+		Expired:     atomic.LoadInt64(&c.fallbackExpired),
+		Dropped:     atomic.LoadInt64(&c.fallbackDrops),
+		Refused:     atomic.LoadInt64(&c.fallbackRefused),
+		Unconfirmed: atomic.LoadInt64(&c.fallbackUnconfirmed),
+		Pending:     c.FallbackQueueLen(),
 	}
 }
 
@@ -92,6 +96,8 @@ func (c *Client) countFallback(result string, n int64) {
 		atomic.AddInt64(&c.fallbackDrops, n)
 	case "refused":
 		atomic.AddInt64(&c.fallbackRefused, n)
+	case "unconfirmed":
+		atomic.AddInt64(&c.fallbackUnconfirmed, n)
 	}
 	wotanClientFallbackTotal.WithLabelValues(result).Add(float64(n))
 }
@@ -145,7 +151,8 @@ func (c *Client) enqueueFallback(topic string, payload []byte) {
 
 // FlushFallbackQueue re-publishes buffered messages, oldest first. It stops at
 // the first network failure, or when Wotan's rate limiter says so, so the
-// rest keep their order. It drops entries older than the max age, and joins
+// rest keep their order. A message Wotan did not answer in time is given up,
+// for Wotan may have it, and the rest wait for the next pass. It drops entries older than the max age, and joins
 // again (once per topic) when Wotan has forgotten the membership, which it
 // does on restart. Returns the number delivered and the last error.
 func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error) {
@@ -192,6 +199,11 @@ func (c *Client) FlushFallbackQueue(ctx context.Context) (flushed int, err error
 		if errors.Is(appErr, ErrRateLimited) {
 			// Too fast, not refused: the next pass goes on from here.
 			netErr, appErr = appErr, nil
+		}
+		if errors.Is(appErr, ErrPublishUnconfirmed) {
+			err = appErr
+			remaining = queue[i+1:]
+			break
 		}
 		if netErr != nil {
 			err = netErr

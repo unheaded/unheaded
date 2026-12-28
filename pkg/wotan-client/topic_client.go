@@ -14,8 +14,10 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"unheaded/pkg/auth"
 	"unheaded/pkg/wotansig"
@@ -332,9 +334,13 @@ func (c *TopicStreamClient) Publish(ctx context.Context, topic string, payload [
 	if err != nil {
 		err = withTrailerCode(err, trailer)
 		c.recordFailure()
-		// Try HTTP fallback on gRPC failure. If that fails too, say why
-		// gRPC failed: the fallback's error alone hid it.
-		if c.httpClient != nil {
+		if deadlinePassed(err) {
+			return fmt.Errorf("%w: publish topic: %w", ErrPublishUnconfirmed, err)
+		}
+		// Try HTTP fallback on gRPC failure, unless Wotan has no room for
+		// the topic, which it has not over HTTP either. If that fails too,
+		// say why gRPC failed: the fallback's error alone hid it.
+		if c.httpClient != nil && status.Code(err) != codes.ResourceExhausted {
 			if herr := c.fallbackPublish(ctx, sub, payload); herr != nil {
 				return fmt.Errorf("publish topic: %w (HTTP fallback: %v)", err, herr)
 			}

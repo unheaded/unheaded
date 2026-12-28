@@ -146,7 +146,8 @@ func (c *Client) grpcPhase(ctx context.Context, topic, displayName string, gsub 
 }
 
 // isTopicRefusal reports whether err is Wotan refusing this topic's stream
-// (its permissions, the caller's identity, the topic or the request), as
+// (its permissions, the caller's identity, the topic, the request, or no
+// place left for one more subscriber), as
 // opposed to the transport failing: HTTP polling would be refused the same,
 // so a refusal must not degrade the client.
 func isTopicRefusal(err error) bool {
@@ -155,7 +156,7 @@ func isTopicRefusal(err error) bool {
 		return false
 	}
 	switch st.Code() {
-	case codes.PermissionDenied, codes.Unauthenticated, codes.NotFound, codes.InvalidArgument, codes.FailedPrecondition:
+	case codes.PermissionDenied, codes.Unauthenticated, codes.NotFound, codes.InvalidArgument, codes.FailedPrecondition, codes.ResourceExhausted:
 		return true
 	default:
 		return false
