@@ -74,7 +74,7 @@ func TestLoadConfigTheExampleLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown := regexp.MustCompile(`(?m)^# (listen: .*|host_label: .*|databases:|  - name: .*|    dsn: .*|textfile_dir: /.*|textfile_warden_uid: [0-9]+)$`)
+	shown := regexp.MustCompile(`(?m)^# (listen: .*|host_label: .*|databases:|  - name: .*|    dsn: .*|textfile_dir: /.*|textfile_warden_uid: [0-9]+|textfile_planned_stop_uid: [0-9]+)$`)
 	path := filepath.Join(t.TempDir(), "huginn.yaml")
 	body := strings.ReplaceAll(string(raw), "# databases: optional", "# optional")
 	if err := os.WriteFile(path, []byte(shown.ReplaceAllString(body, "$1")), 0o600); err != nil {

@@ -203,8 +203,9 @@ record() {
             if [[ "$s_id" == "$last_id" && "$s_at" =~ ^[0-9]{1,12}$ ]]; then
                 previous=clean
                 shutdown_at="$s_at"
-                # A planned-stop mark for "all" that was open then.
-                if [[ -f "${textfile}/planned_stop.prom" ]] &&
+                # A planned-stop mark for "all" that was open then, from root's
+                # own file: every collector may write in that directory.
+                if [[ -f "${textfile}/planned_stop.prom" && ! -L "${textfile}/planned_stop.prom" && -O "${textfile}/planned_stop.prom" ]] &&
                     sed -n 's/^unheaded_planned_stop_until_timestamp_seconds{scope="all"} \([0-9][0-9]*\)$/\1/p' "${textfile}/planned_stop.prom" |
                     awk -v t="$shutdown_at" '$1 >= t { f = 1 } END { exit !f }'; then
                     previous=planned

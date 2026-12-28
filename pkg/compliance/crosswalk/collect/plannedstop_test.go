@@ -5,8 +5,12 @@ package collect
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -100,5 +104,48 @@ func TestPlannedStopMaxFromPolicy(t *testing.T) {
 		if (err != nil) != tc.err || got != tc.want {
 			t.Errorf("%q: %v, %v; want %v, error %v", tc.yaml, got, err, tc.want, tc.err)
 		}
+	}
+}
+
+// The marks are root's file's alone: any collector can put a file of its own
+// under that name, and a mark excuses a dead alert path.
+func TestAlertRouteMarksOnlyFromTheWritersFile(t *testing.T) {
+	run := func(file string, uid int) string {
+		t.Helper()
+		cmd := alertRouteCommandFor(file, uid)
+		if !strings.HasPrefix(cmd, alertLinksCommand) {
+			t.Fatal("the command no longer begins with the links")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		// The part that reads the marks alone: no link is asked here.
+		out, err := exec.CommandContext(ctx, "sh", "-c", strings.TrimPrefix(cmd, alertLinksCommand)).Output()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return string(out)
+	}
+	dir := t.TempDir()
+	own, link, pipe := filepath.Join(dir, "own"), filepath.Join(dir, "link"), filepath.Join(dir, "pipe")
+	if err := os.WriteFile(own, []byte("unheaded_planned_stop_until_timestamp_seconds{scope=\"all\"} 1800000600\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("own", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	me := os.Getuid()
+	if got := run(own, me); got != "mark=all 1800000600\n" {
+		t.Errorf("the writer's own file: %q", got)
+	}
+	for name, got := range map[string]string{"another account's": run(own, me+1), "a link": run(link, me), "a pipe": run(pipe, me), "none": run(filepath.Join(dir, "none"), me)} {
+		if got != "" {
+			t.Errorf("%s gave %q", name, got)
+		}
+	}
+	if !strings.Contains(alertRouteCommand, `"regular file 0"`) || !strings.Contains(alertRouteCommand, "/var/lib/unheaded/textfile/planned_stop.prom") {
+		t.Errorf("the probe's command does not ask for root's file: %s", alertRouteCommand)
 	}
 }

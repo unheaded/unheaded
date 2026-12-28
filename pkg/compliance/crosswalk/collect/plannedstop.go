@@ -72,9 +72,20 @@ var markScopeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
 // alertRouteCommand asks each link directly, then prints the host's clock and
 // the planned-stop marks (huginn's textfile directory, planned-stop.sh's
 // default; world-readable).
-const alertRouteCommand = `for t in prometheus=http://127.0.0.1:9090/-/healthy alertmanager=http://127.0.0.1:9093/-/healthy alert-mailer=http://127.0.0.1:19130/health; do ` +
+var alertRouteCommand = alertRouteCommandFor("/var/lib/unheaded/textfile/planned_stop.prom", 0)
+
+// alertRouteCommandFor reads the marks from file, which only uid writes. Other
+// accounts write in its directory too, so what is no regular file of uid's
+// gives none; dd and timeout as in expectationsCommandFor.
+func alertRouteCommandFor(file string, uid int) string {
+	return alertLinksCommand + fmt.Sprintf(`f=%s; if [ "$(stat -c '%%F %%u' -- "$f" 2>/dev/null)" = "regular file %d" ]; then `+
+		`timeout %d dd if="$f" iflag=nonblock,nofollow bs=65536 count=1 2>/dev/null | `+
+		`sed -n 's/^unheaded_planned_stop_until_timestamp_seconds{scope="\([^"]*\)"} \([0-9][0-9]*\)$/mark=\1 \2/p'; fi`, shQuote(file), uid, wardenReadSeconds)
+}
+
+const alertLinksCommand = `for t in prometheus=http://127.0.0.1:9090/-/healthy alertmanager=http://127.0.0.1:9093/-/healthy alert-mailer=http://127.0.0.1:19130/health; do ` +
 	`echo "${t%%=*}=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "${t#*=}")"; done; echo "well=$(ss -Hltn 'sport = :5432' | wc -l)"; ` +
-	`echo "now=$(date +%s)"; sed -n 's/^unheaded_planned_stop_until_timestamp_seconds{scope="\([^"]*\)"} \([0-9][0-9]*\)$/mark=\1 \2/p' /var/lib/unheaded/textfile/planned_stop.prom`
+	`echo "now=$(date +%s)"; `
 
 // judgeAlertRoute: every link answers, or each one down is under a live mark
 // for its container or "all" that ends within env.PlannedStopMax by the

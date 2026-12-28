@@ -68,6 +68,20 @@ lines_ok() {
 check "8 every line is one huginn forwards" lines_ok
 check "8 no file is left beside it" bash -c "[[ \"\$(ls -A '$T' | grep -v -x -e planned_stop.prom -e before -e registry.yaml)\" == '' ]]"
 
+# What another account put in the file's place holds no mark: copied, a forged
+# one would become root's own.
+forged='unheaded_planned_stop_until_timestamp_seconds{scope="all"} 4000000000'
+cp "$F" "$T/before"
+rm -f "$F"; echo "$forged" >"$T/forged"; ln -s forged "$F"
+check "8a a link's marks do not count" bash -c "[[ -z \"\$(bash '$SCRIPT' --list 2>/dev/null)\" ]]"
+rm -f "$F" "$T/forged"; mkfifo "$F"
+check "8b a pipe does not hold it, and is replaced" bash -c "timeout 20 bash '$SCRIPT' wotan 10m >/dev/null 2>&1 && [[ -f '$F' && ! -p '$F' ]]"
+echo "$forged" >"$F"
+check "8c another account's marks do not count" bash -c "[[ -z \"\$(PLANNED_STOP_SUDO='sudo -n' bash '$SCRIPT' --list 2>/dev/null)\" ]]"
+check "8c and that is said" bash -c "PLANNED_STOP_SUDO='sudo -n' bash '$SCRIPT' --list 2>&1 >/dev/null | grep -q 'do not count'"
+check "8d the writer's own do" bash -c "[[ \"\$(bash '$SCRIPT' --list)\" == 'all 2096-10-02T07:06:40Z' ]]"
+cp "$T/before" "$F"
+
 bash "$SCRIPT" --end >/dev/null
 check "9 --end with no scope empties the marks" bash -c "[[ $(samples) -eq 0 ]] && [[ \$(grep -c '^# ' '$F') -eq 2 ]] && [[ \$(wc -l <'$F') -eq 2 ]]"
 

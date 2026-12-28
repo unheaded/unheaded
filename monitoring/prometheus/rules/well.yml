@@ -77,6 +77,6 @@ groups:
           severity: warning
           urgency: none
         annotations:
-          summary: "{{ $labels.file }} on {{ $labels.host }} has malformed lines"
-          description: "huginn dropped {{ $value }} line(s); whatever wrote the file is broken"
+          summary: "{{ $labels.file }} on {{ $labels.host }} is refused in part or whole"
+          description: "huginn dropped {{ $value }} line(s): malformed, for another host, or a series only its owner's file may hold; or it is no regular file"
           runbook_url: "runbooks/data/postgresql-backup-restore.yaml"
