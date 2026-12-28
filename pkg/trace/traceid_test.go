@@ -11,7 +11,6 @@ import (
 
 func TestNewTraceID_Uniqueness(t *testing.T) {
 	// D4-001 remediation: 128-bit IDs must have zero collisions at 100K samples.
-	// With 122 bits of entropy, P(collision) at 100K = ~1.5e-28.
 	const count = 100_000
 	seen := make(map[TraceID]struct{}, count)
 
@@ -59,7 +58,7 @@ func TestNewTraceID_TimeOrdering(t *testing.T) {
 	}
 
 	isSorted := sort.SliceIsSorted(sorted, func(i, j int) bool {
-		return sorted[i] <= sorted[j]
+		return sorted[i] < sorted[j]
 	})
 
 	if !isSorted {
@@ -70,37 +69,6 @@ func TestNewTraceID_TimeOrdering(t *testing.T) {
 				t.Errorf("  out of order at index %d: %s > %s", i, sorted[i-1], sorted[i])
 				break
 			}
-		}
-	}
-}
-
-func TestNewTraceID_CollisionResistance(t *testing.T) {
-	// D4 comparison: 20-bit flow labels have ~40% collision at 1000 flows.
-	// 128-bit trace IDs should have ZERO collisions at 1000 flows.
-	const count = 1000
-	seen := make(map[TraceID]struct{}, count)
-
-	for i := 0; i < count; i++ {
-		id, err := NewTraceID()
-		if err != nil {
-			t.Fatalf("NewTraceID() failed: %v", err)
-		}
-		if _, exists := seen[id]; exists {
-			t.Fatalf("128-bit collision at only %d IDs (20-bit would expect ~40%% collision here)", i)
-		}
-		seen[id] = struct{}{}
-	}
-}
-
-func TestFlowLabelHint_Is20Bit(t *testing.T) {
-	for i := 0; i < 1000; i++ {
-		id, err := NewTraceID()
-		if err != nil {
-			t.Fatalf("NewTraceID() failed: %v", err)
-		}
-		label := id.FlowLabelHint()
-		if label > 0x000FFFFF {
-			t.Errorf("flow label %#x exceeds 20-bit maximum", label)
 		}
 	}
 }
@@ -219,18 +187,6 @@ func TestTraceIDFromHex(t *testing.T) {
 	}
 }
 
-func TestTraceIDFromHex_WithDashes(t *testing.T) {
-	// Accept UUID-style format with dashes
-	hexStr := "01234567-89ab-cdef-0123-456789abcdef"
-	id, err := TraceIDFromHex(hexStr)
-	if err != nil {
-		t.Fatalf("TraceIDFromHex(%q) failed: %v", hexStr, err)
-	}
-	if id.IsZero() {
-		t.Error("TraceIDFromHex returned zero ID")
-	}
-}
-
 func TestTraceIDFromHex_Invalid(t *testing.T) {
 	tests := []string{
 		"",
@@ -261,17 +217,6 @@ func TestTraceID_IsZero(t *testing.T) {
 	}
 }
 
-func TestTraceID_String_Length(t *testing.T) {
-	id, err := NewTraceID()
-	if err != nil {
-		t.Fatalf("NewTraceID() failed: %v", err)
-	}
-	s := id.String()
-	if len(s) != 32 {
-		t.Errorf("TraceID.String() length = %d, want 32", len(s))
-	}
-}
-
 func TestTraceID_TimestampMS(t *testing.T) {
 	before := time.Now().UnixMilli()
 	id, err := NewTraceID()
@@ -293,36 +238,38 @@ func TestTraceID_TimestampMS(t *testing.T) {
 	}
 }
 
-func TestTraceID_W3CTraceParent(t *testing.T) {
-	id, err := NewTraceID()
-	if err != nil {
-		t.Fatalf("NewTraceID() failed: %v", err)
-	}
-	spanID := [8]byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08}
-
-	tp := id.W3CTraceParent(spanID, true)
-	// Format: "00-{32 hex}-{16 hex}-01"
-	if len(tp) != 55 {
-		t.Errorf("W3CTraceParent length = %d, want 55", len(tp))
-	}
-	if tp[:3] != "00-" {
-		t.Errorf("W3CTraceParent does not start with '00-': %s", tp)
-	}
-	if tp[len(tp)-2:] != "01" {
-		t.Errorf("W3CTraceParent sampled flag should be '01': %s", tp)
-	}
-
-	// Unsampled
-	tp2 := id.W3CTraceParent(spanID, false)
-	if tp2[len(tp2)-2:] != "00" {
-		t.Errorf("W3CTraceParent unsampled flag should be '00': %s", tp2)
-	}
-}
-
 func TestMustNewTraceID(t *testing.T) {
 	// MustNewTraceID should not panic under normal conditions
 	id := MustNewTraceID()
 	if id.IsZero() {
 		t.Error("MustNewTraceID() returned zero ID")
+	}
+}
+
+// One known ID through every form it is written in.
+func TestTraceID_KnownForms(t *testing.T) {
+	want := TraceID{0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef}
+	for _, s := range []string{"0123456789abcdef0123456789abcdef", "01234567-89ab-cdef-0123-456789abcdef"} {
+		if id, err := TraceIDFromHex(s); err != nil || id != want {
+			t.Errorf("TraceIDFromHex(%q) = %s, %v", s, id, err)
+		}
+	}
+	if s := want.String(); s != "0123456789abcdef0123456789abcdef" {
+		t.Errorf("String() = %s", s)
+	}
+	if ms := want.TimestampMS(); ms != 0x0123456789ab {
+		t.Errorf("TimestampMS() = %#x, want the first six bytes", ms)
+	}
+	if l := want.FlowLabelHint(); l != 0xbcdef {
+		t.Errorf("FlowLabelHint() = %#x, want the last 20 bits", l)
+	}
+	span := [8]byte{1, 2, 3, 4, 5, 6, 7, 8}
+	for sampled, want2 := range map[bool]string{
+		true:  "00-0123456789abcdef0123456789abcdef-0102030405060708-01",
+		false: "00-0123456789abcdef0123456789abcdef-0102030405060708-00",
+	} {
+		if s := want.W3CTraceParent(span, sampled); s != want2 {
+			t.Errorf("W3CTraceParent(%v) = %s", sampled, s)
+		}
 	}
 }

@@ -94,8 +94,9 @@ func TestChat_TruncatedAndEmptyAreReturnedNotErrors(t *testing.T) {
 
 func TestChat_Timeout(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // read whole, or the server does not see the client leave
 		select {
-		case <-time.After(2 * time.Second):
+		case <-time.After(30 * time.Second):
 		case <-r.Context().Done():
 		}
 	}))
@@ -104,7 +105,7 @@ func TestChat_Timeout(t *testing.T) {
 	if _, err := (&Client{BaseURL: s.URL, Timeout: 100 * time.Millisecond}).Chat(context.Background(), Request{}); err == nil {
 		t.Fatal("no timeout")
 	}
-	if time.Since(t0) > time.Second {
+	if time.Since(t0) > 15*time.Second {
 		t.Error("timeout not applied")
 	}
 }

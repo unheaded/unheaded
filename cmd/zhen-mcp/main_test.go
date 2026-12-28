@@ -224,8 +224,9 @@ func TestFileWriteEnabledGoesThroughTheChampion(t *testing.T) {
 		t.Fatalf("after patch: %q", b)
 	}
 	// The Champion's rules still apply with the flag on.
+	outside := filepath.Join(t.TempDir(), "outside.txt")
 	for _, tc := range []struct{ args, want string }{
-		{`{"path":"/tmp/zhen-mcp-outside.txt","content":"x"}`, "ACCESS DENIED"},
+		{`{"path":"` + outside + `","content":"x"}`, "ACCESS DENIED"},
 		{`{"path":"` + filepath.Join(root, "x.sh") + `","content":"rm -rf /"}`, "destructive"},
 		{`{"path":"` + filepath.Join(root, ".env") + `","content":"x"}`, "ACCESS DENIED"},
 	} {
@@ -234,7 +235,7 @@ func TestFileWriteEnabledGoesThroughTheChampion(t *testing.T) {
 			t.Errorf("file_write %s = %+v, want isError %q", tc.args, res, tc.want)
 		}
 	}
-	if _, err := os.Stat("/tmp/zhen-mcp-outside.txt"); err == nil {
+	if _, err := os.Stat(outside); err == nil {
 		t.Fatal("a write outside the root landed")
 	}
 }
