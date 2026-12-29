@@ -135,8 +135,8 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 **Goal**: one function in `pkg/httputil` answers who the client is and how the request came; nothing else reads a forwarding header.
 **Prerequisite**: Phase 2. **Time**: 5 h. **Agent**: lane A in `$WT/postern-a`.
 
-- [ ] **Step 41** [R] ~15m: `services/gateway/middleware/ratelimit.go:255-300` and its tests; `pkg/auth/setup.go:143-190` (how `AUTH_ANONYMOUS_FROM` is parsed and how a bad value stops the start); `pkg/httputil/accesslog.go`.
-- [ ] **Step 42** [TEST] ~40m: `pkg/httputil/clientaddr_test.go`, a table, written first and red:
+- [x] **Step 41** [R] ~15m: `services/gateway/middleware/ratelimit.go:255-300` and its tests; `pkg/auth/setup.go:143-190` (how `AUTH_ANONYMOUS_FROM` is parsed and how a bad value stops the start); `pkg/httputil/accesslog.go`.
+- [x] **Step 42** [TEST] ~40m: `pkg/httputil/clientaddr_test.go`, a table, written first and red:
   - no trusted list, no header: client is the peer, came `direct`;
   - no trusted list, any of `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`: client is the peer, came `unknown`;
   - trusted peer, chain `a, b, trusted`: client is `b`, came `trusted`;
@@ -148,54 +148,54 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
   - an IPv4-mapped IPv6 peer matches an IPv4 network;
   - the unit of an IPv6 client is its /64, of an IPv4 client the address;
   - `HTTP_CLIENT_ADDR_HEADER` set: read from a trusted peer only, one value only.
-- [ ] **Step 43** [V] ~2m: red for the right reason: `"$LIM" go test ./pkg/httputil -run ClientAddr 2>&1 | tail -5` says undefined, not a typo.
-- [ ] **Step 44** [CODE] ~60m: `pkg/httputil/clientaddr.go`: `ParseTrustedProxies(string) (Proxies, error)`; `ClientAddr(r, Proxies) Addr` with `Peer`, `Client`, `Unit`, `Via` (`direct`, `trusted`, `unknown`). `Forwarded` is recognised for `unknown` and never parsed for an address.
-- [ ] **Step 45** [DECIDE]: `Forwarded` (RFC 7239) is not parsed. RECOMMENDATION: recognise only. Rationale: one grammar less to get wrong; every proxy we name sends `X-Forwarded-For`. Override ONLY if a declared proxy sends `Forwarded` alone.
-- [ ] **Step 46** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/httputil` green.
-- [ ] **Step 47** [TEST] ~10m: `FuzzClientAddr` in the same test file: for any header bytes and an empty trusted list, `Client == Peer`; for any header bytes, `Client` is never inside a trusted network unless it is the peer. Run `"$LIM" go test ./pkg/httputil -run xxx -fuzz FuzzClientAddr -fuzztime 60s`.
-- [ ] **Step 48** [D]: the fuzzer finds a case: add it to the table, mend, run Step 46 again.
-- [ ] **Step 49** [C]: commit `feat(httputil): one client address, trusted proxies by name`.
-- [ ] **Step 50** [CODE] ~30m: the settings: `HTTP_TRUSTED_PROXIES` and `HTTP_CLIENT_ADDR_HEADER` are read once at start beside `AUTH_ANONYMOUS_FROM`; a bad network or a header name outside `[A-Za-z0-9-]` stops the start with the key's name in the message.
-- [ ] **Step 51** [TEST] ~10m: a test per bad value; a test that an empty value is today's behaviour.
-- [ ] **Step 52** [CODE] ~30m: the counter `unheaded_http_unknown_proxy_requests_total{service}` in the shared metrics middleware; one test that it rises by one for an `unknown` request and not for a `direct` one.
-- [ ] **Step 53** [CODE] ~40m: `services/gateway/middleware/ratelimit.go` calls the shared function; its JSON key `rate_limit.trusted_proxies` now also takes networks; its tests stay green unchanged, plus one with a network.
-- [ ] **Step 54** [C]: commit `refactor(gateway): the shared client address`.
-- [ ] **Step 55** [CODE] ~40m: a gate, `scripts/check-forwarded-headers.sh`: a Go file outside `pkg/httputil/clientaddr.go` that names a forwarding header fails, but for a shrink-only list (`cmd/zhen-ui-front/main.go` strips them; `cmd/kanban-app/basepath.go` reads `X-Forwarded-Prefix`). A case for it in `scripts/check-gates-can-fail.sh`, and a line in `scripts/ci-local.sh` where its neighbours stand.
-- [ ] **Step 56** [TEST] ~5m: the gate passes on the tree and fails on a planted `r.Header.Get("X-Real-IP")`.
-- [ ] **Step 57** [TEST] ~10m: `"$LIM" go build ./... && "$LIM" go vet ./pkg/httputil/... ./services/gateway/...`
-- [ ] **Step 58** [C]: commit `test(gates): no second reader of a forwarding header`.
-- [ ] **Step 59** [W] ~5m: `$S/report-a.md`: what Phase 3 built, each decision taken on the way.
-- [ ] **Step 60** [V]: **PHASE 3 EXIT GATE**: Steps 46, 47, 51, 56 green; `git -C "$WT/postern-a" status --short` empty.
+- [x] **Step 43** [V] ~2m: red for the right reason: `"$LIM" go test ./pkg/httputil -run ClientAddr 2>&1 | tail -5` says undefined, not a typo.
+- [x] **Step 44** [CODE] ~60m: `pkg/httputil/clientaddr.go`: `ParseTrustedProxies(string) (Proxies, error)`; `ClientAddr(r, Proxies) Addr` with `Peer`, `Client`, `Unit`, `Via` (`direct`, `trusted`, `unknown`). `Forwarded` is recognised for `unknown` and never parsed for an address.
+- [x] **Step 45** [DECIDE]: `Forwarded` (RFC 7239) is not parsed. RECOMMENDATION: recognise only. Rationale: one grammar less to get wrong; every proxy we name sends `X-Forwarded-For`. Override ONLY if a declared proxy sends `Forwarded` alone.
+- [x] **Step 46** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/httputil` green.
+- [x] **Step 47** [TEST] ~10m: `FuzzClientAddr` in the same test file: for any header bytes and an empty trusted list, `Client == Peer`; for any header bytes, `Client` is never inside a trusted network unless it is the peer. Run `"$LIM" go test ./pkg/httputil -run xxx -fuzz FuzzClientAddr -fuzztime 60s`.
+- [x] **Step 48** [D]: the fuzzer finds a case: add it to the table, mend, run Step 46 again.
+- [x] **Step 49** [C]: commit `feat(httputil): one client address, trusted proxies by name`.
+- [x] **Step 50** [CODE] ~30m: the settings: `HTTP_TRUSTED_PROXIES` and `HTTP_CLIENT_ADDR_HEADER` are read once at start beside `AUTH_ANONYMOUS_FROM`; a bad network or a header name outside `[A-Za-z0-9-]` stops the start with the key's name in the message.
+- [x] **Step 51** [TEST] ~10m: a test per bad value; a test that an empty value is today's behaviour.
+- [x] **Step 52** [CODE] ~30m: the counter `unheaded_http_unknown_proxy_requests_total{service}` in the shared metrics middleware; one test that it rises by one for an `unknown` request and not for a `direct` one.
+- [x] **Step 53** [CODE] ~40m: `services/gateway/middleware/ratelimit.go` calls the shared function; its JSON key `rate_limit.trusted_proxies` now also takes networks; its tests stay green unchanged, plus one with a network.
+- [x] **Step 54** [C]: commit `refactor(gateway): the shared client address`.
+- [x] **Step 55** [CODE] ~40m: a gate, `scripts/check-forwarded-headers.sh`: a Go file outside `pkg/httputil/clientaddr.go` that names a forwarding header fails, but for a shrink-only list (`cmd/zhen-ui-front/main.go` strips them; `cmd/kanban-app/basepath.go` reads `X-Forwarded-Prefix`). A case for it in `scripts/check-gates-can-fail.sh`, and a line in `scripts/ci-local.sh` where its neighbours stand.
+- [x] **Step 56** [TEST] ~5m: the gate passes on the tree and fails on a planted `r.Header.Get("X-Real-IP")`.
+- [x] **Step 57** [TEST] ~10m: `"$LIM" go build ./... && "$LIM" go vet ./pkg/httputil/... ./services/gateway/...`
+- [x] **Step 58** [C]: commit `test(gates): no second reader of a forwarding header`.
+- [x] **Step 59** [W] ~5m: `$S/report-a.md`: what Phase 3 built, each decision taken on the way.
+- [x] **Step 60** [V]: **PHASE 3 EXIT GATE**: Steps 46, 47, 51, 56 green; `git -C "$WT/postern-a" status --short` empty.
 
 ## PHASE 4: THE GATE JUDGES THE CLIENT (Steps 61 to 80)
 
 **Goal**: the source gate, the three services' open paths and the audit line use the client; the request of 12-25 is refused.
 **Prerequisite**: Phase 3. **Time**: 5 h. **Agent**: lane A.
 
-- [ ] **Step 61** [R] ~10m: `pkg/auth/service_handler.go:30-100` and `:241-255`; `pkg/auth/audit.go:400-420`; `cmd/kanban-app/auth_bff.go`; `cmd/dashboard-backend/internal/server/auth_bff.go:90-140`; `cmd/wiki-server/main.go:393-430`.
-- [ ] **Step 62** [TEST] ~30m: in `pkg/auth/service_handler_test.go`, red first:
+- [x] **Step 61** [R] ~10m: `pkg/auth/service_handler.go:30-100` and `:241-255`; `pkg/auth/audit.go:400-420`; `cmd/kanban-app/auth_bff.go`; `cmd/dashboard-backend/internal/server/auth_bff.go:90-140`; `cmd/wiki-server/main.go:393-430`.
+- [x] **Step 62** [TEST] ~30m: in `pkg/auth/service_handler_test.go`, red first:
   - `TestSourceGate_UnknownProxyIsOutside`: peer 172.28.1.1 inside the anonymous networks, header `CF-Connecting-IP`, no trusted list: a gated path answers 401;
   - trusted peer, client inside the networks: open;
   - trusted peer, client outside: 401;
   - no header: as today.
-- [ ] **Step 63** [CODE] ~40m: `remoteIn` (`service_handler.go:74`) asks `ClientAddr`; `unknown` is never inside.
-- [ ] **Step 64** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/auth` green; `service_handler_test.go:381` (headers ignored from an undeclared peer) still passes, with its name made exact.
-- [ ] **Step 65** [C]: commit `fix(auth): the source gate judges the client, an undeclared proxy is outside`.
-- [ ] **Step 66** [TEST][CODE] ~40m: kanban. Extend `TestTaskListNeedsCredentialFromOutside` (`auth_bff_test.go:104`) to `/ws` and `/api/v1/stream`, red; then `SourceGated` gains `/ws` (`auth_bff.go:32`). `OpenReads` stays for the page shell and its static files. The cert joins the gate in Phase 6.
-- [ ] **Step 67** [R] ~30m: who reads a source-gated path today: `grep -rn '20001\|api/v1/tasks\|api/v1/stream\|/metrics' "$R"/scripts "$R"/runbooks "$R"/config "$R"/tests "$R"/monitoring/prometheus/prometheus.yml`, the registry's `url:` rows and the two-hourly probes of the roll. Each reader is listed in `$S/readers.md` with the user it runs as. Phase 6 gives each one its cert. No code here.
-- [ ] **Step 68** [TEST] ~10m: `"$LIM" go test -race -count=1 ./cmd/kanban-app` green.
-- [ ] **Step 69** [TEST][CODE] ~30m: dashboard. A test that `/metrics` through an undeclared proxy answers 401 (beside `TestMetricsNeedsCredentialFromOutside`); no code change expected beyond Step 63.
-- [ ] **Step 70** [TEST][CODE] ~40m: wiki. `SourceGated` gains `/metrics`; test first.
-- [ ] **Step 71** [DECIDE]: the wiki with auth on and no `AUTH_ISSUER_URL` opens every read with a warning (`main.go:401-403`). RECOMMENDATION: it refuses to start, unless `WIKI_OPEN_READS=true` says the host means it. Rationale: a lost env file must not publish the wiki. Override ONLY if a unit on west or east runs it that way today (`grep -n AUTH_ISSUER_URL` in the units and `/etc/unheaded/wiki-server.env` by `sudo test`, never printed).
-- [ ] **Step 72** [C]: commit `fix(kanban,wiki): /ws and /metrics behind the source gate`.
-- [ ] **Step 73** [CODE] ~30m: sign-in from `unknown` (Q3): `pkg/bff` answers 403 on `POST /auth/login` with the text "this page is reached through a proxy the host does not know: ask the operator to declare it", and the sign-in page shows the same line. Test first.
-- [ ] **Step 74** [CODE] ~30m: the audit line (`pkg/auth/audit.go:409`): `ip` stays the peer, `client` and `via` are added. Test that an old reader of `ip` sees no change.
-- [ ] **Step 75** [TEST] ~10m: `tests/e2e/live/stack_test.go:337` relies on open reads from the test's own address: it still passes without a header and gains one case with a header that expects 401. Compile only here: `"$LIM" go vet ./tests/e2e/...`
-- [ ] **Step 76** [TEST] ~15m: `"$LIM" go test -race -count=1 ./pkg/auth ./pkg/bff ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server`
-- [ ] **Step 77** [D]: a test that pinned the old behaviour fails: read it; change it only where ADR-168 names the change, and say so in the commit body.
-- [ ] **Step 78** [C]: commit `feat(bff,auth): no sign-in through an undeclared proxy; the audit line names the client`.
-- [ ] **Step 79** [W] ~5m: `$S/report-a.md` gains Phase 4.
-- [ ] **Step 80** [V]: **PHASE 4 EXIT GATE**: Step 76 green; the four cases of Step 62 pass; `$S/readers.md` exists; worktree clean.
+- [x] **Step 63** [CODE] ~40m: `remoteIn` (`service_handler.go:74`) asks `ClientAddr`; `unknown` is never inside.
+- [x] **Step 64** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/auth` green; `service_handler_test.go:381` (headers ignored from an undeclared peer) still passes, with its name made exact.
+- [x] **Step 65** [C]: commit `fix(auth): the source gate judges the client, an undeclared proxy is outside`.
+- [x] **Step 66** [TEST][CODE] ~40m: kanban. Extend `TestTaskListNeedsCredentialFromOutside` (`auth_bff_test.go:104`) to `/ws` and `/api/v1/stream`, red; then `SourceGated` gains `/ws` (`auth_bff.go:32`). `OpenReads` stays for the page shell and its static files. The cert joins the gate in Phase 6.
+- [x] **Step 67** [R] ~30m: who reads a source-gated path today: `grep -rn '20001\|api/v1/tasks\|api/v1/stream\|/metrics' "$R"/scripts "$R"/runbooks "$R"/config "$R"/tests "$R"/monitoring/prometheus/prometheus.yml`, the registry's `url:` rows and the two-hourly probes of the roll. Each reader is listed in `$S/readers.md` with the user it runs as. Phase 6 gives each one its cert. No code here.
+- [x] **Step 68** [TEST] ~10m: `"$LIM" go test -race -count=1 ./cmd/kanban-app` green.
+- [x] **Step 69** [TEST][CODE] ~30m: dashboard. A test that `/metrics` through an undeclared proxy answers 401 (beside `TestMetricsNeedsCredentialFromOutside`); no code change expected beyond Step 63.
+- [x] **Step 70** [TEST][CODE] ~40m: wiki. `SourceGated` gains `/metrics`; test first.
+- [x] **Step 71** [DECIDE]: the wiki with auth on and no `AUTH_ISSUER_URL` opens every read with a warning (`main.go:401-403`). RECOMMENDATION: it refuses to start, unless `WIKI_OPEN_READS=true` says the host means it. Rationale: a lost env file must not publish the wiki. Override ONLY if a unit on west or east runs it that way today (`grep -n AUTH_ISSUER_URL` in the units and `/etc/unheaded/wiki-server.env` by `sudo test`, never printed).
+- [x] **Step 72** [C]: commit `fix(kanban,wiki): /ws and /metrics behind the source gate`.
+- [x] **Step 73** [CODE] ~30m: sign-in from `unknown` (Q3): `pkg/bff` answers 403 on `POST /auth/login` with the text "this page is reached through a proxy the host does not know: ask the operator to declare it", and the sign-in page shows the same line. Test first.
+- [x] **Step 74** [CODE] ~30m: the audit line (`pkg/auth/audit.go:409`): `ip` stays the peer, `client` and `via` are added. Test that an old reader of `ip` sees no change.
+- [x] **Step 75** [TEST] ~10m: `tests/e2e/live/stack_test.go:337` relies on open reads from the test's own address: it still passes without a header and gains one case with a header that expects 401. Compile only here: `"$LIM" go vet ./tests/e2e/...`
+- [x] **Step 76** [TEST] ~15m: `"$LIM" go test -race -count=1 ./pkg/auth ./pkg/bff ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server`
+- [x] **Step 77** [D]: a test that pinned the old behaviour fails: read it; change it only where ADR-168 names the change, and say so in the commit body.
+- [x] **Step 78** [C]: commit `feat(bff,auth): no sign-in through an undeclared proxy; the audit line names the client`.
+- [x] **Step 79** [W] ~5m: `$S/report-a.md` gains Phase 4.
+- [x] **Step 80** [V]: **PHASE 4 EXIT GATE**: Step 76 green; the four cases of Step 62 pass; `$S/readers.md` exists; worktree clean.
 
 ## PHASE 5: LIMITS AND LOGS COUNT THE CLIENT (Steps 81 to 106)
 
