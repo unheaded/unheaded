@@ -17,8 +17,8 @@
 # from the environment; the same rule applies to a bump.
 # shellcheck disable=SC2034  # read by the scripts that source this
 
-OXLINT_VERSION="1.98.0"
-OXLINT_SHA256="72eb71df0560331f1277b1158beabe2dc3b807001acd4d33d7f4c1c5bdea4c05" # oxlint-x86_64-unknown-linux-musl.tar.gz
+OXLINT_VERSION="1.99.0"
+OXLINT_SHA256="420cbad7bd54dd4842565ea9987ca87a8c990f5215d91cf69678d54aaafa730c" # oxlint-x86_64-unknown-linux-musl.tar.gz
 
 GITLEAKS_VERSION="8.30.1"
 GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" # gitleaks_<v>_linux_x64.tar.gz
