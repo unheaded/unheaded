@@ -36,7 +36,8 @@ notes: |
   method}, unheaded_auth_failures_total{host,kind} and, since S-WATCH-TRUE
   (2026-11), unheaded_host_events_total{host,kind,op,class,user,runas} for
   account changes, sudo commands, crontab edits and three kinds of kernel
-  line. So the audit needs no journal access, no log-store login and no
+  line, and since S-POSTERN-GATE (2026-12) dpkg's log into
+  unheaded_host_package_events_total{host,action,package}. So the audit needs no journal access, no log-store login and no
   secret, and no log text reaches its output: only hosts, account names,
   addresses, methods, tool names, module names and counts. Label values
   come from log lines, so every one is reduced to a safe character set
@@ -60,7 +61,8 @@ notes: |
   lease looks like this), logins that were not by key, detection alerts that
   fired in the window (they have their own tickets), hosts that are scraped
   but ship no journal, sudo commands counted per host, user and target
-  account, kernel out-of-memory kills and segfaults, a known module, and a
+  account, kernel out-of-memory kills and segfaults, a known module,
+  packages installed, upgraded or removed (by name, but for an upgrade), and a
   host that ships its journal but counted no host event in the window
   (nothing happened there, or its Vector predates the counter).
 
@@ -233,6 +235,7 @@ steps:
       shipping = {m.get("host", "") for m, v in query('count by (host) (unheaded_log_lines_total)')}
       scraped = {m.get("host", "") for m, v in query('count by (host) (up{host!=""})')}
       events = query('sum by (host, kind, op, class, user, runas) (increase(unheaded_host_events_total[%s])) > 0' % WINDOW)
+      changed = query('sum by (host, action, package) (increase(unheaded_host_package_events_total[%s])) > 0' % WINDOW)
       counting = {m.get("host", "") for m, v in query(
           'count by (host) (count_over_time(unheaded_host_events_total[%s]))' % WINDOW)}
 
@@ -272,6 +275,24 @@ steps:
       # with its switch.
       def judge(indicator, text):
           (indicators if indicator else notes).append(text)
+
+      print("")
+      # Package changes: dpkg's log, counted by Vector. A note always: an
+      # update is no indicator, and what came or went is for a person to know.
+      packages = {}
+      for m, v in changed:
+          n, names = packages.setdefault((m.get("host", ""), m.get("action", "")), [0, []])
+          packages[(m.get("host", ""), m.get("action", ""))][0] = n + round(v)
+          if m.get("package", ""):
+              names.append(safe(m["package"]))
+      print("Package changes (host action count names):")
+      if not packages:
+          print("  none")
+      for (host, action), (n, names) in sorted(packages.items()):
+          names.sort()
+          text = " ".join(names[:20]) + (" and %d more" % (len(names) - 20) if len(names) > 20 else "")
+          print("  %s %s %d %s" % (safe(host), safe(action), n, text or "-"))
+          notes.append("packages on %s: %s %d%s" % (safe(host), safe(action), n, ": " + text if text else ""))
 
       print("")
       print("Host events (host kind detail user runas count):")

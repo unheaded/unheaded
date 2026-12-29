@@ -3515,3 +3515,45 @@ expectations:
     status: "planned: set up by hand on the lab PC and orion, on no host of this list; it has no /ready, the audit-stream series speak for it"
     since: "2026-12-26"
     decided: ADR-167
+  # The host inventory and the package log (S-POSTERN-GATE Phase 7).
+  - signal: west/timer/unheaded-host-inventory
+    host: west
+    kind: timer
+    match: unheaded-host-inventory.timer
+    cadence: "5m"
+    max_silence: "15m"
+    absence: a unit, a listener or a tunnel that nobody stated would not be named
+    owner: stevie
+    runbook: wiki/Expectations.md#timer
+    note: the window is HostInventoryStale's
+  - signal: west/unit/unheaded-package-log
+    host: west
+    kind: unit
+    match: unheaded-package-log.service
+    boot: enabled
+    absence: a package that is installed or removed is written in no log that leaves the host's disk
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+  - signal: west/series/host-inventory
+    host: west
+    kind: series
+    match: unheaded_host_inventory_last_run_timestamp_seconds
+    cadence: "5m"
+    form: timestamp
+    max_silence: "15m"
+    produced_by: unheaded-host-inventory.service
+    absence: a unit, a listener or a tunnel that nobody stated would not be named
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    note: HostInventoryStale
+  - signal: west/file/textfile-host-inventory
+    host: west
+    kind: file
+    match: /var/lib/unheaded/textfile/host_inventory.prom
+    cadence: "5m"
+    max_silence: "15m"
+    produced_by: unheaded-host-inventory.service
+    account: unheaded-host-inventory
+    absence: the list of what is unexpected on west is old
+    owner: stevie
+    runbook: wiki/Expectations.md#file

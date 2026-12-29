@@ -80,12 +80,14 @@ cmd/alert-mailer/sweep_test.go	SWEPT	CLEAN
 cmd/alert-mailer/text.go	SWEPT	TRIMMED	c88dcb8de	new: an alert's text is one line of bounded length
 cmd/alert-mailer/text_test.go	SWEPT	TRIMMED	c88dcb8de	new: a fuzz test posts any text in every place
 cmd/alert-mailer/third_review_test.go	SWEPT	TRIMMED	1fed30c81	mended: pages cut by max_alerts have a test
+cmd/alert-mailer/tunnel_test.go	PENDING			
 cmd/alert-mailer/webhook_auth_test.go	SWEPT	CLEAN		
 cmd/alert-policy/canary.go	SWEPT	CLEAN		
 cmd/alert-policy/canary_test.go	SWEPT	CLEAN		
 cmd/alert-policy/main.go	SWEPT	TRIMMED	b0e73a7ad	mended: a second YAML document in the policy was ignored. Low: writes in place, because single files are mounted; pipeline.silent_after has no upper bound; max_alerts 50 for tickets is fixed in code
 cmd/alert-policy/main_test.go	SWEPT	TRIMMED	b0e73a7ad	mended: nine of the policy's bounds were held by no test
 cmd/alert-policy/module_rules_test.go	SWEPT	CLEAN		
+cmd/alert-policy/never_quiet_test.go	PENDING			
 cmd/alert-policy/runbooks.go	SWEPT	CLEAN		
 cmd/alert-policy/snooze.go	SWEPT	CLEAN		
 cmd/alert-policy/snooze_test.go	SWEPT	CLEAN		
@@ -3894,6 +3896,7 @@ scripts/monitoring/boot-event.sh	SWEPT	TRIMMED	40421884e	mended: read marks of a
 scripts/monitoring/ci-status-textfile.sh	SWEPT	CLEAN		
 scripts/monitoring/daily-report.sh	SWEPT	CLEAN		
 scripts/monitoring/heartbeat.sh	SWEPT	CLEAN		
+scripts/monitoring/host-inventory.sh	PENDING			
 scripts/monitoring/host-state-textfile.sh	SWEPT	TRIMMED	f60d2deb	mended: a systemctl that fails no longer keeps the last-run time fresh; a container removed during the look no longer drops all; installed copy to renew
 scripts/monitoring/maintenance.sh	SWEPT	TRIMMED	f60d2deb	mended: 030m was 24 minutes (octal); an overflowing duration is refused; pages silenced without tickets is said
 scripts/monitoring/module-listener-guard.sh	SWEPT	CLEAN		
@@ -4548,6 +4551,7 @@ tests/scripts/test_ebpf_host_ci.py	SWEPT	CLEAN
 tests/scripts/test_fuzz_go_targets.py	PENDING			
 tests/scripts/test_gen_dev_keys.py	SWEPT	CLEAN		
 tests/scripts/test_go_root_ci.py	SWEPT	CLEAN		
+tests/scripts/test_host_inventory.py	PENDING			
 tests/scripts/test_host_lab_scripts.py	SWEPT	TRIMMED	a107a9380	mended: a refused login did not have to fail the script
 tests/scripts/test_host_scripts.py	SWEPT	TRIMMED	a107a9380	mended: passed when load-ebpf ended before the mount
 tests/scripts/test_image_digests.py	SWEPT	TRIMMED	a107a9380	mended: alpine without a digest in one of the two files passed

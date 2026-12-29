@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# What the host did not expect (rules/host.yml, S-POSTERN-GATE Phase 7): each
+# alert fires and clears, and the scrape gap of 2026-12-15 fires none.
+rule_files:
+  - ../host.yml
+evaluation_interval: 15s
+tests:
+  # A unit, a listener and a tunnel are there from minute 5 to minute 30. The
+  # textfile series end with the finding. A planned-stop mark for everything
+  # is active all the time and quiets nothing.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="huginn",host="west"}'
+        values: '1x90'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '99999x90'
+      - series: 'unheaded_host_inventory_last_run_timestamp_seconds{job="huginn",host="west"}'
+        values: '0x4 300x4 600x4 900x4 1200x4 1500x4 1800x4 2100x4 2400x4 2700x4 3000x4'
+      - series: 'unheaded_host_unit_unexpected{job="huginn",host="west",unit="cloudflared.service"}'
+        values: '_x5 1x25 stale'
+      - series: 'unheaded_host_listener_unexpected{job="huginn",host="west",proto="tcp",port="20241",reach="loopback"}'
+        values: '_x5 1x25 stale'
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="ssh-reverse"}'
+        values: '_x5 1x25 stale'
+      # Seen by one run only: a test somebody ran.
+      - series: 'unheaded_host_listener_unexpected{job="huginn",host="west",proto="tcp",port="41000",reach="any"}'
+        values: '_x5 1x5 stale'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HostTunnelSeen
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: HostTunnelSeen
+        exp_alerts: &tunnel
+          - exp_labels: {severity: critical, urgency: none, host: west, name: ssh-reverse}
+            exp_annotations:
+              summary: "A tunnel nobody stated runs on west: ssh-reverse"
+              description: "It gives a way in past the edge. ps -eo pid,user,lstart,cgroup,comm on west says whose it is and since when. A standing tunnel is stated by the row of its unit in deploy/host-settings/west-units.txt; nothing else quiets this."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+      - eval_time: 29m
+        alertname: HostTunnelSeen
+        exp_alerts: *tunnel
+      - eval_time: 50m
+        alertname: HostTunnelSeen
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: HostUnitUnexpected
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west, unit: cloudflared.service}
+            exp_annotations:
+              summary: "west has a unit file nobody stated: cloudflared.service"
+              description: "systemctl cat cloudflared.service says what it runs. If it belongs, give it a row in deploy/host-settings/west-units.txt and install the list; if not, treat it as an incident."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+      - eval_time: 50m
+        alertname: HostUnitUnexpected
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: HostListenerUnexpected
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: HostListenerUnexpected
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west, proto: tcp, port: "20241", reach: loopback}
+            exp_annotations:
+              summary: "west listens where nobody stated it: tcp 20241 (loopback)"
+              description: "sudo ss -Hlptn sport = :20241 (-u for UDP) names the process. If it belongs, give it a row in deploy/host-settings/west-listeners.txt and install the list; any means every address of the host."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+      - eval_time: 50m
+        alertname: HostListenerUnexpected
+        exp_alerts: []
+
+  # A second kind of tunnel is an alert of its own.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="ssh-reverse"}'
+        values: '1x10'
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="ngrok"}'
+        values: '_x4 2x6'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HostTunnelSeen",alertstate="firing"})
+        eval_time: 3m
+        exp_samples:
+          - {value: 1}
+      - expr: count(ALERTS{alertname="HostTunnelSeen",alertstate="firing"})
+        eval_time: 6m
+        exp_samples:
+          - {value: 2}
+
+  # The timer stops at minute 10 and runs again at minute 40.
+  - interval: 5m
+    input_series:
+      - series: 'unheaded_host_inventory_last_run_timestamp_seconds{job="huginn",host="west"}'
+        values: '0 300 600 600 600 600 600 600 2400 2700 3000 3300'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: HostInventoryStale
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: HostInventoryStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west}
+            exp_annotations:
+              summary: "The host inventory of west has not run for over 15 minutes"
+              description: "A unit, a listener or a tunnel nobody stated would go unseen. journalctl -u unheaded-host-inventory says why: a list that does not read stops the run."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+      - eval_time: 46m
+        alertname: HostInventoryStale
+        exp_alerts: []
+
+  # 2026-12-15: nothing was scraped for 9 minutes and nothing ran. The clean
+  # host stays quiet, and an old proxy count that comes back is no news.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_host_inventory_last_run_timestamp_seconds{job="huginn",host="west"}'
+        values: '250x20 _x35 250x4 865x75'
+      - series: 'unheaded_http_unknown_proxy_requests_total{job="kanban-app",instance="k",host="west",service="kanban-app"}'
+        values: '2x20 _x35 2x80'
+      - series: 'process_start_time_seconds{job="kanban-app",instance="k",host="west"}'
+        values: '700x20 _x35 700x80'
+    promql_expr_test:
+      - expr: &any count_over_time(ALERTS{alertname=~"HostTunnelSeen|HostUnitUnexpected|HostListenerUnexpected|HostInventoryStale|UnknownProxySeen",alertstate="firing"}[30m])
+        eval_time: 825s
+        exp_samples: []
+      - expr: *any
+        eval_time: 900s
+        exp_samples: []
+      - expr: *any
+        eval_time: 1200s
+        exp_samples: []
+      - expr: *any
+        eval_time: 1500s
+        exp_samples: []
+  # A proxy request in that gap is told once scrapes are back.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_http_unknown_proxy_requests_total{job="kanban-app",instance="k",host="west",service="kanban-app"}'
+        values: '2x20 _x35 3x80'
+      - series: 'process_start_time_seconds{job="kanban-app",instance="k",host="west"}'
+        values: '700x20 _x35 700x80'
+    alert_rule_test:
+      - eval_time: 900s
+        alertname: UnknownProxySeen
+        exp_alerts:
+          - &proxy
+            exp_labels: {severity: critical, urgency: none, job: kanban-app, instance: k, host: west, service: kanban-app}
+            exp_annotations:
+              summary: "kanban-app on west is reached through a proxy nobody declared"
+              description: "Requests carry a proxy's headers and come from no trusted proxy: something new stands in front of kanban-app. They count as from outside. Look for a tunnel on the host first (HostTunnelSeen); a proxy that belongs is named in the service's HTTP_TRUSTED_PROXIES."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+
+  # The counter is at 0 from the service's start: the first such request
+  # fires, a service without one is quiet, and it clears.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
+      - series: 'unheaded_http_unknown_proxy_requests_total{job="kanban-app",instance="k",host="west",service="kanban-app"}'
+        values: '0x22 1x98'
+      - series: 'unheaded_http_unknown_proxy_requests_total{job="timeguru",instance="t",host="west",service="timeguru"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: UnknownProxySeen
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: UnknownProxySeen
+        exp_alerts:
+          - *proxy
+      - eval_time: 26m
+        alertname: UnknownProxySeen
+        exp_alerts: []

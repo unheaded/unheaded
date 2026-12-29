@@ -232,8 +232,19 @@ const (
 	// deploy/systemd/unheaded-audit-sender.service only, account
 	// unheaded-audit-sender. The next free number after AuditChain. Its
 	// receivers run on machines that are not the Kingdom's and have no number
-	// here. Next free after it: 16769.
+	// here.
 	AuditSender = 16768
+	// HostInventory names the unit files, listeners and tunnel programs a
+	// host's lists do not state (S-POSTERN-GATE Phase 7): host unit
+	// deploy/systemd/unheaded-host-inventory.service only, account
+	// unheaded-host-inventory. It writes only its textfile.
+	HostInventory = 16769
+	// PackageLog copies dpkg's log to the journal: host unit
+	// deploy/systemd/unheaded-package-log.service only, account
+	// unheaded-package-log. It writes nothing. The two next free numbers after
+	// AuditSender (every branch and west's passwd read on 2026-12-29; east was
+	// not). Next free after it: 16771.
+	PackageLog = 16770
 )
 
 // Infrastructure tier (16780-16799). Workloads that hold host-level access —
@@ -366,6 +377,8 @@ var Registry = map[string]int{
 	"warden":           Warden,
 	"audit-chain":      AuditChain,
 	"audit-sender":     AuditSender,
+	"host-inventory":   HostInventory,
+	"package-log":      PackageLog,
 
 	"void-collector":    VoidCollector,
 	"vllm":              VLLM,

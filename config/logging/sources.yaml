@@ -331,15 +331,15 @@ sources:
     cause: files on west that nothing reads yet
   - id: west/dpkg
     host: west
-    kind: file
-    match: /var/log/dpkg.log
+    kind: journal-unit
+    match: unheaded-package-log.service
     retention: audit
-    max_silence: 30d
+    max_silence: n/a
     canary: "none: package changes are operator events"
     owner: moatghost
-    status: gap
-    since: "2026-11-03"
-    cause: files on west that nothing reads yet
+    status: shipped
+    since: "2026-12-29"
+    note: "No window: west went 38 days without a package change up to 2026-12-03, and the unit itself is west/unit/unheaded-package-log. /var/log/dpkg.log, copied to the journal by its own unit (S-POSTERN-GATE Phase 7); a gap from 2026-11-03 to 2026-12-29. Vector counts the changes: unheaded_host_package_events_total"
   - id: west/apt-history
     host: west
     kind: file
@@ -351,6 +351,7 @@ sources:
     status: gap
     since: "2026-11-03"
     cause: files on west that nothing reads yet
+    note: "stays a gap: it holds whole command lines, and a secret may stand in one; west/dpkg says what changed"
   - id: west/unattended-upgrades
     host: west
     kind: file
@@ -1904,6 +1905,15 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:runs on west (2026-12-25) and logs nothing when it works: every 5 minutes; ModuleListenerGuardNotRunning watches its output"
+  - id: unit/unheaded-host-inventory
+    host: west
+    kind: journal-unit
+    match: unheaded-host-inventory.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: architect
+    status: "excluded:logs nothing when it works, every 5 minutes; HostInventoryStale watches its output"
   - id: unit/unheaded-sword
     host: west
     kind: journal-unit

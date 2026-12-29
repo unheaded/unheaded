@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The host inventory (S-POSTERN-GATE Phase 7): every 5 minutes it names the
+# unit files, listeners and tunnel programs this host's two lists do not state
+# (scripts/monitoring/host-inventory.sh; HostUnitUnexpected,
+# HostListenerUnexpected, HostTunnelSeen, HostInventoryStale). It changes
+# nothing.
+#
+# Account unheaded-host-inventory, uid 16769 (pkg/uids). No capability and no
+# group: unit directories, the socket table and the name, arguments and cgroup
+# of every process are open to every account. Reading who owns a socket would
+# take CAP_SYS_PTRACE, so the check goes without. ProtectProc= stays at its
+# default: "invisible" would hide the processes it is there to see, and the
+# script refuses to run that way.
+#
+# Install on west (users first: deploy/sysusers.d/unheaded.conf); on another
+# host its own two lists from deploy/host-settings:
+#   sudo install -D -m 0755 scripts/monitoring/host-inventory.sh /usr/local/lib/unheaded/monitoring/host-inventory.sh
+#   sudo install -D -m 0644 deploy/host-settings/west-units.txt /etc/unheaded/host-inventory/units.txt
+#   sudo install -D -m 0644 deploy/host-settings/west-listeners.txt /etc/unheaded/host-inventory/listeners.txt
+#   sudo setfacl -m u:unheaded-host-inventory:rwx /var/lib/unheaded/textfile
+#   sudo cp deploy/systemd/unheaded-host-inventory.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-host-inventory.timer
+
+[Unit]
+Description=Unheaded host inventory (units, listeners, tunnels nobody stated)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Systemd-Units.md
+
+[Service]
+Type=oneshot
+# HOST_TUNNEL_NAMES, HOST_UNIT_DIRS, HOST_INVENTORY_MAX
+EnvironmentFile=-/etc/unheaded/host-inventory/settings.env
+ExecStart=/usr/local/lib/unheaded/monitoring/host-inventory.sh /etc/unheaded/host-inventory/units.txt /etc/unheaded/host-inventory/listeners.txt /var/lib/unheaded/textfile
+TimeoutStartSec=60s
+User=unheaded-host-inventory
+Group=unheaded-host-inventory
+UMask=0022
+MemoryMax=64M
+TasksMax=32
+IPAddressDeny=any
+ReadWritePaths=/var/lib/unheaded/textfile
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=default
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# ss reads sockets over netlink (sock_diag).
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM

@@ -187,3 +187,88 @@ groups:
           summary: "No AIDE check on {{ $labels.host }} for over 8 days"
           description: "The last completed check is {{ $value | humanizeDuration }} old; unheaded-aide-check.timer did not run it, or every run since has failed"
           runbook_url: "runbooks/security/aide-check-stale.yaml"
+
+  # What the host did not expect (S-POSTERN-GATE Phase 7), from
+  # scripts/monitoring/host-inventory.sh every 5 minutes. The two lists of a
+  # host (deploy/host-settings/<host>-units.txt, <host>-listeners.txt) say what
+  # belongs; no rule and no label here says a finding is planned.
+  #
+  # keep_firing_for: a finding that comes and goes with each run is one alert.
+  # policy.yaml promotes all of these and UnknownProxySeen; HostTunnelSeen and
+  # UnknownProxySeen mail at once and no window quiets them.
+  - name: host-inventory
+    interval: 1m
+    rules:
+      - alert: HostUnitUnexpected
+        expr: max by (host, unit) (unheaded_host_unit_unexpected) > 0
+        keep_firing_for: 15m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "{{ $labels.host }} has a unit file nobody stated: {{ $labels.unit }}"
+          description: "systemctl cat {{ $labels.unit }} says what it runs. If it belongs, give it a row in deploy/host-settings/{{ $labels.host }}-units.txt and install the list; if not, treat it as an incident."
+          runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+
+      # 10 minutes, two runs: a test that listens for a moment is not news.
+      - alert: HostListenerUnexpected
+        expr: max by (host, proto, port, reach) (unheaded_host_listener_unexpected) > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "{{ $labels.host }} listens where nobody stated it: {{ $labels.proto }} {{ $labels.port }} ({{ $labels.reach }})"
+          description: "sudo ss -Hlptn sport = :{{ $labels.port }} (-u for UDP) names the process. If it belongs, give it a row in deploy/host-settings/{{ $labels.host }}-listeners.txt and install the list; any means every address of the host."
+          runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+
+      - alert: HostTunnelSeen
+        expr: max by (host, name) (unheaded_host_tunnel_seen) > 0
+        keep_firing_for: 15m
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "A tunnel nobody stated runs on {{ $labels.host }}: {{ $labels.name }}"
+          description: "It gives a way in past the edge. ps -eo pid,user,lstart,cgroup,comm on {{ $labels.host }} says whose it is and since when. A standing tunnel is stated by the row of its unit in deploy/host-settings/{{ $labels.host }}-units.txt; nothing else quiets this."
+          runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+
+      # 5 minutes more: after a night off the old file is read before the
+      # first run of the timer, 3 minutes into the boot.
+      - alert: HostInventoryStale
+        expr: time() - max by (host) (unheaded_host_inventory_last_run_timestamp_seconds) > 900
+        for: 5m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The host inventory of {{ $labels.host }} has not run for over 15 minutes"
+          description: "A unit, a listener or a tunnel nobody stated would go unseen. journalctl -u unheaded-host-inventory says why: a list that does not read stops the run."
+          runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+
+  # Requests that came through a proxy no trusted list names (pkg/httputil's
+  # counter, at 0 from each service's start). The three branches and what they
+  # hold off are CanaryKeyUsed's, decoys.yml.
+  - name: unknown-proxy
+    interval: 15s
+    rules:
+      - alert: UnknownProxySeen
+        expr: |
+          increase(unheaded_http_unknown_proxy_requests_total[2m]) > 0
+            or (unheaded_http_unknown_proxy_requests_total != last_over_time(unheaded_http_unknown_proxy_requests_total[7d] offset 2m)) > 0
+            or (
+              (unheaded_http_unknown_proxy_requests_total > 0 unless unheaded_http_unknown_proxy_requests_total offset 2m)
+              unless (
+                unheaded_http_unknown_proxy_requests_total == last_over_time(unheaded_http_unknown_proxy_requests_total[7d] offset 2m)
+                and on(job, instance) ((process_start_time_seconds == last_over_time(process_start_time_seconds[7d] offset 2m)) > 0 unless process_start_time_seconds offset 2m)
+              )
+            ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
+        keep_firing_for: 15m
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "{{ $labels.service }} on {{ $labels.host }} is reached through a proxy nobody declared"
+          description: "Requests carry a proxy's headers and come from no trusted proxy: something new stands in front of {{ $labels.service }}. They count as from outside. Look for a tunnel on the host first (HostTunnelSeen); a proxy that belongs is named in the service's HTTP_TRUSTED_PROXIES."
+          runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"

@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Unit tests for the package-change counter in ../vector.yaml (S-POSTERN-GATE
+# Phase 7; read by runbooks/security/ioc-audit.yaml). dpkg's log arrives
+# through unheaded-package-log.service; no other sender's line is counted.
+# Run: scripts/test-vector-config.sh
+tests:
+  - name: an install counts under the package's name, without its architecture
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields: &line
+          message: "2026-12-25 06:35:58 install cloudflared:amd64 <none> 2026.12.0"
+          host: west
+          _SYSTEMD_UNIT: unheaded-package-log.service
+          _TRANSPORT: stdout
+    outputs:
+      - extract_from: journal_package_events
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(., {"host": "west", "action": "install", "package": "cloudflared"})
+
+  - name: the counter is unheaded_host_package_events_total
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields: *line
+    outputs:
+      - extract_from: journal_package_metrics
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.namespace, "unheaded")
+              assert_eq!(.name, "host_package_events_total")
+              assert_eq!(.tags, {"host": "west", "action": "install", "package": "cloudflared"})
+
+  - name: a purge counts too
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields:
+          message: "2026-12-29 10:00:00 purge libstdc++6:amd64 14.2.0-4ubuntu2 <none>"
+          host: west
+          _SYSTEMD_UNIT: unheaded-package-log.service
+          _TRANSPORT: stdout
+    outputs:
+      - extract_from: journal_package_events
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(., {"host": "west", "action": "purge", "package": "libstdc++6"})
+
+  - name: an upgrade counts without a name
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields:
+          message: "2026-12-26 06:34:40 upgrade libc-bin:amd64 2.43-2ubuntu2.8 2.43-2ubuntu2.9"
+          host: west
+          _SYSTEMD_UNIT: unheaded-package-log.service
+          _TRANSPORT: stdout
+    outputs:
+      - extract_from: journal_package_events
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(., {"host": "west", "action": "upgrade", "package": ""})
+
+  - name: a name that is no package's mints no label
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields:
+          message: "2026-12-26 06:34:40 remove x\"}{:amd64 1 <none>"
+          host: west
+          _SYSTEMD_UNIT: unheaded-package-log.service
+          _TRANSPORT: stdout
+    outputs:
+      - extract_from: journal_package_events
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.package, "invalid")
+
+  - name: dpkg's status lines are no change
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields:
+          message: "2026-12-26 06:34:42 status installed libc-bin:amd64 2.43-2ubuntu2.9"
+          host: west
+          _SYSTEMD_UNIT: unheaded-package-log.service
+          _TRANSPORT: stdout
+    no_outputs_from:
+      - journal_packages
+
+  - name: another unit's line that reads like dpkg's is not counted
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields:
+          message: "2026-12-25 06:35:58 install cloudflared:amd64 <none> 2026.12.0"
+          host: west
+          _SYSTEMD_UNIT: docker.service
+          _TRANSPORT: stdout
+    no_outputs_from:
+      - journal_packages
+
+  - name: a line that reaches the journal another way is not counted
+    inputs:
+      - insert_at: journal_packages
+        type: log
+        log_fields:
+          message: "2026-12-25 06:35:58 install cloudflared:amd64 <none> 2026.12.0"
+          host: west
+          _SYSTEMD_UNIT: unheaded-package-log.service
+          _TRANSPORT: syslog
+    no_outputs_from:
+      - journal_packages
