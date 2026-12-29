@@ -73,3 +73,33 @@ func TestTheCapsHoldWithATunnelAndAProxyAmongTheImmediate(t *testing.T) {
 		t.Errorf("the caps moved: %d a day, %d an hour, %d past them", x.m.cfg.MaxPerDay, x.m.cfg.MaxPerHour, x.m.cfg.ImmediatePastCap)
 	}
 }
+
+// Review F2: "every tunnel mails". A second ssh -R beside a first is a mail
+// of its own, inside the first one's window too; the same process is not.
+func TestASecondTunnelOfOneNameMailsByItself(t *testing.T) {
+	x := newStory(t)
+	tunnel := func(process string) Alert {
+		a := seen(x, "HostTunnelSeen", "name", "ssh-reverse", x.c.t)
+		a.Labels["process"] = process
+		a.Fingerprint += process
+		return a
+	}
+	first, second := tunnel("4242-900"), tunnel("4243-900")
+	for i, step := range []struct {
+		as   []Alert
+		want int
+	}{{[]Alert{first}, 1}, {[]Alert{first, second}, 2}, {[]Alert{first, second}, 2}} {
+		if err := x.m.Page(Webhook{Alerts: step.as}); err != nil {
+			t.Fatal(err)
+		}
+		if len(x.f.sent) != step.want {
+			t.Fatalf("after hand-over %d: %d mails, want %d: %q", i+1, len(x.f.sent), step.want, subjects(x.f))
+		}
+		x.c.t = x.c.t.Add(time.Minute)
+	}
+	for i, want := range []string{"process=4242-900", "process=4243-900"} {
+		if !strings.Contains(x.f.sent[i].Subject, want) {
+			t.Errorf("mail %d: %q, want %s", i+1, x.f.sent[i].Subject, want)
+		}
+	}
+}

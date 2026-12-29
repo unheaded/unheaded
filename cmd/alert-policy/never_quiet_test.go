@@ -132,7 +132,7 @@ func firingLabels(t *testing.T, name string) (out []map[string]string) {
 				if strings.Contains(r.Expr, "planned") || strings.Contains(r.Expr, "maintenance") {
 					t.Errorf("%s asks for a planned stop: %s", name, r.Expr)
 				}
-				l := map[string]string{"alertname": name, "host": "west", "name": "ssh-reverse", "service": "kanban-app"}
+				l := map[string]string{"alertname": name, "host": "west", "name": "ssh-reverse", "service": "kanban-app", "process": "4242-900"}
 				for k, v := range r.Labels {
 					l[k] = v
 				}

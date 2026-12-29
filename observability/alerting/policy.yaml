@@ -63,12 +63,12 @@ mailer:
   # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
   # address, so "source" is the decoy, the host, the service the canary was
   # shown to, the class of traffic, the bait, the way a login was tried, the
-  # name of the tunnel program. A label
+  # name of the tunnel program and its process (each tunnel mails). A label
   # that tells two kinds apart and is not listed here costs the second one up to
   # a window; it is never lost (each alert is news by itself). One that fires
   # again inside the window is owed: mailed when the window ends, over by then
   # or not. That it is over is a line in the digest (Stevie, 2026-12-26).
-  immediate_key_labels: [host, decoy, service, class, bait, method, name]
+  immediate_key_labels: [host, decoy, service, class, bait, method, name, process]
   immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
   # allowed mail says so; past it nothing is sent until midnight but the

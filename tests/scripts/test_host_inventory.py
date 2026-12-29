@@ -18,6 +18,8 @@ LISTS = REPO / "deploy/host-settings"
 UNIT, LISTENER = "unheaded_host_unit_unexpected", "unheaded_host_listener_unexpected"
 TUNNEL, DYNAMIC = "unheaded_host_tunnel_seen", "unheaded_host_listener_dynamic"
 LAST = "unheaded_host_inventory_last_run_timestamp_seconds"
+OK, LEFT = "unheaded_host_inventory_part_ok", "unheaded_host_inventory_left_out"
+QUICK = 5.0  # seconds; the unit runs every minute
 SESSION = "/user.slice/user-1000.slice/session-6.scope"
 TOKEN = "notarealtoken" * 14  # nosec B105 - no token: a long argument that must reach no label
 
@@ -45,13 +47,16 @@ class Host:
         f.write_text(f'#!/bin/sh\necho "$*" >"{self.tmp}/ss.args"\ncat "{self.tmp}/ss.out"\nexit {code}\n')
         f.chmod(0o755)
 
-    def process(self, comm, args, cgroup=SESSION, pid=None):
+    def process(self, comm, args, cgroup=SESSION, pid=None, start=None, state="S"):
         self.pid += 1
         d = self.root / "proc" / str(pid or self.pid)
         d.mkdir()
         (d / "comm").write_text(comm[:15] + "\n")
         (d / "cmdline").write_bytes(b"".join(a.encode() + b"\0" for a in args))
         (d / "cgroup").write_text(f"0::{cgroup}\n")
+        n = int(d.name)
+        # proc_pid_stat(5): the name may hold ") S 1", the start is field 22.
+        (d / "stat").write_text(f"{n} ({comm[:15]}) {state} 1 " + "0 " * 17 + f"{start or n * 10} {0 if state == "Z" else 9000} 0\n")
         return d
 
     def call(self, **env):
@@ -68,7 +73,14 @@ class Host:
         return self.read()
 
     def tunnels(self, **env):
-        return {re.search(r'name="([^"]*)"', k)[1]: int(v) for k, v in self.run(**env).items() if k.startswith(TUNNEL)}
+        """How many processes of each name are told: one series for each."""
+        out = {}
+        for k, v in self.run(**env).items():
+            if k.startswith(TUNNEL):
+                name, process = re.fullmatch(TUNNEL + r'\{name="([^"]*)",process="([^"]*)"\}', k).groups()
+                assert v == "1" and re.fullmatch(r"[0-9]+-[0-9]+", process), k
+                out[name] = out.get(name, 0) + 1
+        return out
 
 
 @pytest.fixture
@@ -99,6 +111,20 @@ def test_a_drop_in_is_named_and_an_enabling_link_is_not(host):
         (host.etc / d).mkdir(exist_ok=True)
         (host.etc / d / f).write_text("")
     assert named(host.run(), UNIT) == [f'{UNIT}{{unit="listed.service.d/evil.conf"}}']
+
+
+def test_a_linked_drop_in_directory_is_named(host):
+    (host.tmp / "elsewhere").mkdir()
+    (host.tmp / "elsewhere/x.conf").write_text("[Service]\n")
+    (host.etc / "listed.service.d").symlink_to(host.tmp / "elsewhere")
+    assert named(host.run(), UNIT) == [f'{UNIT}{{unit="listed.service.d"}}']
+
+
+def test_two_long_names_that_are_cut_make_one_series(host):
+    for c in "ab":
+        (host.etc / ("u" * 140 + c + ".service")).write_text("")
+    text = host.run() and (host.out / "host_inventory.prom").read_text().splitlines()
+    assert len([ln for ln in text if ln.startswith(UNIT + "{")]) == 1
 
 
 def test_every_directory_units_are_loaded_from_is_read(host):
@@ -265,41 +291,185 @@ def test_a_users_unit_is_stated_with_its_account(host):
 
 # --- blind is not clean ------------------------------------------------------
 
-def blind(host, **env):
-    assert host.call().returncode == 0
-    old = (host.out / "host_inventory.prom").read_bytes()
-    yield
-    p = host.call(**env)
-    assert p.returncode != 0 and "host-inventory: " in p.stderr, p.stderr
-    assert (host.out / "host_inventory.prom").read_bytes() == old
-    assert [f.name for f in host.out.iterdir()] == ["host_inventory.prom"]
-    yield
-
-
-@pytest.mark.parametrize("break_it", [
-    lambda h: h.units.unlink(),
-    lambda h: h.listeners.unlink(),
-    lambda h: h.units.write_text("no-reason.service\t-\n"),
-    lambda h: h.units.write_text("spaces.service - why\n"),
-    lambda h: h.units.write_text("*.service\tssh-reverse\ta pattern may state no tunnel\n"),
-    lambda h: h.units.write_text("x.service\tssh-revers\ta slip\n"),
-    lambda h: h.listeners.write_text("tcp\teverywhere\t1\twhy\n"),
-    lambda h: h.listeners.write_text("tcp\tany\t1\n"),
-    lambda h: h.ss("tcp LISTEN 0 128 127.0.0.1:5432 0.0.0.0:*", code=1),
-    lambda h: h.ss(),
-    lambda h: h.ss("garbage"),
-    lambda h: (h.root / "proc/1/comm").unlink(),
-    lambda h: (h.root / "proc/sys/net/ipv4/ip_local_port_range").unlink(),
-    lambda h: h.etc.rename(h.tmp / "gone"),
+@pytest.mark.parametrize("part,break_it", [
+    ("units", lambda h: h.units.unlink()),
+    ("units", lambda h: h.units.write_text("no-reason.service\t-\n")),
+    ("units", lambda h: h.units.write_text("spaces.service - why\n")),
+    ("units", lambda h: h.units.write_text("*.service\tssh-reverse\ta pattern may state no tunnel\n")),
+    ("units", lambda h: h.units.write_text("x.service\tssh-revers\ta slip\n")),
+    ("units", lambda h: h.etc.rename(h.tmp / "gone")),
+    ("listeners", lambda h: h.listeners.unlink()),
+    ("listeners", lambda h: h.listeners.write_text("tcp\teverywhere\t1\twhy\n")),
+    ("listeners", lambda h: h.listeners.write_text("tcp\tany\t1\n")),
+    ("listeners", lambda h: h.ss("tcp LISTEN 0 128 127.0.0.1:5432 0.0.0.0:*", code=1)),
+    ("listeners", lambda h: h.ss()),
+    ("listeners", lambda h: h.ss("garbage")),
+    ("listeners", lambda h: h.ss("tcp LISTEN 0 128 127.0.0.1:5432 0.0.0.0:*", "tcp LISTEN 0 128 127.0.0.1:what 0.0.0.0:*")),
+    ("listeners", lambda h: (h.root / "proc/sys/net/ipv4/ip_local_port_range").unlink()),
+    ("tunnels", lambda h: (h.root / "proc/1/comm").unlink()),
 ])
-def test_what_cannot_be_read_fails_and_keeps_the_old_file(host, break_it):
-    step = blind(host)
-    next(step)
+def test_a_part_that_cannot_be_read_says_so_and_the_others_are_written(host, part, break_it):
+    """Review F1: what is known reaches the file, above all a tunnel."""
+    (host.etc / "evil.service").write_text("")
+    host.ss("tcp LISTEN 0 128 127.0.0.1:20241 0.0.0.0:*")
+    host.process("cloudflared", ["cloudflared"])
     break_it(host)
-    next(step)
+    p = host.call()
+    assert p.returncode == 1 and "host-inventory: " in p.stderr, p.stderr
+    m = host.read()
+    assert {k: v for k, v in m.items() if k.startswith(OK)} == {f'{OK}{{part="{x}"}}': "01"[x != part] for x in ("tunnels", "units", "listeners")}
+    assert len([k for k in m if k.startswith(TUNNEL)]) == 1
+    assert bool(named(m, UNIT)) == (part != "units") and bool(named(m, LISTENER)) == (part != "listeners")
+    assert LAST in m and [f.name for f in host.out.iterdir()] == ["host_inventory.prom"]
 
 
-@pytest.mark.parametrize("env", [{"HOST_TUNNEL_NAMES": "a;b"}, {"HOST_INVENTORY_MAX": "0"}, {"HOST_UNIT_DIRS": "/etc/$x"}])
+def test_with_no_units_list_no_tunnel_is_stated(host):
+    host.units.write_text(STATED + "a line that does not read\n")
+    host.process("ssh", REVERSE, "/system.slice/home-tunnel.service")
+    assert host.call().returncode == 1
+    assert [k for k in host.read() if k.startswith(TUNNEL)]
+
+
+def test_when_all_parts_read_they_say_so(host):
+    m = host.run()
+    assert [m[f'{OK}{{part="{x}"}}'] for x in ("tunnels", "units", "listeners")] == ["1"] * 3
+    assert {k: v for k, v in m.items() if k.startswith(LEFT)} == {f'{LEFT}{{kind="{x}"}}': "0" for x in ("tunnel", "unit", "listener", "socket", "process")}
+
+
+# --- what a local account can do to it (review F1, F2, F3) ---------------------
+
+def quick(host, **env):
+    t = time.monotonic()
+    m = host.run(**env)
+    took = time.monotonic() - t
+    assert took < QUICK, f"{took:.1f} s"
+    return m
+
+
+@pytest.mark.parametrize("args", [
+    ["ssh", "-" + "v" * 131000, "h"],
+    ["ssh"] + ["-" + "v" * 131000] * 8 + ["-R", "1:h:2", "h"],
+    ["ssh", "-o", "ProxyCommand=" + "x" * 131000, "h"],
+    ["ssh"] + ["-v"] * 100000 + ["-R", "1:h:2", "h"],
+    ["ssh"] + [""] * 1 + ["-v"] * 5000 + ["h"],
+    ["ssh", "-" + "v" * 65 + "R", "1:h:2", "h"],
+    ["ssh"] + ["-v"] * 300 + ["h"],  # few bytes, too many
+    ["ssh"] + ["-oUser=" + "x" * 1000] * 10 + ["h"],  # few, too many bytes
+])
+def test_an_ssh_too_long_to_read_is_a_tunnel_and_costs_nothing(host, args):
+    host.process("ssh", args)
+    host.process("cloudflared", ["cloudflared"])
+    quick(host)
+    assert host.tunnels() == {"ssh-unread": 1, "cloudflared": 1}
+
+
+def test_a_long_remote_command_is_no_tunnel(host):
+    host.process("ssh", ["ssh", "h", "x" * 100000, "-R"])
+    assert host.tunnels() == {}
+
+
+def test_an_ssh_that_shows_no_arguments_is_a_tunnel_unless_it_has_ended(host):
+    host.process("ssh", [])
+    host.process("ssh", [], state="Z")
+    assert host.tunnels() == {"ssh-unread": 1}
+
+
+def test_a_master_that_took_a_title_is_a_tunnel(host):
+    """With ControlPersist ssh writes a title over its arguments: what it forwards is not to be read."""
+    host.process("ssh", ["ssh: /home/x/.ssh/cm-h [mux]"])
+    assert host.tunnels() == {"ssh-unread": 1}
+
+
+def test_thousands_of_processes_and_of_sockets(host):
+    for i in range(3000):
+        host.process("sleep", ["sleep", "x" * 2000])
+    for i in range(1000):
+        host.process("ssh", ["ssh", "-" + "v" * 5000, "h"])
+    host.ss(*[f"tcp LISTEN 0 1 127.0.{i >> 14}.1:{33000 + (i & 16383)} 0.0.0.0:*" for i in range(19000)])
+    m = quick(host, HOST_TUNNELS_MAX="20")
+    assert len([k for k in m if k.startswith(TUNNEL)]) == 21
+    assert m[f'{TUNNEL}{{name="past-the-limit",process="0-0"}}'] == "1" and m[f'{LEFT}{{kind="tunnel"}}'] == "980"
+
+
+def test_too_many_sockets_is_said(host):
+    host.ss(*[f"tcp LISTEN 0 1 127.0.0.1:{1000 + i} 0.0.0.0:*" for i in range(50)])
+    m = host.run(HOST_SOCKETS_MAX="10")  # exit 0: no account can fail the unit
+    assert m[f'{OK}{{part="listeners"}}'] == "0" and m[f'{LEFT}{{kind="socket"}}'] == "1"
+    assert len(named(m, LISTENER)) == 10
+
+
+def test_an_ss_that_hangs_costs_its_own_part_only(host):
+    (host.bin / "ss").write_text("#!/bin/sh\nexec sleep 50\n")
+    host.process("cloudflared", ["cloudflared"])
+    t = time.monotonic()
+    p = host.call(HOST_INVENTORY_SECONDS="1")
+    assert time.monotonic() - t < QUICK
+    m = host.read()
+    assert p.returncode == 1 and m[f'{OK}{{part="listeners"}}'] == "0" and [k for k in m if k.startswith(TUNNEL)]
+
+
+def test_when_the_time_is_up_the_processes_not_looked_at_are_a_finding(host):
+    for _ in range(4000):
+        host.process("ssh", ["ssh"] + ["-v"] * 250 + ["h"])
+    m = host.run(HOST_INVENTORY_SECONDS="1")
+    assert m[f'{TUNNEL}{{name="not-looked-at",process="0-0"}}'] == "1"
+    assert m[f'{OK}{{part="tunnels"}}'] == "0" and int(m[f'{LEFT}{{kind="process"}}']) > 0
+
+
+def test_a_full_file_is_whole_under_huginns_limit(host):
+    """Huginn cuts a file at 64 KiB; what matters most comes first."""
+    for i in range(101):
+        host.process("cloudflared", ["cloudflared"], start=10**11 + i)
+    for i in range(201):
+        (host.etc / (f"{i:03}" + "u" * 140 + ".service")).write_text("")
+    host.ss(*[f"tcp LISTEN 0 1 192.0.2.1:{10000 + i} 0.0.0.0:*" for i in range(201)])
+    host.run(HOST_TUNNELS_MAX="100", HOST_INVENTORY_MAX="200", HOST_TUNNEL_NAMES="cloudflared " + "x" * 32)
+    f = host.out / "host_inventory.prom"
+    assert f.stat().st_size < 64 << 10
+    order = [f.read_text().index(f"\n{x}{{") for x in (TUNNEL, OK, LISTENER, UNIT)]
+    assert order == sorted(order)
+
+
+def test_each_process_is_a_series_named_by_its_start(host):
+    host.process("ssh", REVERSE, pid=500, start=9000)
+    host.process("ssh", REVERSE, pid=501, start=9000)
+    host.process("x) S 1 0 0 (y", ["ngrok"], pid=502, start=9100)
+    assert sorted(k for k in host.run() if k.startswith(TUNNEL)) == [
+        f'{TUNNEL}{{name="ngrok",process="502-9100"}}',
+        f'{TUNNEL}{{name="ssh-reverse",process="500-9000"}}', f'{TUNNEL}{{name="ssh-reverse",process="501-9000"}}']
+
+
+def test_past_the_limit_the_first_ones_keep_their_names(host):
+    for i in range(5):
+        host.process("cloudflared", ["cloudflared"], pid=900 - i, start=1000 + i)
+    keys = [k for k in host.run(HOST_TUNNELS_MAX="3") if k.startswith(TUNNEL)]
+    assert keys == [f'{TUNNEL}{{name="cloudflared",process="{p}"}}' for p in ("900-1000", "899-1001", "898-1002")] + [
+        f'{TUNNEL}{{name="past-the-limit",process="0-0"}}']
+
+
+def test_the_stated_one_is_the_first_that_started(host):
+    host.units.write_text(STATED)
+    host.process("ssh", REVERSE, "/system.slice/home-tunnel.service", pid=100, start=9000)
+    host.process("ssh", REVERSE, "/system.slice/home-tunnel.service", pid=700, start=5000)
+    assert [k for k in host.run() if k.startswith(TUNNEL)] == [f'{TUNNEL}{{name="ssh-reverse",process="100-9000"}}']
+
+
+@pytest.mark.parametrize("value,want", [
+    ("RemoteForward\t1 h:2", "ssh-reverse"), ('"RemoteForward" 1 h:2', "ssh-reverse"), ("  REMOTEFORWARD = 1 h:2", "ssh-reverse"),
+    ("RemoteForward=1", "ssh-reverse"), ('RemoteForward"1 h:2"', "ssh-reverse"), ("\x0cRemoteForward\r1", "ssh-reverse"),
+    ("DynamicForward\t1080", "ssh-dynamic"), ("dynamicforward  =  1080", "ssh-dynamic"),
+    ("Tunnel=yes #no", "ssh-tun"), ("Tunnel\tpoint-to-point", "ssh-tun"), ("Tunnel no x", "ssh-tun"), ("Tunnel=notreally", "ssh-tun"),
+    ("Tunnel", "ssh-tun"), ('Tunnel = "no"', None), ("tunnel\tNO # off", None), ("TunnelDevice=any", None),
+    ("ExitOnForwardFailure=yes", None), ("LocalCommand=RemoteForward 1", None),
+])
+def test_o_is_read_as_ssh_reads_it(host, value, want):
+    host.process("ssh", ["ssh", "-o", value, "h"])
+    host.process("ssh", ["ssh", "-o" + value, "h"])
+    assert host.tunnels() == ({want: 2} if want else {})
+
+
+@pytest.mark.parametrize("env", [{"HOST_TUNNEL_NAMES": "a;b"}, {"HOST_TUNNEL_NAMES": "  "}, {"HOST_INVENTORY_MAX": "0"}, {"HOST_INVENTORY_MAX": "201"}, {"HOST_TUNNEL_NAMES": "x" * 33},
+                                 {"HOST_TUNNELS_MAX": "0"}, {"HOST_TUNNELS_MAX": "101"}, {"HOST_SOCKETS_MAX": "0"}, {"HOST_INVENTORY_SECONDS": "21"}, {"HOST_UNIT_DIRS": "/etc/$x"}])
 def test_a_bad_setting_is_refused(host, env):
     p = host.call(**env)
     assert p.returncode == 2 and next(iter(env)) in p.stderr

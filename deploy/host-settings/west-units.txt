@@ -39,7 +39,8 @@ nix-daemon.socket	-	the Nix install (/nix)
 node-exporter.service	-	registry: west/unit/node-exporter
 session-.scope.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
 smartd.service	-	alias made by package smartmontools
-snap-core*.mount	-	snapd makes one for each revision
+snap-core22-*.mount	-	snapd makes one for each revision
+snap-core24-*.mount	-	snapd makes one for each revision
 snap-lxd-*.mount	-	snapd makes one for each revision
 snap-snapd-*.mount	-	snapd makes one for each revision
 snap.lxd.activate.service	-	snap lxd
