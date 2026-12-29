@@ -141,7 +141,26 @@ Backups of what was there: `/var/backups/roll-call-2026-12/` on east. To undo th
 
 `scripts/kingdom-startup.sh` and `scripts/kingdom-shutdown.sh` exit 1 when something did not start or stop. The shutdown stops LXD containers and keeps them. `kingdom-startup.service` and `kingdom-shutdown.service` (`systemd/`) run copies in `/opt/unheaded/bin`, installed by `scripts/setup-host.sh` with the two `monitoring/` scripts they call. Such a copy finds the compose files through `KINGDOM_ROOT` (the checkout) in `/etc/unheaded/kingdom.env`; without it the startup fails and the shutdown only stops the containers.
 
+What the startup starts (since 2026-12-29):
+
+- a service starts as its container or as its installed unit, and a unit only under a user of its own. With neither, a line names the service and the script exits 1. It runs no program by itself: until then a service with no container and no unit was started from `/opt/unheaded/bin`, or with `go run` in the checkout, as root;
+- only a service whose `kind: ready` row in the registry ([[Expectations]]) is expected on this host. A `planned` or `waived` one is not started, asked or named, and Cuirass is left out of `docker compose up` even with its profile on. `--east` goes by east's rows;
+- with a registry that is missing, cannot be read or does not know the host, only the containers start, a line says why, and the exit is 1 (0 with `--docker-only`, which starts no unit anyway);
+- after the health phase each failed `unheaded-*` unit is started once more, one after the other; one that fails again is named and makes the exit 1. A unit or timer the registry has as `planned` or `waived` is named and left alone.
+
+| Setting (`kingdom.env` or the environment) | Default | What |
+|------|------|------|
+| `KINGDOM_HOST` | `hostname -s` | this host's name in the registry |
+| `KINGDOM_REGISTRY` | `config/monitoring/expectations.yaml` of the checkout, then `/etc/unheaded/expectations.yaml` | the registry; reading it needs `python3-yaml` |
+| `KINGDOM_UNIT_WAIT` | `300` | seconds to wait for one unit, and for all failed units together. A job that takes longer goes on and is named as still at work |
+
 With `KINGDOM_ROOT` set, the shutdown unit runs `docker compose down` on every reboot, which removes the containers: enable `kingdom-startup.service` too, or nothing brings them back.
+
+A phase of the shutdown that fails is reported as failed, the later ones still run, and the exit is 1. A unit is stopped through systemd, without waiting for its job: a wait inside the unit's own stop could last for ever.
+
+At a power-off `kingdom-shutdown.service` stops before Docker, containerd, LXD and the alert mailer (it is `After=` them), and may take `TimeoutStopSec`, 6 min. The containers' scopes are held by their slice, not by that order: `unheaded.slice` and `unheaded-env.slice` have `DefaultDependencies=no`, or systemd stops every container at the first moment of the shutdown, as on 2026-12-28. A host that sets `UNHEADED_CGROUP_PARENT` to another slice needs the same line there and in its parents. The monitoring stack is left running on purpose; with Docker's live-restore it gets its SIGTERM from systemd at the very end.
+
+After an update of the unit or the slices run `systemctl daemon-reload` only. **Never restart `kingdom-shutdown.service`: its stop is the shutdown of the whole stack.** Check: `systemctl show kingdom-shutdown -p After -p TimeoutStopUSec`, and `systemctl show unheaded.slice unheaded-env.slice -p Conflicts` is empty.
 
 The shutdown marks the stop as planned for 2 h (`wiki/Alerting.md`, "Planned stops"), and the startup replaces that mark. On a host where `kingdom-startup.service` is off and the containers come back by their restart policy, set `KINGDOM_PLANNED_FOR=15m` in `kingdom.env`, or the alerts stay quiet for the rest of the 2 h after a reboot.
 

@@ -6,7 +6,15 @@
 [Unit]
 Description=Unheaded Kingdom Shutdown (clean teardown on stop/reboot)
 Documentation=https://github.com/unheaded/unheaded
-After=network-online.target
+# Units stop in the reverse of this order: this one's ExecStop runs to its end
+# before Docker, containerd, LXD and the alert mailer are stopped. After= starts
+# nothing and does not care for a unit that is not there.
+# It does not hold the containers' scopes: those would stop with their slice,
+# which is why unheaded.slice and unheaded-env.slice stay up at a shutdown
+# (deploy/systemd).
+After=network-online.target docker.service containerd.service
+After=snap.lxd.daemon.service snap.lxd.daemon.unix.socket
+After=unheaded-alert-mailer.service
 Before=shutdown.target reboot.target halt.target
 
 [Service]
@@ -16,10 +24,14 @@ RemainAfterExit=yes
 EnvironmentFile=-/etc/unheaded/kingdom.env
 ExecStart=/bin/true
 ExecStop=/opt/unheaded/bin/kingdom-shutdown.sh --force
+# Sixteen containers one after the other at Docker's 10 s each, 10 s for the
+# programs, 60 s for a container of LXD that hangs, and the silence: 4 minutes.
+TimeoutStopSec=6min
 
 # Hardening (S-LOW-FRUIT Phase 3), partial on purpose: the stop script tears
-# down docker compose as root (see kingdom-startup.service).
-NoNewPrivileges=yes
+# down docker compose as root (see kingdom-startup.service). No
+# NoNewPrivileges=: LXD's client is a snap, and snap-confine does not run
+# under it.
 ProtectSystem=full
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

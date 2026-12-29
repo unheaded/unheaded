@@ -5,10 +5,22 @@
 # Kingdom Startup — start everything Unheaded-related
 # Usage: kingdom-startup.sh [--force] [--docker-only] [--native-only] [--east] [--dry-run]
 #
+# A service starts as its container or as its unit, or not at all, and only when
+# the registry of expected signals has a `kind: ready` row for it that is
+# expected on this host. Without a registry that can be read, only the
+# containers start. After the health phase each failed unheaded-* unit is
+# started once more: what needed the stack failed while it was down.
+#
 # Exit 1 when something it was to start did not start.
 #
-# KINGDOM_ROOT: the checkout with docker-compose.yml, for a copy installed
-# outside it (setup-host.sh writes it to /etc/unheaded/kingdom.env).
+# Settings (/etc/unheaded/kingdom.env for the unit):
+#   KINGDOM_ROOT       the checkout with docker-compose.yml, for a copy installed
+#                      outside it (setup-host.sh writes it)
+#   KINGDOM_HOST       this host's name in the registry (default: hostname -s)
+#   KINGDOM_REGISTRY   the registry (default: config/monitoring/expectations.yaml
+#                      of the checkout, then /etc/unheaded/expectations.yaml)
+#   KINGDOM_UNIT_WAIT  seconds to wait for one unit, and for the failed units
+#                      together (default 300); a job that takes longer goes on
 
 set -euo pipefail
 
@@ -55,8 +67,8 @@ while [[ $# -gt 0 ]]; do
             echo ""
             echo "Options:"
             echo "  --force          Skip confirmation prompt"
-            echo "  --docker-only    Only start Docker containers (skip native services and LXD)"
-            echo "  --native-only    Only start native Go services (skip Docker and LXD)"
+            echo "  --docker-only    Only start Docker containers (no unit is started, failed ones are named; no LXD)"
+            echo "  --native-only    Skip Docker: only start units and LXD containers"
             echo "  --east           Also start EAST server services"
             echo "  --dry-run        Show what would be done without doing it"
             echo "  -h, --help       Show this help"
@@ -113,28 +125,121 @@ COMPOSE_ARGS=(-f "$COMPOSE_FILE")
 if [[ -f "$OVERRIDE_FILE" ]]; then
     COMPOSE_ARGS=(--project-directory "$PROJECT_ROOT" -f "$COMPOSE_FILE" -f "$OVERRIDE_FILE")
 fi
-BIN_DIR="/opt/unheaded/bin"
 
-# Known services in dependency order (wotan first)
-NATIVE_SERVICES=(
-    wotan
-    unheaded-daemon
-    trace-collector-go
-    timeguru
-    dashboard-backend
-    kanban-app
-    protocol-api
+UNIT_WAIT="${KINGDOM_UNIT_WAIT:-300}"
+[[ "$UNIT_WAIT" =~ ^[1-9][0-9]{0,4}$ ]] || { log_error "KINGDOM_UNIT_WAIT '$UNIT_WAIT': want seconds, 1 to 99999"; exit 1; }
+
+# Known services in dependency order (wotan first):
+#   name in the registry | container | units, the first installed one is taken | port of /health
+# kingdom-shutdown.sh stops the same names and units.
+SERVICES=(
+    "wotan|unheaded-wotan|unheaded-wotan|18000"
+    "unheaded-daemon|unheaded-cuirass|unheaded-daemon unheaded-unheaded-daemon|17000"
+    "trace-collector-go||unheaded-trace-collector|"
+    "timeguru|unheaded-timeguru|unheaded-timeguru|19000"
+    "dashboard-backend|unheaded-dashboard|unheaded-dashboard unheaded-dashboard-backend|20000"
+    "kanban-app|unheaded-kanban|unheaded-kanban unheaded-kanban-app|20001"
+    "protocol-api||unheaded-protocol-api|17100"
 )
 
-# Health check endpoints (service:port)
-HEALTH_ENDPOINTS=(
-    "wotan:18000"
-    "unheaded-daemon:17000"
-    "timeguru:19000"
-    "dashboard-backend:20000"
-    "kanban-app:20001"
-    "protocol-api:17100"
-)
+# ── What the registry expects ────────────────────────────────────────
+HOST_NAME="${KINGDOM_HOST:-$(hostname -s)}"
+REGISTRY="${KINGDOM_REGISTRY:-}"
+if [[ -z "$REGISTRY" ]]; then
+    REGISTRY="$PROJECT_ROOT/config/monitoring/expectations.yaml"
+    [[ -e "$REGISTRY" ]] || REGISTRY=/etc/unheaded/expectations.yaml
+fi
+
+# read_registry <host>: a line "<kind> <name> yes|no" for each ready, unit,
+# timer and container row of the host; the name of a ready row is its program.
+# Exits 1 and says why when the registry, or the host in it, cannot be read.
+read_registry() {
+    python3 -I - "$REGISTRY" "$1" <<'PY'
+import sys
+
+path, host = sys.argv[1:]
+try:
+    import yaml
+
+    with open(path, encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    if doc["schema"] != "unheaded.monitoring.expectations/v1":
+        raise ValueError(f"unknown schema {doc['schema']!r}")
+    if host not in doc["hosts"]:
+        raise ValueError(f"no host {host!r} in it (KINGDOM_HOST names this one)")
+    seen = {}
+    for row in doc["expectations"] or []:
+        if row["host"] != host or row["kind"] not in ("ready", "unit", "timer", "container"):
+            continue
+        status = str(row.get("status", "expected"))
+        if status != "expected" and not status.startswith(("planned:", "waived:")):
+            raise ValueError(f"{row['kind']} {row['match']}: unknown status {status!r}")
+        name = str(row["match"])
+        if row["kind"] == "ready":
+            name = name.rsplit("/", 1)[-1]
+        if not name or name.split() != [name]:
+            raise ValueError(f"{row['kind']} row with the name {name!r}")
+        key = (row["kind"], name)
+        seen[key] = seen.get(key, False) or status == "expected"
+except ImportError:
+    sys.exit("python3 has no yaml module (python3-yaml)")
+except Exception as e:  # any shape it does not have is a registry that cannot be read
+    sys.exit(f"{type(e).__name__}: {e}".replace("\n", " "))
+for (kind, name), want in seen.items():
+    print(kind, name, "yes" if want else "no")
+PY
+}
+
+declare -A EXPECT=()
+REGISTRY_READ=false
+if registry_rows="$(read_registry "$HOST_NAME" 2>&1)"; then
+    REGISTRY_READ=true
+    while read -r kind name want; do
+        [[ -z "$kind" ]] || EXPECT["$kind $name"]="$want"
+    done <<<"$registry_rows"
+else
+    log_warn "The registry $REGISTRY cannot be read: $registry_rows"
+    log_warn "Only the containers are started"
+    [[ "$DOCKER_ONLY" == "true" ]] || PROBLEMS=$((PROBLEMS + 1))
+fi
+
+# expected <service>: does the registry expect it on this host?
+expected() { [[ "${EXPECT["ready $1"]:-no}" == yes ]]; }
+
+# unit_waived <unit>: does a row of its own, of its template or of its timer say
+# that this host does not expect it? A unit with no row is not waived.
+unit_waived() {
+    local u="$1" base="${1%.*}" name
+    for name in "unit $u" "unit ${base%%@*}@.${u##*.}" "timer $base.timer" "timer ${base%%@*}@.timer"; do
+        case "${EXPECT["$name"]:-}" in
+            yes) return 1 ;;
+            no) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# own_user <unit>: does it run as a user of its own, not as root?
+own_user() {
+    local have
+    have="$(systemctl show -p User -p DynamicUser "$1" 2>/dev/null)" || return 1
+    grep -qx 'DynamicUser=yes' <<<"$have" && return 0
+    grep -q '^User=.' <<<"$have" && ! grep -qxE 'User=(root|0)' <<<"$have"
+}
+
+# is_container <container>: does this host run it as a container?
+is_container() {
+    [[ -n "$1" ]] || return 1
+    [[ "${EXPECT["container $1"]:-}" == yes ]] || docker inspect --type container "$1" >/dev/null 2>&1
+}
+
+# have_lxd: LXD's client is there. Ubuntu's /usr/sbin/lxc is a script that
+# installs the snap when it is called without one.
+have_lxd() {
+    local c
+    c="$(command -v lxc)" || return 1
+    [[ "$c" == /usr/sbin/lxc && -e /snap/bin/lxd.lxc ]] || ! grep -q 'lxd-installer' "$c"
+}
 
 # ── Phase 0a: Monitoring stack first (FND-024) ───────────────────────
 # Nothing else starts it: a stack stopped by hand stays down across reboots
@@ -178,7 +283,15 @@ if [[ "$NATIVE_ONLY" != "true" ]]; then
     if [[ -f "$COMPOSE_FILE" ]]; then
         if command -v docker &> /dev/null; then
             log_info "  docker compose up -d..."
-            if run docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1 | show; then
+            # A profile switched on in .env does not start what the registry
+            # does not expect: then the others are named one by one.
+            only=()
+            if [[ "$REGISTRY_READ" == "true" && "$DRY_RUN" != "true" ]] && ! expected unheaded-daemon &&
+                all="$(docker compose "${COMPOSE_ARGS[@]}" config --services 2>/dev/null)" && grep -qx cuirass <<<"$all"; then
+                log_info "  cuirass is left out: the registry does not expect it on $HOST_NAME"
+                mapfile -t only < <(grep -vx cuirass <<<"$all")
+            fi
+            if run docker compose "${COMPOSE_ARGS[@]}" up -d "${only[@]}" 2>&1 | show; then
                 log_success "Phase 1 complete"
             else
                 problem "docker compose up failed"
@@ -215,57 +328,52 @@ if [[ "$NATIVE_ONLY" != "true" && -f "$MON_COMPOSE" && "$DRY_RUN" != "true" ]] &
     echo ""
 fi
 
-# ── Phase 2: Start native Go services ────────────────────────────────
+# ── Phase 2: Start the services that are units ───────────────────────
 if [[ "$DOCKER_ONLY" != "true" ]]; then
-    log_info "Phase 2: Starting native Go services..."
-    started=0
+    log_info "Phase 2: Starting services..."
+    started=0 unexpected=0
 
-    for svc in "${NATIVE_SERVICES[@]}"; do
+    for row in "${SERVICES[@]}"; do
+        IFS='|' read -r svc container units port <<<"$row"
+        if ! expected "$svc"; then
+            unexpected=$((unexpected + 1))
+            continue
+        fi
         if pgrep -f "$(prog_re "$svc")" > /dev/null 2>&1; then
             log_info "  $svc already running"
             continue
         fi
 
-        # Installed as a unit: start it there, as its own nologin user with
-        # only the BPF capabilities, logging to the journal.
-        if [[ "$svc" == "trace-collector-go" ]] && systemctl cat unheaded-trace-collector.service > /dev/null 2>&1; then
-            log_info "  Starting unheaded-trace-collector.service..."
-            run systemctl start unheaded-trace-collector || problem "unheaded-trace-collector failed to start"
-            ((started++)) || true
-            continue
-        fi
-
-        # Find binary: /opt/unheaded/bin first, then project cmd/ dir
-        svc_bin=""
-        if [[ -x "$BIN_DIR/$svc" ]]; then
-            svc_bin="$BIN_DIR/$svc"
-        elif [[ -d "$PROJECT_ROOT/cmd/$svc" ]]; then
-            svc_bin="go-run:$PROJECT_ROOT/cmd/$svc"
-        fi
-
-        if [[ -z "$svc_bin" ]]; then
-            log_warn "  $svc binary not found (skip)"
-            continue
-        fi
-
-        log_info "  Starting $svc..."
-        if [[ "$DRY_RUN" != "true" ]]; then
-            if [[ "$svc_bin" == go-run:* ]]; then
-                (cd "$PROJECT_ROOT" && go run "./${svc_bin#go-run:$PROJECT_ROOT/}" &) 2>/dev/null
-            else
-                "$svc_bin" &
+        if is_container "$container"; then
+            if [[ "$DRY_RUN" == "true" || "$NATIVE_ONLY" == "true" ]]; then
+                log_info "  $svc: its container ($container) is started by compose"
+            elif [[ "$(docker inspect --type container -f '{{.State.Running}}' "$container" 2>/dev/null)" != true ]]; then
+                problem "$svc: its container ($container) is not running"
             fi
-            disown 2>/dev/null || true
-        else
-            echo "  [dry-run] start $svc_bin"
+            continue
         fi
-        ((started++)) || true
+
+        unit=""
+        for u in $units; do
+            systemctl cat "$u.service" > /dev/null 2>&1 && { unit="$u"; break; }
+        done
+        if [[ -z "$unit" ]]; then
+            problem "$svc: no container and no unit (${units// /, }) on this host"
+            continue
+        fi
+        if ! own_user "$unit.service"; then
+            problem "$svc: $unit.service has no user of its own; not started as root"
+            continue
+        fi
+        log_info "  Starting $unit.service..."
+        run timeout --foreground "$UNIT_WAIT" systemctl start "$unit" || { problem "$unit failed to start"; continue; }
+        started=$((started + 1))
 
         # After wotan starts, wait for health before continuing
         if [[ "$svc" == "wotan" && "$DRY_RUN" != "true" ]]; then
             log_info "  Waiting for Wotan health..."
             for _ in $(seq 1 15); do
-                if up 18000; then
+                if up "$port"; then
                     log_success "  Wotan healthy"
                     break
                 fi
@@ -274,17 +382,17 @@ if [[ "$DOCKER_ONLY" != "true" ]]; then
         fi
     done
 
-    if [[ $started -eq 0 ]]; then
-        log_info "  No services needed starting"
+    if [[ "$REGISTRY_READ" != "true" ]]; then
+        log_warn "  No service started: the registry cannot be read"
     else
-        log_info "  Started $started service(s)"
+        log_info "  $started unit(s) started; $unexpected service(s) not expected on $HOST_NAME"
     fi
-    log_success "Phase 2 complete"
+    log_info "Phase 2 done"
     echo ""
 
     # ── Phase 3: Start LXD containers ────────────────────────────────
     log_info "Phase 3: Starting LXD containers..."
-    if command -v lxc &> /dev/null; then
+    if have_lxd; then
         stopped_containers=$(lxc list -cn,s --format csv 2>/dev/null | grep "^unheaded-" | grep ",STOPPED$" | cut -d, -f1 || true)
         if [[ -n "$stopped_containers" ]]; then
             while IFS= read -r ctr; do
@@ -314,9 +422,10 @@ fi
 
 healthy=0
 unhealthy=0
-for entry in "${HEALTH_ENDPOINTS[@]}"; do
-    svc="${entry%%:*}"
-    port="${entry##*:}"
+[[ "$REGISTRY_READ" == "true" ]] || log_warn "  Nobody is asked: the registry cannot be read"
+for entry in "${SERVICES[@]}"; do
+    IFS='|' read -r svc _ _ port <<<"$entry"
+    if [[ -z "$port" ]] || ! expected "$svc"; then continue; fi
     if [[ "$DRY_RUN" == "true" ]]; then
         echo "  [dry-run] curl -sf http://localhost:$port/health"
         continue
@@ -333,6 +442,58 @@ if [[ "$DRY_RUN" != "true" ]]; then
     log_info "  $healthy healthy, $unhealthy not responding"
 fi
 log_success "Phase 4 complete"
+echo ""
+
+# ── Phase 4b: Failed units, once more ─────────────────────────────────
+# A timer's job that needed the stack while it was down has failed and waits
+# for its next turn. Each is started once; one that fails again is said.
+log_info "Phase 4b: Failed unheaded-* units..."
+failed_units=()
+if listed="$(systemctl list-units --state=failed --plain --no-legend --no-pager 'unheaded-*' 2>/dev/null)"; then
+    while read -r u _; do
+        [[ -z "$u" ]] || failed_units+=("$u")
+    done <<<"$listed"
+else
+    problem "cannot list the failed units"
+fi
+again=()
+for u in "${failed_units[@]}"; do
+    if [[ "$DOCKER_ONLY" == "true" || "$REGISTRY_READ" != "true" ]]; then
+        log_warn "  $u has failed (not started here: systemctl start $u)"
+    elif unit_waived "$u"; then
+        log_warn "  $u has failed and is not expected on $HOST_NAME: left alone"
+    else
+        again+=("$u")
+    fi
+done
+deadline=$((SECONDS + UNIT_WAIT))
+declare -A start_rc=()
+for u in "${again[@]}"; do
+    log_info "  Starting $u once more..."
+    run systemctl reset-failed "$u" || true
+    # One after the other while there is time; the rest is only queued.
+    left=$((deadline - SECONDS))
+    start_rc["$u"]=0
+    if [[ "$DRY_RUN" == "true" ]]; then
+        run systemctl start "$u"
+    elif ((left > 0)); then
+        timeout --foreground "$left" systemctl start "$u" || start_rc["$u"]=$?
+    else
+        systemctl start --no-block "$u" || start_rc["$u"]=$?
+    fi
+done
+if [[ "$DRY_RUN" != "true" && ${#again[@]} -gt 0 ]]; then
+    sleep 2 # a daemon that falls over at once is seen
+    for u in "${again[@]}"; do
+        state="$(systemctl show -p ActiveState -p SubState "$u" 2>/dev/null || true)"
+        case "$state" in
+            *ActiveState=failed* | *SubState=auto-restart*) problem "$u failed again: journalctl -u $u" ;;
+            *ActiveState=activating*) log_warn "  $u still at work: systemctl status $u" ;;
+            *) if [[ "${start_rc["$u"]}" == 0 ]]; then log_success "  $u"; else problem "$u did not start: systemctl status $u"; fi ;;
+        esac
+    done
+fi
+[[ ${#failed_units[@]} -gt 0 ]] || log_info "  None"
 echo ""
 
 # ── Phase 5: Port summary ────────────────────────────────────────────
@@ -359,14 +520,23 @@ echo ""
 # ── EAST server startup ──────────────────────────────────────────────
 if [[ "$START_EAST" == "true" ]]; then
     log_info "Starting EAST server services..."
-    if [[ "$DRY_RUN" == "true" ]]; then
-        echo "  [dry-run] ssh govan@east: start kingdom-startup, unheaded-wotan and unheaded-daemon"
+    # The units of the services that the registry expects on east, Wotan first.
+    east_units=""
+    if east_rows="$(read_registry east 2>&1)"; then
+        for row in "${SERVICES[@]}"; do
+            IFS='|' read -r svc _ units _ <<<"$row"
+            if grep -qxF "ready $svc yes" <<<"$east_rows"; then east_units+=" $units"; fi
+        done
+    fi
+    if [[ -z "$east_units" ]]; then
+        problem "EAST: no service started, the registry expects none there or cannot be read"
+    elif [[ "$DRY_RUN" == "true" ]]; then
+        echo "  [dry-run] ssh govan@east: start those there are of$east_units"
     else
-        # Unit names of the .deb packages: unheaded-daemon was
-        # unheaded-unheaded-daemon before 0.2.0. Wotan first.
+        # The names are the constants of SERVICES.
         # shellcheck disable=SC2016 # expanded on east, on purpose
-        ssh govan@east 'n=0 rc=0
-            for u in kingdom-startup unheaded-wotan unheaded-daemon unheaded-unheaded-daemon; do
+        ssh govan@east "units='$east_units'; "'n=0 rc=0
+            for u in $units; do
                 systemctl cat "$u" >/dev/null 2>&1 || continue
                 n=$((n + 1)); sudo systemctl start "$u" || rc=1
             done
