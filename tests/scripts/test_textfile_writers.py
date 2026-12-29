@@ -139,6 +139,20 @@ def module_guard(rig):
     return rig.call("monitoring/module-listener-guard.sh", str(rig.tmp / "src"), str(rig.dir), MODULE_GUARD_HOST="west")
 
 
+def host_inventory(rig):
+    root = rig.tmp / "root"
+    for d in ("etc/systemd/system", "proc/1", "proc/sys/net/ipv4"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    (root / "proc/1/comm").write_text("systemd\n")
+    (root / "proc/1/cgroup").write_text("0::/init.scope\n")
+    (root / "proc/sys/net/ipv4/ip_local_port_range").write_text("32768\t60999\n")
+    rig.stub("ss", "echo 'tcp LISTEN 0 128 127.0.0.1:22 0.0.0.0:*'")
+    lists = [rig.tmp / "units.txt", rig.tmp / "listeners.tsv"]
+    for f in lists:
+        f.write_text("# nothing is stated\n")
+    return rig.call("monitoring/host-inventory.sh", *map(str, lists), str(rig.dir), ROOT=str(root))
+
+
 def store(rig):
     return subprocess.run(["python3", "-I", str(SCRIPTS / "backup/store-set.py"), "put", str(rig.dir), "store_backup_victoria.prom", "0644"],
                           input="x 1\n", capture_output=True, text=True, check=False, timeout=60)
@@ -161,6 +175,7 @@ WRITERS = {
     "planned-stop": (planned_stop, "planned_stop.prom", ".planned_stop.", ".planned_stop.tmp"),
     "host-settings": (host_settings, "unheaded_host_settings.prom", ".unheaded_host_settings.prom.", None),
     "module-guard": (module_guard, "module_listeners.prom", ".module_listeners.", None),
+    "host-inventory": (host_inventory, "host_inventory.prom", ".host_inventory.", None),
     "store-set": (store, "store_backup_victoria.prom", ".store_backup_victoria.prom.", None),
 }
 FIXED = [n for n, w in WRITERS.items() if w[3]]

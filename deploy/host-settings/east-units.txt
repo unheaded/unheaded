@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# East: every unit file and drop-in that belongs. A template: nothing of the
+# host inventory is installed on east, and east's units were not looked at.
+# Fill it from east's own state before the timer is enabled there, or the check
+# names every unit east has. Columns and rules: west-units.txt.

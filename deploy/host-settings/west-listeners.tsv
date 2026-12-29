@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# West: every listener that belongs, TCP and UDP, loopback included
+# (S-POSTERN-GATE Phase 7), from `ss -Hltnu` of 2026-12-29.
+# scripts/monitoring/host-inventory.sh names what is not here:
+# HostListenerUnexpected. Installed as /etc/unheaded/host-inventory/listeners.tsv.
+#
+# Columns, tab-separated: proto<TAB>reach<TAB>port<TAB>reason.
+# reach: loopback, host (an address of west, or one interface), any (every
+# address). The same port on a wider reach than its row is named. Ports of the
+# kernel's dynamic range need no row: the script's header says how they count.
+# pkg/ports is the list of our own ports; deploy/nftables/west.nft says which
+# of all these the LAN gets through to.
+
+# The host itself.
+tcp	any	7375	sshd (deploy/nftables/west.nft)
+tcp	any	8443	LXD's API, snap lxd (west.nft: the admin laptop only)
+tcp	any	9323	dockerd's metrics (/etc/docker/daemon.json)
+tcp	any	9100	node-exporter.service
+udp	host	67	DHCP for the containers on lxdbr0, snap lxd
+udp	host	123	chrony: the time for east, on the link to it
+udp	loopback	323	chrony's own control port
+udp	host	546	DHCPv6 client of systemd-networkd
+udp	any	51820	WireGuard, wg0
+tcp	host	80	haproxy, the LAN edge
+tcp	host	443	haproxy, the LAN edge
+tcp	host	18888	nginx: the apt repository (deploy/nginx/unheaded-apt.conf)
+
+# FRR (routing/frr/west.conf): BGP, BFD and its daemons' own consoles.
+tcp	any	179	bgpd
+udp	any	3784	bfdd, one hop
+udp	any	4784	bfdd, several hops
+udp	any	7784	bfdd, seamless BFD
+tcp	loopback	2601	zebra's console
+tcp	loopback	2604	ospfd's console
+tcp	loopback	2605	bgpd's console
+tcp	loopback	2606	ospf6d's console
+tcp	loopback	2608	isisd's console
+tcp	loopback	2616	staticd's console
+tcp	loopback	2617	bfdd's console
+tcp	loopback	2623	mgmtd's console
+
+# Units of this repository (deploy/systemd).
+tcp	loopback	8081	unheaded-llama.service, while the night worker runs it
+tcp	host	9110	huginn.service
+tcp	host	514	unheaded-syslog-relay.service
+udp	host	514	unheaded-syslog-relay.service
+tcp	host	9599	unheaded-syslog-relay.service: metrics
+tcp	host	16671	unheaded-trace-collector.service: metrics
+tcp	any	19012	unheaded-chaos-controller.service (unheaded-chaos-guard.service closes it)
+tcp	host	19021	unheaded-chaos-controller.service: metrics alone, on the overlay
+tcp	any	19120	unheaded-kev-poller.service
+tcp	host	19130	unheaded-alert-mailer.service: Alertmanager's webhook
+tcp	host	19131	unheaded-alert-mailer.service: east's heartbeat
+tcp	loopback	19132	unheaded-warden.service
+tcp	loopback	19133	unheaded-alert-mailer.service: the wardens' beats
+tcp	host	20002	unheaded-wiki-server.service
+tcp	host	20003	unheaded-tyrin.service
+tcp	loopback	20103	unheaded-zhen-ui-front.service
+tcp	loopback	20110	unheaded-vor.service
+tcp	host	20111	zhen-agentd.service
+tcp	loopback	20112	unheaded-zhen-ui-front.service: metrics
+
+# Containers (docker-compose.yml, monitoring/docker-compose.yml): dockerd's proxies.
+tcp	host	3001	grafana
+tcp	loopback	5353	coredns
+udp	loopback	5353	coredns
+tcp	loopback	5432	postgres, the Well
+tcp	loopback	8123	clickhouse, HTTP
+tcp	host	8428	victoria (VictoriaMetrics)
+tcp	loopback	9000	clickhouse, native
+tcp	loopback	9090	prometheus
+tcp	loopback	9093	alertmanager
+tcp	host	9598	vector's metrics, on docker0
+tcp	host	18000	wotan, HTTP
+tcp	host	18001	wotan, gRPC
+tcp	host	19000	timeguru
+tcp	loopback	19020	auth, the issuer
+tcp	host	19100	akira
+tcp	host	20000	dashboard
+tcp	host	20001	kanban
+tcp	loopback	21000	traefik's own page
+tcp	any	21080	traefik, HTTP
+tcp	any	21443	traefik, HTTPS
+udp	any	21443	traefik, HTTP/3
+tcp	loopback	50051	traefik, gRPC

@@ -29,6 +29,7 @@ owner() {
         store_backup_*.prom | store_drill_*.prom | well_backup.prom | zhen_backup.prom | well_drill.prom | well_offsite.prom) echo root ;;
         warden.prom) echo unheaded-warden ;;
         module_listeners.prom) echo unheaded-module-guard ;;
+        host_inventory.prom) echo unheaded-host-inventory ;;
         module_*.prom) echo unheaded-modules ;;
         schedule_service-health-sweep.prom) echo unheaded-health-sweep ;;
         schedule_ioc-audit.prom) echo unheaded-ioc-audit ;;

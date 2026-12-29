@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# West: every unit file and drop-in that belongs under /etc/systemd/system,
+# /run/systemd/system and /usr/local/lib/systemd/system (S-POSTERN-GATE Phase 7).
+# scripts/monitoring/host-inventory.sh names what is not here:
+# HostUnitUnexpected. Installed as /etc/unheaded/host-inventory/units.txt.
+#
+# Columns, tab-separated: name<TAB>tunnels<TAB>reason. The script's header says
+# what each may hold. A new unit on west gets its row in the same change.
+#
+# No row here may run a tunnel. The standing reverse tunnel to orion (ADR-167,
+# "What stands in the way today", row 2) ran under no unit that could be found
+# on 2026-12-29, so there is no name to state: started by hand it is mailed as
+# ssh-reverse. Once it has a unit, a system unit's row is
+#     NAME.service<TAB>ssh-reverse<TAB>the standing tunnel to orion, ADR-167
+# and a user's unit is written user@UID.service/NAME.service (weaker: any
+# program of that account can take such a name).
+#
+# Left out on purpose: the units of the tunnel client that ran here in
+# December 2026, and ollama.service, which no record explains.
+apport.service	-	masked by hand: no crash reports leave the host
+chronyd.service	-	alias of chrony.service (package chrony)
+dbus-com.ubuntu.Drivers.service	-	alias made by package ubuntu-drivers-common
+dbus-fi.w1.wpa_supplicant1.service	-	alias made by package wpasupplicant
+dbus-org.freedesktop.ModemManager1.service	-	alias made by package modemmanager
+dbus-org.freedesktop.resolve1.service	-	alias made by package systemd-resolved
+dbus-org.freedesktop.thermald.service	-	alias made by package thermald
+dbus.service.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+huginn.service	-	registry: west/unit/huginn
+huginn.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+huginn.service.d/20-listen.conf	-	huginn's addresses on west (S-SEE-AND-SURVIVE Step 297)
+iscsi.service	-	alias made by package open-iscsi
+kingdom-shutdown.service	-	registry: west/unit/kingdom-shutdown
+kingdom-startup.service	-	registry: west/unit/kingdom-startup
+lxc-net.service	-	masked by hand: LXD has its own bridge
+nginx.service.d/10-unheaded-retry.conf	-	nginx waits for the link to east (Stevie, 2026-11-09)
+nix-daemon.service	-	the Nix install (/nix), builds the NixOS containers
+nix-daemon.socket	-	the Nix install (/nix)
+node-exporter.service	-	registry: west/unit/node-exporter
+session-.scope.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+smartd.service	-	alias made by package smartmontools
+snap-core*.mount	-	snapd makes one for each revision
+snap-lxd-*.mount	-	snapd makes one for each revision
+snap-snapd-*.mount	-	snapd makes one for each revision
+snap.lxd.activate.service	-	snap lxd
+snap.lxd.daemon.service	-	snap lxd
+snap.lxd.daemon.service.d/lxd-shutdown.conf	-	snap lxd, under /run
+snap.lxd.daemon.unix.socket	-	snap lxd
+snap.lxd.user-daemon.service	-	snap lxd
+snap.lxd.user-daemon.unix.socket	-	snap lxd
+ssh.service.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+syslog.service	-	alias made by package rsyslog
+system.slice.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+systemd-logind.service.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+systemd-networkd-wait-online.service	-	masked by hand: a boot does not wait for the network
+tenant.slice	-	registry: west/unit/tenant-slice
+tomb-vm.service	-	the attack VM of tomb/, off; its docs: docs/security/TOMB_OF_KNOWLEDGE.md
+unheaded-alert-mailer.service	-	registry: west/unit/unheaded-alert-mailer
+unheaded-alert-mailer.service.d/west-beats.conf	-	deploy/systemd/unheaded-alert-mailer.service.d/west-beats.conf
+unheaded-alert-mailer.service.d/west.conf	-	deploy/systemd/unheaded-alert-mailer.service.d/west.conf
+unheaded-audit-chain.service	-	deploy/systemd/unheaded-audit-chain.service
+unheaded-audit-chain.timer	-	registry: west/timer/unheaded-audit-chain
+unheaded-baseline.path	-	registry: west/unit/unheaded-baseline-path
+unheaded-baseline.service	-	deploy/systemd/unheaded-baseline.service
+unheaded-baseline.timer	-	registry: west/timer/unheaded-baseline
+unheaded-boot-event.service	-	registry: west/unit/unheaded-boot-event
+unheaded-boot-event.service.d/10-west.conf	-	west's services that run on demand (2026-11-21)
+unheaded-chaos-controller.service	-	registry: west/unit/unheaded-chaos-controller
+unheaded-chaos-controller.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+unheaded-chaos-controller.service.d/west-metrics.conf	-	deploy/systemd/unheaded-chaos-controller.service.d/west-metrics.conf
+unheaded-chaos-controller.service.d/west-packet-lab.conf	-	deploy/systemd/unheaded-chaos-controller.service.d/west-packet-lab.conf
+unheaded-chaos-guard.service	-	registry: west/unit/unheaded-chaos-guard
+unheaded-ci-status.service	-	deploy/systemd/unheaded-ci-status.service
+unheaded-ci-status.timer	-	registry: west/timer/unheaded-ci-status
+unheaded-clickhouse-backup.service	-	deploy/systemd/unheaded-clickhouse-backup.service
+unheaded-clickhouse-backup.timer	-	registry: west/timer/unheaded-clickhouse-backup
+unheaded-crypto-facts.service	-	deploy/systemd/unheaded-crypto-facts.service
+unheaded-crypto-facts.timer	-	registry: west/timer/unheaded-crypto-facts
+unheaded-crypto-reconcile.service	-	deploy/systemd/unheaded-crypto-reconcile.service
+unheaded-crypto-reconcile.timer	-	registry: west/timer/unheaded-crypto-reconcile
+unheaded-env.slice	-	registry: west/unit/unheaded-env-slice
+unheaded-health-sweep.service	-	deploy/systemd/unheaded-health-sweep.service
+unheaded-health-sweep.timer	-	registry: west/timer/unheaded-health-sweep
+unheaded-hop.service	-	registry: west/unit/unheaded-hop
+unheaded-hop.service.d/lab-netns.conf	-	deploy/systemd/unheaded-hop.service.d/lab-netns.conf
+unheaded-host-inventory.service	-	deploy/systemd/unheaded-host-inventory.service (this check)
+unheaded-host-inventory.timer	-	registry: west/timer/unheaded-host-inventory
+unheaded-host-state.service	-	deploy/systemd/unheaded-host-state.service
+unheaded-host-state.service.d/west.conf	-	deploy/systemd/unheaded-host-state.service.d/west.conf
+unheaded-host-state.timer	-	registry: west/timer/unheaded-host-state
+unheaded-host.slice	-	registry: west/unit/unheaded-host-slice
+unheaded-ioc-audit.service	-	deploy/systemd/unheaded-ioc-audit.service
+unheaded-ioc-audit.service.d/west.conf	-	deploy/systemd/unheaded-ioc-audit.service.d/west.conf
+unheaded-ioc-audit.timer	-	registry: west/timer/unheaded-ioc-audit
+unheaded-kev-poller.service	-	registry: west/unit/unheaded-kev-poller
+unheaded-kev-poller.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+unheaded-lab-netns@.service	-	deploy/systemd/unheaded-lab-netns@.service
+unheaded-llama-night.service	-	deploy/systemd/unheaded-llama-night.service
+unheaded-llama-night.timer	-	registry: west/timer/unheaded-llama-night
+unheaded-llama-night.timer.d/chicago.conf	-	the night worker's hour, in Chicago time
+unheaded-llama.service	-	registry: west/unit/unheaded-llama
+unheaded-module-guard.service	-	deploy/systemd/unheaded-module-guard.service
+unheaded-module-guard.timer	-	registry: west/timer/unheaded-module-guard
+unheaded-osv-poller.service	-	deploy/systemd/unheaded-osv-poller.service
+unheaded-osv-poller.timer	-	registry: west/timer/unheaded-osv-poller
+unheaded-package-log.service	-	registry: west/unit/unheaded-package-log
+unheaded-store-drill.service	-	deploy/systemd/unheaded-store-drill.service
+unheaded-store-drill.timer	-	registry: west/timer/unheaded-store-drill
+unheaded-syslog-relay.service	-	registry: west/unit/unheaded-syslog-relay
+unheaded-syslog-relay.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+unheaded-syslog-relay.socket	-	registry: west/unit/unheaded-syslog-relay-socket
+unheaded-trace-collector.service	-	registry: west/unit/unheaded-trace-collector
+unheaded-tyrin-enrich.service	-	deploy/systemd/unheaded-tyrin-enrich.service
+unheaded-tyrin-enrich.timer	-	registry: west/timer/unheaded-tyrin-enrich
+unheaded-tyrin.service	-	registry: west/unit/unheaded-tyrin
+unheaded-tyrin.service.d/west.conf	-	deploy/systemd/unheaded-tyrin.service.d/west.conf
+unheaded-upc-bootctl@.service	-	registry: west/unit/unheaded-upc-bootctl
+unheaded-upc-bootctl@.service.d/demo.conf	-	deploy/systemd/unheaded-upc-bootctl@.service.d/demo.conf.example
+unheaded-upc-netns.service	-	registry: west/unit/unheaded-upc-netns
+unheaded-victoria-backup.service	-	deploy/systemd/unheaded-victoria-backup.service
+unheaded-victoria-backup.timer	-	registry: west/timer/unheaded-victoria-backup
+unheaded-vor.service	-	registry: west/unit/unheaded-vor
+unheaded-vor.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+unheaded-wait-container@.service	-	registry: west/unit/unheaded-wait-container
+unheaded-warden.service	-	registry: west/unit/unheaded-warden
+unheaded-warden.service.d/west-beats.conf	-	deploy/systemd/unheaded-warden.service.d/west-beats.conf
+unheaded-warden.service.d/west.conf	-	deploy/systemd/unheaded-warden.service.d/west.conf
+unheaded-well-backup.service	-	deploy/systemd/unheaded-well-backup.service
+unheaded-well-backup.timer	-	registry: west/timer/unheaded-well-backup
+unheaded-well-drill.service	-	deploy/systemd/unheaded-well-drill.service
+unheaded-well-drill.timer	-	registry: west/timer/unheaded-well-drill
+unheaded-well-offsite.service	-	registry: west/unit/unheaded-well-offsite
+unheaded-well-retention.service	-	deploy/systemd/unheaded-well-retention.service
+unheaded-well-retention.timer	-	registry: west/timer/unheaded-well-retention
+unheaded-wg-psk-rotate.service	-	deploy/systemd/unheaded-wg-psk-rotate.service
+unheaded-wg-psk-rotate.timer	-	registry: west/timer/unheaded-wg-psk-rotate
+unheaded-wiki-server.service	-	registry: west/unit/unheaded-wiki-server
+unheaded-wiki-server.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+unheaded-wiki-server.service.d/west.conf	-	deploy/systemd/unheaded-wiki-server.service.d/west.conf
+unheaded-wire-compliance-xdp.service	-	registry: west/unit/unheaded-wire-compliance-xdp
+unheaded-wire-compliance.service	-	registry: west/unit/unheaded-wire-compliance
+unheaded-zhen-app.service	-	registry: west/unit/unheaded-zhen-app
+unheaded-zhen-backup.service	-	deploy/systemd/unheaded-zhen-backup.service
+unheaded-zhen-backup.timer	-	registry: west/timer/unheaded-zhen-backup
+unheaded-zhen-module.service	-	registry: west/unit/unheaded-zhen-module
+unheaded-zhen-ui-front.service	-	registry: west/unit/unheaded-zhen-ui-front
+unheaded-zhen-ui-front.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+unheaded-zhen-ui-front.service.d/bind-allow.conf	-	modules/zhen/hosts/west
+unheaded-zhen.target	-	registry: west/unit/unheaded-zhen-target
+unheaded.slice	-	registry: west/unit/unheaded-slice
+user-1000.slice.d/50-unheaded-caps.conf	-	deploy/systemd/user-1000.slice.d/50-unheaded-caps.conf
+user-1000.slice.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+user.slice.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+vmtoolsd.service	-	alias made by package open-vm-tools
+zhen-agentd.service	-	registry: west/unit/zhen-agentd
+zhen-agentd.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
+zhen-agentd.service.d/bind-allow.conf	-	modules/zhen/hosts/west
