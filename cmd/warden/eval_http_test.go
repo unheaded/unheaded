@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -34,6 +35,17 @@ type site struct {
 
 func newSite(t *testing.T, cert *tls.Certificate) *site {
 	t.Helper()
+	if cert == nil {
+		return newSiteWith(t, nil)
+	}
+	return newSiteWith(t, func(s *httptest.Server) {
+		s.TLS = utls.ApplyBrowser(&tls.Config{Certificates: []tls.Certificate{*cert}})
+	})
+}
+
+// newSiteWith serves TLS as setTLS says, or plain HTTP with none.
+func newSiteWith(t *testing.T, setTLS func(*httptest.Server)) *site {
+	t.Helper()
 	s := &site{}
 	s.status.Store(200)
 	s.body.Store("")
@@ -47,8 +59,8 @@ func newSite(t *testing.T, cert *tls.Certificate) *site {
 		rw.WriteHeader(int(s.status.Load()))
 		_, _ = rw.Write([]byte(s.body.Load().(string)))
 	}))
-	if cert != nil {
-		s.TLS = utls.ApplyBrowser(&tls.Config{Certificates: []tls.Certificate{*cert}})
+	if setTLS != nil {
+		setTLS(s.Server)
 		s.StartTLS()
 	} else {
 		s.Start()
@@ -128,6 +140,48 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 	h.want(rows, "west/page/login", statePresent)                 // a page that sends to the login is a page
 	if n := target.hits.Load(); n != 0 {
 		t.Errorf("the redirect was followed %d times", n)
+	}
+}
+
+// A listener of ours asks a program for a certificate (ADR-168 D8): the warden
+// shows its own, for a /ready and a /metrics, and without one it says that the
+// connection failed.
+func TestTheWardenShowsItsCertificate(t *testing.T) {
+	ca, err := utls.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := func(name string) tls.Certificate {
+		sc, err := ca.IssueCert(utls.CertRequest{ServiceName: name, TTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := tls.X509KeyPair(sc.CertPEM, sc.KeyPEM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	for _, shows := range []bool{true, false} {
+		h := newHost(t)
+		caFile := h.path("ca.pem")
+		if err := os.WriteFile(caFile, ca.CertPEM(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cert, key := pqtest.WritePEM(t, h.dir, pair("warden"))
+		s := newSiteWith(t, func(srv *httptest.Server) {
+			srv.TLS = utls.ApplyBrowser(&tls.Config{Certificates: []tls.Certificate{pair("svc")}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: ca.CertPool()})
+		})
+		args := []string{"--ca", caFile, "--not-ready-after", "1"}
+		if shows {
+			args = append(args, "--cert", cert, "--key", key)
+		}
+		h.start(readyRow("strict", s.URL, "tls_name: svc"), args...)
+		if rows := h.cycle(); shows {
+			h.want(rows, "west/ready/strict", statePresent)
+		} else {
+			h.want(rows, "west/ready/strict", stateMissing)
+		}
 	}
 }
 

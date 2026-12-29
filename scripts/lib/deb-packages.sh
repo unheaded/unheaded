@@ -177,12 +177,13 @@ deb_conffile_paths() {
 }
 
 # deb_tls_files UNIT_FILE: the TLS files the unit needs at start (CA, cert,
-# key from its UNHEADED_TLS_* environment), when it runs with TLS on. A
+# key, and the pair it shows as a client, from its UNHEADED_TLS_* environment),
+# when it runs with TLS on. A
 # service refuses to start without them (no plaintext fallback), so postinst
 # does not (re)start one whose files are missing.
 deb_tls_files() {
 	grep -q '^Environment=UNHEADED_TLS_ENABLED=true$' "$1" || return 0
-	sed -n 's/^Environment=UNHEADED_TLS_\(CA_CERT\|CERT\|KEY_FILE\)=\(\/.*\)$/\2/p' "$1"
+	sed -n 's/^Environment=UNHEADED_TLS_\(CA_CERT\|CERT\|KEY_FILE\|CLIENT_CERT\|CLIENT_KEY_FILE\)=\(\/.*\)$/\2/p' "$1"
 }
 
 # deb_description UNIT_FILE: the unit's Description=, the package summary.

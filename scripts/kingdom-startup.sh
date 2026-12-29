@@ -83,8 +83,14 @@ done
 prog_re() { printf '^([^ ]*/)?%s( |$)' "$1"; }
 
 # up <port>: does /health answer there? A service with TLS on refuses http; the
-# question is whether it lives, so its certificate is not looked at.
-up() { curl -sf "http://localhost:$1/health" >/dev/null 2>&1 || curl -sfk "https://localhost:$1/health" >/dev/null 2>&1; }
+# question is whether it lives, so its certificate is not looked at. It refuses a
+# caller without one (ADR-168 D8), so the operator's own is shown: two paths,
+# KINGDOM_CERT and KINGDOM_KEY, default unheaded-cli's of gen-dev-certs.sh.
+up() {
+    local own="${KINGDOM_ROOT:-$SCRIPT_DIR/..}/configs/certs/dev/unheaded-cli/unheaded-cli"
+    curl -sf "http://localhost:$1/health" >/dev/null 2>&1 ||
+        curl -sfk --cert "${KINGDOM_CERT:-$own.pem}" --key "${KINGDOM_KEY:-$own-key.pem}" "https://localhost:$1/health" >/dev/null 2>&1
+}
 
 # What did not start; the end says so and exits 1.
 PROBLEMS=0

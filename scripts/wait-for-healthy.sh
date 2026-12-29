@@ -21,6 +21,9 @@ MAX_RETRIES="${UNHEADED_HEALTH_RETRIES:-30}"
 RETRY_INTERVAL="${UNHEADED_HEALTH_INTERVAL:-2}"
 CURL_TIMEOUT=3
 CA="${UNHEADED_HEALTH_CA:-$(cd "$(dirname "$0")/.." && pwd)/configs/certs/dev/ca.pem}"
+# Our listeners refuse a caller without a certificate: the operator's own.
+CERT="${UNHEADED_HEALTH_CERT:-$(cd "$(dirname "$0")/.." && pwd)/configs/certs/dev/unheaded-cli/unheaded-cli.pem}"
+KEY="${UNHEADED_HEALTH_KEY:-$(cd "$(dirname "$0")/.." && pwd)/configs/certs/dev/unheaded-cli/unheaded-cli-key.pem}"
 
 # Colors
 RED='\033[0;31m'
@@ -64,7 +67,7 @@ check_service() {
 
     local url="${host}:${port}/${path}"
     local status
-    status=$(curl -s --cacert "$CA" -o /dev/null -w "%{http_code}" --max-time "$CURL_TIMEOUT" "$url" 2>/dev/null || echo "000")
+    status=$(curl -s --cacert "$CA" --cert "$CERT" --key "$KEY" -o /dev/null -w "%{http_code}" --max-time "$CURL_TIMEOUT" "$url" 2>/dev/null || echo "000")
 
     if [[ "$status" == "200" || "$status" == "204" ]]; then
         return 0

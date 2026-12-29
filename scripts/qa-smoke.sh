@@ -19,12 +19,14 @@
 # Records to docs/battle-plans/qa-baseline/<ref>.json when --record is passed.
 #
 # TLS listeners are probed over https with the deployment CA (QA_CA, default
-# configs/certs/dev/ca.pem). The Well check opens a psql session.
+# configs/certs/dev/ca.pem), and shown the operator's own certificate (QA_CERT,
+# QA_KEY, default unheaded-cli's beside it): they refuse a caller without. The Well check opens a psql session.
 
 set -uo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$R" || exit 2
 CA="${QA_CA:-$R/configs/certs/dev/ca.pem}"
+TLS=(--cacert "$CA" --cert "${QA_CERT:-$R/configs/certs/dev/unheaded-cli/unheaded-cli.pem}" --key "${QA_KEY:-$R/configs/certs/dev/unheaded-cli/unheaded-cli-key.pem}")
 DOCKER=(docker); docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
 
 JSON=0
@@ -60,7 +62,7 @@ check() {
 # fallback would concatenate and yield "000000". Capture, then substitute.
 http() {
   local code
-  code=$(curl -s --cacert "$CA" -o /dev/null -w '%{http_code}' -m 5 "$1" 2>/dev/null)
+  code=$(curl -s "${TLS[@]}" -o /dev/null -w '%{http_code}' -m 5 "$1" 2>/dev/null)
   echo "${code:-000}"
 }
 
@@ -68,9 +70,9 @@ http() {
 http_method() {
   local code
   if [ "$1" = HEAD ]; then
-    code=$(curl -s --cacert "$CA" -o /dev/null -I -w '%{http_code}' -m 5 "$2" 2>/dev/null)
+    code=$(curl -s "${TLS[@]}" -o /dev/null -I -w '%{http_code}' -m 5 "$2" 2>/dev/null)
   else
-    code=$(curl -s --cacert "$CA" -o /dev/null -X "$1" -w '%{http_code}' -m 5 "$2" 2>/dev/null)
+    code=$(curl -s "${TLS[@]}" -o /dev/null -X "$1" -w '%{http_code}' -m 5 "$2" 2>/dev/null)
   fi
   echo "${code:-000}"
 }
@@ -131,7 +133,7 @@ done
 # Akira's consensus (ADR-029): every service has a fresh vote and sits in the
 # OK band: "all" when every service it knows is OK, else ok/total. Before
 # its first sweep (30 s after start) this reads 0/0.
-cons=$(curl -s --cacert "$CA" -m 5 https://localhost:19100/api/v1/status 2>/dev/null | python3 -c '
+cons=$(curl -s "${TLS[@]}" -m 5 https://localhost:19100/api/v1/status 2>/dev/null | python3 -c '
 import sys, json
 try:
     v = json.load(sys.stdin)
@@ -154,7 +156,7 @@ check "well/kanban_tasks>0" "true" "$([ "${rows:-0}" -gt 0 ] 2>/dev/null && echo
 # Not scored: the dashboard API needs a login since the BFF (pkg/bff); not
 # scorable without a credential, and the script holds none. Shown as INFO.
 if [ "$JSON" -eq 0 ]; then
-  f1=$(curl -s --cacert "$CA" -m 5 https://localhost:20000/api/v1/flows 2>/dev/null \
+  f1=$(curl -s "${TLS[@]}" -m 5 https://localhost:20000/api/v1/flows 2>/dev/null \
        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("stats",{}).get("total_packets",0))' 2>/dev/null || echo login-required)
   printf '  \033[2mINFO\033[0m  %-34s %s (not scored: needs a login)\n' "flows/total_packets" "${f1:-login-required}"
 fi

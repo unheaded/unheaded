@@ -19,7 +19,7 @@
 #
 # Both numbers can only go down.
 exceptions_max: 24
-pending_max: 14
+pending_max: 0
 
 listeners:
   wotan: {kind: service, ports: [18000, 18001], compose: wotan, unit: unheaded-wotan}
@@ -40,27 +40,34 @@ links:
   - {to: itself, from: [wotan, timeguru, akira, cuirass, sword, logstore-writer, auth, dashboard-backend, kanban-app], state: cert}
   - {to: wotan, port: 18000, from: [timeguru, akira, dashboard-backend, kanban-app, cuirass, sword], state: cert}
   - {to: wotan, port: 18001, from: [timeguru, akira, dashboard-backend, kanban-app, cuirass, sword], state: cert}
-  - {to: wotan, port: 18000, from: [trace-collector, heimdall, kev-poller, anomaly, baseline, zhen-agentd, chaos-controller, alert-mailer, unheaded-cli], state: pending}
-  - {to: wotan, port: 18001, from: [trace-collector, heimdall, kev-poller, anomaly, baseline, zhen-agentd, chaos-controller, alert-mailer, unheaded-cli], state: pending}
-  - {to: wotan, port: 18000, from: [victoria, prometheus, warden, health-sweep, zhen-app], state: pending}
+  - {to: wotan, port: 18000, from: [trace-collector, heimdall, kev-poller, anomaly, baseline, zhen-agentd, chaos-controller, alert-mailer, unheaded-cli], state: cert}
+  - {to: wotan, port: 18001, from: [trace-collector, heimdall, kev-poller, anomaly, baseline, zhen-agentd, chaos-controller, alert-mailer, unheaded-cli], state: cert}
+  - {to: wotan, port: 18000, from: [victoria, prometheus, warden, health-sweep, zhen-app], state: cert}
   - {to: timeguru, port: 19000, from: [akira, dashboard-backend, kanban-app], state: cert}
-  - {to: timeguru, port: 19000, from: [victoria, warden, health-sweep], state: pending}
-  - {to: akira, port: 19100, from: [victoria, warden, health-sweep], state: pending}
+  - {to: timeguru, port: 19000, from: [victoria, warden, health-sweep], state: cert}
+  - {to: akira, port: 19100, from: [victoria, warden, health-sweep], state: cert}
   - {to: cuirass, port: 19006, from: [sword], state: cert}
-  - {to: cuirass, port: 19006, from: [chaos-controller, unheaded-cli], state: pending}
-  - {to: sword, port: 19011, from: [unheaded-cli], state: pending}
-  - {to: logstore-writer, port: 19140, from: [victoria, vector], state: pending}
+  - {to: cuirass, port: 19006, from: [chaos-controller, unheaded-cli], state: cert}
+  - {to: sword, port: 19011, from: [unheaded-cli], state: cert}
+  - {to: logstore-writer, port: 19140, from: [victoria, vector], state: cert}
   - {to: unheaded-auth, port: 19020, from: [dashboard-backend, kanban-app, wiki-server, tyrin], state: cert}
-  - {to: unheaded-auth, port: 19020, from: [victoria, warden, health-sweep, zhen-agentd, zhen-ui-front, unheaded-cli], state: pending}
+  - {to: unheaded-auth, port: 19020, from: [victoria, warden, health-sweep, zhen-agentd, zhen-ui-front, unheaded-cli], state: cert}
   - {to: dashboard-backend, port: 20000, from: [akira], state: cert}
-  - {to: dashboard-backend, port: 20000, from: [victoria, prometheus, warden, health-sweep, zhen-app, unheaded-cli], state: pending}
+  - {to: dashboard-backend, port: 20000, from: [victoria, prometheus, warden, health-sweep, zhen-app, unheaded-cli], state: cert}
   - {to: kanban-app, port: 20001, from: [akira, dashboard-backend], state: cert}
-  - {to: kanban-app, port: 20001, from: [victoria, warden, health-sweep, zhen-app, unheaded-cli], state: pending}
+  - {to: kanban-app, port: 20001, from: [victoria, warden, health-sweep, zhen-app, unheaded-cli], state: cert}
   - {to: wiki-server, port: 20002, from: [dashboard-backend], state: cert}
-  - {to: wiki-server, port: 20002, from: [victoria, warden, health-sweep, zhen-app], state: pending}
+  - {to: wiki-server, port: 20002, from: [victoria, warden, health-sweep, zhen-app], state: cert}
   - {to: tyrin, port: 20003, from: [dashboard-backend], state: cert}
-  - {to: tyrin, port: 20003, from: [victoria, prometheus, warden], state: pending}
-  - {to: alert-mailer-beats, port: 19133, from: [warden], state: pending}
+  - {to: tyrin, port: 20003, from: [victoria, prometheus, warden], state: cert}
+  - {to: alert-mailer-beats, port: 19133, from: [warden], state: cert}
+
+  - {to: wotan, port: 18000, from: [compliance-evidence], state: cert}
+  - {to: timeguru, port: 19000, from: [compliance-evidence], state: cert}
+  - {to: akira, port: 19100, from: [compliance-evidence], state: cert}
+  - {to: dashboard-backend, port: 20000, from: [compliance-evidence], state: cert}
+  - {to: kanban-app, port: 20001, from: [compliance-evidence], state: cert}
+  - {to: logstore-writer, port: 19140, from: [compliance-evidence], state: cert}
 
   # ---- ours, and the listener asks for no certificate ----
   - {to: zhen-ui-front, port: 20103, from: [warden], state: exception, reason: "the login front of the Zhen app: people only; its one gated thing needs a session, and no program reads data there"}

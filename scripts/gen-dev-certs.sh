@@ -6,8 +6,10 @@
 # (S-IRON-GATE Phase 8, ADR-105, ADR-159, FND-017). Two dev CAs and the
 # certificates of every first-party compose service (SANs: the compose
 # service name, its auth identity where different, localhost, 127.0.0.1,
-# ::1), plus unheaded-cli's client certificate, laid out one directory per
-# service so each container mounts only its own key:
+# ::1) and of every program that only calls one (the scrapers, Vector, the
+# host units, unheaded-cli: our listeners refuse a caller without a
+# certificate, ADR-168 D8), laid out one directory per service so each
+# container mounts only its own key:
 #
 #   configs/certs/dev/ca.pem              the trust bundle every service loads
 #                                         (0644): the browser root (ECDSA
@@ -78,19 +80,19 @@ ARGS=(-out "$CERT_DIR" -ttl "$CERT_VALIDITY" -layout per-service -reuse-ca)
 
 # As root: each service directory and key to its compose uid; the CLI's and
 # the CA's to whoever ran sudo. Compose names map to uids through the
-# `user:` lines of docker-compose.yml, built or pulled (Grafana is pulled).
+# `user:` lines of the two compose files, built or pulled (Grafana is pulled).
 if [[ $IS_ROOT -eq 1 ]]; then
 	owner_sudo="${SUDO_UID:?run with sudo, not as root directly (SUDO_UID owns the CA and CLI material)}:${SUDO_GID:?}"
 	chown "$owner_sudo" "$CERT_DIR" "$CERT_DIR/ca.pem" "$CERT_DIR/ca-key.pem" "$CERT_DIR/mesh-ca.pem" "$CERT_DIR/mesh-ca-key.pem"
 	for f in "$CERT_DIR/legacy-ca.pem" "$CERT_DIR/legacy-ca-key.pem"; do
 		[[ -e "$f" ]] && chown "$owner_sudo" "$f"
 	done
-	python3 - docker-compose.yml >"$CERT_DIR/.uids" <<'PY'
+	python3 - docker-compose.yml monitoring/docker-compose.yml >"$CERT_DIR/.uids" <<'PY'
 import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1]))
-for name, svc in sorted(doc["services"].items()):
-    if svc.get("user"):
-        print(name, str(svc["user"]).split(":")[0])
+for path in sys.argv[1:]:
+    for name, svc in sorted(yaml.safe_load(open(path))["services"].items()):
+        if svc.get("user"):
+            print(name, str(svc["user"]).split(":")[0])
 PY
 	for dir in "$CERT_DIR"/*/; do
 		svc="$(basename "$dir")"

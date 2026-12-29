@@ -84,6 +84,10 @@ Environment=WARDEN_LISTEN=127.0.0.1:19132
 Environment=WARDEN_INTERVAL=1m
 # The deployment CA, the only one an https row is verified against.
 Environment=WARDEN_CA=/etc/unheaded/tls/ca.pem
+# The certificate our listeners ask a caller for (ADR-168 D8,
+# deploy/systemd/README.md#tls); its key is 0640 root:<this unit's group>.
+Environment=UNHEADED_TLS_CLIENT_CERT=/etc/unheaded/tls/warden/warden.pem
+Environment=UNHEADED_TLS_CLIENT_KEY_FILE=/etc/unheaded/tls/warden/warden-key.pem
 EnvironmentFile=-/etc/unheaded/warden.env
 
 # state.json (0600) and status.json (0640) live here; the group may read the

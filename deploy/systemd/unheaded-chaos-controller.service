@@ -71,6 +71,10 @@ ReadOnlyPaths=-/etc/unheaded/trust.d
 # a client certificate.
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
+# The certificate our listeners ask a caller for (ADR-168 D8,
+# deploy/systemd/README.md#tls); its key is 0640 root:<this unit's group>.
+Environment=UNHEADED_TLS_CLIENT_CERT=/etc/unheaded/tls/chaos-controller/chaos-controller.pem
+Environment=UNHEADED_TLS_CLIENT_KEY_FILE=/etc/unheaded/tls/chaos-controller/chaos-controller-key.pem
 Environment=UNHEADED_TLS_MTLS_ENABLED=false
 ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
 

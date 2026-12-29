@@ -393,7 +393,7 @@ services:
       - victoria-auth:/victoria-auth:ro
       - /run/unheaded/modules:/etc/unheaded-modules:ro   # modules' rules and scrape jobs while their switch is on (ADR-149)
       - ./config/victoria/scrape.yml:/etc/victoria/scrape.yml:ro
-      - ./configs/certs/dev/ca.pem:/etc/victoria/tls/ca.pem:ro   # S-IRON-GATE Phase 8: scrapes are https
+      - ./configs/certs/dev/victoria:/etc/victoria/tls:ro   # the CA, and the certificate our listeners ask a scrape for (ADR-168 D8)
     networks:
       - observe
       - scrape   # IPv6, for the overlay targets in scrape.yml; see networks: above
@@ -625,7 +625,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./config/vector/vector.yaml:/etc/vector/vector.yaml:ro
-      - ./configs/certs/dev/ca.pem:/etc/vector/tls/ca.pem:ro   # the dev CA, to verify logstore-writer
+      - ./configs/certs/dev/vector:/etc/vector/tls:ro   # the CA, and the certificate logstore-writer asks for (ADR-168 D8)
       - /var/log/journal:/var/log/journal:ro
       - vector-data:/var/lib/unheaded-vector
     # Vector's metrics for monitoring/prometheus (job vector, rules/logs.yml).

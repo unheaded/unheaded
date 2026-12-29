@@ -186,12 +186,19 @@ check_config() {
         rc=1
     fi
 
+    # promtool wants the scrape's certificate and key to exist; it does not
+    # read them. On a host they are Prometheus's own (scripts/gen-dev-certs.sh).
+    mkdir -p "${work}/tls"
+    : >"${work}/tls/prometheus.pem"
+    : >"${work}/tls/prometheus-key.pem"
+
     for image in "${IMAGES[@]}"; do
         echo "== config: ${image%%@*}"
         ok=true
         for state in on off; do
             if ! out="$(docker run --rm --network none --user "$(id -u):$(id -g)" \
                 -v "${prom_dir}:/etc/prometheus:ro" -v "${work}/${state}:${mount}:ro" \
+                -v "${work}/tls:/etc/prometheus-tls:ro" \
                 --entrypoint promtool "$image" check config /etc/prometheus/prometheus.yml 2>&1)"; then
                 printf '%s\n' "$out" >&2
                 echo "[FAIL] config: prometheus.yml does not load in ${image%%@*} with the modules ${state}" >&2

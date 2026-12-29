@@ -201,10 +201,14 @@ func (h *hostEnv) beats(t *testing.T, host, role, peer string) (*authtest.Fixtur
 	if err := os.WriteFile(key, sc.KeyPEM, 0o400); err != nil {
 		t.Fatal(err)
 	}
+	caFile := filepath.Join(h.dir, "wardens-ca.pem")
+	if err := os.WriteFile(caFile, ca.CertPEM(), 0o444); err != nil {
+		t.Fatal(err)
+	}
 	for k, v := range map[string]string{
 		"ALERT_MAILER_HOST": host, "ALERT_MAILER_ROLE": role, "ALERT_MAILER_PEER": peer,
 		"BEAT_HOSTS": "west,east", "AUTH_ALLOW_CALLERS": "warden-west,warden-east", "AUTH_TRUST_DIR": f.Trust,
-		"BEAT_TLS_CERT": cert, "BEAT_TLS_KEY_FILE": key, "AUTH_CANARY_FILE": filepath.Join(h.dir, "no-canary"),
+		"UNHEADED_TLS_CA_CERT": caFile, "BEAT_TLS_CERT": cert, "BEAT_TLS_KEY_FILE": key, "AUTH_CANARY_FILE": filepath.Join(h.dir, "no-canary"),
 	} {
 		h.env[k] = v
 	}
@@ -817,6 +821,7 @@ func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 			copyFile("../../observability/alerting/policy.yaml", filepath.Join(root, "etc/unheaded/alerting/policy.yaml"), 0o644)
 			copyFile("../../config/monitoring/expectations.yaml", filepath.Join(root, "etc/unheaded/expectations.yaml"), 0o644)
 			copyFile("../../config/logging/sources.yaml", filepath.Join(root, "etc/unheaded/logging/sources.yaml"), 0o644)
+			copyFile(h.env["UNHEADED_TLS_CA_CERT"], filepath.Join(root, "etc/unheaded/tls/ca.pem"), 0o644)
 			copyFile(h.env["BEAT_TLS_CERT"], filepath.Join(root, "etc/unheaded/tls/alert-mailer/alert-mailer.pem"), 0o644)
 			copyFile(h.env["BEAT_TLS_KEY_FILE"], filepath.Join(root, "etc/unheaded/alert-mailer/beat-tls.key"), 0o400)
 			copyFile(h.env["SMTP_PASSWORD_FILE"], filepath.Join(creds, "smtp-password"), 0o400)

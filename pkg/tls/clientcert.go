@@ -109,18 +109,24 @@ type ClientCerts struct {
 // is off or TLS is, the CA the certificates are checked against, which must
 // then be there. service is the metrics' label.
 func ClientCertsFromEnv(service string) (*ClientCerts, error) {
-	return clientCertsFromEnv(service, Enabled())
+	return clientCertsFrom(service, Enabled(), os.Getenv)
 }
 
 // ListenerClientCerts is ClientCertsFromEnv for a program whose listener is
 // TLS by a switch of its own (Wotan's --enable-tls), whatever
 // UNHEADED_TLS_ENABLED says. Install puts it on the listener's config.
 func ListenerClientCerts(service string) (*ClientCerts, error) {
-	return clientCertsFromEnv(service, true)
+	return ListenerClientCertsFrom(service, os.Getenv)
 }
 
-func clientCertsFromEnv(service string, serves bool) (*ClientCerts, error) {
-	cfg := LoadServiceTLSConfig()
+// ListenerClientCertsFrom is ListenerClientCerts with another reader of the
+// settings.
+func ListenerClientCertsFrom(service string, getenv func(string) string) (*ClientCerts, error) {
+	return clientCertsFrom(service, true, getenv)
+}
+
+func clientCertsFrom(service string, serves bool, getenv func(string) string) (*ClientCerts, error) {
+	cfg := ServiceTLSConfig{CAFile: getenv(EnvCACert), ClientCertMode: getenv(EnvMTLS), ClientNames: getenv(EnvClientNames)}
 	mode, err := ParseClientCertMode(cfg.ClientCertMode)
 	if err != nil {
 		return nil, err
@@ -235,8 +241,9 @@ func (c *ClientCerts) install(cfg *tls.Config) {
 	}
 }
 
-// Install is install for a program that builds its own config. It goes before
-// the profile (ApplyBrowser, ApplyStrict). A rule with no CA is made by
+// Install is install for a program that builds its own config, on the config a
+// profile was put on or before it: either way the caller's certificate is judged
+// and the profile's own checks still run. A rule with no CA is made by
 // ClientCertsFromEnv with TLS off, and a config with it refuses everybody.
 func (c *ClientCerts) Install(cfg *tls.Config) *tls.Config {
 	c.install(cfg)

@@ -1162,7 +1162,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/warden/eval_http.go:127:tls-config",
+      "bom-ref": "cmd/warden/eval_http.go:149:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -1202,7 +1202,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/warden/eval_http.go:127"
+          "value": "cmd/warden/eval_http.go:149"
         }
       ]
     },
@@ -2710,7 +2710,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/compliance/crosswalk/collect/service.go:205:tls-config",
+      "bom-ref": "pkg/compliance/crosswalk/collect/service.go:216:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -2750,7 +2750,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/compliance/crosswalk/collect/service.go:205"
+          "value": "pkg/compliance/crosswalk/collect/service.go:216"
         }
       ]
     },
@@ -5190,7 +5190,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/server.go:39:tls-config",
+      "bom-ref": "pkg/tls/server.go:52:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5230,13 +5230,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/server.go:39"
+          "value": "pkg/tls/server.go:52"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/setup.go:315:tls-config",
+      "bom-ref": "pkg/tls/setup.go:367:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5276,13 +5276,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/setup.go:315"
+          "value": "pkg/tls/setup.go:367"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/setup.go:396:tls-config",
+      "bom-ref": "pkg/tls/setup.go:447:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5322,7 +5322,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/setup.go:396"
+          "value": "pkg/tls/setup.go:447"
         },
         {
           "name": "unheaded:watch",
@@ -5516,7 +5516,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/wardenbeat/client.go:59:tls-config",
+      "bom-ref": "pkg/wardenbeat/client.go:64:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5556,7 +5556,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/wardenbeat/client.go:59"
+          "value": "pkg/wardenbeat/client.go:64"
         }
       ]
     },
@@ -6526,8 +6526,8 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "services/wotan/cmd/wotan/tls.go:20:tls-config",
-      "name": "TLS config",
+      "bom-ref": "services/wotan/cmd/wotan/tls.go:19:tls-config",
+      "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -6566,7 +6566,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "services/wotan/cmd/wotan/tls.go:20"
+          "value": "services/wotan/cmd/wotan/tls.go:19"
         }
       ]
     },

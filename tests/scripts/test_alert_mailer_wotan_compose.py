@@ -81,11 +81,23 @@ def test_tls_to_wotan_with_the_ca_and_the_server_name():
     assert source == "${ALERT_MAILER_WOTAN_CA_FILE:-../configs/certs/dev/ca.pem}"
 
 
-def test_the_ca_default_is_the_file_prometheus_already_mounts():
-    """The default CA path adds no new requirement to a host: the stack's
-    Prometheus mounts the same file for its https scrapes."""
+def test_the_defaults_are_what_the_generator_makes():
+    """The default CA and client certificate add no step to a host: the
+    generator that makes the ones the stack's Prometheus mounts makes them."""
     prom = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["prometheus"]["volumes"]
-    assert any(v.startswith("../configs/certs/dev/ca.pem:") for v in prom)
+    assert any(v.startswith("../configs/certs/dev/prometheus:") for v in prom)
+    made = (REPO / "cmd/cert-gen/main.go").read_text(encoding="utf-8")
+    assert '{Name: "alert-mailer"}' in made and '{Name: "prometheus"}' in made
+
+
+def test_a_certificate_for_wotan():
+    """Wotan refuses a caller without one (ADR-168 D8)."""
+    env = mailer()["environment"]
+    source, mode = mounts()["/run/host/tls/client"]
+    assert mode == "ro"
+    assert source == "${ALERT_MAILER_WOTAN_CLIENT_DIR:-../configs/certs/dev/alert-mailer}"
+    assert env["UNHEADED_TLS_CLIENT_CERT"] == "/run/host/tls/client/alert-mailer.pem"
+    assert env["UNHEADED_TLS_CLIENT_KEY_FILE"] == "/run/host/tls/client/alert-mailer-key.pem"
 
 
 def test_the_mailers_own_listeners_get_no_certificate():
@@ -114,7 +126,7 @@ def test_every_host_value_has_a_default_and_every_default_mount_exists():
         if not default.startswith("."):
             continue  # a named volume
         path = (COMPOSE.parent / default).resolve()
-        if default == "../configs/certs/dev/ca.pem":
+        if default in ("../configs/certs/dev/ca.pem", "../configs/certs/dev/alert-mailer"):
             continue  # generated per checkout (scripts/gen-dev-certs.sh), as for Prometheus
         assert path.exists(), f"{target}: default source {default} is not in the repository"
 

@@ -199,10 +199,21 @@ func probeService(ctx context.Context, svc crosswalk.HostService, run crosswalk.
 	if !pool.AppendCertsFromPEM(pemBytes) {
 		return 0, fmt.Errorf("CA file holds no certificate")
 	}
+	// A listener of ours ends the connection of a caller without a
+	// certificate (ADR-168 D8), and then nothing says what the service itself
+	// answers: the probe shows one, and still no credential.
+	cert, err := pqtls.LoadClientPair()
+	if err != nil {
+		return 0, err
+	}
+	var own []tls.Certificate
+	if cert != nil {
+		own = append(own, *cert)
+	}
 	client := &http.Client{
 		Timeout: serviceProbeTimeout,
 		Transport: &http.Transport{
-			TLSClientConfig:       pqtls.ApplyBrowser(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13, ServerName: run.TLSName}),
+			TLSClientConfig:       pqtls.ApplyBrowser(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13, ServerName: run.TLSName, Certificates: own}),
 			TLSHandshakeTimeout:   serviceProbeTimeout,
 			ResponseHeaderTimeout: serviceProbeTimeout,
 			DisableKeepAlives:     true,

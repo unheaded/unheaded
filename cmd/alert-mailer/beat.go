@@ -121,7 +121,8 @@ type beatConfig struct {
 	trustDir            string
 	certPEM             []byte
 	keyPEM              []byte
-	certFrom, certUntil time.Time // the certificate's dates: /ready says when it has ended
+	certFrom, certUntil time.Time          // the certificate's dates: /ready says when it has ended
+	callers             *pqtls.ClientCerts // whose certificate the listener takes (ADR-168 D8)
 	canary              string
 
 	skew        time.Duration // BEAT_CLOCK_SKEW
@@ -193,6 +194,9 @@ func beatSender(host string) string { return wardenbeat.Identity(host) }
 //	AUTH_ALLOW_CALLERS  must list every sender of BEAT_HOSTS
 //	AUTH_TRUST_DIR      the senders' public keys (default /etc/unheaded/trust.d)
 //	BEAT_TLS_CERT, BEAT_TLS_KEY_FILE   the listener's certificate and key
+//	UNHEADED_TLS_CA_CERT               the CA a warden's own certificate is checked against
+//	UNHEADED_TLS_MTLS_ENABLED          true (default), ask or false: whether one is required
+//	UNHEADED_TLS_CLIENT_NAMES          the names it may carry; unset, any the CA signed
 //	BEAT_CLOCK_SKEW (5m), BEAT_MIN_INTERVAL (10s), BEAT_INTERVAL (2m), BEAT_MAX_CONNS (16)
 func beatFromEnv(getenv func(string) string) (roleConfig, *beatConfig, error) {
 	get := func(k string) string { return strings.TrimSpace(getenv(k)) }
@@ -302,6 +306,9 @@ func beatFromEnv(getenv func(string) string) (roleConfig, *beatConfig, error) {
 	var err error
 	if c.certPEM, c.keyPEM, err = loadKeyPair(certFile, keyFile); err != nil {
 		return role, nil, fmt.Errorf("BEAT_TLS_CERT, BEAT_TLS_KEY_FILE: %w", err)
+	}
+	if c.callers, err = pqtls.ListenerClientCertsFrom("alert-mailer-beats", getenv); err != nil {
+		return role, nil, fmt.Errorf("the beats' listener takes a warden's client certificate: %w", err)
 	}
 	// A certificate outside its dates is a listener no warden speaks to:
 	// every host would read as silent, this mailer's own among them.
@@ -924,16 +931,16 @@ func (s *statusWriter) WriteHeader(code int) {
 }
 
 // server is the beats' listener: TLS 1.3 with the strict key-exchange
-// profile and this listener's own certificate (BEAT_TLS_CERT; the process's
-// UNHEADED_TLS_* variables are the Wotan client's and are not read here), no
-// keep-alive, so one beat is one connection and BEAT_MAX_CONNS bounds what a
-// flood can hold.
+// profile and this listener's own certificate (BEAT_TLS_CERT), and a
+// warden that shows its own as b.cfg.callers says; no keep-alive, so one beat is
+// one connection and BEAT_MAX_CONNS bounds what a flood can hold.
 func (b *Beats) server(h http.Handler) (*http.Server, error) {
 	tlsCfg, err := pqtls.NewServerTLSConfig(pqtls.ServerConfig{CertPEM: b.cfg.certPEM, KeyPEM: b.cfg.keyPEM})
 	if err != nil {
 		return nil, err
 	}
 	pqtls.ApplyStrict(tlsCfg)
+	b.cfg.callers.Install(tlsCfg)
 	srv := &http.Server{
 		Handler:           h,
 		TLSConfig:         tlsCfg,

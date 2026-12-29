@@ -72,8 +72,9 @@ import (
 )
 
 // defaultServices is the set of first-party services that listen TLS
-// (compose service names, which are the names callers dial) plus the
-// operator CLI's client certificate. IPs, where set, are LXD bridge
+// (compose service names, which are the names callers dial), and every
+// program that only calls one: our listeners refuse a caller without a
+// certificate (ADR-168 D8; config/tls/links.yaml lists who calls whom). IPs, where set, are LXD bridge
 // addresses (lxdbr0 10.10.10.0/24) added as SANs so certificates are valid
 // over the bridge. localhost / 127.0.0.1 / ::1 SANs are added
 // automatically by pkg/tls.IssueCert; DNS lists extra names (the auth
@@ -91,7 +92,25 @@ var defaultServices = []serviceSpec{
 	{Name: "logstore-writer"},
 	{Name: "wiki-server"}, // a host unit, not compose; the same dev CA while the host has no Kingdom CA certificate
 	{Name: "grafana"},     // third party; its LAN listener is TLS (ask 15, 2026-12-04)
-	{Name: "unheaded-cli"},
+	{Name: "zhen-ui-front"},
+	{Name: "tyrin"},
+	// Callers with no TLS listener, or not ours.
+	{Name: "unheaded-cli"}, // the operator's own, scripts included
+	{Name: "victoria"},
+	{Name: "prometheus"},
+	{Name: "vector"},
+	{Name: "alert-mailer"},
+	{Name: "warden"},
+	{Name: "health-sweep"},
+	{Name: "trace-collector"},
+	{Name: "heimdall"},
+	{Name: "kev-poller"},
+	{Name: "anomaly"},
+	{Name: "baseline"},
+	{Name: "zhen-agentd"},
+	{Name: "zhen-app"},
+	{Name: "chaos-controller"},
+	{Name: "compliance-evidence"},
 }
 
 type serviceSpec struct {

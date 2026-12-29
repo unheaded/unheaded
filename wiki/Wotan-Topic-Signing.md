@@ -151,7 +151,8 @@ read-only at `/run/secrets/alert-mailer`; the file names are fixed.
 |---|---|---|
 | `<secrets>/alert-mailer.key` | the Ed25519 service key of identity `alert-mailer`, 0400, uid 16710. Without it Wotan answers 401 | `alert-mailer.pub` in Wotan's trust directory `<trust>`. Compose mounts the repository's `configs/trust.d/dev` at `/etc/unheaded/trust.d`; a Wotan host unit reads `/etc/unheaded/trust.d`. Wotan re-reads the directory every 30 s: no restart |
 | `<secrets>/alerts-critical.key` | the ML-DSA private key, 0400, uid 16710. Without it every message is refused and counted, never sent unsigned | one line `alerts.critical. <base64>` in the host's `signing-keys.conf` (previous section). Wotan takes a signing key only at start |
-| `configs/certs/dev/ca.pem` | the CA that signed Wotan's certificate (public). It is the file the stack's Prometheus already mounts; for another CA set `ALERT_MAILER_WOTAN_CA_FILE` | |
+| `configs/certs/dev/ca.pem` | the CA that signed Wotan's certificate (public). It is the CA the whole stack trusts; for another CA set `ALERT_MAILER_WOTAN_CA_FILE` | |
+| `configs/certs/dev/alert-mailer/` | the mailer's own certificate and key, which Wotan asks for; for another directory set `ALERT_MAILER_WOTAN_CLIENT_DIR` |
 
 Wotan's side of the identity is in the repository: `alert-mailer` is in
 `AUTH_ALLOW_CALLERS` (compose and `deploy/systemd/unheaded-wotan.service`), in
