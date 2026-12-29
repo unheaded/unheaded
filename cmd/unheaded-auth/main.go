@@ -40,6 +40,7 @@ import (
 
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
 	"unheaded/pkg/webauthn"
@@ -59,6 +60,7 @@ func envOr(k, def string) string {
 }
 
 func main() {
+	logger.MustStart(serviceName)
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 

@@ -46,6 +46,7 @@ import (
 	"unheaded/pkg/database"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
@@ -77,7 +78,15 @@ var spec = cmdline.Spec{
 		"check says on stderr where its verdicts came from. A signed export that is there and does not verify is a failure, never a reason to use the seed.",
 }
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	logger.MustStart(serviceName, olderLevel())
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// olderLevel is TYRIN_LOG_LEVEL (ADR-113 R8), from before LOG_LEVEL.
+func olderLevel() logger.Older {
+	return logger.Older{Name: "TYRIN_LOG_LEVEL", Value: os.Getenv("TYRIN_LOG_LEVEL")}
+}
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 {
@@ -321,11 +330,11 @@ func writeJSON(w io.Writer, v any) error {
 
 // config is serve's environment (wiki/Service-Tyrin.md).
 type config struct {
-	listen   []string // TYRIN_LISTEN, comma-separated; default :20003
-	store    string   // TYRIN_STORE: well (default) or jsonl
-	logPath  string   // TYRIN_LOG: the JSONL log for store=jsonl
-	readOnly bool     // TYRIN_READ_ONLY=true refuses every write
-	level    string   // TYRIN_LOG_LEVEL: info (default) or debug (ADR-113 R8)
+	listen   []string     // TYRIN_LISTEN, comma-separated; default :20003
+	store    string       // TYRIN_STORE: well (default) or jsonl
+	logPath  string       // TYRIN_LOG: the JSONL log for store=jsonl
+	readOnly bool         // TYRIN_READ_ONLY=true refuses every write
+	level    logger.Level // LOG_LEVEL, or TYRIN_LOG_LEVEL
 	// advisories is the enrichment report `tyrin enrich` writes
 	// (TYRIN_ADVISORIES); serve shows it at /api/v1/advisories and, as a
 	// VEX document, at /api/v1/vex.
@@ -343,7 +352,6 @@ func loadConfig() (config, error) {
 		listen:     httputil.ListenAddrs(envOr("TYRIN_LISTEN", ":"+strconv.Itoa(ports.Tyrin))),
 		store:      envOr("TYRIN_STORE", "well"),
 		logPath:    envOr("TYRIN_LOG", "/var/lib/unheaded/tyrin/verdicts.jsonl"),
-		level:      envOr("TYRIN_LOG_LEVEL", "info"),
 		advisories: envOr("TYRIN_ADVISORIES", defaultAdvisories),
 		exportKey:  envOr("TYRIN_EXPORT_KEY_FILE", defaultExportKey),
 	}
@@ -365,10 +373,9 @@ func loadConfig() (config, error) {
 	if c.store != "well" && c.store != "jsonl" {
 		return c, fmt.Errorf("TYRIN_STORE %q: want well or jsonl", c.store)
 	}
-	if c.level != "info" && c.level != "debug" {
-		return c, fmt.Errorf("TYRIN_LOG_LEVEL %q: want info or debug", c.level)
-	}
-	return c, nil
+	var err error
+	c.level, err = logger.LevelFromEnv(olderLevel())
+	return c, err
 }
 
 func envOr(k, d string) string {
@@ -383,11 +390,7 @@ func serve(cat *verdict.Catalog) error {
 	if err != nil {
 		return err
 	}
-	lvl := zerolog.InfoLevel
-	if cfg.level == "debug" {
-		lvl = zerolog.DebugLevel
-	}
-	log := zerolog.New(os.Stderr).Level(lvl).With().Timestamp().Str("service", serviceName).Logger()
+	log := zerolog.New(os.Stderr).Level(cfg.level.Zerolog()).With().Timestamp().Str("service", serviceName).Logger()
 
 	authCfg := auth.LoadServiceAuthConfig(serviceName)
 	if !authCfg.Enabled {

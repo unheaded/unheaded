@@ -23,6 +23,7 @@ import (
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 	"unheaded/pkg/zhenagent"
@@ -337,7 +338,7 @@ func newScheduler(ctx context.Context, cfg schedulerConfig) (*scheduler, error) 
 		return nil, errors.New("scheduler: no Champion")
 	}
 	if cfg.Log == nil {
-		cfg.Log = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+		cfg.Log = slog.New(slog.NewJSONHandler(os.Stderr, klog.SlogOptions(klog.InUse())))
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now

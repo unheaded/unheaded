@@ -37,10 +37,12 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/compliance/crosswalk"
 	"unheaded/pkg/compliance/crosswalk/collect"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/statefile"
 )
 
 func main() {
+	logger.MustStart("compliance-evidence")
 	if len(os.Args) > 1 && os.Args[1] == "wire" {
 		os.Exit(runWire(os.Args[2:], os.Stdout, os.Stderr))
 	}

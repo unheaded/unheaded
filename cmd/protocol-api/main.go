@@ -15,7 +15,6 @@ import (
 	"crypto/subtle"
 	"flag"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -33,10 +32,13 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/rs/zerolog/log"
+
 	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/grpcstop"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/ports"
 	pb "unheaded/proto/unheaded/v1"
 )
@@ -97,6 +99,8 @@ func main() {
 		Version:  version,
 	})
 
+	logger.MustStart("protocol-api")
+
 	// Resolve backend mode: --mock flag (deprecated) overrides --mode.
 	resolvedMode := *mode
 	if *mockMode {
@@ -108,12 +112,12 @@ func main() {
 	case "bpf":
 		globalBackend = NewBPFBackend(*bpfMapsPath)
 	default:
-		log.Fatalf("Unknown --mode %q (valid: mock, bpf)", resolvedMode)
+		log.Fatal().Msgf("Unknown --mode %q (valid: mock, bpf)", resolvedMode)
 	}
 	globalMockMode = IsMockMode()
 	key, err := resolveAPIKey(*apiKey, *apiKeyFile, os.Getenv)
 	if err != nil {
-		log.Fatalf("API key: %v", err)
+		log.Fatal().Msgf("API key: %v", err)
 	}
 	globalAPIKey = key
 	_ = bpfMapsPath // path is owned by globalBackend; flag still parsed for CLI compat
@@ -130,22 +134,22 @@ func main() {
 	// the service here rather than serving it open.
 	authCfg := auth.LoadServiceAuthConfig("protocol-api")
 	for _, w := range startupWarnings(authCfg, key, *apiKey) {
-		log.Printf("WARNING: %s", w)
+		log.Warn().Msgf("%s", w)
 	}
 	if globalProxies, err = httputil.ProxiesFromEnv(); err != nil {
-		log.Fatalf("protocol-api: %v", err)
+		log.Fatal().Msgf("protocol-api: %v", err)
 	}
 	globalAudit, err = auth.NewServiceAudit(authCfg)
 	if err != nil {
-		log.Fatalf("auth: %v (see ADR-103)", err)
+		log.Fatal().Msgf("auth: %v (see ADR-103)", err)
 	}
 	srvHandler, err := newRESTHandler(authCfg)
 	if err != nil {
-		log.Fatalf("auth: %v (see ADR-103)", err)
+		log.Fatal().Msgf("auth: %v (see ADR-103)", err)
 	}
 	grpcServer, err := newGRPCServer(authCfg)
 	if err != nil {
-		log.Fatalf("auth (gRPC): %v (see ADR-103)", err)
+		log.Fatal().Msgf("auth (gRPC): %v (see ADR-103)", err)
 	}
 
 	restServer := &http.Server{
@@ -165,27 +169,27 @@ func main() {
 	// gRPC server
 	grpcListener, err := net.Listen("tcp", grpcPort)
 	if err != nil {
-		log.Fatalf("Failed to listen on gRPC port %s: %v", grpcPort, err)
+		log.Fatal().Msgf("Failed to listen on gRPC port %s: %v", grpcPort, err)
 	}
 
 	// Start servers in goroutines
 	go func() {
-		log.Printf("Starting REST server on %s (mode: %s)\n", restPort, modeString())
+		log.Info().Msgf("Starting REST server on %s (mode: %s)", restPort, modeString())
 		if err := restServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("REST server error: %v", err)
+			log.Fatal().Msgf("REST server error: %v", err)
 		}
 	}()
 
 	go func() {
-		log.Printf("Starting gRPC server on %s (mode: %s)\n", grpcPort, modeString())
+		log.Info().Msgf("Starting gRPC server on %s (mode: %s)", grpcPort, modeString())
 		if err := grpcServer.Serve(grpcListener); err != nil {
-			log.Fatalf("gRPC server error: %v", err)
+			log.Fatal().Msgf("gRPC server error: %v", err)
 		}
 	}()
 
 	// Wait for signal
 	<-sigChan
-	log.Println("Shutting down gracefully...")
+	log.Info().Msg("Shutting down gracefully...")
 
 	// Drain with timeout
 	shutdownCtx, shutdownCancel := context.WithTimeout(ctx, drainTimeout)
@@ -193,15 +197,15 @@ func main() {
 
 	// A stream lasts as long as its client wants it: the drain is bounded.
 	if !grpcstop.Within(shutdownCtx, grpcServer) {
-		log.Printf("gRPC calls were ended after %s", drainTimeout)
+		log.Warn().Msgf("gRPC calls were ended after %s", drainTimeout)
 	}
 
 	// Shutdown REST server
 	if err := restServer.Shutdown(shutdownCtx); err != nil {
-		log.Printf("REST shutdown error: %v", err)
+		log.Warn().Msgf("REST shutdown error: %v", err)
 	}
 
-	log.Println("Shutdown complete")
+	log.Info().Msg("Shutdown complete")
 }
 
 // newRESTHandler is the REST mux behind the legacy middleware chain, with
@@ -357,7 +361,7 @@ func chainMiddleware(handler http.Handler, middlewares ...Middleware) http.Handl
 func loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if *logRequests {
-			log.Printf("[%s] %s %q %q", r.RemoteAddr, r.Method, r.URL.Path, r.UserAgent()) // #nosec G706 -- %q escapes the client's path and agent, so one request stays one line
+			log.Info().Msgf("[%s] %s %q %q", r.RemoteAddr, r.Method, r.URL.Path, r.UserAgent()) // #nosec G706 -- %q escapes the client's path and agent, so one request stays one line
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -429,7 +433,7 @@ func recoveryMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if err := recover(); err != nil {
-				log.Printf("PANIC: %v", err)
+				log.Error().Msgf("PANIC: %v", err)
 				writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
 					"code":    http.StatusInternalServerError,
 					"message": "Internal server error",
@@ -445,7 +449,7 @@ func recoveryMiddleware(next http.Handler) http.Handler {
 func grpcRecoverUnary(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp interface{}, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("PANIC: %s: %v", info.FullMethod, r)
+			log.Error().Msgf("PANIC: %s: %v", info.FullMethod, r)
 			resp, err = nil, status.Error(codes.Internal, "internal server error")
 		}
 	}()
@@ -456,7 +460,7 @@ func grpcRecoverUnary(ctx context.Context, req interface{}, info *grpc.UnaryServ
 func grpcRecoverStream(srv interface{}, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("PANIC: %s: %v", info.FullMethod, r)
+			log.Error().Msgf("PANIC: %s: %v", info.FullMethod, r)
 			err = status.Error(codes.Internal, "internal server error")
 		}
 	}()

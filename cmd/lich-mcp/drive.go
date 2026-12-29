@@ -17,6 +17,7 @@ import (
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/claudebridge/privacy"
 	"unheaded/pkg/lichtools"
+	klog "unheaded/pkg/logger"
 )
 
 // driveMain is `lich-mcp drive` — the Claude driver (S-LICH-AWAKENS Phase 6).
@@ -84,7 +85,7 @@ func runDrive(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	logger := slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger := slog.New(slog.NewJSONHandler(stderr, klog.SlogOptions(klog.InUse())))
 	code, err := drive(context.Background(), o, stdout, logger)
 	if err != nil {
 		fmt.Fprintf(stderr, "drive: %v\n", err)

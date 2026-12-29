@@ -1433,6 +1433,14 @@ provoke_forwarded_headers() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_log_levels() {
+    # Contract (ADR-168 D6): every program that logs takes LOG_LEVEL.
+    local f="cmd/kev-poller/main.go"
+    backup "${f}"
+    sed -i '/logger\.MustStart(/d' "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_sbom_trend() {
     # Contract (native first, S-LOW-FRUIT Phase 8): the third-party count
     # never rises. Set go_components to one less than today's modules, so they
@@ -2086,6 +2094,7 @@ check-dep-staleness|provoke_dep_staleness|fast|FND-030 dropped from yaml.v3's ro
 check-go-env|provoke_go_env|fast|export GOSUMDB removed from the Makefile
 check-mod-integrity|provoke_mod_integrity|fast|one go.sum hash changed in the working tree (runs go mod verify)
 check-cargo-locked|provoke_cargo_locked|fast|--locked dropped from the Makefile's CARGO_BUILD_FLAGS
+check-log-levels|provoke_log_levels|fast|logger.MustStart removed from kev-poller's main
 check-forwarded-headers|provoke_forwarded_headers|fast|a second Go file that reads X-Real-IP
 check-netip|provoke_netip|fast|the net.IP baseline lowered by one, so today's count reads as a new use
 check-sbom-trend|provoke_sbom_trend|fast|go_components baseline set one below today's modules, so they read as one added (needs go)

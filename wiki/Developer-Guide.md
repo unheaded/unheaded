@@ -76,6 +76,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `check-image-digests.sh` | a third-party compose image has no `@sha256:` digest and is not in `docs/policy/image-digest-baseline.txt` (shrink-only) |
 | `check-image-drift.sh` | a host check: a running compose container's image differs from its pin, or a container has no service in the files any more (ADR-117) |
 | `check-json-responses.sh` | a handler encodes JSON straight to its ResponseWriter instead of `httputil.WriteJSON` |
+| `check-log-levels.sh` | a program under `cmd/` or `services/` that logs does not take `LOG_LEVEL` (`logger.MustStart`), a file sets a level of its own, a row of `docs/policy/log-level-exempt.txt` is stale, or the count of plain `log.Print` calls differs from the one in the script |
 | `check-log-sources.sh` | a unit, compose service or host has no entry in `config/logging/sources.yaml`, or the file does not validate (the tests in `pkg/logsources`) |
 | `check-expectations.sh` | a unit, timer, container, scrape job, scheduled workflow, page, listener, backup or generated document has no row in `config/monitoring/expectations.yaml`, a row names nothing in the tree, or the file does not validate ([[Expectations]]) |
 | `check-manifest-yaml.sh` | a tracked YAML manifest does not parse |

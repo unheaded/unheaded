@@ -29,6 +29,7 @@ import (
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/lichtools"
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/mcpserver"
 	"unheaded/pkg/zhentools"
 )
@@ -69,7 +70,7 @@ func main() {
 		cmdline.UnknownCommand(cmdline.Spec{Name: "lich-mcp"}, flag.Arg(0))
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, klog.SlogOptions(klog.MustStart("lich-mcp"))))
 
 	projectRoot := *root
 	if projectRoot == "" {

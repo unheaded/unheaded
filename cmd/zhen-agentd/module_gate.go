@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/modules"
 )
 
@@ -27,7 +28,7 @@ func workerModuleOff(wf workerFlags, w io.Writer) bool {
 	case wf.once:
 		mode = "once"
 	}
-	slog.New(slog.NewJSONHandler(w, nil)).Info(
+	slog.New(slog.NewJSONHandler(w, klog.SlogOptions(klog.InUse()))).Info(
 		"the zhen module is off: the worker claims no card (ADR-149)",
 		"service", "zhen-agentd", "module", "zhen", "mode", mode, "modules_dir", modules.Dir())
 	return true

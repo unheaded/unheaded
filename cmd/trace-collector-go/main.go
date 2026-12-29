@@ -62,6 +62,7 @@ import (
 	"unheaded/pkg/healthreport"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/logagg"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 	"unheaded/pkg/ports"
@@ -1227,6 +1228,7 @@ func main() {
 	wotanClient.InitServiceIdentity("trace-collector") // ADR-103 §6: every Wotan call carries trace-collector's service token
 
 	// Configure logging
+	logger.MustStart("trace-collector-go")
 	if *logJSON {
 		zerolog.TimeFieldFormat = zerolog.TimeFormatUnixMs
 	} else {

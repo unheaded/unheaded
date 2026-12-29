@@ -41,6 +41,7 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	zlog "github.com/rs/zerolog/log"
 
 	"unheaded/pkg/agent"
 	"unheaded/pkg/auth"
@@ -53,6 +54,7 @@ import (
 	"unheaded/pkg/energy"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/localllm"
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/metrics/prom"
 	"unheaded/pkg/modules"
 	"unheaded/pkg/retrieval"
@@ -108,6 +110,7 @@ func main() {
 		Purpose:  "Serve the Zhenai agent runtime over HTTP for multi-request use.",
 		Examples: []string{"zhen-agentd", "zhen-agentd --port 26300 --project-root ."},
 	})
+	klog.MustStart("zhen-agentd")
 	if err := limits.check(); err != nil {
 		fatal("%v", err)
 	}
@@ -118,7 +121,7 @@ func main() {
 		set := map[string]bool{}
 		flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
 		if set["privacy"] && wf.privacyMode != "strict" {
-			fmt.Fprintln(os.Stderr, "zhen-agentd: -overnight forces -privacy strict")
+			zlog.Info().Msg("-overnight forces -privacy strict")
 		}
 		if err := applyOvernightDefaults(&wf, set, defaultStateDir()); err != nil {
 			fatal("overnight: %v", err)
@@ -142,16 +145,16 @@ func main() {
 		// The module bind rule (ADR-149): every listener on loopback or an
 		// allowlisted private address, checked before any opens.
 		if err := checkListenAddrs(*host, *port, *metricsAddr, os.Getenv(modules.EnvBindAllow)); err != nil {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: %v (ADR-149: a module listens on loopback or an allowlisted private address)\n", err)
+			zlog.Error().Msgf("%v (ADR-149: a module listens on loopback or an allowlisted private address)", err)
 			os.Exit(2)
 		}
 		mw, fronts, err := listenerChain(auth.LoadServiceAuthConfig("zhen-agentd"), *noAuth, *host, os.Getenv)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: %v\n", err)
+			zlog.Error().Msgf("%v", err)
 			os.Exit(2)
 		}
 		if len(fronts) > 0 {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: %s: a call by %s is taken as the person its token names, with that person's roles\n", envUIFronts, strings.Join(fronts, ", "))
+			zlog.Info().Msgf("%s: a call by %s is taken as the person its token names, with that person's roles", envUIFronts, strings.Join(fronts, ", "))
 		}
 		authMW = mw
 	}
@@ -229,7 +232,7 @@ func main() {
 	var convStore conversationStore
 	if pg, ok := mem.(*pgMemoryStore); ok {
 		if err := pg.conversationsReady(context.Background()); err != nil {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: session saving off until migration 045 is applied: %v\n", err)
+			zlog.Warn().Msgf("session saving off until migration 045 is applied: %v", err)
 		} else {
 			convStore = pg
 		}
@@ -247,7 +250,7 @@ func main() {
 	executorDone := make(chan struct{})
 	execCtx, stopExecutor := context.WithCancel(context.Background())
 	defer stopExecutor()
-	xlog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
+	xlog := slog.New(slog.NewJSONHandler(os.Stderr, klog.SlogOptions(klog.InUse()))).With("service", "zhen-agentd")
 	// The executor reads and finishes rows through its own login, never
 	// app_zhen's pool (review 2026-12-02, L1).
 	var execQueue claudebridge.ConfirmQueue
@@ -282,7 +285,7 @@ func main() {
 	defer stopWorker()
 	workerDone := make(chan struct{})
 	if wf.enabled {
-		wlog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
+		wlog := slog.New(slog.NewJSONHandler(os.Stderr, klog.SlogOptions(klog.InUse()))).With("service", "zhen-agentd")
 		mode := "interactive"
 		if wf.overnight {
 			mode = "overnight"
@@ -302,7 +305,7 @@ func main() {
 			res, err := w.runOnce(workerCtx)
 			fmt.Println(resultJSON(res))
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "zhen-agentd: worker: %v\n", err)
+				zlog.Error().Msgf("worker: %v", err)
 				aud.close()
 				os.Exit(1)
 			}
@@ -367,7 +370,7 @@ func main() {
 	}
 	schedDone := make(chan struct{})
 	if *schedOn {
-		schedLog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd", "component", "scheduler")
+		schedLog := slog.New(slog.NewJSONHandler(os.Stderr, klog.SlogOptions(klog.InUse()))).With("service", "zhen-agentd", "component", "scheduler")
 		champ, err := pool.get(rootAbs)
 		if err != nil {
 			fatal("scheduler: champion init: %v", err)
@@ -384,7 +387,7 @@ func main() {
 			fatal("scheduler: %v", err)
 		}
 		srv.attachScheduler(sch)
-		fmt.Fprintf(os.Stderr, "zhen-agentd: scheduler on: %s from %s\n", sch.summary(), sch.cfg.Path)
+		zlog.Info().Msgf("scheduler on: %s from %s", sch.summary(), sch.cfg.Path)
 		go func() { defer close(schedDone); sch.loop(schedCtx, defaultSchedulerTick) }()
 	} else {
 		close(schedDone)
@@ -398,12 +401,12 @@ func main() {
 			// after the daemon. Meanwhile the API serves and the scrape
 			// reads down (ZhenSchedulerStalled says so).
 			for {
-				fmt.Fprintf(os.Stderr, "zhen-agentd: /metrics also on http://%s\n", *metricsAddr)
+				zlog.Info().Msgf("/metrics also on http://%s", *metricsAddr)
 				err := msrv.ListenAndServe()
 				if err == nil || errors.Is(err, http.ErrServerClosed) {
 					return
 				}
-				fmt.Fprintf(os.Stderr, "zhen-agentd: -metrics-addr %s: %v (retrying in 30s)\n", *metricsAddr, err)
+				zlog.Warn().Msgf("-metrics-addr %s: %v (retrying in 30s)", *metricsAddr, err)
 				select {
 				case <-schedCtx.Done():
 					return
@@ -421,17 +424,17 @@ func main() {
 	// gets dropped before the auth path-skip check + verification.
 	var handler http.Handler = mux
 	if authMW != nil {
-		fmt.Fprintf(os.Stderr, "zhen-agentd: auth middleware enabled\n")
+		zlog.Info().Msgf("auth middleware enabled")
 		handler = authMW(mux)
 	} else {
-		fmt.Fprintf(os.Stderr, "zhen-agentd: -no-auth: serving WITHOUT authentication on loopback %s (dev only)\n", *host)
+		zlog.Warn().Msgf("-no-auth: serving WITHOUT authentication on loopback %s (dev only)", *host)
 	}
 	proxies, err := httputil.ProxiesFromEnv()
 	if err != nil {
 		fatal("%v", err)
 	}
 	if rl := newRateLimiter(*rateRPS, *rateBurst, proxies); rl != nil {
-		fmt.Fprintf(os.Stderr, "zhen-agentd: per-IP rate limit %.1f rps, burst %d\n", *rateRPS, *rateBurst)
+		zlog.Info().Msgf("per-IP rate limit %.1f rps, burst %d", *rateRPS, *rateBurst)
 		handler = rl.Middleware(handler)
 	}
 
@@ -449,7 +452,7 @@ func main() {
 		for r := range allowed {
 			allowedList = append(allowedList, r)
 		}
-		fmt.Fprintf(os.Stderr, "zhen-agentd listening on http://%s — default-root=%s allowed=%v vor=%s llama=%s\n",
+		zlog.Info().Msgf("listening on http://%s — default-root=%s allowed=%v vor=%s llama=%s",
 			listenAddr, rootAbs, allowedList, vorURL, llamaURL)
 		errCh <- httpSrv.ListenAndServe()
 	}()
@@ -459,7 +462,7 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	select {
 	case sig := <-stop:
-		fmt.Fprintf(os.Stderr, "zhen-agentd: received %v, shutting down (timeout %s)...\n", sig, shutdownTimeout)
+		zlog.Info().Msgf("received %v, shutting down (timeout %s)...", sig, shutdownTimeout)
 	case err := <-errCh:
 		if !errors.Is(err, http.ErrServerClosed) {
 			fatal("listen: %v", err)
@@ -475,17 +478,17 @@ func main() {
 		select {
 		case <-done:
 		case <-time.After(shutdownTimeout):
-			fmt.Fprintf(os.Stderr, "zhen-agentd: %s did not stop in time\n", name)
+			zlog.Warn().Msgf("%s did not stop in time", name)
 		}
 	}
 	if err := stopListener(httpSrv, shutdownTimeout); err != nil {
-		fmt.Fprintf(os.Stderr, "zhen-agentd: shutdown: %v\n", err)
+		zlog.Warn().Msgf("shutdown: %v", err)
 		// os.Exit runs no deferred call, and the audit sinks hold records
 		// that are not written yet.
 		aud.close()
 		os.Exit(1)
 	}
-	fmt.Fprintln(os.Stderr, "zhen-agentd: clean shutdown")
+	zlog.Info().Msg("clean shutdown")
 }
 
 // stopListener lets the requests in flight end within limit, then ends them:
@@ -535,7 +538,7 @@ func buildKanbanStore(kind string) (champion.KanbanStore, error) {
 			db.Close() // #nosec G104 -- cleanup on an error path; the function is already returning the failure that matters
 			return nil, err
 		}
-		fmt.Fprintf(os.Stderr, "zhen-agentd: connected to PostgreSQL kanban store; schema migrated\n")
+		zlog.Info().Msgf("connected to PostgreSQL kanban store; schema migrated")
 		return store, nil
 	}
 	return nil, fmt.Errorf("unknown kanban-store %q (supported: memory, pg)", kind)
@@ -567,8 +570,7 @@ func warnIfInsecureDSN(dsn string) {
 			return
 		}
 	}
-	fmt.Fprintf(os.Stderr,
-		"zhen-agentd: WARNING — WELL_DSN sets sslmode=disable for a non-loopback host; credentials and audit data are transmitted in cleartext. Set sslmode=require (or stronger) for production.\n")
+	zlog.Warn().Msgf("WELL_DSN sets sslmode=disable for a non-loopback host; credentials and audit data are transmitted in cleartext. Set sslmode=require (or stronger) for production.")
 }
 
 // buildActionStore selects the audit-log backend per the -action-store
@@ -585,7 +587,7 @@ func buildActionStore(kind string) (champion.ActionStore, error) {
 		// is the one everything after it shares.
 		var db *sql.DB
 		err := database.AtStart(context.Background(), func(why error, waited time.Duration) {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: the Well is not there yet, waiting for it (%s so far): %v\n", waited.Round(time.Second), why)
+			zlog.Warn().Msgf("the Well is not there yet, waiting for it (%s so far): %v", waited.Round(time.Second), why)
 		}, func(ctx context.Context) (err error) {
 			db, err = pools.zhen(ctx, "-action-store=pg")
 			return err
@@ -599,7 +601,7 @@ func buildActionStore(kind string) (champion.ActionStore, error) {
 		if err := store.CheckSchema(pingCtx); err != nil {
 			return nil, err // the pool is shared (pools.go); main closes it
 		}
-		fmt.Fprintf(os.Stderr, "zhen-agentd: connected to PostgreSQL audit store; schema checked\n")
+		zlog.Info().Msgf("connected to PostgreSQL audit store; schema checked")
 		return store, nil
 	}
 	return nil, fmt.Errorf("unknown action-store %q (supported: stderr, pg)", kind)
@@ -1422,7 +1424,7 @@ func (r *vorRetriever) Retrieve(ctx context.Context, query string, k int) ([]cha
 		return nil, nil, err
 	}
 	if warn != nil {
-		fmt.Fprintf(os.Stderr, "zhen-agentd: vor topic listing: %v\n", warn)
+		zlog.Warn().Msgf("vor topic listing: %v", warn)
 	}
 
 	fetched := make(map[string]string) // Name|Category to the trust vor answered with
@@ -1602,6 +1604,6 @@ func envOr(key, fallback string) string {
 }
 
 func fatal(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "zhen-agentd: "+format+"\n", args...)
+	zlog.Error().Msgf(format, args...)
 	os.Exit(1)
 }

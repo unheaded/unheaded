@@ -49,7 +49,7 @@ func TestParseFlags_Defaults(t *testing.T) {
 		{"GRPCPort", cfg.GRPCPort, 18001},
 		{"AdminEnabled", cfg.AdminEnabled, false},
 		{"EnableTLS", cfg.EnableTLS, false},
-		{"LogLevel", cfg.LogLevel, "info"},
+		{"LogLevel", cfg.LogLevel, ""},
 		{"RateLimit", cfg.RateLimit, 100.0},
 		{"RateBurst", cfg.RateBurst, 200},
 		{"ReadTimeout", cfg.ReadTimeout, 15 * time.Second},

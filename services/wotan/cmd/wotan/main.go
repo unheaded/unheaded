@@ -32,6 +32,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/grpcstop"
 	"unheaded/pkg/httputil"
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/metrics/prom"
 	pqtls "unheaded/pkg/tls"
 	"unheaded/services/wotan/internal/api"
@@ -127,7 +128,7 @@ func main() {
 
 	// Initialize structured logging
 	logger.Initialize(logger.Config{
-		Level:      config.LogLevel,
+		Level:      klog.MustStart("wotan", klog.Older{Name: "--log-level", Value: config.LogLevel}).String(),
 		Pretty:     config.LogPretty,
 		WithCaller: false,
 	})
@@ -544,7 +545,7 @@ func parseFlags(fs *flag.FlagSet, args []string) Config {
 	fs.StringVar(&config.GRPCTLSKeyFile, "grpc-tls-key", "", "the gRPC listener's key (default: the -mesh-key.pem twin if present, else --tls-key)")
 
 	// Logging flags
-	fs.StringVar(&config.LogLevel, "log-level", "info", "Log level (debug, info, warn, error)")
+	fs.StringVar(&config.LogLevel, "log-level", "", "older name of LOG_LEVEL: debug, info, warn, error")
 	fs.BoolVar(&config.LogPretty, "log-pretty", false, "Pretty print logs for development")
 
 	// Rate limiting flags

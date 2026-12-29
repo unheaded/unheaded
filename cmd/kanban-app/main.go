@@ -1259,7 +1259,7 @@ func main() {
 	}
 	// Setup logging - use Kingdom's native logger
 	log = logger.NewWithConfig(logger.Config{
-		Level:         logger.InfoLevel,
+		Level:         logger.MustStart("kanban-app"),
 		TimeFormat:    time.RFC3339,
 		CallerEnabled: true,
 		ConsoleMode:   true,

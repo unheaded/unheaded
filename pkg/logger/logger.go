@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -348,10 +349,10 @@ type Config struct {
 	Sampler         Sampler
 }
 
-// DefaultConfig returns the default configuration.
+// DefaultConfig returns the default configuration, at the level Start read.
 func DefaultConfig() Config {
 	return Config{
-		Level:           InfoLevel,
+		Level:           InUse(),
 		Output:          os.Stdout,
 		TimeFormat:      time.RFC3339Nano,
 		CallerEnabled:   false,
@@ -611,7 +612,7 @@ func (l *Logger) newEvent(level Level) *Event {
 	e.buf.WriteString(`,"`)
 	e.buf.WriteString(l.config.LevelField)
 	e.buf.WriteString(`":"`)
-	e.buf.WriteString(level.String())
+	e.buf.WriteString(level.spelled())
 	e.buf.WriteByte('"')
 
 	// Add context fields.
@@ -951,7 +952,7 @@ func (e *Event) formatConsole(config Config) []byte {
 	}
 
 	// Format level.
-	level := e.level.String()
+	level := e.level.spelled()
 	if config.ColorEnabled {
 		buf.WriteString(levelColors[e.level])
 	}
@@ -1002,7 +1003,7 @@ func (e *Event) formatConsole(config Config) []byte {
 		buf.WriteByte('=')
 		switch v := val.(type) {
 		case string:
-			buf.WriteString(oneLine(v))
+			buf.WriteString(fieldValue(v))
 		case float64:
 			if v == float64(int64(v)) {
 				buf.WriteString(strconv.FormatInt(int64(v), 10))
@@ -1280,6 +1281,16 @@ func oneLine(s string) string {
 	return s
 }
 
+// fieldValue is s as the value of a console field, quoted where it could be
+// taken for the end of the value and a field of its own: a path a client chose
+// must not read as "status=200".
+func fieldValue(s string) string {
+	if strings.ContainsAny(s, "=\"") {
+		return strconv.Quote(s)
+	}
+	return oneLine(s)
+}
+
 // Append helpers - these build JSON field representations.
 
 func appendString(dst []byte, key, val string) []byte {
@@ -1478,7 +1489,7 @@ func (cw *ConsoleWriter) Write(p []byte) (n int, err error) {
 		buf.WriteByte('=')
 		switch v := val.(type) {
 		case string:
-			buf.WriteString(oneLine(v))
+			buf.WriteString(fieldValue(v))
 		case float64:
 			if v == float64(int64(v)) {
 				buf.WriteString(strconv.FormatInt(int64(v), 10))

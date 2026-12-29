@@ -50,6 +50,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/critalert"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/threatfeed/kev"
@@ -152,7 +153,7 @@ func envOr(k, def string) string {
 }
 
 func main() {
-	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	logger.MustStart(serviceName)
 	log.Logger = zerolog.New(os.Stderr).With().Timestamp().Str("service", serviceName).Logger()
 
 	if len(os.Args) > 1 && os.Args[1] == "report" {

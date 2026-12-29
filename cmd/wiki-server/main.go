@@ -63,6 +63,7 @@ import (
 	"unheaded/pkg/bff"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/markdown"
 	"unheaded/pkg/metrics"
 	pqtls "unheaded/pkg/tls"
@@ -613,6 +614,7 @@ func main() {
 			"wiki-server --listen 127.0.0.1:20002 --listen 192.0.2.10:20002 --vor-url http://127.0.0.1:20110",
 		},
 	})
+	logger.MustStart(serviceName)
 	if len(listens) == 0 {
 		if err := listens.Set(defaultListen(*port)); err != nil {
 			logf("error", "bad --port", "port", *port, "err", err)

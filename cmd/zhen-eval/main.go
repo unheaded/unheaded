@@ -40,6 +40,7 @@ import (
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/localllm"
+	"unheaded/pkg/logger"
 )
 
 // Task is one row of split.jsonl / tasks.jsonl.
@@ -123,7 +124,10 @@ type options struct {
 	localAttempts               int
 }
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	logger.MustStart("zhen-eval")
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
 var evalSpec = cmdline.Spec{
 	Name:    "zhen-eval",
@@ -196,7 +200,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return cmdline.ReportUsageError(stderr, evalSpec, "%s", err)
 	}
-	log := slog.New(slog.NewJSONHandler(stderr, nil)).With("service", "zhen-eval")
+	log := slog.New(slog.NewJSONHandler(stderr, logger.SlogOptions(logger.InUse()))).With("service", "zhen-eval")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

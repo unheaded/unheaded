@@ -12,8 +12,11 @@ import (
 	"net/netip"
 	"os"
 
+	zlog "github.com/rs/zerolog/log"
+
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/gjallarhorn"
+	"unheaded/pkg/logger"
 )
 
 func main() {
@@ -29,6 +32,7 @@ func main() {
 		Examples: []string{"gjallarhorn-listener --iface eth0"},
 	})
 
+	logger.MustStart("gjallarhorn-listener")
 	var conn *net.UDPConn
 	var err error
 
@@ -63,7 +67,7 @@ func main() {
 	for {
 		n, src, err := conn.ReadFromUDP(buf)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "read: %v\n", err)
+			zlog.Warn().Msgf("read: %v", err)
 			continue
 		}
 		fmt.Printf("[%s] %d bytes from %s: %x\n", "RECV", n, src, buf[:n])

@@ -92,7 +92,6 @@ func (c *Command) Execute(args []string) error {
 		Logger:    logger.New(os.Stderr),
 		MapPinDir: "/sys/fs/bpf",
 	}
-	ctx.Logger.SetLevel(logger.InfoLevel)
 
 	return c.executeInternal(ctx, args)
 }
@@ -197,6 +196,7 @@ func (c *Command) printMan() {
 }
 
 func main() {
+	logger.MustStart("wotan-ctl")
 	root := NewRootCommand()
 	if err := root.Execute(os.Args); err != nil {
 		fmt.Fprintf(os.Stderr, "wotan-ctl: %s\n", cmdline.Translate(err, os.Args[1:]))

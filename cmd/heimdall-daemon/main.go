@@ -34,11 +34,14 @@ import (
 	"gopkg.in/yaml.v3"
 	"unheaded/pkg/crypto/mlsig"
 
+	zlog "github.com/rs/zerolog/log"
+
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/enkrateia"
 	"unheaded/pkg/gjallarhorn"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -472,6 +475,7 @@ func main() {
 			cmdline.Fail(cmdline.Spec{Name: "heimdall-daemon"}, "%v", err)
 		}
 	}
+	logger.MustStart("heimdall-daemon")
 	if *xdpMode != "generic" && *xdpMode != "native" {
 		fmt.Fprintf(os.Stderr, "--xdp-mode must be generic or native, got %q\n", *xdpMode)
 		os.Exit(2)
@@ -522,16 +526,16 @@ func main() {
 	if *pubKeyPath != "" {
 		pub, err := gungnir.LoadPublicKeyFile(*pubKeyPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "load public key: %v\n", err)
+			zlog.Error().Msgf("load public key: %v", err)
 			os.Exit(1)
 		}
 		trust.PubKey = pub
 	} else if *allowUnsigned {
-		fmt.Fprintln(os.Stderr, "WARNING: --allow-unsigned: the manifest is not verified; drift against a forged baseline goes unseen")
+		zlog.Warn().Msg("--allow-unsigned: the manifest is not verified; drift against a forged baseline goes unseen")
 	}
 	manifest, err := LoadManifest(*manifestPath, trust)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "load manifest: %v\n", err)
+		zlog.Error().Msgf("load manifest: %v", err)
 		os.Exit(1)
 	}
 	fmt.Printf("Loaded Mjölnir: %s v%s (%d files)\n",
@@ -552,7 +556,7 @@ func main() {
 
 	bound, stopMetrics, err := startMetricsServer(*metricsAddr, hm)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "metrics listener %s: %v\n", *metricsAddr, err)
+		zlog.Error().Msgf("metrics listener %s: %v", *metricsAddr, err)
 		os.Exit(1)
 	}
 	if bound != "" {
@@ -568,7 +572,7 @@ func main() {
 
 	sink, err := setupDriftPublishing(ctx, *wotanGRPC, *driftSignKey, *signKey, trust.PubKey, *nodeID, *publishQueue, hm)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "drift publishing: %v\n", err)
+		zlog.Error().Msgf("drift publishing: %v", err)
 		os.Exit(1)
 	}
 	h.drift = sink
@@ -578,7 +582,7 @@ func main() {
 	if *bpfDir != "" {
 		hooks, errs := loadHooks(HookConfig{Dir: *bpfDir, XDPIface: *xdpIface, XDPMode: *xdpMode, AllowUntrustedObjects: *allowUntrustedBPF})
 		for _, e := range errs {
-			fmt.Fprintf(os.Stderr, "[BPF] %v (continuing without it)\n", e)
+			zlog.Warn().Msgf("bpf: %v (continuing without it)", e)
 		}
 		if hooks != nil {
 			defer hooks.Close()
@@ -604,7 +608,7 @@ func main() {
 	// a seed that observes horns on --xdp-iface must hold the group itself.
 	if *xdpIface != "" {
 		if mc, err := joinHornGroup(*xdpIface); err != nil {
-			fmt.Fprintf(os.Stderr, "[HORN] %v: bootstrap horns may not reach the observer on a real NIC\n", err)
+			zlog.Warn().Msgf("horn: %v: bootstrap horns may not reach the observer on a real NIC", err)
 		} else {
 			defer mc.Close()
 			fmt.Printf("[HORN] joined %s on %s\n", gjallarhorn.MulticastGroup, *xdpIface)
@@ -622,7 +626,7 @@ func main() {
 	}()
 
 	if err := h.Run(ctx, *scanInterval); err != nil && err != context.Canceled {
-		fmt.Fprintf(os.Stderr, "run: %v\n", err)
+		zlog.Error().Msgf("run: %v", err)
 		os.Exit(1)
 	}
 	fmt.Println("Heimdall Daemon stopped")

@@ -67,6 +67,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/codeindex"
 	"unheaded/pkg/localllm"
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/mcpserver"
 	"unheaded/pkg/ports"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
@@ -439,7 +440,7 @@ func main() {
 		Examples: []string{"zhen-mcp"},
 		Details:  "Configured by environment only; see the package doc.",
 	})
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, klog.SlogOptions(klog.MustStart("zhen-mcp"))))
 	cfg, err := configFromEnv(os.Getenv)
 	if err != nil {
 		logger.Error("zhen-mcp startup", "err", err)

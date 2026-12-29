@@ -54,6 +54,7 @@ import (
 	"unheaded/pkg/bff"
 	"unheaded/pkg/cmdline"
 	svchttp "unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/modules"
 	"unheaded/pkg/ports"
@@ -887,6 +888,7 @@ func addrStrings(addrs []netip.AddrPort) []string {
 }
 
 func main() {
+	logger.MustStart(serviceName)
 	cfg, err := parseFlags(os.Args[1:], os.Stdout, os.Stderr)
 	var exit *cmdline.ExitError
 	if errors.As(err, &exit) {

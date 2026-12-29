@@ -41,6 +41,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/database"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
@@ -62,6 +63,7 @@ func main() {
 		Examples: []string{"logstore-writer --max-rows-per-minute 6000 --max-bytes 4294967296"},
 		Details:  "The Well login comes from WELL_HOST, WELL_USER, WELL_PASSWORD, WELL_DB, WELL_SSLMODE, WELL_SSLROOTCERT; the ingest token from LOGSTORE_INGEST_TOKEN.",
 	})
+	logger.MustStart(service)
 	zerolog.TimeFieldFormat = zerolog.TimeFormatUnixMs
 	log.Logger = log.With().Str("service", service).Logger()
 
