@@ -190,7 +190,7 @@ groups:
 
   # What the host did not expect (S-POSTERN-GATE Phase 7), from
   # scripts/monitoring/host-inventory.sh every 5 minutes. The two lists of a
-  # host (deploy/host-settings/<host>-units.txt, <host>-listeners.tsv) say what
+  # host (deploy/host-settings/<host>-units.txt, <host>-listeners.txt) say what
   # belongs; no rule and no label here says a finding is planned.
   #
   # keep_firing_for: a finding that comes and goes with each run is one alert.
@@ -220,7 +220,7 @@ groups:
           urgency: none
         annotations:
           summary: "{{ $labels.host }} listens where nobody stated it: {{ $labels.proto }} {{ $labels.port }} ({{ $labels.reach }})"
-          description: "sudo ss -Hlptn sport = :{{ $labels.port }} (-u for UDP) names the process. If it belongs, give it a row in deploy/host-settings/{{ $labels.host }}-listeners.tsv and install the list; any means every address of the host."
+          description: "sudo ss -Hlptn sport = :{{ $labels.port }} (-u for UDP) names the process. If it belongs, give it a row in deploy/host-settings/{{ $labels.host }}-listeners.txt and install the list; any means every address of the host."
           runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
 
       - alert: HostTunnelSeen

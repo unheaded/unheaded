@@ -16,7 +16,7 @@
 # host its own two lists from deploy/host-settings:
 #   sudo install -D -m 0755 scripts/monitoring/host-inventory.sh /usr/local/lib/unheaded/monitoring/host-inventory.sh
 #   sudo install -D -m 0644 deploy/host-settings/west-units.txt /etc/unheaded/host-inventory/units.txt
-#   sudo install -D -m 0644 deploy/host-settings/west-listeners.tsv /etc/unheaded/host-inventory/listeners.tsv
+#   sudo install -D -m 0644 deploy/host-settings/west-listeners.txt /etc/unheaded/host-inventory/listeners.txt
 #   sudo setfacl -m u:unheaded-host-inventory:rwx /var/lib/unheaded/textfile
 #   sudo cp deploy/systemd/unheaded-host-inventory.{service,timer} /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-host-inventory.timer
@@ -29,7 +29,7 @@ Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Systemd-Uni
 Type=oneshot
 # HOST_TUNNEL_NAMES, HOST_UNIT_DIRS, HOST_INVENTORY_MAX
 EnvironmentFile=-/etc/unheaded/host-inventory/settings.env
-ExecStart=/usr/local/lib/unheaded/monitoring/host-inventory.sh /etc/unheaded/host-inventory/units.txt /etc/unheaded/host-inventory/listeners.tsv /var/lib/unheaded/textfile
+ExecStart=/usr/local/lib/unheaded/monitoring/host-inventory.sh /etc/unheaded/host-inventory/units.txt /etc/unheaded/host-inventory/listeners.txt /var/lib/unheaded/textfile
 TimeoutStartSec=60s
 User=unheaded-host-inventory
 Group=unheaded-host-inventory

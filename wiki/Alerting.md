@@ -289,7 +289,7 @@ Since 2026-12-29 (S-POSTERN-GATE Phase 7): a tunnel client had run on west for t
 | HostListenerUnexpected | a listener the listeners list does not name, or one on a wider reach than stated, for 10 minutes | digest |
 | HostInventoryStale | the check has not finished a run for 15 minutes; also when a list is missing or cannot be read | digest |
 
-- **The lists** are `deploy/host-settings/<host>-units.txt` and `<host>-listeners.tsv`, installed as `/etc/unheaded/host-inventory/units.txt` and `listeners.tsv`. A new unit, drop-in or port on a host gets its row, with the reason, in the same change.
+- **The lists** are `deploy/host-settings/<host>-units.txt` and `<host>-listeners.txt`, installed as `/etc/unheaded/host-inventory/units.txt` and `listeners.txt`. A new unit, drop-in or port on a host gets its row, with the reason, in the same change.
 - **A tunnel is stated in one way**: the row of the unit it runs in names it in its second column, and covers one process of that kind. The unit is read from the process's cgroup. An `ssh -R` from a login, from a unit of another name, from a unit of the same name under a user's own manager or in a container is named, and so is a second one inside the stated unit.
 - **Nothing quiets the two that mail at once.** `maintenance.sh` silences the urgencies page and ticket, and these carry `none`, like every promoted alert; a planned-stop mark is in none of their rules; `never_quiet: true` in the policy refuses a snooze. `cmd/alert-policy/never_quiet_test.go` runs both scripts and holds it.
 - **Dynamic ports** (`net.ipv4.ip_local_port_range`) are counted in `unheaded_host_listener_dynamic`, not named: UDP there, and TCP there on loopback. TCP there that others can reach is named.

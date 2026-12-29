@@ -13,7 +13,7 @@
 # own, with no capability: unit directories, /proc/<pid>/{comm,cmdline,cgroup}
 # and the socket table (ss, without -p) are open to every account. It reads
 # and changes nothing else. The lists: deploy/host-settings/<host>-units.txt
-# and <host>-listeners.tsv.
+# and <host>-listeners.txt.
 #
 # Units list, tab-separated: name, tunnels, reason.
 #   name     a unit file (x.service), or a drop-in (x.service.d/y.conf); a *

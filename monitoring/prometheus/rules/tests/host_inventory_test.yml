@@ -65,7 +65,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, host: west, proto: tcp, port: "20241", reach: loopback}
             exp_annotations:
               summary: "west listens where nobody stated it: tcp 20241 (loopback)"
-              description: "sudo ss -Hlptn sport = :20241 (-u for UDP) names the process. If it belongs, give it a row in deploy/host-settings/west-listeners.tsv and install the list; any means every address of the host."
+              description: "sudo ss -Hlptn sport = :20241 (-u for UDP) names the process. If it belongs, give it a row in deploy/host-settings/west-listeners.txt and install the list; any means every address of the host."
               runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
       - eval_time: 50m
         alertname: HostListenerUnexpected

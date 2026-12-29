@@ -32,7 +32,7 @@ class Host:
         self.out.mkdir()
         self.bin = tmp / "bin"
         self.bin.mkdir()
-        self.units, self.listeners = tmp / "units.txt", tmp / "listeners.tsv"
+        self.units, self.listeners = tmp / "units.txt", tmp / "listeners.txt"
         self.units.write_text("# a comment\nlisted.service\t-\tstated\n")
         self.listeners.write_text("tcp\tloopback\t5432\tthe Well\ntcp\tany\t7375\tsshd\n")
         self.ss("tcp LISTEN 0 128 127.0.0.1:5432 0.0.0.0:*")
@@ -309,7 +309,7 @@ def test_a_bad_setting_is_refused(host, env):
 
 @pytest.mark.parametrize("name", ["west", "east"])
 def test_the_shipped_lists_are_read(host, name):
-    host.units, host.listeners = LISTS / f"{name}-units.txt", LISTS / f"{name}-listeners.tsv"
+    host.units, host.listeners = LISTS / f"{name}-units.txt", LISTS / f"{name}-listeners.txt"
     host.run()
 
 
@@ -321,7 +321,7 @@ def test_no_shipped_list_states_the_left_over_tunnel_client():
 
 
 def test_what_was_left_on_west_is_named_by_wests_own_list(host):
-    host.units, host.listeners = LISTS / "west-units.txt", LISTS / "west-listeners.tsv"
+    host.units, host.listeners = LISTS / "west-units.txt", LISTS / "west-listeners.txt"
     left = ("cloudflared-update.service", "cloudflared-update.timer", "cloudflared.service")
     for n in (*left, "huginn.service"):
         (host.etc / n).write_text("")

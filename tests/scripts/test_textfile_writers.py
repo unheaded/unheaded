@@ -147,7 +147,7 @@ def host_inventory(rig):
     (root / "proc/1/cgroup").write_text("0::/init.scope\n")
     (root / "proc/sys/net/ipv4/ip_local_port_range").write_text("32768\t60999\n")
     rig.stub("ss", "echo 'tcp LISTEN 0 128 127.0.0.1:22 0.0.0.0:*'")
-    lists = [rig.tmp / "units.txt", rig.tmp / "listeners.tsv"]
+    lists = [rig.tmp / "units.txt", rig.tmp / "listeners.txt"]
     for f in lists:
         f.write_text("# nothing is stated\n")
     return rig.call("monitoring/host-inventory.sh", *map(str, lists), str(rig.dir), ROOT=str(root))

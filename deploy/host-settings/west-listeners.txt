@@ -2,7 +2,7 @@
 # West: every listener that belongs, TCP and UDP, loopback included
 # (S-POSTERN-GATE Phase 7), from `ss -Hltnu` of 2026-12-29.
 # scripts/monitoring/host-inventory.sh names what is not here:
-# HostListenerUnexpected. Installed as /etc/unheaded/host-inventory/listeners.tsv.
+# HostListenerUnexpected. Installed as /etc/unheaded/host-inventory/listeners.txt.
 #
 # Columns, tab-separated: proto<TAB>reach<TAB>port<TAB>reason.
 # reach: loopback, host (an address of west, or one interface), any (every
