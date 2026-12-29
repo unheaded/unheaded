@@ -149,6 +149,7 @@ func TestLegacyKey_DecisionsAreRecorded(t *testing.T) {
 	h := authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/wotan/write", nil)
 	r.RemoteAddr = "192.0.2.7:4242"
+	r.Header.Set("X-Forwarded-For", "127.0.0.1")
 	r.Header.Set(apiKeyHeader, "wrong")
 	h.ServeHTTP(httptest.NewRecorder(), r)
 	got = taken()
@@ -156,7 +157,7 @@ func TestLegacyKey_DecisionsAreRecorded(t *testing.T) {
 		t.Fatalf("events = %+v, want one refusal", got)
 	}
 	if e := got[0]; e.EventType != auth.AuditAPIKeyFailure || e.Method != http.MethodPost ||
-		e.Endpoint != "/api/v1/wotan/write" || e.IP != "192.0.2.7" {
+		e.Endpoint != "/api/v1/wotan/write" || e.IP != "192.0.2.7" || e.Client != "192.0.2.7" || e.Via != "unknown" {
 		t.Errorf("REST refusal = %+v", e)
 	}
 	if strings.Contains(fmt.Sprintf("%+v", got[0]), "wrong") {

@@ -205,12 +205,13 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 		return nil, err
 	}
 	// The canary guard stands before every authenticator (ADR-154).
-	authed := auditedAuthenticator{newCanaryGuard(&MultiAuthenticator{Authenticators: list}, canaries, cfg.ServiceName, audit), audit}
+	authed := auditedAuthenticator{newCanaryGuard(&MultiAuthenticator{Authenticators: list}, canaries, cfg.ServiceName, cfg.Proxies, audit), cfg.Proxies, audit}
 	authn := SkipAuthPaths(Middleware(authed), "/health", "/ready", "/metrics")
 	rbacCfg := ServicePolicies(cfg.ServiceName, routes.RBAC)
 	if rbacCfg.AuditFunc == nil {
 		rbacCfg.AuditFunc = audit
 	}
+	rbacCfg.Proxies = cfg.Proxies
 	rbac := RBACMiddleware(rbacCfg)
 
 	open := append([]string(nil), routes.OpenPaths...)
@@ -230,7 +231,7 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 			// and audited here, once; an open route still answers as it
 			// would to anyone, so whoever holds the key learns nothing.
 			if canaries.match(r) {
-				recordCanary(r, cfg.ServiceName, audit)
+				recordCanary(r, cfg.ServiceName, cfg.Proxies, audit)
 				r = r.WithContext(context.WithValue(r.Context(), canaryRecordedKey{}, true))
 			}
 			// A source-gated route from outside AnonymousFrom always needs a

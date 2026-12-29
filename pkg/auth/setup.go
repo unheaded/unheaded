@@ -240,7 +240,7 @@ func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
 			audit = stderrAudit(cfg)
 		}
 		// An empty MultiAuthenticator refuses every request (401).
-		refuse := auditedAuthenticator{&MultiAuthenticator{}, audit}
+		refuse := auditedAuthenticator{&MultiAuthenticator{}, cfg.Proxies, audit}
 		return SkipAuthPaths(Middleware(refuse), "/health", "/ready", "/metrics")
 	}
 	return mw
@@ -287,7 +287,7 @@ func NewServiceAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return auditedAuthenticator{newCanaryGuard(a, canaries, cfg.ServiceName, audit), audit}, nil
+	return auditedAuthenticator{newCanaryGuard(a, canaries, cfg.ServiceName, cfg.Proxies, audit), cfg.Proxies, audit}, nil
 }
 
 // oidcClients is the process's HTTP client for its OIDC issuer: one

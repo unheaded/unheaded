@@ -354,7 +354,7 @@ func (goodBearer) Authenticate(_ context.Context, r *http.Request) (*Identity, e
 }
 
 // S-WEST-GROUND Phase 3 (ADR-147 decision 16): routes named in SourceGated are
-// open only to callers whose RemoteAddr is in AnonymousFrom; anyone else needs
+// open only to clients in AnonymousFrom; anyone else needs
 // a credential. Empty AnonymousFrom changes nothing.
 func TestSourceGatedOpenRoutes(t *testing.T) {
 	inside := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12")}

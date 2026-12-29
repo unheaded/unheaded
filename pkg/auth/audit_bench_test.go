@@ -23,6 +23,8 @@ var benchAuditEvent = AuditEvent{
 	Endpoint:  "/api/v1/topics/system.health.reports/messages",
 	Method:    "POST",
 	IP:        "10.10.10.20",
+	Client:    "10.10.10.20",
+	Via:       "direct",
 }
 
 // benchAuditFile is a logger on a rotating file small enough that a long

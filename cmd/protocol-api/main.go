@@ -72,6 +72,8 @@ var (
 	globalAPIKey   string
 	// globalAudit records the legacy key's decisions (auth.NewServiceAudit).
 	globalAudit func(auth.AuditEvent)
+	// globalProxies is whom those lines believe about the client.
+	globalProxies httputil.Proxies
 	// (globalBPFPath was once threaded through to map readers but the
 	// modern path goes via globalBackend; the variable was assigned but
 	// never read. Removed.)
@@ -129,6 +131,9 @@ func main() {
 	authCfg := auth.LoadServiceAuthConfig("protocol-api")
 	for _, w := range startupWarnings(authCfg, key, *apiKey) {
 		log.Printf("WARNING: %s", w)
+	}
+	if globalProxies, err = httputil.ProxiesFromEnv(); err != nil {
+		log.Fatalf("protocol-api: %v", err)
 	}
 	globalAudit, err = auth.NewServiceAudit(authCfg)
 	if err != nil {
@@ -302,11 +307,11 @@ func startupWarnings(cfg auth.ServiceAuthConfig, key, argvKey string) []string {
 
 // recordKeyDecision is the legacy key's line in the audit trail, which sits
 // beside pkg/auth's own.
-func recordKeyDecision(allowed bool, method, endpoint, ip string) {
+func recordKeyDecision(allowed bool, method, endpoint, ip string, from httputil.Addr) {
 	if globalAudit == nil {
 		return
 	}
-	e := auth.AuditEvent{EventType: auth.AuditAPIKeySuccess, Result: "allowed", Method: method, Endpoint: endpoint, IP: ip}
+	e := auth.AuditEvent{EventType: auth.AuditAPIKeySuccess, Result: "allowed", Method: method, Endpoint: endpoint, IP: ip, Client: from.Client, Via: string(from.Via)}
 	if !allowed {
 		e.EventType, e.Result, e.Reason = auth.AuditAPIKeyFailure, "denied", "invalid or missing API key"
 	}
@@ -367,7 +372,7 @@ func authMiddleware(next http.Handler) http.Handler {
 
 		if globalAPIKey != "" {
 			ok := apiKeyMatches(r.Header.Get(apiKeyHeader))
-			recordKeyDecision(ok, r.Method, r.URL.Path, hostOnly(r.RemoteAddr))
+			recordKeyDecision(ok, r.Method, r.URL.Path, hostOnly(r.RemoteAddr), httputil.ClientAddr(r, globalProxies))
 			if !ok {
 				writeJSON(w, http.StatusUnauthorized, map[string]interface{}{
 					"code":    http.StatusUnauthorized,
@@ -485,7 +490,7 @@ func checkGRPCAPIKey(ctx context.Context) error {
 	if p, found := peer.FromContext(ctx); found && p.Addr != nil {
 		ip = hostOnly(p.Addr.String())
 	}
-	recordKeyDecision(ok, "GRPC", fullMethod, ip)
+	recordKeyDecision(ok, "GRPC", fullMethod, ip, httputil.Addr{Client: ip, Via: httputil.ViaDirect})
 	if !ok {
 		return status.Error(codes.Unauthenticated, "invalid or missing API key")
 	}
