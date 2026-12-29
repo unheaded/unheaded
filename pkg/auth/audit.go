@@ -56,7 +56,7 @@ type AuditEvent struct {
 	Method    string `json:"method,omitempty"`
 	IP        string `json:"ip,omitempty"`     // the socket's peer
 	Client    string `json:"client,omitempty"` // whom the peer spoke for, as far as this host believes it (httputil.ClientAddr)
-	Via       string `json:"via,omitempty"`    // direct, trusted or unknown (httputil.Via)
+	Via       string `json:"via,omitempty"`    // direct, trusted, relayed or unknown (httputil.Via)
 	Reason    string `json:"reason,omitempty"`
 }
 

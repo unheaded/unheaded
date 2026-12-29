@@ -54,6 +54,7 @@ func TestAuditLine_NamesTheClientAndTheRoad(t *testing.T) {
 		{"a declared proxy, refused", "/x", proxy, "", client, proxy, client, "trusted"},
 		{"a declared proxy, the role does not reach", "/admin", proxy, "Bearer good", client, proxy, client, "trusted"},
 		{"an undeclared proxy, refused", "/x", "172.28.1.1", "", client, "172.28.1.1", "172.28.1.1", "unknown"},
+		{"an undeclared proxy behind the declared one, refused", "/x", proxy, "", client + ", 172.28.1.1", proxy, "172.28.1.1", "relayed"},
 	} {
 		if err := os.Truncate(trail, 0); err != nil {
 			t.Fatal(err)

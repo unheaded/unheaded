@@ -86,7 +86,7 @@ func (routes ServiceRoutes) GatesRequest(r *http.Request) bool {
 		return false
 	}
 	from := httputil.ClientAddr(r, routes.Proxies)
-	return from.Via == httputil.ViaUnknown || len(routes.AnonymousFrom) > 0 && !from.In(routes.AnonymousFrom)
+	return from.ThroughUnknownProxy() || len(routes.AnonymousFrom) > 0 && !from.In(routes.AnonymousFrom)
 }
 
 // writeMethods are what a write role guards wherever no policy is more

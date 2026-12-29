@@ -457,7 +457,7 @@ const unknownProxyLine = "this page is reached through a proxy the host does not
 
 // unknownRoad reports whether r came through a proxy this host does not know.
 func (b *BFF) unknownRoad(r *http.Request) bool {
-	return b.clientAddr(r).Via == httputil.ViaUnknown
+	return b.clientAddr(r).ThroughUnknownProxy()
 }
 
 func (b *BFF) logUnknownRoad(r *http.Request) {
