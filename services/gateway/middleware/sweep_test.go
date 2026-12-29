@@ -67,8 +67,8 @@ func TestLimiterTableIsBounded(t *testing.T) {
 			ask(rl, greedy)
 		}
 		through := 0
-		for i := range 1000 {
-			if ask(rl, fmt.Sprintf("2001:db8::%x", i+1)) {
+		for i := range 1000 { // each from a /64 of its own: one /64 is one client (ADR-168 D3)
+			if ask(rl, fmt.Sprintf("2001:db8:0:%x::1", i+1)) {
 				through++
 			}
 		}

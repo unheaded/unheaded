@@ -143,6 +143,11 @@ type Config struct {
 	// Sessions replaces the store SessionStore would open (tests).
 	Sessions sessions.Store
 
+	// Proxies (HTTP_TRUSTED_PROXIES and its neighbours) is whom this front
+	// believes about who a request is from. Nobody signs in through a proxy
+	// that is not among them (ADR-168 D4).
+	Proxies httputil.Proxies
+
 	// Flow (AUTH_BFF_FLOW) is FlowPassword ("" too) or FlowCode
 	// (codeflow.go): the browser logs in at the issuer's page.
 	Flow string
@@ -186,7 +191,8 @@ func (b *BFF) LoginFailureBudgets() (perUser, perClient int) {
 // failure budgets (EnvClientUserLoginFailures, EnvClientLoginFailures) and
 // the session keys (EnvSessionStore, EnvSessionIdle, EnvSessionMaxAge,
 // EnvSessionRetention, EnvSessionMaxPerUser, EnvSessionMaxClockSkew,
-// EnvSessionMissBudget). A value it cannot read is not replaced by a
+// EnvSessionMissBudget), and whom to believe about the client
+// (httputil.ProxiesFromEnv). A value it cannot read is not replaced by a
 // default: New refuses the Config.
 func ConfigFromEnv(serviceName string) Config {
 	c := Config{
@@ -211,7 +217,9 @@ func ConfigFromEnv(serviceName string) Config {
 	if c.Flow == FlowCode {
 		c.KeyFile = auth.LoadServiceAuthConfig(serviceName).KeyFile
 	}
-	c.envErr = errors.Join(uerr, cerr, ierr, merr, rerr, perr, serr, berr)
+	var xerr error
+	c.Proxies, xerr = httputil.ProxiesFromEnv()
+	c.envErr = errors.Join(xerr, uerr, cerr, ierr, merr, rerr, perr, serr, berr)
 	return c
 }
 
@@ -417,13 +425,13 @@ func (b *BFF) Evict(ctx context.Context) int {
 // route checks what it needs itself.
 func (b *BFF) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/login", b.passwordOnly(b.login))
-	mux.HandleFunc("/auth/mfa", b.passwordOnly(b.loginMFA))
+	mux.HandleFunc("/auth/login", b.passwordOnly(b.knownRoad(b.login)))
+	mux.HandleFunc("/auth/mfa", b.passwordOnly(b.knownRoad(b.loginMFA)))
 	mux.HandleFunc("/auth/start", b.start)
 	mux.HandleFunc("/auth/callback", b.callback)
-	mux.HandleFunc("/auth/keys/begin", b.keysBegin)
-	mux.HandleFunc("/auth/keys/touch", b.keysTouch)
-	mux.HandleFunc("/auth/keys/finish", b.keysFinish)
+	mux.HandleFunc("/auth/keys/begin", b.knownRoad(b.keysBegin))
+	mux.HandleFunc("/auth/keys/touch", b.knownRoad(b.keysTouch))
+	mux.HandleFunc("/auth/keys/finish", b.knownRoad(b.keysFinish))
 	mux.HandleFunc("/auth/me", b.me)
 	mux.HandleFunc("/auth/logout", b.logout)
 	mux.HandleFunc("/auth/auth.js", ServeAuthJS)
@@ -443,13 +451,47 @@ func (b *BFF) passwordOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// noSession is /auth/me's 401 body; in the code flow it tells auth.js to
-// send the browser to /auth/start.
-func (b *BFF) noSession() map[string]string {
-	if b.codeFlow() {
-		return map[string]string{"error": "no_session", "login": FlowCode}
+// unknownProxyLine is what a person is told who tries to sign in through a
+// proxy this host does not know.
+const unknownProxyLine = "this page is reached through a proxy the host does not know: ask the operator to declare it"
+
+// unknownRoad reports whether r came through a proxy this host does not know.
+func (b *BFF) unknownRoad(r *http.Request) bool {
+	return httputil.ClientAddr(r, b.cfg.Proxies).Via == httputil.ViaUnknown
+}
+
+func (b *BFF) logUnknownRoad(r *http.Request) {
+	log.Warn().Str("service", b.cfg.ServiceName).Str("source", clientAddr(r)).Int("status", http.StatusForbidden).
+		Msg("bff: sign-in refused: it came through a proxy that is not in " + httputil.EnvTrustedProxies)
+}
+
+// knownRoad refuses a step of a sign-in, or of a new key, that came through a
+// proxy this host does not know (ADR-168 D4): it could not tell whose
+// attempts it counts. A session that exists goes on working there, and can be
+// ended there.
+func (b *BFF) knownRoad(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if b.unknownRoad(r) {
+			b.logUnknownRoad(r)
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "unknown_proxy", "message": unknownProxyLine})
+			return
+		}
+		h(w, r)
 	}
-	return map[string]string{"error": "no_session"}
+}
+
+// noSession is /auth/me's 401 body. In the code flow it tells auth.js to send
+// the browser to /auth/start; on a road where a sign-in would be refused it
+// says why, before a password is typed.
+func (b *BFF) noSession(r *http.Request) map[string]string {
+	body := map[string]string{"error": "no_session"}
+	if b.codeFlow() {
+		body["login"] = FlowCode
+	}
+	if b.unknownRoad(r) {
+		body["message"] = unknownProxyLine
+	}
+	return body
 }
 
 // ServeAuthJS serves auth.js, the login panel and fetch wrapper. A
@@ -808,7 +850,7 @@ func (b *BFF) me(w http.ResponseWriter, r *http.Request) {
 	if b.sess != nil {
 		s, err := b.serverSession(r)
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, b.noSession())
+			writeJSON(w, http.StatusUnauthorized, b.noSession(r))
 			return
 		}
 		writeJSON(w, http.StatusOK, b.serverMeBody(s))
@@ -816,7 +858,7 @@ func (b *BFF) me(w http.ResponseWriter, r *http.Request) {
 	}
 	id, s, err := b.authenticate(r)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, b.noSession())
+		writeJSON(w, http.StatusUnauthorized, b.noSession(r))
 		return
 	}
 	writeJSON(w, http.StatusOK, meBodyAMR(id.Subject, id.Roles, s.Expires, splitAMR(id.Extra["amr"])))

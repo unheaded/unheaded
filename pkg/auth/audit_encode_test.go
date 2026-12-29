@@ -72,23 +72,23 @@ func init() {
 // fields, field order and all.
 func TestAuditLine_IsWhatEncodingJSONWrites(t *testing.T) {
 	set := func(e *AuditEvent, field int, s string) {
-		*[]*string{&e.Timestamp, &e.EventType, &e.Result, &e.Subject, &e.Service, &e.Endpoint, &e.Method, &e.IP, &e.Reason}[field] = s
+		*[]*string{&e.Timestamp, &e.EventType, &e.Result, &e.Subject, &e.Service, &e.Endpoint, &e.Method, &e.IP, &e.Client, &e.Via, &e.Reason}[field] = s
 	}
 	for _, s := range auditNasties {
-		for field := 0; field < 9; field++ {
+		for field := 0; field < 11; field++ {
 			var alone AuditEvent
 			set(&alone, field, s)
 			sameAsEncodingJSON(t, alone)
-			full := AuditEvent{"2026-12-25T00:00:00Z", AuditUnauthorized, "denied", "sub", "svc", "/x", "GET", "192.0.2.1", "why"}
+			full := AuditEvent{"2026-12-25T00:00:00Z", AuditUnauthorized, "denied", "sub", "svc", "/x", "GET", "192.0.2.1", "198.51.100.7", "trusted", "why"}
 			set(&full, field, s)
 			sameAsEncodingJSON(t, full)
 		}
-		sameAsEncodingJSON(t, AuditEvent{s, s, s, s, s, s, s, s, s})
+		sameAsEncodingJSON(t, AuditEvent{s, s, s, s, s, s, s, s, s, s, s})
 	}
 	// Every pattern of empty and set optional fields.
-	for mask := 0; mask < 1<<9; mask++ {
+	for mask := 0; mask < 1<<11; mask++ {
 		var e AuditEvent
-		for field := 0; field < 9; field++ {
+		for field := 0; field < 11; field++ {
 			if mask&(1<<field) != 0 {
 				set(&e, field, fmt.Sprintf("f%d", field))
 			}
@@ -121,7 +121,7 @@ func TestAuditLine_RandomFieldsAreWhatEncodingJSONWrites(t *testing.T) {
 		return b.String()
 	}
 	for i := 0; i < 20000; i++ {
-		sameAsEncodingJSON(t, AuditEvent{random(), random(), random(), random(), random(), random(), random(), random(), random()})
+		sameAsEncodingJSON(t, AuditEvent{random(), random(), random(), random(), random(), random(), random(), random(), random(), random(), random()})
 	}
 }
 
@@ -130,10 +130,10 @@ func TestAuditLine_RandomFieldsAreWhatEncodingJSONWrites(t *testing.T) {
 func FuzzAuditLine(f *testing.F) {
 	for i, s := range auditNasties {
 		o := auditNasties[(i*7+3)%len(auditNasties)]
-		f.Add(s, o, "denied", s, "svc", o, "GET", s, o)
+		f.Add(s, o, "denied", s, "svc", o, "GET", s, o, s, o)
 	}
-	f.Fuzz(func(t *testing.T, ts, typ, result, subject, service, endpoint, method, ip, reason string) {
-		sameAsEncodingJSON(t, AuditEvent{ts, typ, result, subject, service, endpoint, method, ip, reason})
+	f.Fuzz(func(t *testing.T, ts, typ, result, subject, service, endpoint, method, ip, client, via, reason string) {
+		sameAsEncodingJSON(t, AuditEvent{ts, typ, result, subject, service, endpoint, method, ip, client, via, reason})
 	})
 }
 

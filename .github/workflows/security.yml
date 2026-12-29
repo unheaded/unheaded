@@ -559,6 +559,9 @@ jobs:
       - name: HTTP listeners use pkg/auth or are recorded
         run: ./scripts/check-http-auth.sh
 
+      - name: One reader of forwarding headers (ADR-168)
+        run: ./scripts/check-forwarded-headers.sh
+
   # ============================================================================
   # Security Gate
   # ============================================================================

@@ -69,6 +69,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `check-compose-bind-nesting.sh` | a bind mount in any compose file sits inside another's mountpoint (ADR-091) |
 | `check-dep-staleness.sh` | a direct Go module's latest release is over 24 months old with no row in `docs/policy/dependency-watch.md`, or over 36 months with no findings-register entry; runs `cmd/depaudit`, needs the module proxy |
 | `check-evidence-pack.sh` | `yggdrasil-evidence` accepts a tampered fixture pack or refuses a valid one (ADR-105) |
+| `check-forwarded-headers.sh` | a non-test Go file other than `pkg/httputil/clientaddr.go` names a forwarding header and has no row in `docs/policy/forwarded-headers-baseline.txt`, or a row is stale; shrink-only by the count in the script |
 | `check-go-env.sh` | `GOFLAGS=-mod=readonly`, `GOSUMDB` or `GOTOOLCHAIN` differ from go.mod in the Makefile or `ci.yml` |
 | `check-http-auth.sh` | an HTTP listener's package does not use `pkg/auth` and the file is not in `docs/policy/http-auth-baseline.txt` |
 | `check-http-timeouts.sh` | an `http.Server` literal lacks `ReadHeaderTimeout`, or a server is made without one (`http.ListenAndServe`, `http.Serve`, `new(http.Server)`) |

@@ -22,6 +22,11 @@ type ServiceMetrics struct {
 	RequestsTotal   *prom.CounterVec
 	RequestDuration *prom.HistogramVec
 
+	// unknownProxy counts the requests that came through a proxy nobody
+	// declared (clientaddr.go, ADR-168 D4), told by proxies.
+	unknownProxy prom.Counter
+	proxies      Proxies
+
 	// ready is the service's readiness gauge (ready.go). Instrument feeds it.
 	ready *Readiness
 }
@@ -38,8 +43,9 @@ var (
 // (tests, restarts) share one set of series.
 //
 // It also registers the service's readiness gauge. When READY_CHECK_INTERVAL
-// or READY_CHECK_TIMEOUT cannot be used the service is not started: one line
-// on stderr and status 1 (refuseStart in ready.go), before it listens.
+// or READY_CHECK_TIMEOUT cannot be used, or one of the settings that say which
+// proxies to believe (ProxiesFromEnv), the service is not started: one line on
+// stderr and status 1 (refuseStart in ready.go), before it listens.
 func NewServiceMetrics(serviceName string) *ServiceMetrics {
 	serviceMetricsMu.Lock()
 	defer serviceMetricsMu.Unlock()
@@ -51,7 +57,19 @@ func NewServiceMetrics(serviceName string) *ServiceMetrics {
 		refuseStart(serviceName, err) // does not return, but in a test
 		ready = nil
 	}
+	proxies, err := ProxiesFromEnv()
+	if err != nil {
+		refuseStart(serviceName, err)
+	}
 	m := &ServiceMetrics{
+		// Made here and not at the first such request: increase() does not
+		// see the rise that creates a series.
+		unknownProxy: auto.NewCounter(prom.CounterOpts{
+			Name:        "unheaded_http_unknown_proxy_requests_total",
+			Help:        "Requests with a forwarding header from a peer that HTTP_TRUSTED_PROXIES does not name, or one that cannot be read",
+			ConstLabels: prom.Labels{"service": serviceName},
+		}),
+		proxies: proxies,
 		RequestsTotal: auto.NewCounterVec(
 			prom.CounterOpts{
 				Name:        "unheaded_http_requests_total",
@@ -95,6 +113,9 @@ func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.
 		start := time.Now()
 		path := RouteLabel(mux, r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		if ClientAddr(r, m.proxies).Via == ViaUnknown {
+			m.unknownProxy.Inc()
+		}
 
 		defer rec.over(func() {
 			method := BoundedMethod(r.Method)

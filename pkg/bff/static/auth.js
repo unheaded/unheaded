@@ -284,7 +284,7 @@
       width: '300px', font: '14px system-ui, sans-serif', boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
     });
     form.appendChild(el('h2', { margin: '0 0 12px', fontSize: '18px' }, 'Log in'));
-    var status = el('p', { color: '#f85149', minHeight: '1em', margin: '0 0 8px' }, message || '');
+    var status = el('p', { color: '#f85149', minHeight: '1em', margin: '0 0 8px' }, message || roadLine);
     status.role = 'alert';
     var user = named(el('input', inputStyle), 'Username');
     user.name = 'username';
@@ -354,6 +354,10 @@
           status.textContent = 'Wrong username or password.';
         } else if (resp.status === 429) {
           status.textContent = 'Too many attempts. Wait a minute and try again.';
+        } else if (resp.status === 403) {
+          return resp.json().catch(function () { return null; }).then(function (body) {
+            status.textContent = (body && body.error === 'unknown_proxy' && lineOf(body)) || 'Login is unavailable (HTTP 403).';
+          });
         } else {
           status.textContent = 'Login is unavailable (HTTP ' + resp.status + ').';
         }
@@ -592,6 +596,13 @@
   var codeFlow = false;
   var flowKnown = false;
 
+  // roadLine: why nobody can sign in on this road (a proxy the host does not
+  // know), in the server's words; '' when it said nothing.
+  var roadLine = '';
+  function lineOf(body) {
+    return body && typeof body.message === 'string' ? body.message : '';
+  }
+
   // askMe asks who is logged in and shows it. It resolves to the person, to
   // null without a session, and to undefined when there is no answer or auth
   // is off.
@@ -603,6 +614,7 @@
       if (!resp.ok) {
         return resp.json().then(function (body) {
           codeFlow = !!(body && body.login === 'code');
+          roadLine = lineOf(body);
         }, function () { /* not JSON: the password panel */ }).then(function () {
           renderBadge(null);
           if (resp.status !== 401) {

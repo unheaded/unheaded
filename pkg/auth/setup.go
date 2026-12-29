@@ -16,6 +16,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"unheaded/pkg/httputil"
 	pqtls "unheaded/pkg/tls"
 )
 
@@ -117,6 +118,16 @@ type ServiceAuthConfig struct {
 	// Empty: unset.
 	AnonymousFrom []netip.Prefix
 
+	// Proxies is whom the service believes about its clients
+	// (HTTP_TRUSTED_PROXIES, HTTP_CLIENT_ADDR_HEADER,
+	// HTTP_CLIENT_IPV6_PREFIX; httputil.ProxiesFromEnv, ADR-168). The zero
+	// value believes nobody.
+	Proxies httputil.Proxies
+
+	// proxiesErr is set when one of those cannot be used; every constructor
+	// of this package then refuses to start.
+	proxiesErr error
+
 	// anonymousFromErr is set when AUTH_ANONYMOUS_FROM does not parse;
 	// NewServiceChain then refuses to start.
 	anonymousFromErr error
@@ -178,6 +189,8 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 		}
 	}
 
+	cfg.Proxies, cfg.proxiesErr = httputil.ProxiesFromEnv()
+
 	if key := os.Getenv("AUTH_JWT_KEY"); key != "" {
 		cfg.JWTSigningKey = []byte(key)
 	}
@@ -191,10 +204,10 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 
 // ServiceTokensOnly is c for a listener that takes the service tokens of
 // callers and no other credential: no API key, no user token, no anonymous
-// network. It keeps c's name, canary file and audit log.
+// network. It keeps c's name, canary file, audit log and declared proxies.
 func (c ServiceAuthConfig) ServiceTokensOnly(trustDir string, callers []string) ServiceAuthConfig {
 	return ServiceAuthConfig{Enabled: true, ServiceName: c.ServiceName, TrustDir: trustDir, AllowCallers: callers,
-		CanaryFile: c.CanaryFile, AuditLog: c.AuditLog}
+		CanaryFile: c.CanaryFile, AuditLog: c.AuditLog, Proxies: c.Proxies, proxiesErr: c.proxiesErr}
 }
 
 // SetupMiddleware creates an auth middleware from the config, or returns nil
@@ -227,7 +240,7 @@ func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
 			audit = stderrAudit(cfg)
 		}
 		// An empty MultiAuthenticator refuses every request (401).
-		refuse := auditedAuthenticator{&MultiAuthenticator{}, audit}
+		refuse := auditedAuthenticator{&MultiAuthenticator{}, cfg.Proxies, audit}
 		return SkipAuthPaths(Middleware(refuse), "/health", "/ready", "/metrics")
 	}
 	return mw
@@ -257,6 +270,9 @@ func NewServiceMiddleware(cfg ServiceAuthConfig) (func(http.Handler) http.Handle
 // pre-ADR-103 HS256 user and service tokens, and API keys. Every decision
 // it makes goes to NewServiceAudit.
 func NewServiceAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
+	if cfg.proxiesErr != nil {
+		return nil, fmt.Errorf("auth: %w", cfg.proxiesErr)
+	}
 	a, err := configuredAuthenticator(cfg)
 	if err != nil {
 		return nil, err
@@ -271,7 +287,7 @@ func NewServiceAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return auditedAuthenticator{newCanaryGuard(a, canaries, cfg.ServiceName, audit), audit}, nil
+	return auditedAuthenticator{newCanaryGuard(a, canaries, cfg.ServiceName, cfg.Proxies, audit), cfg.Proxies, audit}, nil
 }
 
 // oidcClients is the process's HTTP client for its OIDC issuer: one

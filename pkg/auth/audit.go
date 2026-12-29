@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"unheaded/pkg/auth/internal/once"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 )
@@ -53,7 +54,9 @@ type AuditEvent struct {
 	Service   string `json:"service,omitempty"`
 	Endpoint  string `json:"endpoint,omitempty"`
 	Method    string `json:"method,omitempty"`
-	IP        string `json:"ip,omitempty"`
+	IP        string `json:"ip,omitempty"`     // the socket's peer
+	Client    string `json:"client,omitempty"` // whom the peer spoke for, as far as this host believes it (httputil.ClientAddr)
+	Via       string `json:"via,omitempty"`    // direct, trusted or unknown (httputil.Via)
 	Reason    string `json:"reason,omitempty"`
 }
 
@@ -360,14 +363,15 @@ func stderrAudit(cfg ServiceAuthConfig) func(AuditEvent) {
 // auditedAuthenticator records every decision of the authenticator it wraps.
 type auditedAuthenticator struct {
 	Authenticator
-	audit func(AuditEvent)
+	proxies httputil.Proxies
+	audit   func(AuditEvent)
 }
 
 // Authenticate implements Authenticator.
 func (a auditedAuthenticator) Authenticate(ctx context.Context, r *http.Request) (*Identity, error) {
 	id, err := a.Authenticator.Authenticate(ctx, r)
 	if err == nil && id != nil {
-		e := requestEvent(r)
+		e := requestEvent(r, a.proxies)
 		e.EventType, e.Result, e.Subject = AuditAuthenticated, resultAllowed, id.Subject
 		a.audit(e)
 		return id, nil
@@ -385,7 +389,7 @@ type refusalRecorder interface {
 // recordRefusal writes one refusal, with a fixed reason rather than err's
 // text and never a credential.
 func (a auditedAuthenticator) recordRefusal(r *http.Request, err error) {
-	e := requestEvent(r)
+	e := requestEvent(r, a.proxies)
 	e.EventType, e.Result, e.Reason = AuditUnauthorized, "denied", "unauthenticated"
 	switch {
 	case errors.Is(err, ErrRateLimited):
@@ -397,8 +401,11 @@ func (a auditedAuthenticator) recordRefusal(r *http.Request, err error) {
 }
 
 // requestEvent is an event naming where r came from and what it asked for.
-func requestEvent(r *http.Request) AuditEvent {
-	e := AuditEvent{Method: r.Method, IP: peerIP(r)}
+// IP is the socket's peer whatever a header says; Client and Via say whom it
+// spoke for (ADR-168 D6).
+func requestEvent(r *http.Request, proxies httputil.Proxies) AuditEvent {
+	from := httputil.ClientAddr(r, proxies)
+	e := AuditEvent{Method: r.Method, IP: peerIP(r), Client: from.Client, Via: string(from.Via)}
 	if r.URL != nil {
 		e.Endpoint = r.URL.Path
 	}

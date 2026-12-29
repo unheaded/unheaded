@@ -231,6 +231,11 @@ func (b *BFF) start(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	if b.unknownRoad(r) {
+		b.logUnknownRoad(r)
+		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+unknownProxyLine+".")
+		return
+	}
 	handle, err1 := random32()
 	state, err2 := random32()
 	verifier, err3 := random32()
@@ -274,6 +279,11 @@ func (b *BFF) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+		return
+	}
+	if b.unknownRoad(r) {
+		b.logUnknownRoad(r)
+		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+unknownProxyLine+".")
 		return
 	}
 	client := clientAddr(r)

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 
@@ -33,10 +34,14 @@ type ServiceRoutes struct {
 	// session cookie, ADR-103 §4). With any set, auth on with nothing else
 	// configured is not ErrNoCredentials.
 	Authenticators []Authenticator
-	// AnonymousFrom are the callers that may use the routes in SourceGated
-	// without a credential, judged by r.RemoteAddr alone (never a header).
-	// Empty: everyone, as before (S-WEST-GROUND, ADR-147 decision 16).
+	// AnonymousFrom are the clients that may use the routes in SourceGated
+	// without a credential (GatesRequest). Empty: everyone but those behind an
+	// unknown proxy (ADR-147 decision 16, ADR-168).
 	AnonymousFrom []netip.Prefix
+	// Proxies is whom GatesRequest believes about the client. NewServiceChain
+	// takes it from its ServiceAuthConfig; a caller that asks GatesRequest
+	// itself sets it from there too. Left out, no proxy is believed.
+	Proxies httputil.Proxies
 	// Audit, when set, is where the chain's decisions go, in place of the
 	// one NewServiceAudit(cfg) would open. For a service that makes auth
 	// decisions of its own behind the chain and must record them in the
@@ -68,31 +73,20 @@ func ParseAnonymousFrom(s string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// remoteIn reports whether remoteAddr (host:port, as net/http fills
-// r.RemoteAddr) is inside one of allow. Anything that does not parse is
-// outside. An IPv4-mapped IPv6 address is judged as IPv4; a zone is dropped.
-func remoteIn(remoteAddr string, allow []netip.Prefix) bool {
-	ap, err := netip.ParseAddrPort(remoteAddr)
-	if err != nil {
+// GatesRequest reports whether r is a source-gated request from outside: its
+// path is canonical and under one of SourceGated, and its client
+// (httputil.ClientAddr, never the peer alone; ADR-168 D5) is in none of
+// AnonymousFrom. With AnonymousFrom empty nobody is outside but a request that
+// came through a proxy this host does not know: that one never is anonymous
+// (D4). Such a request needs a credential whatever else would open it. A
+// caller that serves some reads before the chain (dashboard-backend's UI) asks
+// this first, with Proxies set.
+func (routes ServiceRoutes) GatesRequest(r *http.Request) bool {
+	if !canonicalPath(r.URL) || !underAny(r.URL.Path, routes.SourceGated) {
 		return false
 	}
-	a := ap.Addr().Unmap().WithZone("")
-	for _, p := range allow {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
-}
-
-// GatesRequest reports whether r is a source-gated request from outside
-// AnonymousFrom: AnonymousFrom is set, r's path is canonical and under one of
-// SourceGated, and r.RemoteAddr is in none of AnonymousFrom. Such a request
-// needs a credential whatever else would open it. A caller that serves some
-// reads before the chain (dashboard-backend's UI) asks this first.
-func (routes ServiceRoutes) GatesRequest(r *http.Request) bool {
-	return len(routes.AnonymousFrom) > 0 && canonicalPath(r.URL) &&
-		underAny(r.URL.Path, routes.SourceGated) && !remoteIn(r.RemoteAddr, routes.AnonymousFrom)
+	from := httputil.ClientAddr(r, routes.Proxies)
+	return from.Via == httputil.ViaUnknown || len(routes.AnonymousFrom) > 0 && !from.In(routes.AnonymousFrom)
 }
 
 // writeMethods are what a write role guards wherever no policy is more
@@ -186,6 +180,9 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	if cfg.anonymousFromErr != nil {
 		return nil, cfg.anonymousFromErr
 	}
+	if cfg.proxiesErr != nil {
+		return nil, fmt.Errorf("auth: %w", cfg.proxiesErr)
+	}
 	audit := routes.Audit
 	if audit == nil {
 		var err error
@@ -208,12 +205,13 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 		return nil, err
 	}
 	// The canary guard stands before every authenticator (ADR-154).
-	authed := auditedAuthenticator{newCanaryGuard(&MultiAuthenticator{Authenticators: list}, canaries, cfg.ServiceName, audit), audit}
+	authed := auditedAuthenticator{newCanaryGuard(&MultiAuthenticator{Authenticators: list}, canaries, cfg.ServiceName, cfg.Proxies, audit), cfg.Proxies, audit}
 	authn := SkipAuthPaths(Middleware(authed), "/health", "/ready", "/metrics")
 	rbacCfg := ServicePolicies(cfg.ServiceName, routes.RBAC)
 	if rbacCfg.AuditFunc == nil {
 		rbacCfg.AuditFunc = audit
 	}
+	rbacCfg.Proxies = cfg.Proxies
 	rbac := RBACMiddleware(rbacCfg)
 
 	open := append([]string(nil), routes.OpenPaths...)
@@ -221,6 +219,7 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	gate := ServiceRoutes{
 		AnonymousFrom: append([]netip.Prefix(nil), routes.AnonymousFrom...),
 		SourceGated:   append([]string(nil), routes.SourceGated...),
+		Proxies:       cfg.Proxies,
 	}
 	strictAuthn := Middleware(authed) // no SkipAuthPaths: /metrics included
 	return func(h http.Handler) http.Handler {
@@ -232,7 +231,7 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 			// and audited here, once; an open route still answers as it
 			// would to anyone, so whoever holds the key learns nothing.
 			if canaries.match(r) {
-				recordCanary(r, cfg.ServiceName, audit)
+				recordCanary(r, cfg.ServiceName, cfg.Proxies, audit)
 				r = r.WithContext(context.WithValue(r.Context(), canaryRecordedKey{}, true))
 			}
 			// A source-gated route from outside AnonymousFrom always needs a

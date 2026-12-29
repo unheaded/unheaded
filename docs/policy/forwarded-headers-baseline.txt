@@ -1,0 +1,7 @@
+# Go files beside pkg/httputil/clientaddr.go that name a forwarding header
+# (scripts/check-forwarded-headers.sh, ADR-168 D2). None of them takes a
+# client's address from one. Shrink-only: remove a row when the file no longer
+# names one; the script holds the count.
+cmd/kanban-app/basepath.go	reads X-Forwarded-Prefix, a path prefix it checks, for the page's links
+cmd/zhen-ui-front/main.go	strips every forwarding header before the app sees the request
+services/gateway/proxy/proxy.go	drops the client's and writes its own for the backend

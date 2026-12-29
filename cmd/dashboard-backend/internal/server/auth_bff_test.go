@@ -53,6 +53,33 @@ func TestMetricsNeedsCredentialFromOutside(t *testing.T) {
 	}
 }
 
+// The dashboard asks the source gate itself before its open UI reads, so it
+// has to ask with the same proxies as the chain (ADR-168 D5).
+func TestMetricsThroughAProxy(t *testing.T) {
+	t.Setenv("AUTH_ANONYMOUS_FROM", "127.0.0.0/8,172.16.0.0/12")
+	t.Setenv("HTTP_TRUSTED_PROXIES", "172.28.1.9")
+	e := newBFFEnv(t, nil)
+	for _, c := range []struct {
+		name, target, remote, header, value string
+		want                                int
+	}{
+		{"undeclared, at the gateway", "/metrics", "172.28.1.1:1", "CF-Connecting-IP", "203.0.113.9", http.StatusUnauthorized},
+		{"undeclared, a visitor who claims to be local", "/metrics", "172.28.1.1:1", "X-Forwarded-For", "127.0.0.1", http.StatusUnauthorized},
+		{"undeclared, a path that is not gated", "/health", "172.28.1.1:1", "CF-Connecting-IP", "203.0.113.9", http.StatusOK},
+		{"declared, client inside", "/metrics", "172.28.1.9:1", "X-Forwarded-For", "172.28.3.4", http.StatusOK},
+		{"declared, client outside", "/metrics", "172.28.1.9:1", "X-Forwarded-For", "203.0.113.9", http.StatusUnauthorized},
+	} {
+		req := httptest.NewRequest(http.MethodGet, c.target, nil)
+		req.RemoteAddr = c.remote
+		req.Header.Set(c.header, c.value)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("%s: %d, want %d", c.name, rec.Code, c.want)
+		}
+	}
+}
+
 // With auth off the dashboard never builds the chain, so it must say itself
 // that AUTH_ANONYMOUS_FROM limits nothing (review 2026-11-15, REV-3).
 // Not parallel: it swaps the package-wide logger.

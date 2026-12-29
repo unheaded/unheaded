@@ -59,7 +59,9 @@ func TestForwardedAddress_TrustedPeer(t *testing.T) {
 		{"client prepended an entry", "6.6.6.6, 1.2.3.4", "", "1.2.3.4"},
 		{"two trusted hops", "1.2.3.4, 192.0.2.2", "", "1.2.3.4"},
 		{"unparsable nearest entry", "6.6.6.6, not-an-ip", "", proxyAddr},
-		{"X-Real-IP only", "", "1.2.3.4", "1.2.3.4"},
+		// ADR-168 D2: X-Real-IP is read only where the host names it
+		// (TestForwardedAddress_NamedHeader).
+		{"X-Real-IP only", "", "1.2.3.4", proxyAddr},
 		{"nothing forwarded", "", "", proxyAddr},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -72,3 +74,34 @@ func TestForwardedAddress_TrustedPeer(t *testing.T) {
 }
 
 func setTrusted(p *ReverseProxy, trusted []string) { p.SetTrustedProxies(trusted) }
+
+// A proxy that sends X-Real-IP and no chain is served by naming the header.
+func TestForwardedAddress_NamedHeader(t *testing.T) {
+	const proxyAddr = "192.0.2.1"
+	t.Setenv("HTTP_TRUSTED_PROXIES", proxyAddr)
+	t.Setenv("HTTP_CLIENT_ADDR_HEADER", "X-Real-IP")
+	cfg := config.LoadFromEnv()
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	proxies, err := cfg.RateLimit.Proxies()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen http.Header
+	backend := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen = r.Header.Clone() }))
+	defer backend.Close()
+	p := NewReverseProxy(&config.RouteConfig{Name: "ip", Timeout: 5 * time.Second}, testLogger(), nil,
+		NewRoundRobinLoadBalancer([]string{backend.URL}, testLogger()), nil)
+	defer p.Close()
+	p.SetProxies(proxies)
+	for peer, want := range map[string]string{proxyAddr: "1.2.3.4", "203.0.113.9": "203.0.113.9"} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = peer + ":4000"
+		req.Header.Set("X-Real-IP", "1.2.3.4")
+		p.ServeHTTP(httptest.NewRecorder(), req)
+		if got := seen.Get("X-Forwarded-For"); got != want {
+			t.Errorf("peer %s: backend told %q, want %q", peer, got, want)
+		}
+	}
+}

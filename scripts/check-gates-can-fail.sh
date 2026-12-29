@@ -1424,6 +1424,15 @@ provoke_netip() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_forwarded_headers() {
+    # Contract (ADR-168 D2): one file reads a client's address from a header.
+    # Plant a second reader, untracked, as a new file would be.
+    local f="cmd/kanban-app/meta_gate_probe.go"
+    backup "${f}"
+    printf 'package main\n\nimport "net/http"\n\nfunc metaGateProbe(r *http.Request) string { return r.Header.Get("X-Real-IP") }\n' > "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_sbom_trend() {
     # Contract (native first, S-LOW-FRUIT Phase 8): the third-party count
     # never rises. Set go_components to one less than today's modules, so they
@@ -2077,6 +2086,7 @@ check-dep-staleness|provoke_dep_staleness|fast|FND-030 dropped from yaml.v3's ro
 check-go-env|provoke_go_env|fast|export GOSUMDB removed from the Makefile
 check-mod-integrity|provoke_mod_integrity|fast|one go.sum hash changed in the working tree (runs go mod verify)
 check-cargo-locked|provoke_cargo_locked|fast|--locked dropped from the Makefile's CARGO_BUILD_FLAGS
+check-forwarded-headers|provoke_forwarded_headers|fast|a second Go file that reads X-Real-IP
 check-netip|provoke_netip|fast|the net.IP baseline lowered by one, so today's count reads as a new use
 check-sbom-trend|provoke_sbom_trend|fast|go_components baseline set one below today's modules, so they read as one added (needs go)
 gen-man|provoke_gen_man|fast|the hidden --man flag removed from cmdline.ParseSet, so no binary answers it (builds all 60; needs go)

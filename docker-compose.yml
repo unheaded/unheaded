@@ -1084,6 +1084,12 @@ services:
       # Example, this default plus west's link to east and the overlay:
       #   AUTH_ANONYMOUS_FROM=127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32,192.168.13.0/30,fd00:dead:beef::/48
       AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"
+      # ADR-168: the proxies this service believes about its clients. Empty: none,
+      # and a request with a forwarding header is outside every network and cannot
+      # sign in. db/.env.example says what each takes.
+      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES:-}"
+      HTTP_CLIENT_ADDR_HEADER: "${HTTP_CLIENT_ADDR_HEADER:-}"
+      HTTP_CLIENT_IPV6_PREFIX: "${HTTP_CLIENT_IPV6_PREFIX:-64}"
       # S-IRON-GATE Phase 6: the browser's backend-for-frontend (pkg/bff).
       # People log in at /auth/login against the issuer and hold only an
       # HttpOnly, Secure session cookie; every /api/ call and WebSocket
@@ -1257,6 +1263,9 @@ services:
       UNHEADED_TLS_MTLS_ENABLED: "false"
       AUTH_KEY_FILE: /run/secrets/svc_key_kanban-app   # ADR-103; also mints its tokens for Timeguru
       AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # ADR-147 decision 16; a deployment's own networks come from .env, see dashboard-backend
+      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES:-}"   # ADR-168; these three: see dashboard-backend
+      HTTP_CLIENT_ADDR_HEADER: "${HTTP_CLIENT_ADDR_HEADER:-}"
+      HTTP_CLIENT_IPV6_PREFIX: "${HTTP_CLIENT_IPV6_PREFIX:-64}"
       # S-IRON-GATE Phase 6: reads stay open (The Meta Moment); a write needs
       # an operator login on the board (pkg/bff: /auth/login against the
       # issuer, HttpOnly, Secure session cookie) or a token from these

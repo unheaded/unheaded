@@ -64,9 +64,11 @@ See [full comparison table](../docs/infrastructure/LOAD_BALANCERS.md#interchange
 | `requests_per_sec`, `burst_size` | 100, 200 | One client's rate and burst |
 | `max_clients` | 100000 | How many client addresses are kept. When the table is full, a new client takes the place of one whose bucket is full again. While there is none, all new clients share one bucket, counted in `gateway_rate_limit_untracked_total`; clients already in the table keep theirs, and one over its limit stays over it. 0 is the default |
 | `cleanup_period` | 1 minute, in nanoseconds | How often idle clients are taken out |
-| `trusted_proxies` | none | Peers whose `X-Forwarded-For` is believed |
+| `trusted_proxies` | none | Addresses and networks of the peers whose `X-Forwarded-For` is believed. A network shorter than /8 (IPv6: /7) is refused |
+| `client_ipv6_prefix` | 64 | The IPv6 network that counts as one client, 1 to 128 |
+| `client_addr_header` | none | A header with the client's address alone, such as `X-Real-IP`, read from a trusted proxy in place of `X-Forwarded-For`. `X-Real-IP` is not read unless named here |
 
-Each IPv6 address counts alone.
+`HTTP_TRUSTED_PROXIES`, `HTTP_CLIENT_IPV6_PREFIX` and `HTTP_CLIENT_ADDR_HEADER` take the place of the last three where they are set.
 
 ## The Go gateway's TLS
 
