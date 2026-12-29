@@ -186,6 +186,9 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	if cfg.anonymousFromErr != nil {
 		return nil, cfg.anonymousFromErr
 	}
+	if cfg.proxiesErr != nil {
+		return nil, fmt.Errorf("auth: %w", cfg.proxiesErr)
+	}
 	audit := routes.Audit
 	if audit == nil {
 		var err error

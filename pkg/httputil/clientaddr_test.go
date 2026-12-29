@@ -333,3 +333,49 @@ func FuzzClientAddr(f *testing.F) {
 		}
 	})
 }
+
+// The counter an alert reads: there at zero before the first request, so that
+// its first rise is a rise, and moved by an unknown proxy alone (ADR-168 D4).
+func TestInstrument_CountsUnknownProxies(t *testing.T) {
+	const svc = "t_unknown_proxy"
+	t.Setenv(EnvTrustedProxies, "192.0.2.1")
+	m := NewServiceMetrics(svc)
+	series := func(n string) string {
+		return `unheaded_http_unknown_proxy_requests_total{service="` + svc + `"} ` + n
+	}
+	if out := scrapeService(t, svc); !strings.Contains(out, series("0")) {
+		t.Fatalf("no series at zero from the start:\n%s", out)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) {})
+	h := m.Instrument(mux, mux)
+	h.ServeHTTP(httptest.NewRecorder(), asked("203.0.113.9:1"))
+	h.ServeHTTP(httptest.NewRecorder(), asked("192.0.2.1:1", "X-Forwarded-For: 198.51.100.7"))
+	if out := scrapeService(t, svc); !strings.Contains(out, series("0")) {
+		t.Fatalf("a direct request or a declared proxy's was counted:\n%s", out)
+	}
+	h.ServeHTTP(httptest.NewRecorder(), asked("203.0.113.9:1", "Cf-Connecting-Ip: 198.51.100.7"))
+	if out := scrapeService(t, svc); !strings.Contains(out, series("1")) {
+		t.Fatalf("one unknown proxy request, want one counted:\n%s", out)
+	}
+}
+
+func TestServiceMetrics_BadProxySettingIsRefusedAtStart(t *testing.T) {
+	for key, bad := range map[string]string{
+		EnvTrustedProxies: "0.0.0.0/0", EnvClientAddrHeader: "X_Real_IP", EnvClientIPv6Prefix: "200",
+	} {
+		t.Run(key, func(t *testing.T) {
+			got := swapRefuse(t)
+			t.Setenv(key, bad)
+			svc := "t_refused_" + strings.ToLower(key)
+			m := NewServiceMetrics(svc)
+			RequireReadySettings(svc + "_early")
+			if len(*got) != 2 || !strings.Contains((*got)[0], svc+": "+key) || !strings.Contains((*got)[1], svc+"_early: "+key) {
+				t.Fatalf("refusals: %q, want two that name the service and %s", *got, key)
+			}
+			// The stand-in returns, as the real one never does.
+			mux := http.NewServeMux()
+			m.Instrument(mux, mux).ServeHTTP(httptest.NewRecorder(), asked("203.0.113.9:1"))
+		})
+	}
+}
