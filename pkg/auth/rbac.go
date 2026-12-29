@@ -50,9 +50,10 @@ type RBACConfig struct {
 	Proxies httputil.Proxies
 }
 
-func (cfg RBACConfig) audit(r *http.Request, kind, result, subject, reason string) {
+// audit records a decision; status is the answer of a refusal, else 0.
+func (cfg RBACConfig) audit(r *http.Request, kind, result, subject, reason string, status int) {
 	e := requestEvent(r, cfg.Proxies)
-	e.EventType, e.Result, e.Service, e.Subject, e.Reason = kind, result, cfg.ServiceName, subject, reason
+	e.EventType, e.Result, e.Service, e.Subject, e.Reason, e.Status = kind, result, cfg.ServiceName, subject, reason, status
 	cfg.AuditFunc(e)
 }
 
@@ -73,7 +74,7 @@ func RBACMiddleware(cfg RBACConfig) func(http.Handler) http.Handler {
 			identity := IdentityFromContext(r.Context())
 			if identity == nil {
 				if cfg.AuditFunc != nil {
-					cfg.audit(r, AuditRBACDenied, "denied", "", "no identity in context")
+					cfg.audit(r, AuditRBACDenied, "denied", "", "no identity in context", http.StatusUnauthorized)
 				}
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
@@ -81,14 +82,14 @@ func RBACMiddleware(cfg RBACConfig) func(http.Handler) http.Handler {
 
 			if !satisfies(identity, required) || !satisfies(identity, alsoRequired) {
 				if cfg.AuditFunc != nil {
-					cfg.audit(r, AuditRBACDenied, "denied", identity.Subject, "insufficient role")
+					cfg.audit(r, AuditRBACDenied, "denied", identity.Subject, "insufficient role", http.StatusForbidden)
 				}
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
 
 			if cfg.AuditFunc != nil {
-				cfg.audit(r, AuditRBACAllowed, "allowed", identity.Subject, "")
+				cfg.audit(r, AuditRBACAllowed, "allowed", identity.Subject, "", 0)
 			}
 
 			next.ServeHTTP(w, r)

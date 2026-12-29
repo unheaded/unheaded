@@ -438,7 +438,7 @@ func TestLogf(t *testing.T) {
 	r, w, _ := os.Pipe()
 	os.Stderr = w
 
-	logf("INFO", "test message", "key1", "val1", "key2", 42)
+	logf("info", "test message", "key1", "val1", "key2", 42)
 
 	w.Close()
 	os.Stderr = oldStderr
@@ -446,16 +446,16 @@ func TestLogf(t *testing.T) {
 	out, _ := io.ReadAll(r)
 	s := string(out)
 
-	if !strings.Contains(s, "INFO") {
+	if !strings.Contains(s, `"level":"info"`) {
 		t.Errorf("log output should contain level: %s", s)
 	}
 	if !strings.Contains(s, "test message") {
 		t.Errorf("log output should contain message: %s", s)
 	}
-	if !strings.Contains(s, "key1=val1") {
+	if !strings.Contains(s, `"key1":"val1"`) {
 		t.Errorf("log output should contain key1=val1: %s", s)
 	}
-	if !strings.Contains(s, "key2=42") {
+	if !strings.Contains(s, `"key2":42`) {
 		t.Errorf("log output should contain key2=42: %s", s)
 	}
 }
@@ -465,7 +465,7 @@ func TestLogf_NoKVPairs(t *testing.T) {
 	r, w, _ := os.Pipe()
 	os.Stderr = w
 
-	logf("WARN", "simple warning")
+	logf("warn", "simple warning")
 
 	w.Close()
 	os.Stderr = oldStderr
@@ -473,7 +473,7 @@ func TestLogf_NoKVPairs(t *testing.T) {
 	out, _ := io.ReadAll(r)
 	s := string(out)
 
-	if !strings.Contains(s, "WARN") {
+	if !strings.Contains(s, `"level":"warn"`) {
 		t.Errorf("log output should contain level: %s", s)
 	}
 	if !strings.Contains(s, "simple warning") {
@@ -487,7 +487,7 @@ func TestLogf_OddKVPairs(t *testing.T) {
 	r, w, _ := os.Pipe()
 	os.Stderr = w
 
-	logf("DEBUG", "odd pairs", "key1", "val1", "orphan")
+	logf("debug", "odd pairs", "key1", "val1", "orphan")
 
 	w.Close()
 	os.Stderr = oldStderr
@@ -495,7 +495,7 @@ func TestLogf_OddKVPairs(t *testing.T) {
 	out, _ := io.ReadAll(r)
 	s := string(out)
 
-	if !strings.Contains(s, "key1=val1") {
+	if !strings.Contains(s, `"key1":"val1"`) {
 		t.Errorf("log output should contain key1=val1: %s", s)
 	}
 	// "orphan" should NOT appear as a key=value pair.

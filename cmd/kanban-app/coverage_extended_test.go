@@ -1422,7 +1422,7 @@ func TestLoggingMiddleware(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	})
-	handler := httputil.AccessLogFunc(inner, logRequest, getRequestID)
+	handler := accessLog(inner, httputil.Proxies{})
 
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	w := httptest.NewRecorder()

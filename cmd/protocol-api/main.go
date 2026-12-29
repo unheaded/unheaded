@@ -306,14 +306,16 @@ func startupWarnings(cfg auth.ServiceAuthConfig, key, argvKey string) []string {
 }
 
 // recordKeyDecision is the legacy key's line in the audit trail, which sits
-// beside pkg/auth's own.
-func recordKeyDecision(allowed bool, method, endpoint, ip string, from httputil.Addr) {
+// beside pkg/auth's own. status is what a refusal is answered with, 0 for a
+// gRPC call.
+func recordKeyDecision(allowed bool, method, endpoint, ip string, from httputil.Addr, status int) {
 	if globalAudit == nil {
 		return
 	}
 	e := auth.AuditEvent{EventType: auth.AuditAPIKeySuccess, Result: "allowed", Method: method, Endpoint: endpoint, IP: ip, Client: from.Client, Via: string(from.Via)}
 	if !allowed {
 		e.EventType, e.Result, e.Reason = auth.AuditAPIKeyFailure, "denied", "invalid or missing API key"
+		e.Status = status
 	}
 	globalAudit(e)
 }
@@ -372,7 +374,7 @@ func authMiddleware(next http.Handler) http.Handler {
 
 		if globalAPIKey != "" {
 			ok := apiKeyMatches(r.Header.Get(apiKeyHeader))
-			recordKeyDecision(ok, r.Method, r.URL.Path, hostOnly(r.RemoteAddr), httputil.ClientAddr(r, globalProxies))
+			recordKeyDecision(ok, r.Method, r.URL.Path, hostOnly(r.RemoteAddr), httputil.ClientAddr(r, globalProxies), http.StatusUnauthorized)
 			if !ok {
 				writeJSON(w, http.StatusUnauthorized, map[string]interface{}{
 					"code":    http.StatusUnauthorized,
@@ -490,7 +492,7 @@ func checkGRPCAPIKey(ctx context.Context) error {
 	if p, found := peer.FromContext(ctx); found && p.Addr != nil {
 		ip = hostOnly(p.Addr.String())
 	}
-	recordKeyDecision(ok, "GRPC", fullMethod, ip, httputil.Addr{Client: ip, Via: httputil.ViaDirect})
+	recordKeyDecision(ok, "GRPC", fullMethod, ip, httputil.Addr{Client: ip, Via: httputil.ViaDirect}, 0)
 	if !ok {
 		return status.Error(codes.Unauthenticated, "invalid or missing API key")
 	}

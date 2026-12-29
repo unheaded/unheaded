@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/cmd/zhen-app/internal/listen"
+	"unheaded/pkg/httputil"
 )
 
 // strangerLines is how many requests from nobody are logged a minute: anyone
@@ -61,7 +62,8 @@ func (l logs) follow(w http.ResponseWriter, r *http.Request, next func(http.Resp
 		if e.subject == "" {
 			to = l.strangers
 		}
-		line := to.Info().Str("method", method(r.Method)).Str("route", e.route).Int("status", a.status).
+		came := httputil.Answer(a.status)
+		line := to.WithLevel(came.Level()).Str("method", method(r.Method)).Str("route", e.route).EmbedObject(came).
 			Str("client", listen.From(r.Context()).Client).
 			Int64("bytes_in", max(r.ContentLength, 0)).Int64("bytes_out", a.bytes).Dur("ms", time.Since(began))
 		if e.subject != "" {

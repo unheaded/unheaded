@@ -58,6 +58,11 @@ type AuditEvent struct {
 	Client    string `json:"client,omitempty"` // whom the peer spoke for, as far as this host believes it (httputil.ClientAddr)
 	Via       string `json:"via,omitempty"`    // direct, trusted, relayed or unknown (httputil.Via)
 	Reason    string `json:"reason,omitempty"`
+	// Status is the HTTP answer of a refusal, and StatusClass its class (Log
+	// sets it). An event that let the request through has neither: its answer
+	// is not made yet. Nor has a gRPC call.
+	Status      int    `json:"status,omitempty"`
+	StatusClass string `json:"status_class,omitempty"`
 }
 
 // AuditLogger writes structured audit events to an io.Writer.
@@ -137,6 +142,9 @@ func (a *AuditLogger) Log(event AuditEvent) {
 	}
 	if event.Service == "" {
 		event.Service = a.service
+	}
+	if event.Status != 0 {
+		event.StatusClass = httputil.StatusClass(event.Status)
 	}
 	event.Endpoint = capAuditField(event.Endpoint)
 	event.Method = capAuditField(event.Method)
@@ -391,6 +399,9 @@ type refusalRecorder interface {
 func (a auditedAuthenticator) recordRefusal(r *http.Request, err error) {
 	e := requestEvent(r, a.proxies)
 	e.EventType, e.Result, e.Reason = AuditUnauthorized, "denied", "unauthenticated"
+	if r.Method != auditMethodGRPC {
+		e.Status = refusalStatus(err)
+	}
 	switch {
 	case errors.Is(err, ErrRateLimited):
 		e.EventType, e.Reason = AuditRateLimited, "rate limited"

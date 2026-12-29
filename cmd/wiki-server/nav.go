@@ -167,7 +167,7 @@ func (ws *WikiServer) pageSlugs() map[string]bool {
 	pages := map[string]bool{}
 	entries, err := os.ReadDir(ws.wikiDir)
 	if err != nil {
-		logf("ERROR", "list wiki dir", "err", err)
+		logf("error", "list wiki dir", "err", err)
 		return pages
 	}
 	for _, e := range entries {
@@ -195,7 +195,7 @@ func (ws *WikiServer) navGroups(active string) []NavGroup {
 			groups = parseSidebar(src)
 		}
 		if err := root.Close(); err != nil {
-			logf("WARN", "closing the wiki directory", "err", err)
+			logf("warn", "closing the wiki directory", "err", err)
 		}
 	}
 

@@ -580,7 +580,8 @@ func (f *front) upstreamError(w http.ResponseWriter, r *http.Request, err error)
 		}
 	}
 	f.m.upstreamErrors.WithLabelValues(reason).Inc()
-	f.quiet.Warn().Err(err).Str("reason", reason).Int("status", status).Msg("the app did not answer")
+	came := svchttp.Answer(status)
+	f.quiet.WithLevel(came.Level()).Err(err).Str("reason", reason).EmbedObject(came).Msg("the app did not answer")
 	http.Error(w, text, status)
 }
 

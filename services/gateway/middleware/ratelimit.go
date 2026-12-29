@@ -178,8 +178,11 @@ func (rl *RateLimiter) Handler(next http.Handler) http.Handler {
 
 		if !bucket.Allow() {
 			rl.log.Warn().
-				Str("client_ip", client.Client).
+				Str("client", client.Client).
+				Str("via", string(client.Via)).
 				Str("path", r.URL.Path).
+				Int("status", http.StatusTooManyRequests).
+				Str("status_class", httputil.StatusClass(http.StatusTooManyRequests)).
 				Msg("Rate limit exceeded")
 
 			if rl.metrics != nil {

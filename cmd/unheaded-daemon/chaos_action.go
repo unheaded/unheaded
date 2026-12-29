@@ -14,6 +14,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 )
 
 // Out-of-band chaos stop/kill (S-REAL-STEEL Phase 4), for game days:
@@ -107,8 +108,8 @@ func (d *Daemon) handleChaos(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	var req chaosRequest
 	status, result, msg := d.chaos(r, id, &req)
-	d.log.Info().Str("id", id).Str("action", req.Action).Str("reason", req.Reason).Str("caller", caller).
-		Str("result", result).Int("status", status).Str("detail", msg).Msg("Chaos request")
+	d.log.Log(logger.Level(httputil.Answer(status).Level())).Str("id", id).Str("action", req.Action).Str("reason", req.Reason).Str("caller", caller).
+		Str("result", result).Int("status", status).Str("status_class", httputil.StatusClass(status)).Str("detail", msg).Msg("Chaos request")
 	d.publishChaos(id, req, caller, result, msg)
 	body := map[string]string{"id": id, "action": req.Action, "result": result}
 	if msg != "" {

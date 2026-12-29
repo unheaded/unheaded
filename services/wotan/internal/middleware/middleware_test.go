@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"unheaded/pkg/httputil"
 	pkgmetrics "unheaded/pkg/metrics"
 	"unheaded/services/wotan/internal/logger"
 	"unheaded/services/wotan/internal/metrics"
@@ -71,7 +72,7 @@ func TestResponseWriter_Write(t *testing.T) {
 // ============================================================================
 
 func TestLogging(t *testing.T) {
-	handler := Logging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Logging(httputil.Proxies{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok"))
 	}))
@@ -93,7 +94,7 @@ func TestLogging(t *testing.T) {
 }
 
 func TestLogging_PreservesStatusCode(t *testing.T) {
-	handler := Logging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Logging(httputil.Proxies{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 
@@ -115,7 +116,7 @@ func TestLogging_Levels(t *testing.T) {
 	lg := zerolog.New(&buf).Level(zerolog.InfoLevel)
 	failures = &failureLog{last: map[int]time.Time{}, held: map[int]int{}}
 	status := http.StatusOK
-	handler := Logging(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := Logging(httputil.Proxies{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 	}))
 	serve := func(n int) {
@@ -135,7 +136,7 @@ func TestLogging_Levels(t *testing.T) {
 	serve(150)
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], `"level":"warn"`) ||
-		!strings.Contains(lines[0], `"path":"/api/v1/topics/t/publish"`) || !strings.Contains(lines[0], `"status_code":400`) {
+		!strings.Contains(lines[0], `"path":"/api/v1/topics/t/publish"`) || !strings.Contains(lines[0], `"status":400,"status_class":"4xx"`) {
 		t.Fatalf("150 identical 400s should give one warn line with method and path, got %d: %s", len(lines), buf.String())
 	}
 

@@ -498,9 +498,7 @@ func serve(cat *verdict.Catalog) error {
 		}
 		guarded.ServeHTTP(w, r)
 	})
-	handler = httputil.AccessLogFunc(handler, func(a httputil.AccessRecord) {
-		log.Debug().Str("method", a.Method).Str("path", a.Path).Int("status", a.Status).Dur("duration", a.Duration).Msg("request")
-	}, func(context.Context) string { return "" })
+	handler = httputil.AccessLog(handler, log, httputil.AccessConfig{Proxies: authCfg.Proxies, Quiet: []string{"/app.js", "/app.css"}})
 	handler = httputil.SecurityHeaders(httputil.NewServiceMetrics(serviceName).Instrument(mux, handler),
 		httputil.WithCSP("default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"))
 

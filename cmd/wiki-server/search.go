@@ -194,7 +194,7 @@ type sheetList struct {
 func (ws *WikiServer) vorPage(w http.ResponseWriter, status int, title, query string, tmpl *template.Template, data any) {
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, data); err != nil {
-		logf("ERROR", "execute template", "page", title, "err", err)
+		logf("error", "execute template", "page", title, "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -204,7 +204,7 @@ func (ws *WikiServer) vorPage(w http.ResponseWriter, status int, title, query st
 // vorDown says that vor did not answer. The wiki itself is not affected, so
 // this is a page and a 503, never a 500.
 func (ws *WikiServer) vorDown(w http.ResponseWriter, title, query, what string, err error) {
-	logf("ERROR", "vor did not answer", "for", what, "err", err)
+	logf("error", "vor did not answer", "for", what, "err", err)
 	ws.vorPage(w, http.StatusServiceUnavailable, title, query, noticeTmpl, notice{
 		Heading: title,
 		Text:    "vor did not answer, so " + what + " is unavailable for now. The wiki pages are not affected.",
@@ -244,7 +244,7 @@ func (ws *WikiServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Category: wikiCategory, Limit: wikiSearchLimit, PerTopic: searchPerTopic, Words: true,
 	})
 	if err != nil {
-		logf("WARN", "vor did not answer the wiki search", "err", err)
+		logf("warn", "vor did not answer the wiki search", "err", err)
 	}
 	ws.vorPage(w, http.StatusOK, "Search", q, searchTmpl, ws.searchResults(q, append(hits, wiki...)))
 }
@@ -320,7 +320,7 @@ func (ws *WikiServer) searchResults(q string, hits []vorclient.Hit) searchPage {
 func (ws *WikiServer) openRepo() *os.Root {
 	root, err := os.OpenRoot(filepath.Dir(ws.wikiDir))
 	if err != nil {
-		logf("WARN", "open the repository for docs results", "err", err)
+		logf("warn", "open the repository for docs results", "err", err)
 		return nil
 	}
 	return root
@@ -413,12 +413,12 @@ func (ws *WikiServer) handleSheet(w http.ResponseWriter, r *http.Request) {
 	rewriteSheetLinks(doc, t.Category, ws.knownSheets(r.Context()))
 	var body bytes.Buffer
 	if err := markdown.Render(&body, doc); err != nil {
-		logf("ERROR", "render sheet", "err", err)
+		logf("error", "render sheet", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 	if err := sheetFootTmpl.Execute(&body, t); err != nil {
-		logf("ERROR", "execute template", "page", "sheet", "err", err)
+		logf("error", "execute template", "page", "sheet", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}

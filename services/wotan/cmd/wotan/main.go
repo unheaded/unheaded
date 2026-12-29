@@ -258,13 +258,13 @@ func main() {
 
 	// Setup HTTP server with REST API and middleware chain
 	httpMux := setupHTTPRoutes(apiServer, ready, m)
-	httpHandler := setupMiddleware(httpMux, rateLimiter, config.CORSOrigins)
+	authCfg := auth.LoadServiceAuthConfig("wotan")
+	httpHandler := setupMiddleware(httpMux, rateLimiter, config.CORSOrigins, authCfg.Proxies)
 
 	// Service auth (AUTH_ENABLED=true, ADR-103 §6): every HTTP request and
 	// gRPC call carries a service token from a caller in AUTH_ALLOW_CALLERS;
 	// auto-approve keys on the token's verified subject. A bad auth
 	// configuration refuses to start rather than serve open.
-	authCfg := auth.LoadServiceAuthConfig("wotan")
 	srvHandler, grpcAuthOpts, err := wotanAuth(httpHandler, authCfg)
 	if err != nil {
 		log.Fatal().Err(err).Msg("auth configuration unusable (ADR-103)")
@@ -641,10 +641,10 @@ func setupHTTPRoutes(s *api.Server, ready *busReady, m *metrics.Metrics) *http.S
 }
 
 // setupMiddleware creates the middleware chain
-func setupMiddleware(handler http.Handler, rateLimiter *middleware.RateLimiter, corsOrigins []string) http.Handler {
+func setupMiddleware(handler http.Handler, rateLimiter *middleware.RateLimiter, corsOrigins []string, proxies httputil.Proxies) http.Handler {
 	return middleware.Chain(handler,
-		middleware.Recovery, // Recover from panics
-		middleware.Logging,  // Structured logging
+		middleware.Recovery,                                 // Recover from panics
+		middleware.Logging(proxies),                         // Structured logging
 		middleware.MetricsFor(middleware.MuxRoute(handler)), // Prometheus metrics, path = mux pattern
 		middleware.SecurityHeaders,                          // Security headers
 		middleware.CORS(corsOrigins),                        // CORS support

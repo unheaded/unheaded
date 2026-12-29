@@ -194,7 +194,8 @@ func (rl *RateLimiter) cleanup() {
 		Msg("rate limiter cleanup")
 }
 
-// rateLimitMiddleware wraps handler with rate limiting
+// rateLimitMiddleware wraps handler with rate limiting. A refusal has its line
+// in the access log, which is outside.
 func rateLimitMiddleware(limiter *RateLimiter, proxies httputil.Proxies) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,13 +208,7 @@ func rateLimitMiddleware(limiter *RateLimiter, proxies httputil.Proxies) func(ht
 				return
 			}
 
-			clientIP := getClientIP(r, proxies)
-			if !limiter.Allow(clientIP) {
-				log.Warn().
-					Str("client_ip", clientIP).
-					Str("path", r.URL.Path).
-					Msg("rate limit exceeded")
-
+			if !limiter.Allow(getClientIP(r, proxies)) {
 				http.Error(w, "Rate limit exceeded", http.StatusTooManyRequests)
 				return
 			}

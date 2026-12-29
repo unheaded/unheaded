@@ -142,7 +142,11 @@ func newPersonGate(service string, ui, revert []string, audit func(auth.AuditEve
 // event is an audit record of r.
 func gateEvent(r *http.Request, proxies httputil.Proxies, kind, result, subject, reason string) auth.AuditEvent {
 	from := httputil.ClientAddr(r, proxies)
-	return auth.AuditEvent{EventType: kind, Result: result, Subject: subject, Endpoint: r.URL.Path, Method: r.Method,
+	status := 0
+	if result == auditDenied {
+		status = http.StatusForbidden // the gate has no other refusal
+	}
+	return auth.AuditEvent{Status: status, EventType: kind, Result: result, Subject: subject, Endpoint: r.URL.Path, Method: r.Method,
 		IP: from.Peer, Client: from.Client, Via: string(from.Via), Reason: reason}
 }
 
