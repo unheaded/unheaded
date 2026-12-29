@@ -471,6 +471,7 @@ func serve(cat *verdict.Catalog) error {
 	routes := auth.ServiceRoutes{
 		OpenPaths:     []string{"/auth"},
 		AnonymousFrom: authCfg.AnonymousFrom,
+		Proxies:       authCfg.Proxies,
 		SourceGated:   []string{"/metrics"},
 	}
 	login, err := loginFront(mux)

@@ -388,18 +388,29 @@ func setupMux(ws *WikiServer) *http.ServeMux {
 // session cookie or a service token, /auth/* and the probes stay open, and
 // a browser without a session gets the page shell with the login panel
 // instead of a bare 401 (Stevie 2026-11-11: "tls + login on wiki"). With
-// auth on and no issuer, reads stay open as before and a warning says so.
+// auth on and no issuer the wiki does not start, unless WIKI_OPEN_READS=true
+// says that its pages are for everybody: a host that lost the file naming its
+// issuer must not publish them. /metrics is source-gated (AUTH_ANONYMOUS_FROM,
+// ADR-168 D5).
 // An error means auth is on but unusable, and the server must not start.
 func wrapAuth(ws *WikiServer, mux *http.ServeMux, authCfg auth.ServiceAuthConfig) (http.Handler, error) {
 	mux.HandleFunc("/auth/auth.js", bff.ServeAuthJS)
 	mux.HandleFunc("/auth/nav.js", bff.ServeNavJS)
-	routes := auth.ServiceRoutes{OpenPaths: []string{"/auth"}}
+	routes := auth.ServiceRoutes{
+		OpenPaths:     []string{"/auth"},
+		AnonymousFrom: authCfg.AnonymousFrom,
+		Proxies:       authCfg.Proxies,
+		SourceGated:   []string{"/metrics"},
+	}
 	var gate func(http.Handler) http.Handler
 	switch bcfg := bff.ConfigFromEnv(authCfg.ServiceName); {
 	case !authCfg.Enabled:
 		routes.OpenReads = []string{"/"}
 	case !bcfg.Enabled():
-		logf("WARN", "auth on without AUTH_ISSUER_URL: the wiki's reads stay open; a write needs a token")
+		if v := os.Getenv(envOpenReads); v != "true" {
+			return nil, fmt.Errorf("AUTH_ENABLED=true without AUTH_ISSUER_URL: nobody could sign in; name the issuer, or set %s=true (now %q) to show every page to everybody", envOpenReads, v)
+		}
+		logf("WARN", envOpenReads+"=true without AUTH_ISSUER_URL: every page is open to everybody; a write needs a token")
 		routes.OpenReads = []string{"/"}
 	default:
 		b, err := bff.New(bcfg)
@@ -478,6 +489,11 @@ func (c *catch401) Write(b []byte) (int, error) {
 	}
 	return c.ResponseWriter.Write(b)
 }
+
+// envOpenReads, set to true, lets a wiki with auth on and no issuer show its
+// pages without a sign-in. Any other value does not. With an issuer it changes
+// nothing: the pages need a login.
+const envOpenReads = "WIKI_OPEN_READS"
 
 // buildHandler creates the full HTTP handler stack for the wiki server.
 // vorURL is the vor that answers the search box; empty means no search.

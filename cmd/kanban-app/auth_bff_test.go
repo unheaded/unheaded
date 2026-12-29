@@ -4,12 +4,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/bff"
@@ -113,8 +115,14 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The feed ends with its request, so an open one answers 200 and is over.
+	get := func(target string) *http.Request {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		t.Cleanup(cancel)
+		return httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	}
 	from := func(target, remote, authz string) int {
-		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req := get(target)
 		req.RemoteAddr = remote
 		if authz != "" {
 			req.Header.Set("Authorization", authz)
@@ -133,11 +141,34 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 		{"/metrics", "192.168.69.50:1", http.StatusUnauthorized},
 		{"/metrics", "127.0.0.1:1", http.StatusOK},
 		{"/health", "192.168.69.50:1", http.StatusOK},
+		// The board's events are its cards as much as the list is (ADR-168 D5).
+		{"/ws", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/ws", "127.0.0.1:1", http.StatusOK},
+		{"/api/v1/stream", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/api/v1/stream", "127.0.0.1:1", http.StatusOK},
 	}
 	for _, c := range cases {
 		if got := from(c.target, c.remote, ""); got != c.want {
 			t.Errorf("GET %s from %s: %d, want %d", c.target, c.remote, got, c.want)
 		}
+	}
+	// Through a proxy nobody declared, from an address inside the networks:
+	// the request of 2026-12-25 (D4). The page loads and holds no data.
+	proxied := func(target string) int {
+		req := get(target)
+		req.RemoteAddr = "127.0.0.1:1"
+		req.Header.Set("CF-Connecting-IP", "203.0.113.9")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, p := range []string{"/api/v1/tasks", "/api/v1/timeline", "/api/v1/stream", "/ws", "/metrics"} {
+		if got := proxied(p); got != http.StatusUnauthorized {
+			t.Errorf("GET %s through an undeclared proxy: %d, want 401", p, got)
+		}
+	}
+	if got := proxied("/"); got != http.StatusOK {
+		t.Errorf("GET / through an undeclared proxy: %d, want 200", got)
 	}
 	// A service token from outside still reads the task list.
 	if got := from("/api/v1/tasks", "192.168.69.50:1", f.Bearer("dashboard-backend", "kanban-app")); got != http.StatusOK {
