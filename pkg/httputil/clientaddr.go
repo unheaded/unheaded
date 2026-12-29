@@ -98,6 +98,10 @@ type Proxies struct {
 	v6bits int            // 0: DefaultClientIPv6Prefix
 }
 
+// UnknownProxyMessage is what a person is told whose sign-in was refused since
+// it came through a proxy the host does not know.
+const UnknownProxyMessage = "this page is reached through a proxy the host does not know: ask the operator to declare it"
+
 // Addr is where a request came from.
 type Addr struct {
 	Peer   string // the connection's other end, without port or IPv4-mapped form

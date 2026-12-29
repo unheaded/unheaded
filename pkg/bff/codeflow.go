@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/httputil"
 )
 
 // The code flow (S-FEDERATE Phase 2, ADR-158 build order 1). With
@@ -233,7 +235,7 @@ func (b *BFF) start(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.unknownRoad(r) {
 		b.logUnknownRoad(r)
-		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+unknownProxyLine+".")
+		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+httputil.UnknownProxyMessage+".")
 		return
 	}
 	handle, err1 := random32()
@@ -283,7 +285,7 @@ func (b *BFF) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.unknownRoad(r) {
 		b.logUnknownRoad(r)
-		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+unknownProxyLine+".")
+		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+httputil.UnknownProxyMessage+".")
 		return
 	}
 	from := b.clientAddr(r)

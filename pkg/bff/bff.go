@@ -41,6 +41,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -243,6 +244,8 @@ type BFF struct {
 	limits  map[string]*window
 
 	failures *loginFailures
+
+	lastRoadLog atomic.Int64 // unix second of the last logged unknown proxy
 
 	states       *loginStates // the code flow's open logins (codeflow.go)
 	authorizeURL string
@@ -451,16 +454,17 @@ func (b *BFF) passwordOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// unknownProxyLine is what a person is told who tries to sign in through a
-// proxy this host does not know.
-const unknownProxyLine = "this page is reached through a proxy the host does not know: ask the operator to declare it"
-
 // unknownRoad reports whether r came through a proxy this host does not know.
 func (b *BFF) unknownRoad(r *http.Request) bool {
 	return b.clientAddr(r).ThroughUnknownProxy()
 }
 
+// logUnknownRoad logs a refusal, at most one in quietLogEvery: nobody has to
+// sign in to cause one. unheaded_http_unknown_proxy_requests_total has them all.
 func (b *BFF) logUnknownRoad(r *http.Request) {
+	if !b.quietly(&b.lastRoadLog) {
+		return
+	}
 	b.answerLine(b.clientAddr(r), http.StatusForbidden).
 		Msg("bff: sign-in refused: it came through a proxy that is not in " + httputil.EnvTrustedProxies)
 }
@@ -473,7 +477,7 @@ func (b *BFF) knownRoad(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if b.unknownRoad(r) {
 			b.logUnknownRoad(r)
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "unknown_proxy", "message": unknownProxyLine})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "unknown_proxy", "message": httputil.UnknownProxyMessage})
 			return
 		}
 		h(w, r)
@@ -489,7 +493,7 @@ func (b *BFF) noSession(r *http.Request) map[string]string {
 		body["login"] = FlowCode
 	}
 	if b.unknownRoad(r) {
-		body["message"] = unknownProxyLine
+		body["message"] = httputil.UnknownProxyMessage
 	}
 	return body
 }

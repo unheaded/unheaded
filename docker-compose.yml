@@ -1454,6 +1454,11 @@ services:
     environment:
       AUTH_LOCKOUT_FILE: /etc/unheaded/host-auth/lockout.conf
       AUTH_STATE_DIR: /var/lib/unheaded/auth   # volume auth-state (ADR-157)
+      # ADR-168: a sign-in through a proxy not named here is refused. The limits
+      # count the TCP peer whatever these say; see dashboard-backend.
+      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES:-}"
+      HTTP_CLIENT_ADDR_HEADER: "${HTTP_CLIENT_ADDR_HEADER:-}"
+      HTTP_CLIENT_IPV6_PREFIX: "${HTTP_CLIENT_IPV6_PREFIX:-64}"
       # ADR-157 settings, from .env (wiki/Security-Keys.md). Each empty value is
       # the safe default: relying party demo.unheaded.org and its https origin,
       # one key, admin needs a key. AUTH_MFA_ROLES=none is the off switch.

@@ -4,7 +4,12 @@
 package bff_test
 
 import (
+	"bytes"
+	"strings"
 	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/bff"
 	"unheaded/pkg/httputil"
@@ -46,5 +51,21 @@ func TestRoad_EverySignInRoute(t *testing.T) {
 				t.Errorf("%s %s: %d", m, p, rec.Code)
 			}
 		}
+	}
+}
+
+// Nobody has to sign in to be refused, so a refusal is not a line each.
+func TestRoad_RefusalLogFlood(t *testing.T) {
+	var buf bytes.Buffer
+	saved := log.Logger
+	log.Logger = zerolog.New(&buf)
+	t.Cleanup(func() { log.Logger = saved })
+	a := roadApp(t)
+	for i := 0; i < 500; i++ {
+		a.do("GET", "/auth/keys/begin", "", withHeader("X-Forwarded-For", "x\",\"level\":\"info"))
+	}
+	n := strings.Count(buf.String(), "sign-in refused")
+	if n != 1 {
+		t.Errorf("%d lines for 500 refusals within a minute, want 1", n)
 	}
 }

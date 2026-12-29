@@ -39,6 +39,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -318,6 +319,8 @@ type front struct {
 	slots     chan struct{}
 	// login is the front's own login; nil: a login is the app's, if it has one.
 	login *login
+	// proxies are the proxies this host declares (HTTP_TRUSTED_PROXIES).
+	proxies svchttp.Proxies
 }
 
 func newFront(cfg config, log zerolog.Logger) *front {
@@ -513,6 +516,17 @@ func (f *front) handler() http.Handler {
 			f.login.serveAuth(w, r)
 			return
 		}
+		// The app's own login. Asked here and not of the app: what tells of
+		// the proxy is taken off before the app sees the request.
+		if f.login == nil && changesLogin(r) {
+			if from := svchttp.ClientAddr(r, f.proxies); from.ThroughUnknownProxy() {
+				f.quiet.Warn().Str("source", from.Peer).EmbedObject(from).EmbedObject(svchttp.Answer(http.StatusForbidden)).
+					Msg("sign-in refused: it came through a proxy that is not in " + svchttp.EnvTrustedProxies)
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				svchttp.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "unknown_proxy", "message": svchttp.UnknownProxyMessage})
+				return
+			}
+		}
 		checked.ServeHTTP(w, r)
 	})
 	// The mux is only the label source: one pattern each, so one path series.
@@ -523,6 +537,16 @@ func (f *front) handler() http.Handler {
 	}
 	mux.Handle("/", checked)
 	return svchttp.NewServiceMetrics(serviceName).Instrument(mux, served)
+}
+
+// changesLogin reports whether r may sign somebody in at the app: anything but
+// a read under /auth, however the path is spelled. A logout is always taken.
+func changesLogin(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return ownsPath(r.URL.Path) && path.Clean("/"+r.URL.Path) != "/auth/logout"
 }
 
 // refuse answers a request the front will not proxy, in the app's JSON shape.
@@ -732,6 +756,9 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	defer lg.close()
 	f := newFront(cfg, log)
 	f.login = lg
+	if f.proxies, err = svchttp.ProxiesFromEnv(); err != nil {
+		return err
+	}
 	if lg != nil {
 		lg.warn = func(err error) {
 			f.quiet.Warn().Err(err).Msg("zhen-agentd has not confirmed that it takes this front's word for a person; nobody is logged in or named to the app")

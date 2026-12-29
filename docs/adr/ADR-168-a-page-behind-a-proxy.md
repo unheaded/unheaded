@@ -111,7 +111,7 @@ The slice this takes from ADR-166 is one line of its "Where to look first": a po
 
 ### What stays as it is
 
-The issuer (`cmd/unheaded-auth`) takes no forwarded address. It counts the address of its TCP peer. The Zhen front keeps stripping every forwarding header and setting its own (ADR-138).
+The issuer (`cmd/unheaded-auth`) takes no forwarded address for its limits. It counts the address of its TCP peer. It refuses the steps of a sign-in on the roads D4 names, as every front does. The Zhen front keeps stripping every forwarding header and setting its own (ADR-138); it refuses such a sign-in before it strips them, also where the app behind it does the login.
 
 ## What this does not solve
 
@@ -147,8 +147,9 @@ Also not solved:
 |---|---|---|
 | `HTTP_TRUSTED_PROXIES` | empty: no proxy is trusted | stops the start; so do `0.0.0.0/0` and `::/0` |
 | `HTTP_CLIENT_ADDR_HEADER` | unset: `X-Forwarded-For` | stops the start |
-| the IPv6 client prefix length (name set when built) | 64 | stops the start |
+| `HTTP_CLIENT_IPV6_PREFIX` | 64 | stops the start |
 | `AUTH_ANONYMOUS_FROM` | as today | stops the start, as today |
+| `WIKI_OPEN_READS` | unset: with `AUTH_ENABLED=true` and no `AUTH_ISSUER_URL` the wiki does not start. `true` shows its pages to everybody instead. With an issuer it changes nothing | any value but `true` counts as unset |
 | `UNHEADED_TLS_MTLS_ENABLED` | `true` | stops the start |
 | `UNHEADED_TLS_CLIENT_NAMES` | unset: every cert the CA signed | stops the start |
 | `LOG_LEVEL` | `info` | stops the start |
@@ -167,6 +168,8 @@ Also not solved:
 - An adopter who puts a proxy in front must declare it, or nobody can sign in. The message says so.
 - A visitor whose own forward proxy adds `X-Forwarded-For` cannot sign in where the declared proxy appends to that header: the request looks like a tunnel's. The edge should overwrite the header.
 - Any visitor behind a declared proxy can raise the unknown-proxy counter, and so its alert, by sending such a header. The counter says that somebody claimed to be a proxy, not that a tunnel is there.
+- Declaring a shared address, such as loopback or a Docker gateway, ends anonymous local reads from it: a scrape or a script at that address cannot be told from the proxy, and gets 401. A proxy is better given an address of its own.
+- A wiki that ran with auth on and no issuer does not come up after the update until `AUTH_ISSUER_URL` names one, or `WIKI_OPEN_READS=true` says that its pages are for everybody.
 - The operator's own tunnel mails the operator.
 - A lost or mistyped setting closes a service instead of opening it.
 - Certs become something every host must issue, renew and watch for each caller, probes and Prometheus included.
