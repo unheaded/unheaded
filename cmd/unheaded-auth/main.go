@@ -154,8 +154,9 @@ func runServer(args []string, stderr io.Writer) int {
 
 	// The listener's profile is pkg/tls's (Browser unless
 	// UNHEADED_TLS_PROFILE=strict): browsers reach the login page, and the
-	// fronts, which are Strict clients, get an ML-KEM-1024 group from it.
-	srv, tlsOn, err := utls.MaybeWrapServer(*listen, iss.Handler())
+	// fronts, which are Strict clients, get an ML-KEM-1024 group from it. For
+	// the browsers it asks for a client certificate and requires none.
+	srv, tlsOn, err := utls.MaybeWrapFront(*listen, iss.Handler())
 	if err != nil {
 		log.Error().Err(err).Msg("TLS configuration")
 		return 1

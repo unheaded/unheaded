@@ -419,7 +419,7 @@ func (s *Server) buildHTTPServer() (tlsOn bool, err error) {
 	}
 	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is an
 	// error, never a plaintext listener.
-	return utls.ConfigureServer(s.httpServer)
+	return utls.ConfigureFront(s.httpServer)
 }
 
 // Shutdown gracefully shuts down the server

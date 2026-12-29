@@ -614,8 +614,8 @@ func TestLoadServiceTLSConfig_Disabled(t *testing.T) {
 	if cfg.Enabled {
 		t.Error("expected Enabled=false when env not set")
 	}
-	if !cfg.RequireClientCert {
-		t.Error("expected RequireClientCert=true by default")
+	if mode, err := ParseClientCertMode(cfg.ClientCertMode); err != nil || mode != CertRequire {
+		t.Errorf("client certificates by default: %q, %v, want %q", mode, err, CertRequire)
 	}
 }
 

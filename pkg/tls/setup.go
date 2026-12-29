@@ -26,7 +26,9 @@ const (
 	EnvCACert  = "UNHEADED_TLS_CA_CERT"
 	EnvCert    = "UNHEADED_TLS_CERT"
 	EnvKeyFile = "UNHEADED_TLS_KEY_FILE"
-	EnvMTLS    = "UNHEADED_TLS_MTLS_ENABLED"
+	// EnvMTLS says whether a caller must show a certificate: "true" (the
+	// default), "ask" or "false" (ParseClientCertMode, ADR-168 D8).
+	EnvMTLS = "UNHEADED_TLS_MTLS_ENABLED"
 	// EnvProfile picks an HTTP listener's key-exchange profile (ADR-159).
 	// Unset or "browser": the ML-KEM-1024 groups and X25519MLKEM768, because
 	// browsers and third-party tools (curl, a scraper) reach every HTTP
@@ -60,8 +62,20 @@ type ServiceTLSConfig struct {
 	KeyFile string
 	// CAFile is the path to the PEM-encoded CA certificate (UNHEADED_TLS_CA_CERT).
 	CAFile string
-	// RequireClientCert enables mTLS when true (UNHEADED_TLS_MTLS_ENABLED, default true).
-	RequireClientCert bool
+	// ClientCertMode is UNHEADED_TLS_MTLS_ENABLED as written: "" and "true"
+	// require a client certificate, "ask", "false". Any other value is an error
+	// where the listener is built.
+	ClientCertMode string
+	// ClientNames is UNHEADED_TLS_CLIENT_NAMES (ParseClientNames).
+	ClientNames string
+	// Front is set by the code of a program people reach in a browser, never
+	// by a setting: its listener asks for a client certificate and fails no
+	// handshake over it, whatever the mode; its handler requires one
+	// (pkg/auth's source gate).
+	Front bool
+	// Service is the name in the client certificates' metrics; "": the
+	// program's (ProgramName).
+	Service string
 	// Profile is UNHEADED_TLS_PROFILE: "" or "browser" (its old name
 	// "preferred" too), or "strict".
 	Profile string
@@ -72,12 +86,13 @@ type ServiceTLSConfig struct {
 // allowing non-TLS operation with zero code changes.
 func LoadServiceTLSConfig() ServiceTLSConfig {
 	cfg := ServiceTLSConfig{
-		Enabled:           Enabled(),
-		CertFile:          strings.TrimSpace(os.Getenv(EnvCert)),
-		KeyFile:           strings.TrimSpace(os.Getenv(EnvKeyFile)),
-		CAFile:            strings.TrimSpace(os.Getenv(EnvCACert)),
-		RequireClientCert: os.Getenv(EnvMTLS) != "false",
-		Profile:           strings.ToLower(strings.TrimSpace(os.Getenv(EnvProfile))),
+		Enabled:        Enabled(),
+		CertFile:       strings.TrimSpace(os.Getenv(EnvCert)),
+		KeyFile:        strings.TrimSpace(os.Getenv(EnvKeyFile)),
+		CAFile:         strings.TrimSpace(os.Getenv(EnvCACert)),
+		ClientCertMode: os.Getenv(EnvMTLS),
+		ClientNames:    os.Getenv(EnvClientNames),
+		Profile:        strings.ToLower(strings.TrimSpace(os.Getenv(EnvProfile))),
 	}
 	return cfg
 }
@@ -145,20 +160,24 @@ func (cfg ServiceTLSConfig) ServerTLSConfig() (*tls.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tls: read %s: %w", EnvKeyFile, err)
 	}
+	mode, err := ParseClientCertMode(cfg.ClientCertMode)
+	if err != nil {
+		return nil, err
+	}
 	var caPEM []byte
-	if cfg.RequireClientCert {
-		if cfg.CAFile == "" {
-			return nil, fmt.Errorf("tls: mTLS (%s) needs %s", EnvMTLS, EnvCACert)
-		}
-		if caPEM, err = os.ReadFile(cfg.CAFile); err != nil {
-			return nil, fmt.Errorf("tls: read %s: %w", EnvCACert, err)
+	if mode != CertOff {
+		if caPEM, err = cfg.readCA(); err != nil {
+			return nil, err
 		}
 	}
 	tlsCfg, err := NewServerTLSConfig(ServerConfig{
-		CertPEM:           certPEM,
-		KeyPEM:            keyPEM,
-		CAPEM:             caPEM,
-		RequireClientCert: cfg.RequireClientCert,
+		CertPEM:     certPEM,
+		KeyPEM:      keyPEM,
+		CAPEM:       caPEM,
+		ClientCerts: mode,
+		ClientNames: cfg.ClientNames,
+		Front:       cfg.Front,
+		Service:     cfg.Service,
 	})
 	if err != nil {
 		return nil, err
@@ -175,6 +194,18 @@ func (cfg ServiceTLSConfig) ServerTLSConfig() (*tls.Config, error) {
 	return tlsCfg, nil
 }
 
+// readCA reads the CA that client certificates are checked against.
+func (cfg ServiceTLSConfig) readCA() ([]byte, error) {
+	if cfg.CAFile == "" {
+		return nil, fmt.Errorf("tls: client certificates (%s) need %s", EnvMTLS, EnvCACert)
+	}
+	caPEM, err := os.ReadFile(cfg.CAFile)
+	if err != nil {
+		return nil, fmt.Errorf("tls: read %s: %w", EnvCACert, err)
+	}
+	return caPEM, nil
+}
+
 // ConfigureServer installs TLS on srv from the environment. With
 // UNHEADED_TLS_ENABLED=true it sets srv.TLSConfig (TLS 1.3 and the
 // listener's key-exchange profile: Browser unless UNHEADED_TLS_PROFILE=strict)
@@ -183,11 +214,22 @@ func (cfg ServiceTLSConfig) ServerTLSConfig() (*tls.Config, error) {
 // TLS off it leaves srv alone and, when srv.Addr is not a loopback address,
 // logs a WARN naming FND-017 so a plaintext service on the network stays
 // visible. Serve or ListenAndServe then start the right kind of listener.
-func ConfigureServer(srv *http.Server) (bool, error) {
+//
+// Every caller must show a certificate the deployment CA signed, unless
+// UNHEADED_TLS_MTLS_ENABLED says otherwise. A program people reach in a
+// browser calls ConfigureFront.
+func ConfigureServer(srv *http.Server) (bool, error) { return configure(srv, false) }
+
+// ConfigureFront is ConfigureServer for a program people reach in a browser
+// (ServiceTLSConfig.Front).
+func ConfigureFront(srv *http.Server) (bool, error) { return configure(srv, true) }
+
+func configure(srv *http.Server, front bool) (bool, error) {
 	if srv == nil {
 		return false, errors.New("tls: ConfigureServer: nil server")
 	}
 	cfg := LoadServiceTLSConfig()
+	cfg.Front = front
 	if !cfg.Enabled {
 		if !IsLoopbackListenAddr(srv.Addr) {
 			warnPlaintext(srv.Addr)
@@ -273,6 +315,16 @@ func IsLoopbackHost(host string) bool {
 //	if err != nil { log.Fatal(err) }  // never fall back to plaintext
 //	tls.ListenAndServe(srv)
 func MaybeWrapServer(addr string, handler http.Handler) (srv *http.Server, tlsEnabled bool, err error) {
+	return wrapServer(addr, handler, ConfigureServer)
+}
+
+// MaybeWrapFront is MaybeWrapServer for a program people reach in a browser
+// (ConfigureFront).
+func MaybeWrapFront(addr string, handler http.Handler) (srv *http.Server, tlsEnabled bool, err error) {
+	return wrapServer(addr, handler, ConfigureFront)
+}
+
+func wrapServer(addr string, handler http.Handler, configure func(*http.Server) (bool, error)) (srv *http.Server, tlsEnabled bool, err error) {
 	// The TLS path in pkg/tls/server.go sets these; this plaintext path did
 	// not, leaving the non-TLS listener exposed to slowloris. gosec G112.
 	srv = &http.Server{
@@ -283,7 +335,7 @@ func MaybeWrapServer(addr string, handler http.Handler) (srv *http.Server, tlsEn
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	on, err := ConfigureServer(srv)
+	on, err := configure(srv)
 	if err != nil {
 		return nil, false, err
 	}
@@ -293,8 +345,8 @@ func MaybeWrapServer(addr string, handler http.Handler) (srv *http.Server, tlsEn
 // ClientTLSConfigFromEnv is the client side of an internal link: nil and
 // false with TLS off; with UNHEADED_TLS_ENABLED=true a Strict TLS 1.3
 // config that trusts only the deployment CA (UNHEADED_TLS_CA_CERT, required)
-// and presents the service certificate when UNHEADED_TLS_CERT and
-// UNHEADED_TLS_KEY_FILE are both set (mTLS). The server name is verified
+// and shows this process's client certificate when one is named (ClientPair).
+// The server name is verified
 // against the dialled host, so the certificate's SANs must name it.
 func ClientTLSConfigFromEnv() (*tls.Config, bool, error) {
 	cfg := LoadServiceTLSConfig()
@@ -313,15 +365,12 @@ func ClientTLSConfigFromEnv() (*tls.Config, bool, error) {
 		return nil, true, fmt.Errorf("tls: %s holds no PEM certificate", EnvCACert)
 	}
 	tlsCfg := ApplyStrict(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool})
-	if cfg.CertFile != "" && cfg.KeyFile != "" {
-		cert, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
-		if err != nil {
-			return nil, true, fmt.Errorf("tls: client certificate: %w", err)
-		}
-		tlsCfg.Certificates = []tls.Certificate{cert}
-		if leaf := leafOf(&cert); leaf != nil {
-			noteCerts(roleClient, "leaf", cfg.CertFile, []*x509.Certificate{leaf})
-		}
+	cert, err := LoadClientPair()
+	if err != nil {
+		return nil, true, err
+	}
+	if cert != nil {
+		tlsCfg.Certificates = []tls.Certificate{*cert}
 	}
 	NoteCertificates(roleClient, "ca", cfg.CAFile, caPEM)
 	return tlsCfg, true, nil
@@ -367,7 +416,9 @@ func TransportFromEnv() (*http.Transport, error) {
 // unheaded-auth or another provider): a clone of http.DefaultTransport
 // that, when UNHEADED_TLS_ENABLED=true, trusts the system roots plus the
 // deployment CA (UNHEADED_TLS_CA_CERT, required). Key exchange stays Go's
-// default (hybrid first), since a public peer may not offer ML-KEM.
+// default (hybrid first), since a public peer may not offer ML-KEM. This
+// process's client certificate (ClientPair) is shown only to a server that
+// names the deployment CA as one it accepts.
 func TransportTrustingDeploymentCA() (*http.Transport, error) {
 	base, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
@@ -394,6 +445,13 @@ func TransportTrustingDeploymentCA() (*http.Transport, error) {
 	}
 	NoteCertificates(roleClient, "ca", cfg.CAFile, caPEM)
 	tr.TLSClientConfig = ApplyOutbound(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool})
+	cert, err := LoadClientPair()
+	if err != nil {
+		return nil, err
+	}
+	if cert != nil {
+		tr.TLSClientConfig.GetClientCertificate = showOnlyWhereAsked(cert)
+	}
 	return tr, nil
 }
 
