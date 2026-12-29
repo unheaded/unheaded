@@ -25,6 +25,7 @@ dbus-org.freedesktop.ModemManager1.service	-	alias made by package modemmanager
 dbus-org.freedesktop.resolve1.service	-	alias made by package systemd-resolved
 dbus-org.freedesktop.thermald.service	-	alias made by package thermald
 dbus.service.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
+docker.service.d/10-unheaded-data.conf	-	deploy/host-settings/west-docker-data.conf (west.tsv; not installed on 2026-12-29)
 huginn.service	-	registry: west/unit/huginn
 huginn.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
 huginn.service.d/20-listen.conf	-	huginn's addresses on west (S-SEE-AND-SURVIVE Step 297)

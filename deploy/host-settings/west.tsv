@@ -13,6 +13,8 @@
 /etc/systemd/system/unheaded-host.slice	deploy/systemd/unheaded-host.slice	exact
 /etc/systemd/system/unheaded-env.slice	deploy/systemd/unheaded-env.slice	exact
 /etc/systemd/system/tenant.slice	deploy/systemd/tenant.slice	exact
+/etc/unheaded/host-inventory/units.txt	deploy/host-settings/west-units.txt	exact
+/etc/unheaded/host-inventory/listeners.tsv	deploy/host-settings/west-listeners.tsv	exact
 /usr/local/lib/unheaded/nft/west.nft	deploy/nftables/west.nft	exact
 /etc/wireguard/wg0.conf	config/wireguard/west.conf	redact
 /etc/frr/frr.conf	routing/frr/west.conf	exact
