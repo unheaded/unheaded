@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# dpkg's log in the journal (S-POSTERN-GATE Phase 7): each package installed,
+# upgraded or removed is a line of this unit, which Vector ships and counts
+# (unheaded_host_package_events_total, config/vector/vector.yaml). A tunnel
+# client was installed on west by apt on 2026-12-25 and nothing shipped said so.
+#
+# A unit, not a file source in Vector: Vector runs in a container and would
+# need the whole of /var/log to follow this one file past its monthly
+# rotation. /var/log/apt/history.log is not read: it carries command lines.
+#
+# It starts at the end of the file. Changes made while it is down are in
+# /var/log/dpkg.log alone.
+#
+# Account unheaded-package-log, uid 16770 (pkg/uids): dpkg.log is open to every
+# account. Install (users first: deploy/sysusers.d/unheaded.conf):
+#   sudo cp deploy/systemd/unheaded-package-log.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-package-log.service
+
+[Unit]
+Description=Unheaded package log (dpkg.log to the journal)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Systemd-Units.md
+StartLimitIntervalSec=30min
+StartLimitBurst=30
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tail --follow=name --retry --lines=0 /var/log/dpkg.log
+Restart=always
+RestartSec=30s
+# A distribution upgrade writes some ten thousand lines in a few minutes.
+LogRateLimitIntervalSec=0
+User=unheaded-package-log
+Group=unheaded-package-log
+UMask=0077
+MemoryMax=32M
+TasksMax=8
+IPAddressDeny=any
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

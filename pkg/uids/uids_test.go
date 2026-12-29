@@ -143,6 +143,10 @@ var hostOnly = map[string]string{
 	// deploy/systemd/unheaded-audit-chain.service.
 	"audit-chain":  "unheaded-audit-chain",
 	"audit-sender": "unheaded-audit-sender",
+	// What a host did not expect (S-POSTERN-GATE Phase 7):
+	// deploy/systemd/unheaded-host-inventory.service, unheaded-package-log.service.
+	"host-inventory": "unheaded-host-inventory",
+	"package-log":    "unheaded-package-log",
 	// The Well's weekly retention job: deploy/systemd/unheaded-well-retention.service.
 	"well-retention": "unheaded-well-retention",
 	// The platform's schedules, the module fragments oneshot and the module

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The host inventory every 5 minutes (S-POSTERN-GATE Phase 7).
+
+[Unit]
+Description=Unheaded host inventory every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
