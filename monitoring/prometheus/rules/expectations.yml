@@ -1491,7 +1491,7 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesStale
         expr: |
-          time() - max(max_over_time(unheaded_host_inventory_last_run_timestamp_seconds[15m])) > 900
+          time() - max(max_over_time(unheaded_host_inventory_last_run_timestamp_seconds[5m])) > 300
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -1502,12 +1502,12 @@ groups:
           host: "west"
           finding: "stale"
         annotations:
-          summary: "west/series/host-inventory is older than 15m: a unit, a listener or a tunnel that nobody stated would not be named"
-          description: "west/series/host-inventory: the newest value of unheaded_host_inventory_last_run_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 15m"
+          summary: "west/series/host-inventory is older than 5m: a unit, a listener or a tunnel that nobody stated would not be named"
+          description: "west/series/host-inventory: the newest value of unheaded_host_inventory_last_run_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 5m"
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesStale
         expr: |
-          absent_over_time(unheaded_host_inventory_last_run_timestamp_seconds[15m])
+          absent_over_time(unheaded_host_inventory_last_run_timestamp_seconds[5m])
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -1518,8 +1518,8 @@ groups:
           host: "west"
           finding: "absent"
         annotations:
-          summary: "west/series/host-inventory has not been there for 15m: a unit, a listener or a tunnel that nobody stated would not be named"
-          description: "west/series/host-inventory: no sample of unheaded_host_inventory_last_run_timestamp_seconds for 15m: its age is not known"
+          summary: "west/series/host-inventory has not been there for 5m: a unit, a listener or a tunnel that nobody stated would not be named"
+          description: "west/series/host-inventory: no sample of unheaded_host_inventory_last_run_timestamp_seconds for 5m: its age is not known"
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesStale
         expr: |
@@ -2209,7 +2209,7 @@ groups:
           runbook_url: "wiki/Expectations.md#file"
       - alert: ExpectedSeriesStale
         expr: |
-          time() - max(max_over_time(huginn_textfile_mtime_seconds{file="host_inventory.prom",host="west"}[15m])) > 900
+          time() - max(max_over_time(huginn_textfile_mtime_seconds{file="host_inventory.prom",host="west"}[5m])) > 300
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -2220,12 +2220,12 @@ groups:
           host: "west"
           finding: "stale"
         annotations:
-          summary: "the textfile host_inventory.prom on west is older than 15m: the list of what is unexpected on west is old"
-          description: "west/file/textfile-host-inventory: the newest value of huginn_textfile_mtime_seconds{file=\"host_inventory.prom\",host=\"west\"} is {{ $value | humanizeDuration }} old; it may be 15m"
+          summary: "the textfile host_inventory.prom on west is older than 5m: the list of what is unexpected on west is old"
+          description: "west/file/textfile-host-inventory: the newest value of huginn_textfile_mtime_seconds{file=\"host_inventory.prom\",host=\"west\"} is {{ $value | humanizeDuration }} old; it may be 5m"
           runbook_url: "wiki/Expectations.md#file"
       - alert: ExpectedSeriesStale
         expr: |
-          absent_over_time(huginn_textfile_mtime_seconds{file="host_inventory.prom",host="west"}[15m])
+          absent_over_time(huginn_textfile_mtime_seconds{file="host_inventory.prom",host="west"}[5m])
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -2236,8 +2236,8 @@ groups:
           host: "west"
           finding: "absent"
         annotations:
-          summary: "the textfile host_inventory.prom on west has not been there for 15m: the list of what is unexpected on west is old"
-          description: "west/file/textfile-host-inventory: no sample of huginn_textfile_mtime_seconds{file=\"host_inventory.prom\",host=\"west\"} for 15m: its age is not known"
+          summary: "the textfile host_inventory.prom on west has not been there for 5m: the list of what is unexpected on west is old"
+          description: "west/file/textfile-host-inventory: no sample of huginn_textfile_mtime_seconds{file=\"host_inventory.prom\",host=\"west\"} for 5m: its age is not known"
           runbook_url: "wiki/Expectations.md#file"
       - alert: ExpectedSeriesStale
         expr: |

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The host inventory (S-POSTERN-GATE Phase 7): every 5 minutes it names the
+# The host inventory (S-POSTERN-GATE Phase 7): every minute it names the
 # unit files, listeners and tunnel programs this host's two lists do not state
 # (scripts/monitoring/host-inventory.sh; HostUnitUnexpected,
 # HostListenerUnexpected, HostTunnelSeen, HostInventoryStale). It changes

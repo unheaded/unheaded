@@ -1913,7 +1913,7 @@ sources:
     max_silence: n/a
     canary: "none: excluded"
     owner: architect
-    status: "excluded:logs nothing when it works, every 5 minutes; HostInventoryStale watches its output"
+    status: "excluded:logs nothing when it works, every minute; HostInventoryStale watches its output"
   - id: unit/unheaded-sword
     host: west
     kind: journal-unit

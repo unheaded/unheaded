@@ -279,21 +279,22 @@ Alerts still fire and show; only mail stops. The duration is the work; each sile
 
 ## What the host did not expect
 
-Since 2026-12-29 (S-POSTERN-GATE Phase 7): a tunnel client had run on west for three and a half days and nothing named it. Every 5 minutes `scripts/monitoring/host-inventory.sh` (`unheaded-host-inventory.timer`, [[Systemd-Units]]) compares the host with two lists, and every finding is a page:
+Since 2026-12-29 (S-POSTERN-GATE Phase 7): a tunnel client had run on west for three and a half days and nothing named it. Every minute `scripts/monitoring/host-inventory.sh` (`unheaded-host-inventory.timer`, [[Systemd-Units]]) compares the host with two lists, and every finding is a page:
 
 | Alert | Fires when | Mail |
 |---|---|---|
-| HostTunnelSeen | a tunnel program (`HOST_TUNNEL_NAMES`: cloudflared, ngrok, tailscaled, zerotier-one, frpc, chisel, bore) or an `ssh` with `-R`, `-D` or `-w` runs outside a unit stated for it | at once |
+| HostTunnelSeen | a tunnel program (`HOST_TUNNEL_NAMES`: cloudflared, ngrok, tailscaled, zerotier-one, frpc, chisel, bore) or an `ssh` with `-R`, `-D` or `-w` runs outside a unit stated for it. Each process is an alert and a mail of its own (`process`: its id and its start) | at once |
 | UnknownProxySeen | a service was reached through a proxy that its `HTTP_TRUSTED_PROXIES` does not name | at once |
 | HostUnitUnexpected | a unit file or a drop-in that the units list does not name | digest |
 | HostListenerUnexpected | a listener the listeners list does not name, or one on a wider reach than stated, for 10 minutes | digest |
-| HostInventoryStale | the check has not finished a run for 15 minutes; also when a list is missing or cannot be read | digest |
+| HostInventoryStale | for 5 minutes: the check has not run for 5 minutes (`finding="old"`), did not read one of its parts whole (`part`: a list, `ss`, a directory, or a limit was hit), or its series is not there on a host whose registry row asks for it (`absent`) | digest |
 
 - **The lists** are `deploy/host-settings/<host>-units.txt` and `<host>-listeners.txt`, installed as `/etc/unheaded/host-inventory/units.txt` and `listeners.txt`. A new unit, drop-in or port on a host gets its row, with the reason, in the same change.
 - **A tunnel is stated in one way**: the row of the unit it runs in names it in its second column, and covers one process of that kind. The unit is read from the process's cgroup. An `ssh -R` from a login, from a unit of another name, from a unit of the same name under a user's own manager or in a container is named, and so is a second one inside the stated unit.
-- **Nothing quiets the two that mail at once.** `maintenance.sh` silences the urgencies page and ticket, and these carry `none`, like every promoted alert; a planned-stop mark is in none of their rules; `never_quiet: true` in the policy refuses a snooze. `cmd/alert-policy/never_quiet_test.go` runs both scripts and holds it.
+- **Nothing of ours quiets the two that mail at once.** `maintenance.sh` silences the urgencies page and ticket, and these carry `none`, like every promoted alert; a planned-stop mark is in none of their rules; `never_quiet: true` in the policy refuses a snooze. `cmd/alert-policy/never_quiet_test.go` runs both scripts and holds it. A silence made by hand does quiet them: Alertmanager's API has no login on loopback, so any local account can silence anything (FND-051). `curl -s http://127.0.0.1:9093/api/v2/silences` lists what is silenced.
 - **Dynamic ports** (`net.ipv4.ip_local_port_range`) are counted in `unheaded_host_listener_dynamic`, not named: UDP there, and TCP there on loopback. TCP there that others can reach is named.
-- **Not seen**: a tunnel program under another name, a forward set in an ssh config file or asked of a running master, one that lives between two runs, listeners inside containers and other network namespaces, a changed file of a listed unit (`scripts/check-host-settings.sh` compares some), user units and units made with `systemd-run` as such. What root on the host edits, root can hide.
+- **Limits.** What is read of one process, and the time for all, is bounded, because any account can start processes. A limit that is hit is told as a tunnel: `ssh-unread` (options too long to read, or hidden, as a master in the background does), `past-the-limit` (more than `HOST_TUNNELS_MAX`, 20; the first to start keep their names) and `not-looked-at` (`HOST_INVENTORY_SECONDS`, 10, were up); the last two have the process `0-0`. Settings: `/etc/unheaded/host-inventory/settings.env`, listed at the head of the script. The mailer's caps hold: false tunnels can delay the mail about a true one, not lose it.
+- **Not seen**: a tunnel program under another name, a forward set in an ssh config file or asked of a running master, one that lives less than a minute between two runs, a listener that closes for a run every few minutes (the 10 minutes start again), which program holds a stated port, a server on a dynamic UDP port (counted only), unit files under `/usr/lib/systemd/system` (packages put them there; the package log has them), listeners inside containers and other network namespaces, a changed file of a listed unit (`scripts/check-host-settings.sh` compares some), user units and units made with `systemd-run` as such. What root on the host edits, root can hide.
 
 When one arrives: find the process (`ps -eo pid,user,lstart,cgroup,comm`, `sudo ss -Hlptnu`) or read the unit (`systemctl cat`). If it is not yours, `runbooks/security/incident-response.yaml`.
 

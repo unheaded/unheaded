@@ -3520,8 +3520,8 @@ expectations:
     host: west
     kind: timer
     match: unheaded-host-inventory.timer
-    cadence: "5m"
-    max_silence: "15m"
+    cadence: "1m"
+    max_silence: "5m"
     absence: a unit, a listener or a tunnel that nobody stated would not be named
     owner: stevie
     runbook: wiki/Expectations.md#timer
@@ -3538,20 +3538,20 @@ expectations:
     host: west
     kind: series
     match: unheaded_host_inventory_last_run_timestamp_seconds
-    cadence: "5m"
+    cadence: "1m"
     form: timestamp
-    max_silence: "15m"
+    max_silence: "5m"
     produced_by: unheaded-host-inventory.service
     absence: a unit, a listener or a tunnel that nobody stated would not be named
     owner: stevie
     runbook: wiki/Expectations.md#series
-    note: HostInventoryStale
+    note: HostInventoryStale, which mails this row's absence too
   - signal: west/file/textfile-host-inventory
     host: west
     kind: file
     match: /var/lib/unheaded/textfile/host_inventory.prom
-    cadence: "5m"
-    max_silence: "15m"
+    cadence: "1m"
+    max_silence: "5m"
     produced_by: unheaded-host-inventory.service
     account: unheaded-host-inventory
     absence: the list of what is unexpected on west is old

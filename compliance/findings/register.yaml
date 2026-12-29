@@ -2292,3 +2292,28 @@ findings:
         `vulnmatch --root raft --osv-dir /var/lib/unheaded/threat-feeds/osv/PyPI/current` as root on west, set
         records-20261226T062013Z, which holds GHSA-rrmf-rvhw-rf47: 19 components, 27465 records, 0 findings. No
         requirements file, lock or SBOM names torch since 51de7b952
+
+  - id: FND-051
+    title: >-
+      Alertmanager's API on west has no login: every local account can silence an alert, or post one that is false
+    verify: >-
+      on west, as an account that is in no operator group, `curl -s http://127.0.0.1:9093/api/v2/silences` and the
+      same over https without a client certificate are both refused, while Prometheus, alert-mailer and
+      scripts/monitoring/maintenance.sh still reach it
+    host: west
+    severity: medium
+    class: app
+    opened: 2026-12-29
+    exposure: >-
+      monitoring/docker-compose.yml publishes 9093 on 127.0.0.1 only, and Alertmanager runs without --web.config.file,
+      so any process on the host, a service account's too, may create a silence with any matcher. That includes the
+      alerts of the immediate list: never_quiet in observability/alerting/policy.yaml refuses a snooze in the policy,
+      not a silence made at the API. A silenced alert still shows in Prometheus (ALERTS) and in Alertmanager as
+      suppressed; no mail goes out. Older than S-POSTERN-GATE, whose review named it on 2026-12-29
+    lockout: none
+    step: 5
+    plan: >-
+      Alertmanager's own web.config.file: TLS with client_auth_type RequireAndVerifyClientCert and the internal CA.
+      A certificate each for Prometheus (alerting.alertmanagers and the scrape), alert-mailer and the operator who runs
+      maintenance.sh; the compose healthcheck needs one too or another probe. Not built. Until then a silence is
+      seen only by whoever looks (`curl -s http://127.0.0.1:9093/api/v2/silences`)
