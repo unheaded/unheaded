@@ -361,7 +361,7 @@ func TestRateLimitMiddleware_AllowsRequest(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := rateLimitMiddleware(limiter)(inner)
+	handler := rateLimitMiddleware(limiter, httputil.Proxies{})(inner)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks", nil)
 	req.RemoteAddr = "192.168.1.1:12345"
@@ -382,7 +382,7 @@ func TestRateLimitMiddleware_DeniesExceeded(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := rateLimitMiddleware(limiter)(inner)
+	handler := rateLimitMiddleware(limiter, httputil.Proxies{})(inner)
 
 	// First request
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks", nil)
@@ -411,7 +411,7 @@ func TestRateLimitMiddleware_ExemptsStreamingEndpoints(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := rateLimitMiddleware(limiter)(inner)
+	handler := rateLimitMiddleware(limiter, httputil.Proxies{})(inner)
 
 	for _, path := range []string{"/ws", "/api/v1/stream"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -425,47 +425,52 @@ func TestRateLimitMiddleware_ExemptsStreamingEndpoints(t *testing.T) {
 }
 
 // ============================================================================
-// MIDDLEWARE TESTS — getClientIP / stripPort
+// MIDDLEWARE TESTS — getClientIP
 // ============================================================================
-
-func TestStripPort(t *testing.T) {
-	tests := []struct {
-		input, want string
-	}{
-		{"192.168.1.1:8080", "192.168.1.1"},
-		{"[::1]:8080", "[::1]"},
-		{"no-port", "no-port"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.input, func(t *testing.T) {
-			got := stripPort(tc.input)
-			if got != tc.want {
-				t.Errorf("stripPort(%q) = %q, want %q", tc.input, got, tc.want)
-			}
-		})
-	}
-}
 
 func TestGetClientIP_UsesRemoteAddr(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "192.168.1.100:54321"
 
-	ip := getClientIP(req)
+	ip := getClientIP(req, httputil.Proxies{})
 	if ip != "192.168.1.100" {
 		t.Errorf("expected 192.168.1.100, got %q", ip)
 	}
 }
 
-// Forwarded headers name no one here: the limiter keys on the peer, whoever
-// the peer is, the gateway on loopback included.
+// A forwarding header from a peer nobody declared names no one: the limiter
+// keys on the peer, whoever the peer is, the gateway on loopback included.
 func TestGetClientIP_IgnoresForwardedHeaders(t *testing.T) {
 	for _, peer := range []string{"192.168.1.100", "127.0.0.1"} {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req.RemoteAddr = peer + ":54321"
 		req.Header.Set("X-Forwarded-For", "10.0.0.1, 10.0.0.2")
 		req.Header.Set("X-Real-IP", "10.0.0.3")
-		if ip := getClientIP(req); ip != peer {
+		if ip := getClientIP(req, httputil.Proxies{}); ip != peer {
 			t.Errorf("peer %s: limiter keyed on %q", peer, ip)
+		}
+	}
+}
+
+// A declared proxy's word counts: its clients have a budget each, and an IPv6
+// client is its /64.
+func TestGetClientIP_BehindADeclaredProxy(t *testing.T) {
+	proxies, err := httputil.ParseTrustedProxies("172.28.1.200")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for forwarded, want := range map[string]string{
+		"203.0.113.7":         "203.0.113.7",
+		"203.0.113.8":         "203.0.113.8",
+		"2001:db8:0:1::42":    "2001:db8:0:1::/64",
+		"not an address":      "172.28.1.200",
+		"192.0.2.1, 10.0.0.1": "10.0.0.1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = "172.28.1.200:54321"
+		req.Header.Set("X-Forwarded-For", forwarded)
+		if got := getClientIP(req, proxies); got != want {
+			t.Errorf("X-Forwarded-For %q: limiter keyed on %q, want %q", forwarded, got, want)
 		}
 	}
 }

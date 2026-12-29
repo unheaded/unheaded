@@ -458,6 +458,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create websocket server: %w", err)
 	}
+	wsServer.SetProxies(auth.LoadServiceAuthConfig("dashboard-backend").Proxies)
 
 	// Every metric is read from VictoriaMetrics (ADR-147 decision 9).
 	vm, err := newVMClient(config.VMUrl)

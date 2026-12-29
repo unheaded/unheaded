@@ -426,7 +426,11 @@ func main() {
 	} else {
 		fmt.Fprintf(os.Stderr, "zhen-agentd: -no-auth: serving WITHOUT authentication on loopback %s (dev only)\n", *host)
 	}
-	if rl := newRateLimiter(*rateRPS, *rateBurst); rl != nil {
+	proxies, err := httputil.ProxiesFromEnv()
+	if err != nil {
+		fatal("%v", err)
+	}
+	if rl := newRateLimiter(*rateRPS, *rateBurst, proxies); rl != nil {
 		fmt.Fprintf(os.Stderr, "zhen-agentd: per-IP rate limit %.1f rps, burst %d\n", *rateRPS, *rateBurst)
 		handler = rl.Middleware(handler)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff/sessions"
+	"unheaded/pkg/httputil"
 )
 
 // The tables a stranger can add to are bounded, refuse when full, and free
@@ -220,7 +221,7 @@ func TestServerSessions_AnEndedSessionsFactorsGo(t *testing.T) {
 				r.AddCookie(ck)
 			}
 			rec := httptest.NewRecorder()
-			b.loginServerSide(rec, r, &auth.Identity{Subject: "u", Extra: map[string]string{"amr": "pwd,hwk"}}, "a", false)
+			b.loginServerSide(rec, r, &auth.Identity{Subject: "u", Extra: map[string]string{"amr": "pwd,hwk"}}, httputil.Addr{Peer: "a", Client: "a", Unit: "a"}, false)
 			if rec.Code != http.StatusOK || len(rec.Result().Cookies()) != 1 {
 				t.Fatalf("login: %d %s", rec.Code, rec.Body)
 			}

@@ -116,7 +116,7 @@ func (routes ServiceRoutes) GatesRequest(r *http.Request) bool {
 		return false
 	}
 	from := httputil.ClientAddr(r, routes.Proxies)
-	if from.Via == httputil.ViaUnknown {
+	if from.ThroughUnknownProxy() {
 		return true
 	}
 	inside := from.In(routes.AnonymousFrom)

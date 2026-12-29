@@ -81,6 +81,7 @@ func TestSourceGate_ACertAndANetwork(t *testing.T) {
 		{"a cert and an undeclared proxy's header", inside, allowed, fwd("X-Forwarded-For", "172.28.6.9"), 401, 401},
 		{"a declared proxy's own cert, its client inside", proxy, allowed, fwd("X-Forwarded-For", "172.28.6.9"), 401, 200},
 		{"a declared proxy's own cert, its client outside", proxy, allowed, fwd("X-Forwarded-For", "203.0.113.9"), 401, 401},
+		{"a declared proxy's own cert, a tunnel in front of it", proxy, allowed, fwd("X-Forwarded-For", "203.0.113.9, 172.28.6.9"), 401, 401},
 		{"a declared proxy's own cert, no client named", proxy, allowed, nil, 401, 401},
 		{"X-Client-Cert stands for nothing", inside, nothing, fwd("X-Client-Cert", "prober"), 401, 200},
 		{"X-SSL-Client-Verify stands for nothing", inside, nothing, fwd("X-Ssl-Client-Verify", "SUCCESS"), 401, 200},

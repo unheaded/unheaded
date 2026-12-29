@@ -18,6 +18,7 @@ import (
 
 	"unheaded/pkg/agent"
 	"unheaded/pkg/auth"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/prom"
 )
 
@@ -84,7 +85,7 @@ func newRateLimitDaemon(t *testing.T, retr agent.Retriever, llm agent.LLM) (*tes
 	mux.Handle("/health", instrument("/health", http.HandlerFunc(srv.handleHealth)))
 	mux.Handle("/api/v1/agent/ask", instrument("/api/v1/agent/ask", http.HandlerFunc(srv.handleAsk)))
 
-	rl := newRateLimiter(2, 2) // 2 rps, burst 2
+	rl := newRateLimiter(2, 2, httputil.Proxies{}) // 2 rps, burst 2
 	if rl == nil {
 		t.Fatalf("rate limiter did not initialize")
 	}

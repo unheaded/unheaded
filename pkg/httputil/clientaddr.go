@@ -26,6 +26,11 @@ import (
 //   - a peer nobody declared, and no forwarding header: the peer is the
 //     client (ViaDirect);
 //   - a declared proxy that names the client: that client (ViaTrusted);
+//   - the same, and the request shows that the client it names had itself
+//     passed on somebody's request: ViaRelayed. Client and Unit stay as named,
+//     so limits still tell the declared proxy's clients apart, but a tunnel
+//     client in front of the declared proxy speaks from loopback or the Docker
+//     gateway too, and such a request is inside no network either;
 //   - a forwarding header from a peer nobody declared, or one from a declared
 //     proxy that cannot be read for certain: ViaUnknown. Client is the peer,
 //     for want of better, and such a request is inside no network. A tunnel
@@ -33,6 +38,8 @@ import (
 //     gateway, so its visitors would else all count as local.
 //
 // A proxy that adds no header, and a plain TCP forward, cannot be seen here.
+// Nor can one that sends X-Forwarded-For alone to a declared proxy that
+// overwrites it.
 const (
 	// EnvTrustedProxies lists the declared proxies: addresses and networks,
 	// separated by commas. Empty (the default) declares none.
@@ -53,7 +60,8 @@ const (
 	// A trusted network shorter than these is refused: 0.0.0.0/0 and ::/0
 	// would let every client name its own address, and so would two halves
 	// of either, or 2000::/3. 10.0.0.0/8 and fc00::/7, the largest private
-	// networks there are, still fit.
+	// networks there are, still fit. It is a guard against a slip, network by
+	// network: a list of 256 /8s is the internet too, and is taken.
 	minTrustedBits4 = 8
 	minTrustedBits6 = 7
 
@@ -77,6 +85,9 @@ const (
 	// ViaUnknown: a proxy nobody declared, or a declared one whose word
 	// cannot be read for certain.
 	ViaUnknown Via = "unknown"
+	// ViaRelayed: a declared proxy named the client, and that client was
+	// itself a proxy nobody declared.
+	ViaRelayed Via = "relayed"
 )
 
 // Proxies is whom a service believes about its clients. The zero value
@@ -90,12 +101,20 @@ type Proxies struct {
 // Addr is where a request came from.
 type Addr struct {
 	Peer   string // the connection's other end, without port or IPv4-mapped form
-	Client string // the client: Peer unless Via is ViaTrusted
+	Client string // the client: Peer unless Via is ViaTrusted or ViaRelayed
 	Unit   string // what a limit counts: an IPv4 address, or an IPv6 network
 	Via    Via
 
 	client  netip.Addr // Client, not valid when it is no IP address
 	isProxy bool       // Client is a declared proxy's own address
+}
+
+// ThroughUnknownProxy reports whether a proxy nobody declared handled the
+// request, wherever it stood: such a request is never anonymous, signs nobody
+// in, and is counted. Every caller that asks this asks here, and none compares
+// Via.
+func (a Addr) ThroughUnknownProxy() bool {
+	return a.Via != ViaDirect && a.Via != ViaTrusted
 }
 
 // In reports whether the client is inside one of nets. A request that came
@@ -104,7 +123,7 @@ type Addr struct {
 // has just written, by naming it in Connection, and the bare request must not
 // count as the proxy's neighbour.
 func (a Addr) In(nets []netip.Prefix) bool {
-	if a.Via != ViaDirect && a.Via != ViaTrusted || a.isProxy || !a.client.IsValid() {
+	if a.ThroughUnknownProxy() || a.isProxy || !a.client.IsValid() {
 		return false
 	}
 	return within(a.client, nets)
@@ -241,6 +260,9 @@ func ClientAddr(r *http.Request, p Proxies) Addr {
 		if declared {
 			if c, ok := p.named(r.Header, peerIP); ok {
 				client, via = c, ViaTrusted
+				if p.relayed(r.Header, c) {
+					via = ViaRelayed
+				}
 			}
 		}
 	}
@@ -352,6 +374,115 @@ func (p Proxies) walk(lines []string, peer netip.Addr) (netip.Addr, bool) {
 	return peer, true
 }
 
+// relayed reports whether h shows that client, whom a declared proxy named,
+// had passed on somebody else's request: some header a proxy writes speaks of
+// an address that is neither client's nor a declared proxy's, or of more
+// proxies than the declared ones.
+//
+// The declared proxy writes such headers too, and those are no sign: nginx,
+// HAProxy, Traefik and Caddy set X-Real-IP, X-Forwarded-Host, -Port, -Proto
+// and -Server or add one entry to Via. What is left of a tunnel's is told
+// apart by what it says. The one case with nothing to compare is a name with
+// no address in it and one entry; it is taken for the declared proxy's own.
+func (p Proxies) relayed(h http.Header, client netip.Addr) bool {
+	known := func(s string) bool {
+		ip, ok := parseHop(s)
+		return ok && (ip == client || within(ip, p.nets))
+	}
+	declared := 1 // the peer, and each declared proxy in the chain
+	for k, lines := range h {
+		if foldName(k) != hdrForwardedFor {
+			continue
+		}
+		for _, hop := range splitList(lines) {
+			if !known(hop) {
+				return true
+			}
+			if ip, _ := parseHop(hop); ip != client {
+				declared++
+			}
+		}
+	}
+	mark, vouched := false, false
+	for k, lines := range h {
+		n := foldName(k)
+		switch {
+		case n == hdrForwardedFor:
+		case n == "forwarded":
+			for _, element := range splitList(lines) {
+				if !known(forwardedFor(element)) {
+					return true
+				}
+			}
+		case hopLists[n]:
+			if len(splitList(lines)) > declared {
+				return true
+			}
+		case addressNames[n] || n == p.header || n == "cf-connecting-ip" || n == "cf-connecting-ipv6":
+			for _, a := range splitList(lines) {
+				if !known(a) {
+					return true
+				}
+			}
+			vouched = vouched || n == "cf-connecting-ip"
+		case n == "cdn-loop" || strings.HasPrefix(n, "cf-"),
+			strings.HasPrefix(n, "tailscale-") && !tailnet.Contains(client):
+			mark = true
+		}
+	}
+	// A tunnel's mark without an address. Its client program speaks from this
+	// host or its neighbourhood; a client from elsewhere is the visitor, whom
+	// the tunnel, declared here, named.
+	return mark && !vouched && (client.IsLoopback() || client.IsPrivate() || client.IsLinkLocalUnicast())
+}
+
+// tailnet is the IPv6 network Tailscale gives its members, one for every
+// tailnet. It lies in fc00::/7, and a member is a visitor of its proxy.
+var tailnet = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
+// splitList is the elements of a header's lines, separated by commas.
+func splitList(lines []string) []string {
+	return strings.Split(strings.Join(lines, ","), ",")
+}
+
+// forwardedFor is the address of the for parameter of an element of an RFC
+// 7239 Forwarded header, without port and brackets, or "" when it names none.
+// It is only compared: the header is never read for the client.
+func forwardedFor(element string) string {
+	for _, pair := range strings.Split(element, ";") {
+		name, value, _ := strings.Cut(pair, "=")
+		if !strings.EqualFold(strings.TrimSpace(name), "for") {
+			continue
+		}
+		value = strings.Trim(strings.TrimSpace(value), `"`)
+		if ap, err := netip.ParseAddrPort(value); err == nil {
+			return ap.Addr().String()
+		}
+		return strings.Trim(value, "[]")
+	}
+	return ""
+}
+
+// hopLists are the headers to which a proxy adds one entry, or which it
+// overwrites with one.
+var hopLists = map[string]bool{
+	"via": true, "x-forwarded-host": true, "x-forwarded-port": true, hdrForwardedProto: true,
+	"x-forwarded-protocol": true, "x-forwarded-scheme": true, "x-forwarded-server": true,
+}
+
+// addressNames are the headers in which a proxy writes the address it speaks
+// for, beside X-Forwarded-For and Forwarded.
+var addressNames = map[string]bool{
+	"x-real-ip": true, "x-client-ip": true, "x-cluster-client-ip": true, "true-client-ip": true,
+	"fly-client-ip": true, "fastly-client-ip": true, "x-azure-clientip": true, "x-azure-socketip": true,
+	"x-appengine-user-ip": true, "x-envoy-external-address": true, "x-original-forwarded-for": true,
+	"x-originating-ip": true, "x-remote-ip": true, "x-remote-addr": true, "x-remote-address": true, "client-ip": true,
+	"x-proxyuser-ip": true, "proxy-client-ip": true, "wl-proxy-client-ip": true, "x-vercel-forwarded-for": true,
+	"x-nf-client-connection-ip": true, "do-connecting-ip": true, "incap-client-ip": true, "x-sucuri-clientip": true,
+	"ali-cdn-real-ip": true, "x-ms-client-ip": true, "x-forwarded": true, "x-forwarded-client-ip": true,
+	"x-forwarded-for-original": true, "x-forwarded-for-ip": true,
+}
+
 // ForwardedProto is the scheme a declared proxy says the client used, http or
 // https, or "" when there is no such word: the peer is not declared, or the
 // nearest entry is not one of the two. Several header lines are one list, and
@@ -445,11 +576,7 @@ func connectionNames(h http.Header, is func(string) bool) bool {
 // makes the visitors of some tunnel local.
 func (p Proxies) isForwardingName(name string) bool {
 	n := foldName(name)
-	switch n {
-	case "forwarded", "via", "x-real-ip", "x-client-ip", "x-cluster-client-ip", "true-client-ip",
-		"fly-client-ip", "fastly-client-ip", "x-azure-clientip", "x-appengine-user-ip",
-		"x-envoy-external-address", "x-original-forwarded-for", "x-originating-ip",
-		"x-remote-ip", "x-remote-addr", "client-ip", "cdn-loop":
+	if n == "forwarded" || n == "via" || n == "cdn-loop" || addressNames[n] {
 		return true
 	}
 	return strings.HasPrefix(n, "x-forwarded") || strings.HasPrefix(n, "cf-") ||

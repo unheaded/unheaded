@@ -339,7 +339,7 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 	// Rate limiting (configurable)
 	if getEnv("RATE_LIMIT_ENABLED", "true") == "true" {
 		rateLimiter := NewRateLimiter(s.ctx, 120, 30) // 120 req/min, burst 30 (page load is ~15 resources)
-		handler = rateLimitMiddleware(rateLimiter)(handler)
+		handler = rateLimitMiddleware(rateLimiter, authCfg.Proxies)(handler)
 		log.Info().Msg("Rate limiting enabled: 120 req/min, burst 30")
 	}
 
