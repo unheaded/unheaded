@@ -15,6 +15,7 @@ import (
 
 	"unheaded/pkg/logger"
 	"unheaded/services/gateway/config"
+	"unheaded/services/gateway/middleware"
 )
 
 // ---------------------------------------------------------------------------
@@ -597,7 +598,7 @@ func TestGetScheme(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := getScheme(req, map[string]bool{peer: true}); got != "https" {
+	if got := getScheme(req, middleware.TrustedProxySet([]string{peer})); got != "https" {
 		t.Fatalf("expected https from a trusted peer, got %q", got)
 	}
 }

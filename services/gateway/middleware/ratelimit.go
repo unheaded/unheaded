@@ -6,10 +6,8 @@ package middleware
 import (
 	"container/heap"
 	"math"
-	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -114,7 +112,7 @@ func (q *bucketQueue) Pop() any {
 // all new clients share one bucket. So a flood of addresses costs no more
 // memory, and it frees no client that is over its limit.
 type RateLimiter struct {
-	trustedProxies   map[string]bool
+	trustedProxies   *httputil.Proxies
 	cfg              *config.RateLimitConfig
 	log              *logger.Logger
 	metrics          *metrics.Registry
@@ -146,12 +144,15 @@ func NewRateLimiter(cfg *config.RateLimitConfig, log *logger.Logger, metricsReg 
 		_ = metricsReg.Register(untracked)
 	}
 
+	// config.Validate has refused what cannot be used; past it, nobody.
+	trusted, _ := cfg.Proxies()
+
 	rl := &RateLimiter{
 		cfg:              cfg,
 		log:              log,
 		metrics:          metricsReg,
 		rateLimitCounter: rateLimitCounter,
-		trustedProxies:   TrustedProxySet(cfg.TrustedProxies),
+		trustedProxies:   &trusted,
 		untracked:        untracked,
 		buckets:          make(map[string]*TokenBucket),
 		overflow:         NewTokenBucket(cfg.RequestsPerSec, cfg.BurstSize),
@@ -172,12 +173,12 @@ func (rl *RateLimiter) Handler(next http.Handler) http.Handler {
 			return
 		}
 
-		clientIP := rl.getClientIP(r)
-		bucket := rl.getBucket(clientIP)
+		client := clientAddr(r, rl.trustedProxies)
+		bucket := rl.getBucket(client.Unit)
 
 		if !bucket.Allow() {
 			rl.log.Warn().
-				Str("client_ip", clientIP).
+				Str("client_ip", client.Client).
 				Str("path", r.URL.Path).
 				Msg("Rate limit exceeded")
 
@@ -250,75 +251,30 @@ func (rl *RateLimiter) dropFull(now time.Time) bool {
 	return false
 }
 
-// getClientIP is the client address this limiter keys on.
-func (rl *RateLimiter) getClientIP(r *http.Request) string {
-	return ClientIP(r, rl.trustedProxies)
-}
-
-// TrustedProxySet is addrs as ClientIP takes them.
-func TrustedProxySet(addrs []string) map[string]bool {
-	set := make(map[string]bool, len(addrs))
-	for _, a := range addrs {
-		set[a] = true
-	}
-	return set
-}
-
-// ClientIP is the address of the client behind r. The direct peer is the
-// answer unless it is a trusted proxy. Then X-Forwarded-For is read from the
-// nearest hop outward: the first entry that is not itself a trusted proxy is
-// the client, since each proxy appends and only entries left of that one are
-// the client's own. Several header lines are one list, in order. With no
-// X-Forwarded-For, X-Real-IP stands. Anything that does not parse ends the
-// walk at the last address known good.
-func ClientIP(r *http.Request, trusted map[string]bool) string {
-	host := peerHost(r)
-	if !trusted[host] {
-		return host
-	}
-	if xff := strings.Join(r.Header.Values("X-Forwarded-For"), ","); xff != "" {
-		hops := strings.Split(xff, ",")
-		for i := len(hops) - 1; i >= 0; i-- {
-			ip := net.ParseIP(strings.TrimSpace(hops[i]))
-			if ip == nil {
-				return host
-			}
-			if !trusted[ip.String()] {
-				return ip.String()
-			}
-			host = ip.String()
-		}
-		return host
-	}
-	if ip := net.ParseIP(r.Header.Get("X-Real-IP")); ip != nil {
-		return ip.String()
-	}
-	return host
-}
-
-// ForwardedProto is the scheme a trusted proxy says the client used, http or
-// https, or "" when there is no such word: the direct peer is not trusted, or
-// the nearest entry is not one of the two. Several header lines are one list,
-// and as in ClientIP only the nearest entry is the proxy's own.
-func ForwardedProto(r *http.Request, trusted map[string]bool) string {
-	if !trusted[peerHost(r)] {
-		return ""
-	}
-	xfp := strings.Join(r.Header.Values("X-Forwarded-Proto"), ",")
-	nearest := strings.ToLower(strings.TrimSpace(xfp[strings.LastIndexByte(xfp, ',')+1:]))
-	if nearest == "http" || nearest == "https" {
-		return nearest
-	}
-	return ""
-}
-
-// peerHost is the address of r's direct peer, without its port.
-func peerHost(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+// TrustedProxySet is addrs, addresses and networks, as ClientIP takes them. A
+// list that cannot be used, which config.Validate refuses at the start and at
+// a reload, trusts nobody here.
+func TrustedProxySet(addrs []string) *httputil.Proxies {
+	p, err := httputil.TrustedProxies(addrs)
 	if err != nil {
-		return r.RemoteAddr
+		return &httputil.Proxies{}
 	}
-	return host
+	return &p
+}
+
+// ClientIP is the address of the client behind r, by the one rule of
+// httputil.ClientAddr (ADR-168): the direct peer unless it is a trusted proxy,
+// then the nearest hop of X-Forwarded-For that is not one, or what the header
+// of rate_limit.client_addr_header says. nil trusts nobody.
+func ClientIP(r *http.Request, trusted *httputil.Proxies) string {
+	return clientAddr(r, trusted).Client
+}
+
+func clientAddr(r *http.Request, trusted *httputil.Proxies) httputil.Addr {
+	if trusted == nil {
+		trusted = &httputil.Proxies{}
+	}
+	return httputil.ClientAddr(r, *trusted)
 }
 
 // cleanup periodically removes stale buckets.

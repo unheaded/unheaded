@@ -63,7 +63,6 @@ const (
 
 	hdrForwardedFor   = "x-forwarded-for"
 	hdrForwardedProto = "x-forwarded-proto"
-	hdrRealIP         = "x-real-ip"
 	hdrConnection     = "connection"
 )
 
@@ -86,7 +85,6 @@ type Proxies struct {
 	nets   []netip.Prefix // unmapped and masked
 	header string         // EnvClientAddrHeader, folded (foldName)
 	v6bits int            // 0: DefaultClientIPv6Prefix
-	realIP bool           // WithRealIP
 }
 
 // Addr is where a request came from.
@@ -203,15 +201,6 @@ func (p Proxies) WithIPv6Prefix(bits int) (Proxies, error) {
 	return p, nil
 }
 
-// WithRealIP is p taking X-Real-IP from a declared proxy that sends no
-// X-Forwarded-For. It is what services/gateway has always done with its own
-// list; a service that opens routes by address does not use it, since a proxy
-// that sets neither header would pass on the client's.
-func (p Proxies) WithRealIP() Proxies {
-	p.realIP = true
-	return p
-}
-
 // Declared reports whether any proxy is declared.
 func (p Proxies) Declared() bool { return len(p.nets) > 0 }
 
@@ -311,17 +300,10 @@ func (p Proxies) named(h http.Header, peer netip.Addr) (netip.Addr, bool) {
 			return netip.Addr{}, false
 		}
 	}
-	single := p.header
-	if single == "" {
-		if sent {
-			return nearest, true
-		}
-		if !p.realIP {
-			return netip.Addr{}, false
-		}
-		single = hdrRealIP
+	if p.header == "" {
+		return nearest, sent
 	}
-	lines, there, ok := linesOf(h, single)
+	lines, there, ok := linesOf(h, p.header)
 	if !ok || !there || len(lines) != 1 {
 		return netip.Addr{}, false
 	}
@@ -464,7 +446,7 @@ func connectionNames(h http.Header, is func(string) bool) bool {
 func (p Proxies) isForwardingName(name string) bool {
 	n := foldName(name)
 	switch n {
-	case "forwarded", "via", hdrRealIP, "x-client-ip", "x-cluster-client-ip", "true-client-ip",
+	case "forwarded", "via", "x-real-ip", "x-client-ip", "x-cluster-client-ip", "true-client-ip",
 		"fly-client-ip", "fastly-client-ip", "x-azure-clientip", "x-appengine-user-ip",
 		"x-envoy-external-address", "x-original-forwarded-for", "x-originating-ip",
 		"x-remote-ip", "x-remote-addr", "client-ip", "cdn-loop":

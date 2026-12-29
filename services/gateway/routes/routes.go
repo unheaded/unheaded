@@ -33,7 +33,7 @@ type Router struct {
 	metrics  *proxy.Metrics
 	mu       sync.RWMutex
 
-	trustedProxies []string
+	proxies httputil.Proxies
 }
 
 // NewRouter creates a new router.
@@ -46,12 +46,11 @@ func NewRouter(log *logger.Logger, metricsReg *metrics.Registry) *Router {
 	}
 }
 
-// SetTrustedProxies names the peers whose forwarding headers the routes added
-// after it believe.
-func (r *Router) SetTrustedProxies(addrs []string) {
+// SetProxies says whom the routes added after it believe about a client.
+func (r *Router) SetProxies(p httputil.Proxies) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.trustedProxies = addrs
+	r.proxies = p
 }
 
 // AddRoute adds a route to the router.
@@ -87,7 +86,7 @@ func (r *Router) newRoute(cfg *config.RouteConfig, circuitCfg *config.CircuitCon
 	// Create reverse proxy
 	p := proxy.NewReverseProxy(cfg, r.log, nil, lb, cb)
 	p.SetMetrics(r.metrics)
-	p.SetTrustedProxies(r.trustedProxies)
+	p.SetProxies(r.proxies)
 
 	return &Route{
 		Config:       cfg,

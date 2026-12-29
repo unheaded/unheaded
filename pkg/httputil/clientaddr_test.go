@@ -200,6 +200,8 @@ func TestAddr_In(t *testing.T) {
 		// A client can name X-Forwarded-For in Connection, and a proxy that
 		// then drops the header it has just written forwards a bare request.
 		{"declared proxy, no header", "172.28.1.1", gw, nil, false},
+		// ... and one that names the client where nobody was told to look.
+		{"declared proxy, only X-Real-IP", "172.28.1.1", gw, []string{"X-Real-Ip: 172.28.3.4"}, false},
 		{"declared proxies only", "172.28.1.0/24", gw, []string{"X-Forwarded-For: 172.28.1.9"}, false},
 		{"no address", "", "@", nil, false},
 		{"mapped", "", "[::ffff:172.28.1.9]:1", nil, true},

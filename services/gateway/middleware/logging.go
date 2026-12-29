@@ -70,7 +70,7 @@ type LoggingMiddleware struct {
 	requestsCounter  *metrics.CounterVec
 	durationHist     *metrics.HistogramVec
 	responseSizeHist *metrics.HistogramVec
-	trustedProxies   map[string]bool
+	trustedProxies   *httputil.Proxies
 	routeLabel       func(*http.Request) string
 }
 
@@ -92,11 +92,9 @@ func (m *LoggingMiddleware) pathLabel(r *http.Request) string {
 	return "unmatched"
 }
 
-// SetTrustedProxies names the peers whose forwarding headers are believed.
+// SetProxies says whom to believe about a client's address.
 // With none the direct peer is logged. Call it before serving.
-func (m *LoggingMiddleware) SetTrustedProxies(addrs []string) {
-	m.trustedProxies = TrustedProxySet(addrs)
-}
+func (m *LoggingMiddleware) SetProxies(p httputil.Proxies) { m.trustedProxies = &p }
 
 // NewLoggingMiddleware creates a new logging middleware.
 func NewLoggingMiddleware(log *logger.Logger, metricsReg *metrics.Registry) *LoggingMiddleware {
