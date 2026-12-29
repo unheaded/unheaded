@@ -3,6 +3,12 @@
 [Unit]
 Description=Unheaded: what runs once per environment (the containers, wiki, kev-poller)
 Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-147-every-service-earns-its-place.md
+# Not stopped at a shutdown: a slice that stops takes the scopes of Docker's
+# containers with it, all at once and beside dockerd, before
+# kingdom-shutdown.service can stop them. The services in it stop by themselves.
+# A container still running at the very end (the monitoring stack, by intent)
+# gets its SIGTERM from systemd when all units are down.
+DefaultDependencies=no
 
 [Slice]
 CPUAccounting=yes

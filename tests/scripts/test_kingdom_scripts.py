@@ -38,6 +38,7 @@ class Rig:
         for n in REACH:
             self.stub(n)
         self.stub("pgrep", "exit 1")
+        self.stub("id", "echo 0")
         # Every service has its container, and it runs; the two without one have a unit.
         self.stub("systemctl", """case "$1 $2" in list-units*|reset-failed*|start*) exit 0 ;; show*) echo User=unheaded-x; exit 0 ;;
 cat\\ unheaded-trace-collector.service|cat\\ unheaded-protocol-api.service) exit 0 ;; esac; exit 1""")
@@ -53,9 +54,9 @@ cat\\ unheaded-trace-collector.service|cat\\ unheaded-protocol-api.service) exit
         (self.bin / name).write_text(f'#!/bin/bash\necho "{name} $*" >>"$LOG"\n{body}\n', encoding="utf-8")
         (self.bin / name).chmod(0o755)
 
-    def run(self, which, *args, **env):
+    def run(self, which, *args, scripts=SCRIPTS, **env):
         copy = self.root / f"scripts/kingdom-{which}.sh"
-        text = (SCRIPTS / copy.name).read_text(encoding="utf-8")
+        text = (scripts / copy.name).read_text(encoding="utf-8")
         copy.write_text(text.replace("/sys/fs/bpf/unheaded", str(self.tmp / "bpf")).replace("/opt/unheaded/bin", str(self.tmp / "opt")), encoding="utf-8")
         e = {k: v for k, v in os.environ.items() if not k.startswith("KINGDOM")}
         return subprocess.run(["bash", str(copy), "--force", *args], capture_output=True, text=True, check=False, timeout=60,
@@ -393,7 +394,7 @@ def test_a_dry_run_starts_no_failed_unit(rig):
 def test_the_installer_of_lxd_is_not_run(rig):
     """Ubuntu's /usr/sbin/lxc is a script that installs the snap when called."""
     rig.stub("lxc", ": /run/lxd-installer.socket")
-    for which in ("startup",):
+    for which in ("startup", "shutdown"):
         assert rig.run(which, "--dry-run").returncode == 0
         assert rig.run(which).returncode == 0
     assert "lxc " not in rig.logged()
@@ -417,3 +418,108 @@ def test_east_gets_only_what_the_registry_expects_there(rig):
     rig.registry(rows(["wotan"], host="east", wotan="planned: later"))
     p = rig.run("startup", "--east", **env)
     assert p.returncode == 1 and "EAST: no service started" in p.stdout
+
+
+def test_what_the_startup_starts_the_shutdown_stops():
+    text = {n: (SCRIPTS / f"kingdom-{n}.sh").read_text(encoding="utf-8") for n in ("startup", "shutdown")}
+    table = re.search(r"^SERVICES=\(\n(.*?)^\)", text["startup"], re.MULTILINE | re.DOTALL).group(1)
+    names = [ln.split("|")[0].strip(' "') for ln in table.splitlines() if "|" in ln]
+    assert tuple(names) == SERVICES
+    stops = re.search(r"^BINARIES=\(\n(.*?)^\)", text["shutdown"], re.MULTILINE | re.DOTALL).group(1).split()
+    assert set(names) <= set(stops) and stops[-1] == "wotan"
+    units = {u for ln in table.splitlines() if "|" in ln for u in ln.split("|")[2].split()}
+    for u in units:
+        assert re.search(rf"\b{u}\b", text["shutdown"]), u
+
+
+# ── the shutdown at a power-off (2026-12-28) ────────────────────────────
+
+def test_root_never_calls_sudo(rig):
+    """Under the unit's NoNewPrivileges sudo refused, and the script ended there."""
+    (rig.tmp / "bpf").mkdir()
+    rig.stub("sudo", "exit 1")
+    rig.stub("ssh", 'bash -c "${@: -1}"')
+    rig.stub("systemctl", 'case "$1" in cat|stop) exit 0 ;; esac; exit 1')
+    p = rig.run("shutdown", "--east")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert not re.search("^sudo", rig.logged(), re.MULTILINE) and not (rig.tmp / "bpf").exists()
+
+
+def test_a_user_goes_through_sudo(rig):
+    (rig.tmp / "bpf").mkdir()
+    rig.stub("id", "echo 1000")
+    rig.stub("sudo", '"$@"')
+    assert rig.run("shutdown").returncode == 0
+    assert f"sudo rm -rf {rig.tmp}/bpf" in rig.logged()
+
+
+def test_a_failed_phase_is_said_and_the_others_run(rig):
+    (rig.tmp / "bpf").mkdir()
+    rig.stub("docker", 'case "$1" in ps) echo "abc unheaded-dev" ;; *) echo "error during connect: EOF" >&2; exit 1 ;; esac')
+    rig.stub("lxc", "echo no LXD here >&2; exit 1")
+    rig.stub("rm", "exit 1")
+    p = rig.run("shutdown")
+    assert p.returncode == 1 and "Shutdown Complete" not in p.stdout
+    for n in (2, 3, 4):
+        assert f"Phase {n} FAILED" in p.stdout and f"Phase {n} complete" not in p.stdout, p.stdout
+    for n in (1, 5):
+        assert f"Phase {n} complete" in p.stdout
+    assert "no LXD here" in p.stderr
+
+
+def test_a_line_nobody_expected_to_fail_ends_nothing(rig):
+    text = (SCRIPTS / "kingdom-shutdown.sh").read_text(encoding="utf-8")
+    assert "set -uo pipefail" in text and re.search(r"^trap 'problem .*' ERR$", text, re.MULTILINE)
+    copy = rig.tmp / "scripts"
+    copy.mkdir()
+    (copy / "kingdom-shutdown.sh").write_text(text.replace('log_info "Phase 4: ', 'false\nlog_info "Phase 4: '), encoding="utf-8")
+    p = rig.run("shutdown", scripts=copy)
+    assert p.returncode == 1 and re.search(r"line \d+ failed: false", p.stdout)
+    assert "Phase 5 complete" in p.stdout
+
+
+def test_units_are_stopped_without_waiting_for_their_job(rig):
+    """systemctl stop inside ExecStop waits for a job of the transaction that
+    waits for ExecStop."""
+    rig.stub("systemctl", """case "$1" in
+is-active) [[ " unheaded-wotan unheaded-kanban " == *" ${@: -1} "* && ! -e "$LOG.${@: -1}" ]] ;;
+stop) [[ "$2" == --no-block ]] || exec /usr/bin/sleep 90; : >"$LOG.${@: -1}" ;;
+esac""")
+    p = rig.run("shutdown")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert re.findall(r"^systemctl stop (.*)$", rig.logged(), re.MULTILINE) == ["--no-block unheaded-kanban", "--no-block unheaded-wotan"]
+
+
+def test_a_unit_that_does_not_stop_is_red(rig):
+    rig.stub("systemctl", '[[ "$1" != is-active || "${@: -1}" == unheaded-wotan ]]')
+    p = rig.run("shutdown")
+    assert p.returncode == 1 and "unheaded-wotan is still running" in p.stdout and "Phase 1 FAILED" in p.stdout
+
+
+def unit(path):
+    """The keys of a unit file, each with its values in order."""
+    keys = {}
+    for ln in (REPO / path).read_text(encoding="utf-8").splitlines():
+        if "=" in ln and not ln.startswith(("#", ";")):
+            k, v = ln.split("=", 1)
+            keys.setdefault(k.strip(), []).extend(v.split())
+    return keys
+
+
+def test_the_unit_stops_before_what_it_needs():
+    u = unit("systemd/kingdom-shutdown.service")
+    # The stop runs in the reverse of After=.
+    assert {"docker.service", "containerd.service", "snap.lxd.daemon.service", "unheaded-alert-mailer.service"} <= set(u["After"])
+    assert not {"Requires", "Requisite", "BindsTo", "PartOf", "Wants", "Upholds"} & set(u)
+    assert set(u["Before"]) == {"shutdown.target", "reboot.target", "halt.target"}
+    assert int(re.fullmatch(r"(\d+)min", u["TimeoutStopSec"][0]).group(1)) >= 5  # 16 containers at 10 s, and the rest
+    # What the script writes to, and LXD's snap.
+    assert u.get("ProtectSystem") == ["full"]  # /usr, /boot and /etc alone
+    assert not {"NoNewPrivileges", "ProtectHome", "ProtectKernelTunables", "ReadOnlyPaths", "PrivateTmp"} & set(u)
+
+
+@pytest.mark.parametrize("name", ["unheaded.slice", "unheaded-env.slice"])
+def test_the_slice_of_the_containers_outlives_the_unit(name):
+    """On 2026-12-28 the slices stopped with everything else and took each
+    container's scope along, 13 s before dockerd was asked to stop."""
+    assert unit(f"deploy/systemd/{name}")["DefaultDependencies"] == ["no"]

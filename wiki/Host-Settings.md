@@ -156,6 +156,12 @@ What the startup starts (since 2026-12-29):
 
 With `KINGDOM_ROOT` set, the shutdown unit runs `docker compose down` on every reboot, which removes the containers: enable `kingdom-startup.service` too, or nothing brings them back.
 
+A phase of the shutdown that fails is reported as failed, the later ones still run, and the exit is 1. A unit is stopped through systemd, without waiting for its job: a wait inside the unit's own stop could last for ever.
+
+At a power-off `kingdom-shutdown.service` stops before Docker, containerd, LXD and the alert mailer (it is `After=` them), and may take `TimeoutStopSec`, 6 min. The containers' scopes are held by their slice, not by that order: `unheaded.slice` and `unheaded-env.slice` have `DefaultDependencies=no`, or systemd stops every container at the first moment of the shutdown, as on 2026-12-28. A host that sets `UNHEADED_CGROUP_PARENT` to another slice needs the same line there and in its parents. The monitoring stack is left running on purpose; with Docker's live-restore it gets its SIGTERM from systemd at the very end.
+
+After an update of the unit or the slices run `systemctl daemon-reload` only. **Never restart `kingdom-shutdown.service`: its stop is the shutdown of the whole stack.** Check: `systemctl show kingdom-shutdown -p After -p TimeoutStopUSec`, and `systemctl show unheaded.slice unheaded-env.slice -p Conflicts` is empty.
+
 The shutdown marks the stop as planned for 2 h (`wiki/Alerting.md`, "Planned stops"), and the startup replaces that mark. On a host where `kingdom-startup.service` is off and the containers come back by their restart policy, set `KINGDOM_PLANNED_FOR=15m` in `kingdom.env`, or the alerts stay quiet for the rest of the 2 h after a reboot.
 
 ## Older host scripts
