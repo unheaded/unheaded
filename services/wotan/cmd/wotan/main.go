@@ -265,6 +265,17 @@ func main() {
 	// auto-approve keys on the token's verified subject. A bad auth
 	// configuration refuses to start rather than serve open.
 	authCfg := auth.LoadServiceAuthConfig("wotan")
+
+	// --enable-tls and its files are this program's own; who must show a
+	// certificate is UNHEADED_TLS_MTLS_ENABLED and UNHEADED_TLS_CLIENT_NAMES,
+	// checked against UNHEADED_TLS_CA_CERT, as at every service.
+	var callers *pqtls.ClientCerts
+	if config.EnableTLS {
+		if callers, err = pqtls.ListenerClientCerts("wotan"); err != nil {
+			log.Fatal().Err(err).Msg("TLS client certificates")
+		}
+		authCfg.ClientCerts = callers
+	}
 	srvHandler, grpcAuthOpts, err := wotanAuth(httpHandler, authCfg)
 	if err != nil {
 		log.Fatal().Err(err).Msg("auth configuration unusable (ADR-103)")
@@ -283,16 +294,8 @@ func main() {
 		MaxHeaderBytes:    1 << 20, // 1 MB
 	}
 
-	// Configure TLS if enabled. --enable-tls and its files are this program's
-	// own; who must show a certificate is UNHEADED_TLS_MTLS_ENABLED and
-	// UNHEADED_TLS_CLIENT_NAMES, checked against UNHEADED_TLS_CA_CERT, as at
-	// every service.
-	var callers *pqtls.ClientCerts
+	// Configure TLS if enabled.
 	if config.EnableTLS {
-		var err error
-		if callers, err = pqtls.ListenerClientCerts("wotan"); err != nil {
-			log.Fatal().Err(err).Msg("TLS client certificates")
-		}
 		if config.TLSCertFile == "" || config.TLSKeyFile == "" {
 			log.Fatal().Msg("TLS enabled but cert/key files not provided")
 		}

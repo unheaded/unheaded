@@ -13,6 +13,7 @@ import (
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
+	pqtls "unheaded/pkg/tls"
 
 	"github.com/rs/zerolog/log"
 )
@@ -21,8 +22,8 @@ import (
 // and which RBAC policy guards the rest (S-IRON-GATE Phase 6).
 type ServiceRoutes struct {
 	// OpenPaths are served without authentication for every method: the
-	// exact path or anything under path + "/". /health, /ready and
-	// /metrics are always open.
+	// exact path or anything under path + "/". /health and
+	// /ready are always open; /metrics is one of ProgramReads.
 	OpenPaths []string
 	// OpenReads are served without authentication for GET and HEAD only,
 	// with the same matching; "/" opens every read. Writes under them
@@ -34,10 +35,21 @@ type ServiceRoutes struct {
 	// session cookie, ADR-103 §4). With any set, auth on with nothing else
 	// configured is not ErrNoCredentials.
 	Authenticators []Authenticator
-	// AnonymousFrom are the clients that may use the routes in SourceGated
-	// without a credential (GatesRequest). Empty: everyone but those behind an
-	// unknown proxy (ADR-147 decision 16, ADR-168).
+	// ProgramReads are more paths a program reads without a credential, beside
+	// /metrics, which is always one. A client certificate opens them where the
+	// listener is TLS and requires one; GatesRequest has the whole rule. A path
+	// that is to be open to such a reader is in OpenPaths or OpenReads as well.
+	ProgramReads []string
+	// AnonymousFrom are the networks a program may read the routes in
+	// SourceGated from without a credential, with a client certificate where
+	// ClientCerts requires one (GatesRequest). Empty: nobody where it does,
+	// everyone but those behind an unknown proxy where it does not (ADR-147
+	// decision 16, ADR-168 D5).
 	AnonymousFrom []netip.Prefix
+	// ClientCerts is the rule for a caller's certificate. NewServiceChain takes
+	// it from its ServiceAuthConfig, as Proxies. Left out, one is required and
+	// none accepted, so only a credential opens a source-gated route.
+	ClientCerts *pqtls.ClientCerts
 	// Proxies is whom GatesRequest believes about the client. NewServiceChain
 	// takes it from its ServiceAuthConfig; a caller that asks GatesRequest
 	// itself sets it from there too. Left out, no proxy is believed.
@@ -50,7 +62,7 @@ type ServiceRoutes struct {
 	Audit func(AuditEvent)
 	// SourceGated are path prefixes, matched like OpenPaths, that are open
 	// (as OpenPaths, OpenReads or /health, /ready, /metrics would make them)
-	// only to AnonymousFrom; any other caller needs a credential.
+	// only to whom GatesRequest says; any other caller needs a credential.
 	SourceGated []string
 }
 
@@ -73,20 +85,125 @@ func ParseAnonymousFrom(s string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// GatesRequest reports whether r is a source-gated request from outside: its
-// path is canonical and under one of SourceGated, and its client
-// (httputil.ClientAddr, never the peer alone; ADR-168 D5) is in none of
-// AnonymousFrom. With AnonymousFrom empty nobody is outside but a request that
-// came through a proxy this host does not know: that one never is anonymous
-// (D4). Such a request needs a credential whatever else would open it. A
-// caller that serves some reads before the chain (dashboard-backend's UI) asks
-// this first, with Proxies set.
+// GatesRequest reports whether r needs a credential for a path that a program
+// may otherwise read without one: a canonical path under one of SourceGated or
+// ProgramReads that nothing opens. A client that came through a proxy this host
+// does not know opens neither (ADR-168 D4).
+//
+// SourceGated (ADR-168 D5) opens
+//
+//   - with client certificates required, for a certificate ClientCerts takes,
+//     shown by a client inside AnonymousFrom that came here directly. A
+//     certificate on a connection from a proxy is the proxy's own and not its
+//     clients' (D10); no header stands for one;
+//   - with UNHEADED_TLS_MTLS_ENABLED at ask or false, for a client inside
+//     AnonymousFrom, or any where that is empty. The service says so at start
+//     and in its metrics (D8).
+//
+// ProgramReads open the same way, but for two things: where AnonymousFrom is
+// empty the certificate alone does, and on a listener without TLS, where nobody
+// can show one, the network alone does.
+//
+// The client is httputil.ClientAddr's, never the peer alone. A caller that
+// serves some reads before the chain (dashboard-backend's UI) asks this first,
+// with Proxies and ClientCerts set, and asks once: what it opens is counted.
 func (routes ServiceRoutes) GatesRequest(r *http.Request) bool {
-	if !canonicalPath(r.URL) || !underAny(r.URL.Path, routes.SourceGated) {
+	if !canonicalPath(r.URL) {
+		return false
+	}
+	strict := underAny(r.URL.Path, routes.SourceGated)
+	if !strict && !underAny(r.URL.Path, routes.ProgramReads) {
 		return false
 	}
 	from := httputil.ClientAddr(r, routes.Proxies)
-	return from.Via == httputil.ViaUnknown || len(routes.AnonymousFrom) > 0 && !from.In(routes.AnonymousFrom)
+	if from.Via == httputil.ViaUnknown {
+		return true
+	}
+	inside := from.In(routes.AnonymousFrom)
+	required := routes.ClientCerts.Mode() == pqtls.CertRequire
+	if len(routes.AnonymousFrom) == 0 {
+		inside = !strict || !required
+	}
+	if !inside {
+		return true
+	}
+	by := "network"
+	if required && (strict || r.TLS != nil) {
+		by = "cert"
+		if from.Via != httputil.ViaDirect || routes.ClientCerts.Verify(r.TLS) != nil {
+			return true
+		}
+	}
+	sourceGateOpened.WithLabelValues(routes.ClientCerts.Service(), by).Inc()
+	return false
+}
+
+// programReads is the rule for /metrics and more, on a service that has cfg.
+func programReads(cfg ServiceAuthConfig, more ...string) ServiceRoutes {
+	return ServiceRoutes{
+		ProgramReads:  append([]string{"/metrics"}, more...),
+		AnonymousFrom: cfg.AnonymousFrom,
+		Proxies:       cfg.Proxies,
+		ClientCerts:   cfg.ClientCerts,
+	}
+}
+
+// SkipProgramReads returns mw with /metrics and paths open to programs, as
+// ServiceRoutes.ProgramReads are; whoever they are not open to goes through mw.
+// mw nil (auth off) stays nil.
+func SkipProgramReads(cfg ServiceAuthConfig, mw func(http.Handler) http.Handler, paths ...string) func(http.Handler) http.Handler {
+	if mw == nil {
+		return nil
+	}
+	routes := programReads(cfg, paths...)
+	open := SkipAuthPaths(mw, routes.ProgramReads...)
+	return func(next http.Handler) http.Handler {
+		authed, opened := mw(next), open(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if routes.GatesRequest(r) {
+				authed.ServeHTTP(w, r)
+				return
+			}
+			opened.ServeHTTP(w, r)
+		})
+	}
+}
+
+// sourceGateOpened counts what the source gate let through without a
+// credential: "cert", or "network" where no certificate is required.
+var sourceGateOpened = auto.NewCounterVec(prom.CounterOpts{
+	Name: "unheaded_auth_source_gate_opened_total",
+	Help: "Requests to a source-gated route served without a credential, by what opened it: cert (a client certificate, from a named network) or network (its address alone)",
+}, []string{"service", "by"})
+
+// checkSourceGate refuses to start a service whose gate cannot follow its
+// settings, and says at start how the gate opens.
+func checkSourceGate(cfg ServiceAuthConfig, gate ServiceRoutes) error {
+	if cfg.clientCertsErr != nil {
+		return fmt.Errorf("auth: %w", cfg.clientCertsErr)
+	}
+	required, tls := gate.ClientCerts.Mode() == pqtls.CertRequire, pqtls.ServesTLS()
+	if len(gate.SourceGated) == 0 {
+		if !tls {
+			log.Warn().Str("service", cfg.ServiceName).Strs("routes", gate.ProgramReads).
+				Msg("auth: this listener is not TLS, so nobody can show a client certificate: these routes open to a network alone")
+		}
+		return nil
+	}
+	gate.ClientCerts.Announce()
+	why := ""
+	switch {
+	case !required:
+		why = "client certificates are not required (" + pqtls.EnvMTLS + "): these routes open to a network alone"
+	case len(gate.AnonymousFrom) == 0:
+		why = "AUTH_ANONYMOUS_FROM names no network, so no client certificate opens these routes: only a session or a token does"
+	case !tls:
+		why = "this listener is not TLS, so nobody can show a client certificate: only a session or a token opens these routes"
+	default:
+		return nil
+	}
+	log.Warn().Str("service", cfg.ServiceName).Strs("routes", gate.SourceGated).Msg("auth: " + why)
+	return nil
 }
 
 // writeMethods are what a write role guards wherever no policy is more
@@ -216,10 +333,13 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 
 	open := append([]string(nil), routes.OpenPaths...)
 	reads := append([]string(nil), routes.OpenReads...)
-	gate := ServiceRoutes{
-		AnonymousFrom: append([]netip.Prefix(nil), routes.AnonymousFrom...),
-		SourceGated:   append([]string(nil), routes.SourceGated...),
-		Proxies:       cfg.Proxies,
+	gate := programReads(cfg, routes.ProgramReads...)
+	gate.SourceGated = append([]string(nil), routes.SourceGated...)
+	if len(gate.SourceGated) > 0 {
+		gate.AnonymousFrom = append([]netip.Prefix(nil), routes.AnonymousFrom...)
+	}
+	if err := checkSourceGate(cfg, gate); err != nil {
+		return nil, err
 	}
 	strictAuthn := Middleware(authed) // no SkipAuthPaths: /metrics included
 	return func(h http.Handler) http.Handler {
@@ -234,7 +354,7 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 				recordCanary(r, cfg.ServiceName, cfg.Proxies, audit)
 				r = r.WithContext(context.WithValue(r.Context(), canaryRecordedKey{}, true))
 			}
-			// A source-gated route from outside AnonymousFrom always needs a
+			// A source-gated route that nothing opens always needs a
 			// credential. A non-canonical path is never opened below, so it
 			// needs one anyway.
 			if gate.GatesRequest(r) {

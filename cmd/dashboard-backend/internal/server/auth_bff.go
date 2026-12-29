@@ -103,6 +103,7 @@ func (s *Server) wrapAuth(cfg auth.ServiceAuthConfig, next http.Handler) (http.H
 		// host does not know (ADR-168).
 		AnonymousFrom: cfg.AnonymousFrom,
 		Proxies:       cfg.Proxies,
+		ClientCerts:   cfg.ClientCerts,
 		SourceGated:   []string{"/metrics"},
 	}
 	chain, err := auth.NewServiceChain(cfg, routes)

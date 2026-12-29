@@ -40,7 +40,9 @@ func TestWikiLogin(t *testing.T) {
 	t.Setenv("AUTH_ISSUER_URL", is.URL)
 	f := authtest.New(t, "wiki-server", "unheaded-cli")
 	ws := setupTestWiki(t)
-	h, err := wrapAuth(ws, setupMux(ws), f.Config("wiki-server", "unheaded-cli"))
+	cfg := f.Config("wiki-server", "unheaded-cli")
+	cfg.ClientCerts = authtest.NetworkAlone(t, "wiki-server") // else /metrics needs a client certificate (ADR-168 D5)
+	h, err := wrapAuth(ws, setupMux(ws), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

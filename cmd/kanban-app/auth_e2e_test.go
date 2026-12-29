@@ -21,7 +21,9 @@ func TestAuthE2E_KanbanApp(t *testing.T) {
 	f := authtest.New(t, "kanban-app", "dashboard-backend", "zhen-agentd", "micromanager", "sword")
 	s := NewServer(Config{Port: "0"})
 	t.Cleanup(s.cancel)
-	h, err := s.buildHandler(f.Config("kanban-app", "dashboard-backend", "zhen-agentd", "micromanager"))
+	cfg := f.Config("kanban-app", "dashboard-backend", "zhen-agentd", "micromanager")
+	cfg.ClientCerts = authtest.NetworkAlone(t, "kanban-app") // public, as this board is, takes this setting (ADR-168 D5, D8)
+	h, err := s.buildHandler(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

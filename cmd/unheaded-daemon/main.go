@@ -1026,7 +1026,7 @@ func (d *Daemon) wrapAuth(mux *http.ServeMux, cfg auth.ServiceAuthConfig) http.H
 	}
 	rbac := auth.RBACMiddleware(auth.DefaultServicePolicies(cfg.ServiceName))
 	authz := func(next http.Handler) http.Handler { return authn(rbac(next)) }
-	return auth.SkipAuthPaths(authz, "/api/v1/info", "/api/v1/state")(mux)
+	return auth.SkipProgramReads(cfg, authz, "/api/v1/info", "/api/v1/state")(mux)
 }
 
 func (d *Daemon) registerHandlers(mux *http.ServeMux) {

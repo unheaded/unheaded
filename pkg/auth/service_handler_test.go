@@ -19,6 +19,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/httputil"
+	pqtls "unheaded/pkg/tls"
 )
 
 // serviceHandlerFixture: keys for "svc" (the service), "caller" (trusted and
@@ -355,8 +356,15 @@ func (goodBearer) Authenticate(_ context.Context, r *http.Request) (*Identity, e
 
 // S-WEST-GROUND Phase 3 (ADR-147 decision 16): routes named in SourceGated are
 // open only to clients in AnonymousFrom; anyone else needs
-// a credential. Empty AnonymousFrom changes nothing.
+// a credential. Empty AnonymousFrom changes nothing. That is the rule where
+// client certificates are not required (ADR-168 D8);
+// TestSourceGate_ACertAndANetwork has the one where they are.
 func TestSourceGatedOpenRoutes(t *testing.T) {
+	t.Setenv(pqtls.EnvMTLS, "false")
+	certs, err := pqtls.ClientCertsFromEnv("svc")
+	if err != nil {
+		t.Fatal(err)
+	}
 	inside := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12")}
 	cases := []struct {
 		name      string
@@ -388,7 +396,7 @@ func TestSourceGatedOpenRoutes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cfg := ServiceAuthConfig{Enabled: true, ServiceName: "svc"}
+			cfg := ServiceAuthConfig{Enabled: true, ServiceName: "svc", ClientCerts: certs}
 			h, err := NewServiceHandler(okHandler(), cfg, ServiceRoutes{
 				OpenReads:      c.openReads,
 				AnonymousFrom:  c.anonymous,
@@ -449,6 +457,7 @@ func TestSourceGate_UnknownProxyIsOutside(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("AUTH_ENABLED", "true")
+			t.Setenv(pqtls.EnvMTLS, "false") // the network alone decides (ADR-168 D8)
 			t.Setenv(httputil.EnvTrustedProxies, c.trusted)
 			t.Setenv(httputil.EnvClientAddrHeader, c.header)
 			h, err := NewServiceHandler(okHandler(), LoadServiceAuthConfig("svc"), ServiceRoutes{
