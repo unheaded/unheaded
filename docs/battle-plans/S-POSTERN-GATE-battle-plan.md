@@ -83,32 +83,32 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 **Goal**: the boot is verified and written down, the red gate is green, the startup script starts only what belongs, batch26 is live.
 **Prerequisite**: the Kingdom up. **Time**: 2 h. **Agent**: coordinator, on west. Needs no answer but Q7 (Steps 22 to 24).
 
-- [ ] **Step 13** [V] ~1m: `docker ps --format '{{.Names}} {{.Status}}' | grep -c healthy` is 14 or more of 16 (vector and coredns carry no health check) and none is `Restarting`.
-- [ ] **Step 14** [V] ~1m: `systemctl --failed --no-legend | wc -l` and `systemctl --user --failed --no-legend | wc -l` both print 0.
-- [ ] **Step 15** [V] ~1m: the warden misses nothing: `grep -E 'missing|present' /var/lib/unheaded/textfile/warden.prom | grep -v '^#'`.
-- [ ] **Step 16** [R] ~3m: the goodbye mail and the boot mail left: `journalctl -u unheaded-alert-mailer -b -1 --no-pager | tail -20` and the same with `-b`.
-- [ ] **Step 17** [W] ~10m: `~/.local/state/unheaded/mon-mon/first-shutdown-2026-12-28.md`: what `journalctl -b -1 -u kingdom-shutdown` shows the new shutdown script did, in order, with times; what the boot of 12-29 needed by hand (the start command, five units re-run).
-- [ ] **Step 18** [W] ~2m: one dated line in `mon-mon/soak.md`: the stop of 12-28 22:25Z to 12-29 04:52Z disturbed the quiet week.
-- [ ] **Step 19** [CODE] ~10m: `scripts/lib/tool-pins.sh`: `OXLINT_VERSION` 1.99.0 and its sha256, taken the way the file's own comment says.
-- [ ] **Step 20** [TEST] ~5m: `"$LIM" bash "$R"/scripts/check-tool-freshness.sh` passes; so does the oxlint check named beside the pin.
-- [ ] **Step 21** [C]: commit `chore(tools): oxlint 1.99.0`.
-- [ ] **Step 22** [R][TEST][CODE] ~50m (Q7): first `grep -rn 'BIN_DIR\|go-run:' "$R"/scripts` and east's start record, to see that no host starts a service through the bare-binary branch today; a host that does gets a unit in a step of its own before the branch goes. Then a script test (beside the other script tests under `tests/scripts/`): a dry run prints no `go run` and no start of a bare binary; a registry in which `protocol-api` is `waived` lists no start of it. Then `scripts/kingdom-startup.sh`: both fallback branches (`:240-258`) are removed; a service starts as its container or as its unit under its own nologin user, or not at all, with a line that says which is missing; the list is filtered by the registry's `kind: ready` rows that are `expected` on this host; after the health phase it starts again each `unheaded-*` unit that is failed. The same list in `scripts/kingdom-shutdown.sh:124`.
-- [ ] **Step 23** [V] ~2m: `bash "$R"/scripts/kingdom-startup.sh --dry-run --force | grep -c -E 'protocol-api|cuirass|go run'` prints 0.
-- [ ] **Step 24** [C]: commit `fix(startup): only containers and units, only what the registry expects`.
-- [ ] **Step 25** [S][SEQ] ~30m: install batch26 on west in the order of `~/.local/state/unheaded/mon-mon/textfile-writers.md`, which stays the authority for each command and its undo.
-- [ ] **Step 26** [V] ~5m: that file's own checks: the new warden dry-run with the unit's settings, `promtool` on `slo.yml`, Prometheus reloaded, `alert-policy -sync-well` done.
-- [ ] **Step 27** [V] ~10m: ten minutes later Steps 13 to 15 hold again.
+- [x] **Step 13** [V] ~1m: `docker ps --format '{{.Names}} {{.Status}}' | grep -c healthy` is 14 or more of 16 (vector and coredns carry no health check) and none is `Restarting`.
+- [x] **Step 14** [V] ~1m: `systemctl --failed --no-legend | wc -l` and `systemctl --user --failed --no-legend | wc -l` both print 0.
+- [x] **Step 15** [V] ~1m: the warden misses nothing: `grep -E 'missing|present' /var/lib/unheaded/textfile/warden.prom | grep -v '^#'`.
+- [x] **Step 16** [R] ~3m: the goodbye mail and the boot mail left: `journalctl -u unheaded-alert-mailer -b -1 --no-pager | tail -20` and the same with `-b`.
+- [x] **Step 17** [W] ~10m: `~/.local/state/unheaded/mon-mon/first-shutdown-2026-12-28.md`: what `journalctl -b -1 -u kingdom-shutdown` shows the new shutdown script did, in order, with times; what the boot of 12-29 needed by hand (the start command, five units re-run).
+- [x] **Step 18** [W] ~2m: one dated line in `mon-mon/soak.md`: the stop of 12-28 22:25Z to 12-29 04:52Z disturbed the quiet week.
+- [x] **Step 19** [CODE] ~10m: `scripts/lib/tool-pins.sh`: `OXLINT_VERSION` 1.99.0 and its sha256, taken the way the file's own comment says.
+- [x] **Step 20** [TEST] ~5m: `"$LIM" bash "$R"/scripts/check-tool-freshness.sh` passes; so does the oxlint check named beside the pin.
+- [x] **Step 21** [C]: commit `chore(tools): oxlint 1.99.0`.
+- [x] **Step 22** [R][TEST][CODE] ~50m (Q7): first `grep -rn 'BIN_DIR\|go-run:' "$R"/scripts` and east's start record, to see that no host starts a service through the bare-binary branch today; a host that does gets a unit in a step of its own before the branch goes. Then a script test (beside the other script tests under `tests/scripts/`): a dry run prints no `go run` and no start of a bare binary; a registry in which `protocol-api` is `waived` lists no start of it. Then `scripts/kingdom-startup.sh`: both fallback branches (`:240-258`) are removed; a service starts as its container or as its unit under its own nologin user, or not at all, with a line that says which is missing; the list is filtered by the registry's `kind: ready` rows that are `expected` on this host; after the health phase it starts again each `unheaded-*` unit that is failed. The same list in `scripts/kingdom-shutdown.sh:124`.
+- [x] **Step 23** [V] ~2m: `bash "$R"/scripts/kingdom-startup.sh --dry-run --force | grep -c -E 'protocol-api|cuirass|go run'` prints 0.
+- [x] **Step 24** [C]: commit `fix(startup): only containers and units, only what the registry expects`.
+- [x] **Step 25** [S][SEQ] ~30m: install batch26 on west in the order of `~/.local/state/unheaded/mon-mon/textfile-writers.md`, which stays the authority for each command and its undo.
+- [x] **Step 26** [V] ~5m: that file's own checks: the new warden dry-run with the unit's settings, `promtool` on `slo.yml`, Prometheus reloaded, `alert-policy -sync-well` done.
+- [x] **Step 27** [V] ~10m: ten minutes later Steps 13 to 15 hold again.
 - [ ] **Step 28** [D]: a unit failed or a signal is missing: undo by the same file, in reverse order; mark Step 25 `[STUCK]`.
-- [ ] **Step 29** [W][C] ~5m: a dated entry in `mon-mon/west-rollout.md`; commit what the install changed in the tree, if anything.
-- [ ] **Step 30** [V]: **PHASE 1 EXIT GATE**: Steps 13 to 15 hold; the freshness gate is green; the dry run starts nothing waived.
+- [x] **Step 29** [W][C] ~5m: a dated entry in `mon-mon/west-rollout.md`; commit what the install changed in the tree, if anything.
+- [x] **Step 30** [V]: **PHASE 1 EXIT GATE**: Steps 13 to 15 hold; the freshness gate is green; the dry run starts nothing waived.
 
 ## PHASE 2: THE RULING ON PAPER (Steps 31 to 40)
 
 **Goal**: ADR-168 and the incident record exist, so every later step cites a decision.
 **Prerequisite**: Q1 yes. **Time**: 1.5 h. **Agent**: coordinator.
 
-- [ ] **Step 31** [R] ~15m: `docs/adr/ADR-165-*.md:55-70`, ADR-147 decision 16, `ADR-114:380-386`, `ADR-138:58-62`, `ADR-166:95-125`, `wiki/Service-Auth.md:255-262`, `wiki/Service-Kanban-App.md:89-92`.
-- [ ] **Step 32** [W] ~40m: `docs/adr/ADR-168-a-page-behind-a-proxy.md`, status Proposed, in the form of its neighbours. Decisions:
+- [x] **Step 31** [R] ~15m: `docs/adr/ADR-165-*.md:55-70`, ADR-147 decision 16, `ADR-114:380-386`, `ADR-138:58-62`, `ADR-166:95-125`, `wiki/Service-Auth.md:255-262`, `wiki/Service-Kanban-App.md:89-92`.
+- [x] **Step 32** [W] ~40m: `docs/adr/ADR-168-a-page-behind-a-proxy.md`, status Proposed, in the form of its neighbours. Decisions:
   - D1: `HTTP_TRUSTED_PROXIES`, a list of networks, empty by default; a bad value stops the start.
   - D2: the client is the nearest hop of `X-Forwarded-For` that is not a trusted proxy, read only when the peer is one. `HTTP_CLIENT_ADDR_HEADER` may name one single-value header (such as `CF-Connecting-IP`) to read instead.
   - D3: limits count an IPv4 address or an IPv6 /64 (Q8).
@@ -121,14 +121,14 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
   - D10: no header ever stands for a cert. Through any proxy, declared or not, a program has no cert at the service and needs a session.
   - D11: links to software that is not ours are listed with a reason, and the list can only shrink.
   - Stays as it is: the issuer takes no forwarded address.
-- [ ] **Step 33** [W] ~20m: `docs/incidents/2026-12-25-board-readable-through-a-tunnel.md` from `TEMPLATE.md`: times, what was reachable, what the logs show and cannot show, why decision 16 did not hold, the nine pieces this plan builds.
-- [ ] **Step 34** [W] ~5m: the ADR index row and its count, where the other ADRs are listed.
-- [ ] **Step 35** [TEST] ~3m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py`
+- [x] **Step 33** [W] ~20m: `docs/incidents/2026-12-25-board-readable-through-a-tunnel.md` from `TEMPLATE.md`: times, what was reachable, what the logs show and cannot show, why decision 16 did not hold, the nine pieces this plan builds.
+- [x] **Step 34** [W] ~5m: the ADR index row and its count, where the other ADRs are listed.
+- [x] **Step 35** [TEST] ~3m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py`
 - [ ] **Step 36** [D]: a link fails: mend the path, never the test.
-- [ ] **Step 37** [V] ~1m: no MAC address, no token, no employer in either file: `grep -nE '([0-9a-f]{2}:){5}[0-9a-f]{2}|eyJ' docs/adr/ADR-168-*.md docs/incidents/2026-12-25-*.md` is empty.
-- [ ] **Step 38** [C]: commit `docs(adr): ADR-168, a page behind a proxy; the incident of 2026-12-25`.
-- [ ] **Step 39** [B] ~2m: branch and worktrees: `git -C "$R" branch feat/postern-gate develop && git -C "$R" worktree add "$WT/postern-a" -b feat/postern-a feat/postern-gate && git -C "$R" worktree add "$WT/postern-c" -b feat/postern-c feat/postern-gate`
-- [ ] **Step 40** [V]: **PHASE 2 EXIT GATE**: both documents committed on `feat/postern-gate`; doc links pass; two worktrees exist.
+- [x] **Step 37** [V] ~1m: no MAC address, no token, no employer in either file: `grep -nE '([0-9a-f]{2}:){5}[0-9a-f]{2}|eyJ' docs/adr/ADR-168-*.md docs/incidents/2026-12-25-*.md` is empty.
+- [x] **Step 38** [C]: commit `docs(adr): ADR-168, a page behind a proxy; the incident of 2026-12-25`.
+- [x] **Step 39** [B] ~2m: branch and worktrees: `git -C "$R" branch feat/postern-gate develop && git -C "$R" worktree add "$WT/postern-a" -b feat/postern-a feat/postern-gate && git -C "$R" worktree add "$WT/postern-c" -b feat/postern-c feat/postern-gate`
+- [x] **Step 40** [V]: **PHASE 2 EXIT GATE**: both documents committed on `feat/postern-gate`; doc links pass; two worktrees exist.
 
 ## PHASE 3: ONE CLIENT ADDRESS (Steps 41 to 60)
 
