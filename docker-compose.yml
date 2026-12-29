@@ -208,6 +208,8 @@ services:
       # --- Entrypoints ---
       # Unprivileged ports inside: traefik runs as its own uid with no
       # capabilities; compose maps the host's 80/443 onto them.
+      # No forwardedHeaders option, on purpose: Traefik then deletes the
+      # X-Forwarded-* and X-Real-IP a client sends and writes its own (ADR-168).
       - "--entrypoints.web.address=:8000"
       - "--entrypoints.websecure.address=:8443"
       - "--entrypoints.websecure.http3"  # HTTP/3 + QUIC
@@ -245,9 +247,14 @@ services:
       - "./configs/certs/dev/ca.pem:/etc/traefik/tls/ca.pem:ro"   # S-IRON-GATE Phase 8: backends are https
       - "traefik-certs:/certs"
     networks:
-      - control
-      - data
-      - observe
+      control:
+      data:
+        # Fixed, since dashboard-backend believes this address about its
+        # clients (HTTP_TRUSTED_PROXIES, ADR-168). Docker hands out the lowest
+        # free address of the subnet, so a high one is not given to a container
+        # that starts first. It must lie in the data subnet.
+        ipv4_address: "${TRAEFIK_DATA_IP:-172.28.1.200}"
+      observe:
     labels:
       kingdom.armor: "shield"
       kingdom.role: "gateway"
@@ -1086,10 +1093,11 @@ services:
       # Example, this default plus west's link to east and the overlay:
       #   AUTH_ANONYMOUS_FROM=127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32,192.168.13.0/30,fd00:dead:beef::/48
       AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"
-      # ADR-168: the proxies this service believes about its clients. Empty: none,
-      # and a request with a forwarding header is outside every network and cannot
-      # sign in. db/.env.example says what each takes.
-      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES:-}"
+      # ADR-168: the proxies this service believes about its clients. Traefik
+      # routes /dashboard here, so its address is the default; set and empty is
+      # none, and then a request with a forwarding header is outside every network
+      # and cannot sign in. db/.env.example says what each takes.
+      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES-${TRAEFIK_DATA_IP:-172.28.1.200}}"
       HTTP_CLIENT_ADDR_HEADER: "${HTTP_CLIENT_ADDR_HEADER:-}"
       HTTP_CLIENT_IPV6_PREFIX: "${HTTP_CLIENT_IPV6_PREFIX:-64}"
       # S-IRON-GATE Phase 6: the browser's backend-for-frontend (pkg/bff).
@@ -1212,8 +1220,11 @@ services:
     extra_hosts:
       - "tyrin:host-gateway"   # the name in Tyrin's certificate, at the host
     networks:
-      - data
-      - observe
+      data:
+        # A name that exists on this network alone: both share observe with
+        # Traefik too, and its requests must come from its fixed address.
+        aliases: [dashboard-data]
+      observe:
     depends_on:
       wotan:
         condition: service_healthy

@@ -16,9 +16,14 @@ http:
     kingdom:
       rootCAs:
         - /etc/traefik/tls/ca.pem
+      # The name on the certificate; the URL below names the network's alias.
+      serverName: dashboard-backend
   services:
     dashboard:
       loadBalancer:
         serversTransport: kingdom
         servers:
-          - url: "https://dashboard-backend:20000"
+          # dashboard-data exists on the data network alone, so the request
+          # comes from Traefik's fixed address there, which dashboard-backend
+          # declares as its proxy (docker-compose.yml, ADR-168).
+          - url: "https://dashboard-data:20000"
