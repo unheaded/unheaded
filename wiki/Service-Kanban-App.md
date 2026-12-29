@@ -89,7 +89,7 @@ The page's URLs are all relative to its `<base>`. It is the configured path when
 Before you publish such a route:
 
 - **Serve it over TLS.** Over plain HTTP the login form sends the password in the clear, and the browser refuses the `__Host-` session cookie.
-- **The proxy becomes every caller's address.** The board reads the peer address only. With `AUTH_ANONYMOUS_FROM` set, a proxy inside those networks opens `/api` and `/metrics` to everyone it serves. The request limit and the login limits are then shared by all of its users.
+- **Name the proxy.** The board believes a proxy about its clients only when `UNHEADED_TRUSTED_PROXIES` names it; through any other, nobody is inside `AUTH_ANONYMOUS_FROM` and nobody signs in (ADR-168). A proxy opens `/api` and `/metrics` for none of its clients: that takes the client's own certificate on a direct connection. The users of an unnamed proxy also share one request limit.
 
 This repository's Traefik has no route to the board: its `web` entry is plain HTTP. The board is on its own port, 20001.
 

@@ -12,6 +12,9 @@
 #     program to another and no row has that caller and that port;
 #   - a row says "cert" and the caller has no certificate configured;
 #   - an exception has no reason;
+#   - a tracked file sets UNHEADED_TLS_MTLS_ENABLED to anything but true: what we
+#     ship requires a certificate, and a deployment that does not says so in its
+#     own environment;
 #   - there are more exceptions, or more pending rows, than the number beside
 #     them, or fewer: then the number goes down with them.
 #
@@ -27,7 +30,7 @@ cd "$(dirname "$0")/.."
 python3 -c 'import yaml' 2>/dev/null || { echo "[FAIL] python3 with PyYAML is needed" >&2; exit 2; }
 
 python3 -I - <<'PY'
-import glob, os, re, sys
+import glob, os, re, subprocess, sys
 import yaml
 
 INV = "config/tls/links.yaml"
@@ -155,6 +158,19 @@ for path in sorted(glob.glob("deploy/systemd/*.service") + glob.glob("deploy/sys
 for n, l in listeners.items():
     if n not in seen_listeners:
         fail(f"{INV}: {n}: no compose service and no unit gives it a certificate")
+
+# ---- what we ship requires a certificate ----
+SET = re.compile(r"""^(?:[^#]*[\s"'=-])?UNHEADED_TLS_MTLS_ENABLED["']?\s*[:=]\s*["']?(?!true\b|\$\{UNHEADED_TLS_MTLS_ENABLED:-true\})([^"'\s#]+)""")
+tracked = subprocess.run(["git", "ls-files", "-z", "--", "*.yml", "*.yaml", "*.service", "*.conf", "*.env", "*.env.*", "*.example"],
+                         check=True, capture_output=True, text=True).stdout.split("\0")
+for path in filter(None, tracked):
+    if not os.path.isfile(path):
+        continue
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for i, line in enumerate(fh, 1):
+            m = SET.match(line)
+            if m:
+                fail(f"{path}:{i}: UNHEADED_TLS_MTLS_ENABLED is {m[1]}: what we ship requires a client certificate")
 
 # ---- scrapes ----
 for path, who in (("config/victoria/scrape.yml", "victoria"), ("monitoring/prometheus/prometheus.yml", "prometheus")):

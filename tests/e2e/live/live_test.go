@@ -241,6 +241,20 @@ func (s *stack) refusals(t *testing.T, session *http.Cookie) {
 			t.Errorf("%s: %v", c.what, err)
 		}
 	}
+	// Without a client certificate (ADR-168 D5, D8): a front answers and refuses,
+	// a service takes no connection.
+	for _, path := range []string{tasks, "/metrics"} {
+		a, err := s.callAs(s.bare, http.MethodGet, s.board, path, nil, nil)
+		if err == nil {
+			err = a.want(401)
+		}
+		if err != nil {
+			t.Errorf("the board, %s with no certificate: %v", path, err)
+		}
+	}
+	if a, err := s.callAs(s.bare, http.MethodGet, s.timeguru, "/health", nil, nil); err == nil {
+		t.Errorf("timeguru answered a caller with no certificate: %d", a.status)
+	}
 	if n := s.rows(t, "live-refused"); n != 0 {
 		t.Errorf("a refused card is in the database")
 	}
@@ -380,7 +394,7 @@ type subscriber struct {
 func (s *stack) subscribe(t *testing.T) *subscriber {
 	t.Helper()
 	const name = "dashboard-backend"
-	for k, v := range map[string]string{"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_MTLS_ENABLED": "false",
+	for k, v := range map[string]string{"UNHEADED_TLS_ENABLED": "true",
 		"UNHEADED_TLS_CA_CERT":  filepath.Join(s.dir, "tls", name, "ca.pem"),
 		"UNHEADED_TLS_CERT":     filepath.Join(s.dir, "tls", name, name+".pem"),
 		"UNHEADED_TLS_KEY_FILE": filepath.Join(s.dir, "tls", name, name+"-key.pem")} {

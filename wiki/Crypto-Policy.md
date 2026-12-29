@@ -213,6 +213,7 @@ Two views of the same expressions, so a number on one is the number on the other
 |---|---|---|
 | `CryptoBelowPolicy` | a TLS link was made with something the policy does not allow and no exception covers | the labels say what. `cert_alg="ECDSA-P256"`: the certificate is from before ADR-159, reissue it. Otherwise an old binary or a wrong setting. While a change is under way, add a dated exception |
 | `CryptoDowngradeRefused` | a strict link refused a peer | find the address in the service's log ("TLS handshake refused by the crypto policy"). Ours: an old binary. Not ours: somebody tried |
+| `MTLSNotRequired` | a service runs with `UNHEADED_TLS_MTLS_ENABLED` at `ask` or `false` | expected during a roll-out ([[Service Auth\|Service-Auth]], "Client certificates"); else give the callers certificates and unset it |
 | `CryptoSuiteReorderLost` | a Go release undid the AES-256 order | build with the previous toolchain; see "AES-256 on Go" |
 | `CertExpiring`, `CertExpiringUrgent`, `CertExpired` | a certificate, loaded by a process or on disk, is inside `cert_expiring_warn` or `cert_expiring_urgent`, or past its end | `sudo unheaded-crypto-facts --list` names the file; reissue with `cert-gen` or `scripts/gen-dev-certs.sh` |
 | `KeyOverAge` | a key or pre-shared key is older than `key_max_age` | a signing key: "Rolling a signing key" above. A service key: `unheaded-keygen -rotate`. WireGuard's: `scripts/wireguard/rotate-psk.sh` |
