@@ -169,7 +169,11 @@ type Promotion struct {
 	Alert   string `yaml:"alert"`
 	Urgency string `yaml:"urgency"`
 	Reason  string `yaml:"reason"`
-	Snooze  `yaml:",inline"`
+	// NeverQuiet (S-POSTERN-GATE Phase 7): this one is a page and takes no
+	// snooze. No maintenance silence reaches a promoted alert, whose urgency
+	// label is "none", so with it nothing that announces work quiets one.
+	NeverQuiet bool `yaml:"never_quiet,omitempty"`
+	Snooze     `yaml:",inline"`
 }
 
 // Snooze mutes an item's alerts in Alertmanager through the end of
@@ -446,6 +450,9 @@ func (p *Policy) validate() []error {
 			bad("promote[%d] %q: a reason is required", i, pr.Alert)
 		}
 		p.validateSnooze(fmt.Sprintf("promote[%d] %q", i, pr.Alert), pr.Snooze, bad)
+		if pr.NeverQuiet && (pr.Urgency != "page" || pr.Snooze != (Snooze{})) {
+			bad("promote[%d] %q: never_quiet: want urgency page and no snooze", i, pr.Alert)
+		}
 	}
 	return errs
 }
