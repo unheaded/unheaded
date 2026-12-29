@@ -4,7 +4,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +106,90 @@ func TestASecondTunnelOfOneNameMailsByItself(t *testing.T) {
 		if !strings.Contains(x.f.sent[i].Subject, want) {
 			t.Errorf("mail %d: %q, want %s", i+1, x.f.sent[i].Subject, want)
 		}
+	}
+}
+
+// Review S1 and S2: 1,260 decoys and one real tunnel are held back and go in
+// one mail. The mail begins with a line for each kind, the rarest first.
+func TestAHeldFloodDoesNotBuryTheRareOne(t *testing.T) {
+	x := newStory(t)
+	tunnel := func(name string, i int, at time.Time) Alert {
+		a := seen(x, "HostTunnelSeen", "name", name, at)
+		a.Labels["process"] = fmt.Sprintf("%d-%d", i, 100*i)
+		a.Fingerprint += a.Labels["process"]
+		a.Annotations = map[string]string{"summary": "process: " + a.Labels["process"]}
+		return a
+	}
+	live := []Alert{tunnel("ssh-reverse", 7, x.c.t)}
+	for i := range 1260 {
+		live = append(live, tunnel("ngrok", 1000+i, x.c.t.Add(time.Duration(i+1)*time.Second)))
+	}
+	if err := x.m.Page(Webhook{Alerts: live}); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.f.sent) != 1 {
+		t.Fatalf("%d mails, want 1", len(x.f.sent))
+	}
+	lines := strings.Split(x.f.sent[0].Body, "\n")
+	for i, want := range []string{
+		"1261 alerts, the rarest kind first:",
+		"- 1 x HostTunnelSeen{host=west,name=ssh-reverse}: 7-700 (",
+		"- 1260 x HostTunnelSeen{host=west,name=ngrok}, the newest: 2259-225900 (",
+	} {
+		if !strings.HasPrefix(lines[i], want) {
+			t.Errorf("line %d: %q, want %q", i+1, lines[i], want)
+		}
+	}
+	if !strings.Contains(lines[2], "2258-225800 (") || !strings.Contains(lines[2], "2257-225700 (") || strings.Contains(lines[2], "2256-225600") {
+		t.Errorf("the newest three: %q", lines[2])
+	}
+	if n := strings.Count(x.f.sent[0].Body, "process: "); n != 1261 {
+		t.Errorf("%d of 1261 are in the list below", n)
+	}
+}
+
+func TestAShortPageHasNoHead(t *testing.T) {
+	x := newStory(t)
+	if err := x.m.Page(Webhook{Alerts: []Alert{seen(x, "HostTunnelSeen", "name", "ssh-reverse", x.c.t), seen(x, "UnknownProxySeen", "service", "kanban-app", x.c.t)}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.f.sent) != 1 || !strings.HasPrefix(x.f.sent[0].Body, "Burning now:") {
+		t.Fatalf("%q", x.f.sent)
+	}
+}
+
+// Review S3: a flood at the most HOST_TUNNELS_MAX allows fits in one
+// hand-over. Every minute all of them are new, and each fires on for the five
+// minutes of keep_firing_for: seven rounds, and one that is just resolved.
+func TestTheMostTunnelsFitInOneHandOver(t *testing.T) {
+	read := func(re string, path ...string) string {
+		b, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, path...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(re).FindSubmatch(b)
+		if m == nil {
+			t.Fatalf("%s: no %s", filepath.Join(path...), re)
+		}
+		return string(m[1])
+	}
+	most, err := strconv.Atoi(read(`"\$tunnels_max" -le ([0-9]+)`, "scripts", "monitoring", "host-inventory.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The longest of its texts as it is written, and room for the summary and the link.
+	text := read(`(?s)- alert: HostTunnelSeen\n.*?description: "[^\n]*\{\{ else \}\}([^\n]*)\n`, "monitoring", "prometheus", "rules", "host.yml") + strings.Repeat("x", 250)
+	one := map[string]any{
+		"status": "resolved", "fingerprint": strings.Repeat("f", 16), "startsAt": "2026-12-29T22:25:46.123456789Z", "endsAt": "2026-12-29T22:25:46.123456789Z",
+		"labels":       map[string]string{"alertname": "HostTunnelSeen", "host": "west", "name": strings.Repeat("x", 32), "process": "4194304-12345678901", "severity": "critical", "urgency": "none"},
+		"annotations":  map[string]string{"text": text},
+		"generatorURL": "http://unheaded-prometheus:9090/graph?g0.expr=" + strings.Repeat("x", 200),
+	}
+	b, err := json.Marshal(one)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := 8 * (most + 2) * (len(b) + 1); size > maxWebhookBytes*9/10 {
+		t.Errorf("%d tunnels: %d bytes in one hand-over, the mailer reads %d", most, size, maxWebhookBytes)
 	}
 }

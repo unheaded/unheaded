@@ -47,7 +47,7 @@ class Host:
         f.write_text(f'#!/bin/sh\necho "$*" >"{self.tmp}/ss.args"\ncat "{self.tmp}/ss.out"\nexit {code}\n')
         f.chmod(0o755)
 
-    def process(self, comm, args, cgroup=SESSION, pid=None, start=None, state="S"):
+    def process(self, comm, args, cgroup=SESSION, pid=None, start=None, state="S", threads=1):
         self.pid += 1
         d = self.root / "proc" / str(pid or self.pid)
         d.mkdir()
@@ -56,7 +56,7 @@ class Host:
         (d / "cgroup").write_text(f"0::{cgroup}\n")
         n = int(d.name)
         # proc_pid_stat(5): the name may hold ") S 1", the start is field 22.
-        (d / "stat").write_text(f"{n} ({comm[:15]}) {state} 1 " + "0 " * 17 + f"{start or n * 10} {0 if state == "Z" else 9000} 0\n")
+        (d / "stat").write_text(f"{n} ({comm[:15]}) {state} 1 " + "0 " * 15 + f"{threads} 0 {start or n * 10} {0 if state == "Z" else 9000} 0\n")
         return d
 
     def call(self, **env):
@@ -78,7 +78,8 @@ class Host:
         for k, v in self.run(**env).items():
             if k.startswith(TUNNEL):
                 name, process = re.fullmatch(TUNNEL + r'\{name="([^"]*)",process="([^"]*)"\}', k).groups()
-                assert v == "1" and re.fullmatch(r"[0-9]+-[0-9]+", process), k
+                assert v == "1" or name in ("past-the-limit", "not-looked-at"), k
+                assert re.fullmatch(r"[0-9]+-[0-9]+", process), k
                 out[name] = out.get(name, 0) + 1
         return out
 
@@ -387,8 +388,7 @@ def test_thousands_of_processes_and_of_sockets(host):
         host.process("ssh", ["ssh", "-" + "v" * 5000, "h"])
     host.ss(*[f"tcp LISTEN 0 1 127.0.{i >> 14}.1:{33000 + (i & 16383)} 0.0.0.0:*" for i in range(19000)])
     m = quick(host, HOST_TUNNELS_MAX="20")
-    assert len([k for k in m if k.startswith(TUNNEL)]) == 21
-    assert m[f'{TUNNEL}{{name="past-the-limit",process="0-0"}}'] == "1" and m[f'{LEFT}{{kind="tunnel"}}'] == "980"
+    assert len([k for k in m if k.startswith(TUNNEL)]) == 21 and m[f'{LEFT}{{kind="tunnel"}}'] == "980"
 
 
 def test_too_many_sockets_is_said(host):
@@ -408,22 +408,76 @@ def test_an_ss_that_hangs_costs_its_own_part_only(host):
     assert p.returncode == 1 and m[f'{OK}{{part="listeners"}}'] == "0" and [k for k in m if k.startswith(TUNNEL)]
 
 
-def test_when_the_time_is_up_the_processes_not_looked_at_are_a_finding(host):
+QUIET = ["ssh", "-o", "X" + "y" * 900, "h"]  # the dearest ssh that is no finding
+
+
+@pytest.mark.parametrize("n,seconds,late,pid", [(2000, 10, False, 7), (10000, 10, None, 7), (4000, 1, True, 99999)])
+def test_a_flood_of_ssh_hides_no_new_tunnel(host, n, seconds, late, pid):
+    """Review S2: the newest are looked at first. Pid 7: the numbers have come round."""
+    for i in range(n):
+        host.process("ssh", QUIET, pid=20000 + i, start=1000 + i)
+    host.process("ssh", REVERSE, pid=pid, start=10**6)
+    m = host.run(HOST_INVENTORY_SECONDS=str(seconds))
+    assert f'{TUNNEL}{{name="ssh-reverse",process="{pid}-1000000"}}' in m
+    blind = [k for k in m if k.startswith(f'{TUNNEL}{{name="not-looked-at"')]
+    assert late is None or bool(blind) == late
+    assert m[f'{OK}{{part="tunnels"}}'] == "01"[not blind] and (int(m[f'{LEFT}{{kind="process"}}']) > 0) == bool(blind)
+
+
+def test_not_looked_at_is_told_again_each_hour(host):
+    """What starts while it lasts is told within the hour: the label holds the hour."""
     for _ in range(4000):
-        host.process("ssh", ["ssh"] + ["-v"] * 250 + ["h"])
+        host.process("ssh", QUIET)
+    before = int(time.time()) // 3600
     m = host.run(HOST_INVENTORY_SECONDS="1")
-    assert m[f'{TUNNEL}{{name="not-looked-at",process="0-0"}}'] == "1"
-    assert m[f'{OK}{{part="tunnels"}}'] == "0" and int(m[f'{LEFT}{{kind="process"}}']) > 0
+    after = int(time.time()) // 3600
+    (k,) = [k for k in m if "not-looked-at" in k]
+    assert k in [f'{TUNNEL}{{name="not-looked-at",process="0-{h}"}}' for h in (before, after)]
+    assert m[k] == m[f'{LEFT}{{kind="process"}}'] != "0"
+
+
+def test_other_processes_do_not_use_up_the_time(host):
+    for i in range(10000):
+        host.process("sleep", ["x" * 5000, "1"], pid=20000 + i)
+    host.process("ssh", REVERSE, pid=7)
+    m = host.run()
+    assert f'{TUNNEL}{{name="ssh-reverse",process="7-70"}}' in m and m[f'{OK}{{part="tunnels"}}'] == "1"
+
+
+def test_the_stated_tunnel_is_looked_at_before_a_flood(host):
+    """Else a second one in its unit would pass for the stated one."""
+    host.units.write_text(STATED)
+    host.process("ssh", REVERSE, "/system.slice/home-tunnel.service", pid=99998, start=5)
+    host.process("ssh", REVERSE, "/system.slice/home-tunnel.service", pid=99999, start=10**6)
+    for i in range(4000):
+        host.process("ssh", QUIET, pid=20000 + i, start=1000 + i)
+    keys = [k for k in host.run(HOST_INVENTORY_SECONDS="1") if k.startswith(TUNNEL)]
+    assert keys[0] == f'{TUNNEL}{{name="ssh-reverse",process="99999-1000000"}}' and "not-looked-at" in keys[1] and len(keys) == 2
+
+
+def test_a_process_whose_first_thread_has_ended_is_looked_at(host):
+    host.process("cloudflared", [], state="Z", threads=9)
+    host.process("ssh", [], state="Z", threads=2)
+    host.process("cloudflared", [], state="Z")
+    assert host.tunnels() == {"cloudflared": 1, "ssh-unread": 1}
+
+
+def test_the_limits_of_a_run_fit_in_the_units_time():
+    unit = (REPO / "deploy/systemd/unheaded-host-inventory.service").read_text()
+    text = SCRIPT.read_text()
+    most = int(re.search(r'"\$seconds" -le ([0-9]+)', text)[1])
+    assert text.count('"$seconds"') - 2 == 2  # the check and its line apart: ss, and find once for all directories
+    assert 3 * most + 10 < int(re.search(r"^TimeoutStartSec=([0-9]+)s$", unit, re.M)[1])
 
 
 def test_a_full_file_is_whole_under_huginns_limit(host):
     """Huginn cuts a file at 64 KiB; what matters most comes first."""
-    for i in range(101):
+    for i in range(60):
         host.process("cloudflared", ["cloudflared"], start=10**11 + i)
     for i in range(201):
         (host.etc / (f"{i:03}" + "u" * 140 + ".service")).write_text("")
     host.ss(*[f"tcp LISTEN 0 1 192.0.2.1:{10000 + i} 0.0.0.0:*" for i in range(201)])
-    host.run(HOST_TUNNELS_MAX="100", HOST_INVENTORY_MAX="200", HOST_TUNNEL_NAMES="cloudflared " + "x" * 32)
+    host.run(HOST_TUNNELS_MAX="50", HOST_INVENTORY_MAX="200", HOST_TUNNEL_NAMES="cloudflared " + "x" * 32)
     f = host.out / "host_inventory.prom"
     assert f.stat().st_size < 64 << 10
     order = [f.read_text().index(f"\n{x}{{") for x in (TUNNEL, OK, LISTENER, UNIT)]
@@ -439,12 +493,40 @@ def test_each_process_is_a_series_named_by_its_start(host):
         f'{TUNNEL}{{name="ssh-reverse",process="500-9000"}}', f'{TUNNEL}{{name="ssh-reverse",process="501-9000"}}']
 
 
-def test_past_the_limit_the_first_ones_keep_their_names(host):
+def tunnel_keys(m):
+    return [k for k in m if k.startswith(TUNNEL)]
+
+
+def test_past_the_limit_the_newest_are_named_and_the_newest_left_out_too(host):
     for i in range(5):
         host.process("cloudflared", ["cloudflared"], pid=900 - i, start=1000 + i)
-    keys = [k for k in host.run(HOST_TUNNELS_MAX="3") if k.startswith(TUNNEL)]
-    assert keys == [f'{TUNNEL}{{name="cloudflared",process="{p}"}}' for p in ("900-1000", "899-1001", "898-1002")] + [
-        f'{TUNNEL}{{name="past-the-limit",process="0-0"}}']
+    m = host.run(HOST_TUNNELS_MAX="3")
+    assert tunnel_keys(m) == [f'{TUNNEL}{{name="cloudflared",process="{p}"}}' for p in ("896-1004", "897-1003", "898-1002")] + [
+        f'{TUNNEL}{{name="past-the-limit",process="899-1001"}}']
+    assert m[f'{TUNNEL}{{name="past-the-limit",process="899-1001"}}'] == m[f'{LEFT}{{kind="tunnel"}}'] == "2"
+
+
+@pytest.mark.parametrize("standing", [19, 20, 21, 40, 200])
+def test_a_new_tunnel_is_a_new_series_whatever_stands_there(host, standing):
+    """Review S1."""
+    for _ in range(standing):
+        host.process("ngrok", ["ngrok"])
+    before = set(tunnel_keys(host.run()))
+    host.process("ssh", REVERSE, pid=5000)
+    assert f'{TUNNEL}{{name="ssh-reverse",process="5000-50000"}}' in set(tunnel_keys(host.run())) - before
+
+
+@pytest.mark.parametrize("place,told", [(0, False), (10, False), (15, True), (30, True)])
+def test_a_burst_within_one_run(host, place, told):
+    """31 start between two runs, one of them real. Named when it is among the newest 20; else one of the 11 that past-the-limit counts."""
+    host.process("cloudflared", ["cloudflared"])
+    before = set(tunnel_keys(host.run()))
+    for i in range(31):
+        host.process(*(("ssh", REVERSE) if i == place else ("ngrok", ["ngrok"])), pid=500 + i)
+    m = host.run()
+    assert any("ssh-reverse" in k for k in m) == told
+    assert f'{TUNNEL}{{name="past-the-limit",process="510-5100"}}' in set(tunnel_keys(m)) - before
+    assert m[f'{TUNNEL}{{name="past-the-limit",process="510-5100"}}'] == "12"
 
 
 def test_the_stated_one_is_the_first_that_started(host):
@@ -469,7 +551,7 @@ def test_o_is_read_as_ssh_reads_it(host, value, want):
 
 
 @pytest.mark.parametrize("env", [{"HOST_TUNNEL_NAMES": "a;b"}, {"HOST_TUNNEL_NAMES": "  "}, {"HOST_INVENTORY_MAX": "0"}, {"HOST_INVENTORY_MAX": "201"}, {"HOST_TUNNEL_NAMES": "x" * 33},
-                                 {"HOST_TUNNELS_MAX": "0"}, {"HOST_TUNNELS_MAX": "101"}, {"HOST_SOCKETS_MAX": "0"}, {"HOST_INVENTORY_SECONDS": "21"}, {"HOST_UNIT_DIRS": "/etc/$x"}])
+                                 {"HOST_TUNNELS_MAX": "0"}, {"HOST_TUNNELS_MAX": "51"}, {"HOST_SOCKETS_MAX": "0"}, {"HOST_INVENTORY_SECONDS": "16"}, {"HOST_UNIT_DIRS": "/etc/$x"}])
 def test_a_bad_setting_is_refused(host, env):
     p = host.call(**env)
     assert p.returncode == 2 and next(iter(env)) in p.stderr

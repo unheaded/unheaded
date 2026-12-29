@@ -57,21 +57,30 @@
 #
 # Any account may start processes, so what is read of one is bounded, no
 # program is started for one, and a bound that is hit is a tunnel_seen too:
-#   ssh-unread       an ssh whose options are longer than 8 KiB, 1 KiB each, 256
-#                    of them or 64 flags in one, or that hides them
-#   past-the-limit   more than HOST_TUNNELS_MAX; the first to start keep a name
-#   not-looked-at    the time was up before every process was looked at
-# The last two have the process 0-0.
+#   ssh-unread       an ssh whose options are longer than 1 KiB in all, 64 of
+#                    them or 64 flags in one, or that hides them
+#   past-the-limit   there are more than HOST_TUNNELS_MAX. The newest are named,
+#                    and this one's process is the newest of the others, so a
+#                    tunnel that starts changes a series whatever stands there
+#                    already; the value is how many others
+#   not-looked-at    the time was up; the value is how many were not looked at.
+#                    Its process is 0-HOUR (hours since 1970): it is told again
+#                    each hour, and with it what started meanwhile
+# Every process is looked at once, for its name and first argument (256
+# characters of it). Then the options of each ssh are read: those in a unit
+# that may run a tunnel first, then the newest first.
 #
 # Settings (environment; the unit reads /etc/unheaded/host-inventory/settings.env):
 #   HOST_TUNNEL_NAMES    default below
 #   HOST_UNIT_DIRS       directories of unit files, default below; one that is
 #                        not there holds none, but the first must be there
 #   HOST_INVENTORY_MAX   units and listeners named, each (default 50, at most 200)
-#   HOST_TUNNELS_MAX     tunnels named (default 20, at most 100)
+#   HOST_TUNNELS_MAX     tunnels named (default 20, at most 50: what the mailer
+#                        takes in one hand-over)
 #   HOST_SOCKETS_MAX     sockets read from ss (default 20000)
-#   HOST_INVENTORY_SECONDS  for the processes, for ss, and for each directory of
-#                        units (default 10, at most 20)
+#   HOST_INVENTORY_SECONDS  for the processes, for ss, and for the directories of
+#                        units, each (default 10, at most 15: the three fit in
+#                        the unit's TimeoutStartSec)
 #   ROOT                 a tree to read instead of / (tests)
 #
 # A list that is missing or malformed, a /proc that shows no other account's
@@ -101,16 +110,16 @@ tunnels_max="${HOST_TUNNELS_MAX:-20}" sockets_max="${HOST_SOCKETS_MAX:-20000}" s
 [[ "$unit_dirs" =~ ^[A-Za-z0-9/._-][A-Za-z0-9\ /._-]*$ ]] || usage "HOST_UNIT_DIRS: paths of [A-Za-z0-9/._-], with spaces"
 # With these the file stays under huginn's 64 KiB.
 [[ "$max" =~ ^[1-9][0-9]{0,2}$ && "$max" -le 200 ]] || usage "HOST_INVENTORY_MAX: 1 to 200"
-[[ "$tunnels_max" =~ ^[1-9][0-9]{0,2}$ && "$tunnels_max" -le 100 ]] || usage "HOST_TUNNELS_MAX: 1 to 100"
+[[ "$tunnels_max" =~ ^[1-9][0-9]{0,2}$ && "$tunnels_max" -le 50 ]] || usage "HOST_TUNNELS_MAX: 1 to 50"
 [[ "$sockets_max" =~ ^[1-9][0-9]{0,4}$ ]] || usage "HOST_SOCKETS_MAX: 1 to 99999"
-[[ "$seconds" =~ ^[1-9][0-9]?$ && "$seconds" -le 20 ]] || usage "HOST_INVENTORY_SECONDS: 1 to 20"
+[[ "$seconds" =~ ^[1-9][0-9]?$ && "$seconds" -le 15 ]] || usage "HOST_INVENTORY_SECONDS: 1 to 15"
 [[ -d "$dir" && -w "$dir" ]] || usage "$dir is not a directory this account can write"
 read -ra tunnels <<<"$tunnel_names"
 read -ra dirs <<<"$unit_dirs"
 
 # --- the two lists ----------------------------------------------------------
 
-declare -A unit_exact=() may_tunnel=() reach_of=()
+declare -A unit_exact=() may_tunnel=() tunnel_unit=() reach_of=()
 unit_globs=()
 rank=0
 set_rank() { case "$1" in loopback) rank=1 ;; host) rank=2 ;; any) rank=3 ;; *) rank=0 ;; esac; }
@@ -130,7 +139,7 @@ read_units() {
             for k in "${stated[@]}"; do
                 [[ " ssh-reverse ssh-dynamic ssh-tun ${tunnels[*]} " == *" $k "* ]] ||
                     { bad units "$units_list line $n: no tunnel name '$k'"; return 1; }
-                may_tunnel["$name $k"]=1
+                may_tunnel["$name $k"]=1 tunnel_unit["$name"]=1
             done
         fi
         if [[ "$name" == *\** ]]; then unit_globs+=("$name"); else unit_exact["$name"]=1; fi
@@ -153,7 +162,7 @@ read_listeners() {
 
 units_known=1 listeners_known=1
 # A list with one bad line states nothing.
-read_units || { units_known=0 may_tunnel=(); }
+read_units || { units_known=0 may_tunnel=() tunnel_unit=(); }
 read_listeners || listeners_known=0
 
 # --- tunnels ----------------------------------------------------------------
@@ -185,14 +194,16 @@ unit_of() {
 
 add() { [[ " $kinds " == *" $1 "* ]] || kinds+=" $1"; }
 
-# next_arg: sets arg from the open cmdline (fd 3); 1 at the end. cut is 1 when
-# the argument was not read whole or this process has used up its bounds.
-arg="" cut=0 args_read=0 bytes_read=0
+# next_arg [MOST]: sets arg from the open cmdline (fd 3); 1 at the end. cut is
+# 1 when it was not read whole or this process has used up its bounds.
+arg="" cut=0 args_read=0 bytes_left=0
 next_arg() {
+    local most="${1:-$bytes_left}"
     arg="" cut=0
-    IFS= read -r -d '' -n 1024 -u 3 arg || [[ -n "$arg" ]] || return 1
-    args_read=$((args_read + 1)) bytes_read=$((bytes_read + ${#arg} + 1))
-    ((${#arg} < 1024 && args_read <= 256 && bytes_read <= 8192)) || cut=1
+    ((most > 0)) || { cut=1; return 0; }
+    IFS= read -r -d '' -n "$most" -u 3 arg || [[ -n "$arg" ]] || return 1
+    args_read=$((args_read + 1)) bytes_left=$((bytes_left - ${#arg} - 1))
+    ((${#arg} < most && args_read <= 64)) || cut=1
 }
 
 # option VALUE: what -o asks for. ssh takes white space, one = and quotes
@@ -240,74 +251,114 @@ ssh_kinds() {
 }
 
 [[ -r "$root/proc/1/comm" ]] || bad tunnels "$root/proc shows no process of another account (ProtectProc=?): a tunnel would go unseen"
-found=() unseen=0
+found=() ssh=() unseen=0
 deadline=$((SECONDS + seconds))
+
+# read_stat PID: sets start; 1 when the process is gone.
+start=""
+read_stat() {
+    local stat="" f
+    { IFS= read -r -d '' -n 1024 stat <"$root/proc/$1/stat"; } 2>/dev/null || [[ -n "$stat" ]] || return 1
+    # The name in it may hold anything, a ")" too: what follows the last one is
+    # the state (field 3), the threads (20), the start (22) and the size of its
+    # memory (23).
+    read -ra f <<<"${stat##*)}" || true
+    start="${f[19]:-}"
+    [[ "$start" =~ ^[0-9]+$ ]] || return 1
+    # One that has ended and waits for its parent has no arguments any more. It
+    # has not ended while a thread of it lives: only its first one has.
+    [[ "${f[0]}" != [ZX] && "${f[20]:-1}" != 0 ]] || ((f[17] > 1))
+}
+
+# First every process, the highest pid first, for what is cheap.
 procs=("$root"/proc/[0-9]*)
-for ((n = 0; n < ${#procs[@]}; n++)); do
+mapfile -t pids <<<"$(printf '%s\n' "${procs[@]##*/}" | sort -rn)"
+for ((n = 0; n < ${#pids[@]}; n++)); do
     if ((SECONDS >= deadline)); then
-        unseen=$((${#procs[@]} - n)) ok[tunnels]=0
-        echo "host-inventory: $unseen processes were not looked at in $seconds s" >&2
+        unseen=$((${#pids[@]} - n))
         break
     fi
-    p="${procs[n]}"
+    pid="${pids[n]}" p="$root/proc/${pids[n]}"
     # A process may end between any two of these lines: then it is passed over.
-    comm="" kinds="" args_read=0 bytes_read=0
+    comm="" kind="" args_read=0 bytes_left=0
     IFS= read -r comm 2>/dev/null <"$p/comm" || continue
-    { exec 3<"$p/cmdline"; } 2>/dev/null || continue
-    next_arg 2>/dev/null || true
-    title="$arg" first="${arg##*/}"
+    first="$comm"
+    if [[ "$comm" != ssh ]]; then
+        { exec 3<"$p/cmdline"; } 2>/dev/null || continue
+        next_arg 256 2>/dev/null || true
+        exec 3<&-
+        first="${arg##*/}"
+    fi
     for t in "${tunnels[@]}"; do
         # The kernel keeps 15 characters of a name.
         if [[ "$comm" == "${t:0:15}" || "$first" == "$t" ]]; then
-            kinds="$t"
+            kind="$t"
             break
         fi
     done
-    if [[ -z "$kinds" && ("$comm" == ssh || "$first" == ssh) ]]; then
-        # Without a first argument, or with a title in its place (a master
-        # that went to the background), its options are not to be read.
-        if [[ -z "$title" || "$title" == ssh:* ]] || ((cut)); then kinds=ssh-unread; else ssh_kinds 2>/dev/null; fi
-    fi
-    exec 3<&-
-    [[ -n "$kinds" ]] || continue
-    stat=""
-    { IFS= read -r -d '' -n 1024 stat <"$p/stat"; } 2>/dev/null || [[ -n "$stat" ]] || continue
-    # The name in it may hold anything, a ")" too: what follows the last one
-    # is the state (field 3), the start (22) and the size of its memory (23).
-    read -ra f <<<"${stat##*)}" || true
-    start="${f[19]:-}"
-    [[ "$start" =~ ^[0-9]+$ ]] || continue
-    # One that has ended and waits for its parent has no arguments any more.
-    [[ "${f[0]}" != [ZX] && "${f[20]:-1}" != 0 ]] || continue
+    [[ -n "$kind" || "$first" == ssh ]] || continue
+    read_stat "$pid" || continue
     group=""
     while IFS= read -r line; do
         [[ "$line" == 0::* ]] && group="${line#0::}"
     done 2>/dev/null <"$p/cgroup" || true
     unit_of "$group"
-    for k in $kinds; do
-        by=-
-        [[ -z "$unit" || -z "${may_tunnel["$unit $k"]:-}" ]] || by="$unit"
-        found+=("$start ${p##*/} $k $by")
-    done
+    [[ -n "$unit" && -n "${tunnel_unit["$unit"]:-}" ]] || unit=-
+    if [[ -n "$kind" ]]; then
+        found+=("$start $pid $kind $unit")
+    else
+        first=1
+        [[ "$unit" != - ]] || first=0
+        ssh+=("$first $start $pid $unit")
+    fi
 done
 
+# Then the options of each ssh: of the first 100 whatever the first look took.
+if ((${#ssh[@]})); then
+    mapfile -t ssh <<<"$(printf '%s\n' "${ssh[@]}" | sort -k1,1rn -k2,2rn -k3,3rn)"
+    for ((n = 0; n < ${#ssh[@]}; n++)); do
+        if ((n >= 100 && SECONDS >= deadline)); then
+            unseen=$((unseen + ${#ssh[@]} - n))
+            break
+        fi
+        read -r _ began pid unit <<<"${ssh[n]}"
+        kinds="" args_read=0 bytes_left=1024
+        { exec 3<"$root/proc/$pid/cmdline"; } 2>/dev/null || continue
+        next_arg 2>/dev/null || true
+        # Without a first argument, or with a title in its place (a master
+        # that went to the background), its options are not to be read.
+        if [[ -z "$arg" || "$arg" == ssh:* ]] || ((cut)); then kinds="ssh-unread"; else ssh_kinds 2>/dev/null; fi
+        exec 3<&-
+        # It may have ended since it was found.
+        [[ "$kinds" != ssh-unread ]] || read_stat "$pid" || continue
+        for k in $kinds; do
+            found+=("$began $pid $k $unit")
+        done
+    done
+fi
+if ((unseen > 0)); then
+    ok[tunnels]=0
+    echo "host-inventory: $unseen processes were not looked at in $seconds s" >&2
+fi
+
 declare -A used=()
-seen_tunnel=() tunnels_left=0
+unstated=() seen_tunnel=()
 if ((${#found[@]})); then
-    sorted="$(printf '%s\n' "${found[@]}" | sort -k1,1n -k2,2n -k3,3)"
     while read -r start pid k by; do
         # One process of each name a stated unit may run: the first to start.
-        if [[ "$by" != - && -z "${used["$by $k"]:-}" ]]; then
+        if [[ -n "${may_tunnel["$by $k"]:-}" && -z "${used["$by $k"]:-}" ]]; then
             used["$by $k"]=1
-        elif ((${#seen_tunnel[@]} < tunnels_max)); then
-            seen_tunnel+=("name=\"$k\",process=\"$pid-$start\"")
         else
-            tunnels_left=$((tunnels_left + 1))
+            unstated+=("$k $pid-$start")
         fi
-    done <<<"$sorted"
+    done <<<"$(printf '%s\n' "${found[@]}" | sort -k1,1n -k2,2n -k3,3)"
 fi
-((tunnels_left == 0)) || seen_tunnel+=('name="past-the-limit",process="0-0"')
-((unseen == 0)) || seen_tunnel+=('name="not-looked-at",process="0-0"')
+tunnels_left=$((${#unstated[@]} > tunnels_max ? ${#unstated[@]} - tunnels_max : 0))
+for ((n = ${#unstated[@]} - 1; n >= tunnels_left; n--)); do
+    seen_tunnel+=("name=\"${unstated[n]% *}\",process=\"${unstated[n]#* }\"} 1")
+done
+((tunnels_left == 0)) || seen_tunnel+=("name=\"past-the-limit\",process=\"${unstated[tunnels_left - 1]#* }\"} $tunnels_left")
+((unseen == 0)) || seen_tunnel+=("name=\"not-looked-at\",process=\"0-$((EPOCHSECONDS / 3600))\"} $unseen")
 
 # --- listeners --------------------------------------------------------------
 
@@ -319,7 +370,7 @@ look_at_listeners() {
     read -r dyn_from dyn_to <<<"$range"
     [[ "$dyn_from" =~ ^[0-9]+$ && "$dyn_to" =~ ^[0-9]+$ ]] || { bad listeners "the dynamic port range is '$range'"; return 0; }
     # The last line is how ss ended.
-    out="$(set +e; timeout "$seconds" ss -Hltnu | head -n $((sockets_max + 1)); echo "${PIPESTATUS[0]}")"
+    out="$(set +e; timeout -k 1 "$seconds" ss -Hltnu | head -n $((sockets_max + 1)); echo "${PIPESTATUS[0]}")"
     status="${out##*$'\n'}"
     while read -r proto _ _ _ at _; do
         [[ -n "$at" ]] || { [[ "$proto" =~ ^[0-9]*$ ]] || garbled=1; continue; }
@@ -365,27 +416,28 @@ listed() { # NAME: stated, in full or by a pattern
 
 declare -A seen_unit=()
 look_at_units() {
-    local d f names
+    local d f names there=()
     [[ -d "$root${dirs[0]}" && -r "$root${dirs[0]}" ]] || bad units "cannot read $root${dirs[0]}"
     for d in "${dirs[@]}"; do
-        [[ -d "$root$d" ]] || continue
-        names="$(timeout "$seconds" find "$root$d/" -mindepth 1 -maxdepth 2 \
-            \( -path '*.wants/*' -o -path '*.requires/*' -o -path '*.upholds/*' \) -prune -o \
-            \( -type f -o -type l \) -printf '%P\n')" || bad units "cannot read all of $root$d"
-        while IFS= read -r f; do
-            case "$f" in
-                "") continue ;;
-                */*) [[ "$f" == *.d/*.conf ]] || continue ;;
-                # A file or link here: a real directory of drop-ins is not printed.
-                *.d) ;;
-                *.service | *.socket | *.timer | *.path | *.mount | *.automount | *.swap | *.target | *.slice | *.scope) ;;
-                *) continue ;;
-            esac
-            listed "$f" && continue
-            f="${f//[!A-Za-z0-9@:._\/-]/_}"
-            seen_unit["${f:0:128}"]=1
-        done <<<"$names"
+        [[ ! -d "$root$d" ]] || there+=("$root$d/")
     done
+    ((${#there[@]})) || return 0
+    names="$(timeout -k 1 "$seconds" find "${there[@]}" -mindepth 1 -maxdepth 2 \
+        \( -path '*.wants/*' -o -path '*.requires/*' -o -path '*.upholds/*' \) -prune -o \
+        \( -type f -o -type l \) -printf '%P\n')" || bad units "cannot read all of: ${there[*]}"
+    while IFS= read -r f; do
+        case "$f" in
+            "") continue ;;
+            */*) [[ "$f" == *.d/*.conf ]] || continue ;;
+            # A file or link here: a real directory of drop-ins is not printed.
+            *.d) ;;
+            *.service | *.socket | *.timer | *.path | *.mount | *.automount | *.swap | *.target | *.slice | *.scope) ;;
+            *) continue ;;
+        esac
+        listed "$f" && continue
+        f="${f//[!A-Za-z0-9@:._\/-]/_}"
+        seen_unit["${f:0:128}"]=1
+    done <<<"$names"
 }
 ((units_known == 0)) || look_at_units
 
@@ -398,10 +450,10 @@ trap 'rm -f "$tmp"' EXIT
 units_left=$((${#seen_unit[@]} > max ? ${#seen_unit[@]} - max : 0))
 listeners_left=$((${#seen_listener[@]} > max ? ${#seen_listener[@]} - max : 0))
 {
-    echo "# HELP unheaded_host_tunnel_seen 1 for a process of a tunnel program that runs in no unit stated for it (host-inventory.sh)"
+    echo "# HELP unheaded_host_tunnel_seen 1 for a process of a tunnel program that runs in no unit stated for it; for a limit that was hit, how many are not named (host-inventory.sh)"
     echo "# TYPE unheaded_host_tunnel_seen gauge"
     for k in "${seen_tunnel[@]}"; do
-        printf 'unheaded_host_tunnel_seen{%s} 1\n' "$k"
+        printf 'unheaded_host_tunnel_seen{%s\n' "$k"
     done
     echo "# HELP unheaded_host_inventory_last_run_timestamp_seconds When host-inventory.sh last ran"
     echo "# TYPE unheaded_host_inventory_last_run_timestamp_seconds gauge"

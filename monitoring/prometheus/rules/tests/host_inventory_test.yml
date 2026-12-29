@@ -104,6 +104,39 @@ tests:
         exp_samples:
           - {value: 4}
 
+  # More tunnels than are named, and a check that ran out of time: each change
+  # of the process is a new alert, whatever stands there already.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="past-the-limit",process="30-300"}'
+        values: '1x9 stale'
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="past-the-limit",process="31-310"}'
+        values: '_x10 2x20'
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="not-looked-at",process="0-499606"}'
+        values: '_x20 4002x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HostTunnelSeen
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: west, name: past-the-limit, process: 30-300}
+            exp_annotations:
+              summary: "More tunnels nobody stated run on west than are named: 1 more"
+              description: "The newest are named; the newest of the others is process 30-300. Somebody may be hiding one among many: ps -eo pid,user,lstart,cgroup,args --sort=start_time on west lists them all."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+      - eval_time: 21m
+        alertname: HostTunnelSeen
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: west, name: past-the-limit, process: 31-310}
+            exp_annotations:
+              summary: "More tunnels nobody stated run on west than are named: 2 more"
+              description: "The newest are named; the newest of the others is process 31-310. Somebody may be hiding one among many: ps -eo pid,user,lstart,cgroup,args --sort=start_time on west lists them all."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+          - exp_labels: {severity: critical, urgency: none, host: west, name: not-looked-at, process: 0-499606}
+            exp_annotations:
+              summary: "The look for tunnels on west ran out of time: 4002 processes were not looked at"
+              description: "Too many processes, or one kind of them on purpose; a tunnel may be among them. This is told again each hour. ps -eo pid,user,lstart,cgroup,args --sort=start_time on west lists them all."
+              runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
+
   # The timer stops at minute 10 and runs again at minute 40. While Prometheus
   # is young the registry holds its tongue; this one speaks.
   - interval: 1m
