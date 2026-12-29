@@ -1,0 +1,91 @@
+# Every link between two programs of this deployment, and whether the caller
+# shows a certificate the deployment CA signed (ADR-168 D8, D11).
+# scripts/check-mtls-links.sh reads it against compose, the units, the scrape
+# configs and the registry of expected signals, and fails on a listener or a
+# caller that has no row.
+#
+# listeners: a TLS listener of ours. kind "service": its callers are programs,
+#   and it requires a certificate in the handshake. "front": people reach it in
+#   a browser, so it asks in the handshake and requires in the handler (D5).
+#   A listener is a front by its code, never by a setting.
+# links: one row per called side and state. "to" is a listener, or a name of
+#   its own for software that is not ours or a listener without TLS.
+#   state cert       every caller in the row shows its certificate
+#         pending    the listener takes one and the caller has none yet
+#         exception  the called side asks for none; needs a reason, and counts
+#
+# A listener's own healthcheck and self-check show the listener's certificate:
+# they have the row "itself".
+#
+# Both numbers can only go down.
+exceptions_max: 24
+pending_max: 14
+
+listeners:
+  wotan: {kind: service, ports: [18000, 18001], compose: wotan, unit: unheaded-wotan}
+  timeguru: {kind: service, ports: [19000], compose: timeguru, unit: unheaded-timeguru}
+  akira: {kind: service, ports: [19100], compose: akira, unit: unheaded-akira}
+  cuirass: {kind: service, ports: [19006], compose: cuirass, unit: unheaded-daemon}
+  sword: {kind: service, ports: [19011], compose: sword, unit: unheaded-sword}
+  logstore-writer: {kind: service, ports: [19140], compose: logstore-writer}
+  unheaded-auth: {kind: front, ports: [19020], compose: auth, unit: unheaded-auth}
+  dashboard-backend: {kind: front, ports: [20000], compose: dashboard-backend, unit: unheaded-dashboard}
+  kanban-app: {kind: front, ports: [20001], compose: kanban-app, unit: unheaded-kanban}
+  wiki-server: {kind: front, ports: [20002], unit: unheaded-wiki-server}
+  tyrin: {kind: front, ports: [20003], unit: unheaded-tyrin}
+  zhen-ui-front: {kind: front, ports: [20103], unit: unheaded-zhen-ui-front}   # asks for none: nothing behind it takes one
+
+links:
+  # ---- ours, over TLS ----
+  - {to: itself, from: [wotan, timeguru, akira, cuirass, sword, logstore-writer, auth, dashboard-backend, kanban-app], state: cert}
+  - {to: wotan, port: 18000, from: [timeguru, akira, dashboard-backend, kanban-app, cuirass, sword], state: cert}
+  - {to: wotan, port: 18001, from: [timeguru, akira, dashboard-backend, kanban-app, cuirass, sword], state: cert}
+  - {to: wotan, port: 18000, from: [trace-collector, heimdall, kev-poller, anomaly, baseline, zhen-agentd, chaos-controller, alert-mailer, unheaded-cli], state: pending}
+  - {to: wotan, port: 18001, from: [trace-collector, heimdall, kev-poller, anomaly, baseline, zhen-agentd, chaos-controller, alert-mailer, unheaded-cli], state: pending}
+  - {to: wotan, port: 18000, from: [victoria, prometheus, warden, health-sweep, zhen-app], state: pending}
+  - {to: timeguru, port: 19000, from: [akira, dashboard-backend, kanban-app], state: cert}
+  - {to: timeguru, port: 19000, from: [victoria, warden, health-sweep], state: pending}
+  - {to: akira, port: 19100, from: [victoria, warden, health-sweep], state: pending}
+  - {to: cuirass, port: 19006, from: [sword], state: cert}
+  - {to: cuirass, port: 19006, from: [chaos-controller, unheaded-cli], state: pending}
+  - {to: sword, port: 19011, from: [unheaded-cli], state: pending}
+  - {to: logstore-writer, port: 19140, from: [victoria, vector], state: pending}
+  - {to: unheaded-auth, port: 19020, from: [dashboard-backend, kanban-app, wiki-server, tyrin], state: cert}
+  - {to: unheaded-auth, port: 19020, from: [victoria, warden, health-sweep, zhen-agentd, zhen-ui-front, unheaded-cli], state: pending}
+  - {to: dashboard-backend, port: 20000, from: [akira], state: cert}
+  - {to: dashboard-backend, port: 20000, from: [victoria, prometheus, warden, health-sweep, zhen-app, unheaded-cli], state: pending}
+  - {to: kanban-app, port: 20001, from: [akira, dashboard-backend], state: cert}
+  - {to: kanban-app, port: 20001, from: [victoria, warden, health-sweep, zhen-app, unheaded-cli], state: pending}
+  - {to: wiki-server, port: 20002, from: [dashboard-backend], state: cert}
+  - {to: wiki-server, port: 20002, from: [victoria, warden, health-sweep, zhen-app], state: pending}
+  - {to: tyrin, port: 20003, from: [dashboard-backend], state: cert}
+  - {to: tyrin, port: 20003, from: [victoria, prometheus, warden], state: pending}
+  - {to: alert-mailer-beats, port: 19133, from: [warden], state: pending}
+
+  # ---- ours, and the listener asks for no certificate ----
+  - {to: zhen-ui-front, port: 20103, from: [warden], state: exception, reason: "the login front of the Zhen app: people only; its one gated thing needs a session, and no program reads data there"}
+  - {to: dashboard-backend, port: 20000, from: [traefik], state: exception, reason: "Traefik shows no certificate on purpose: a proxy with one would open /metrics to whoever it serves (ADR-168, What this does not solve, 1). The dashboard is a front, so its pages still load"}
+  - {to: trace-collector, port: 16671, from: [victoria, prometheus, warden, health-sweep], state: exception, reason: "plain HTTP on the overlay and loopback addresses; it serves /health and /metrics only"}
+  - {to: chaos-controller, port: 19012, from: [warden], state: exception, reason: "plain HTTP until chaos.env names a certificate; reachable from loopback and the peer host only (chaos-guard)"}
+  - {to: chaos-metrics, port: 19021, from: [victoria], state: exception, reason: "plain HTTP on the overlay address; serves /metrics only"}
+  - {to: kev-poller, port: 19120, from: [victoria, prometheus, warden], state: exception, reason: "plain HTTP; the feed is public data and its API takes a service token"}
+  - {to: alert-mailer, port: 19130, from: [alertmanager, prometheus, warden, health-sweep], state: exception, reason: "plain HTTP inside the monitoring network and on loopback; Alertmanager posts to it"}
+  - {to: warden, port: 19132, from: [warden], state: exception, reason: "plain HTTP on loopback only: its own /health and /ready"}
+  - {to: huginn, port: 9110, from: [victoria, prometheus, warden, dashboard-backend], state: exception, reason: "plain HTTP on loopback, the P2P link and the overlay; host metrics only"}
+  - {to: honeypot, port: 19150, from: [victoria, prometheus], state: exception, reason: "plain HTTP on the overlay; counters of the honeypot only"}
+  - {to: syslog-relay, port: 9599, from: [victoria, prometheus, warden], state: exception, reason: "plain HTTP; its own counters only"}
+  - {to: zhen-agentd, port: 20111, from: [zhen-app, zhen-ui-front, warden], state: exception, reason: "plain HTTP on loopback only; its API takes service tokens"}
+  - {to: zhen-ui-front-metrics, port: 20112, from: [warden], state: exception, reason: "plain HTTP on loopback only: /ready and /metrics"}
+  - {to: vor, port: 20110, from: [zhen-app, zhen-agentd, dashboard-backend, health-sweep], state: exception, reason: "plain HTTP on loopback and the docker gateway; vor has no TLS listener"}
+
+  # ---- the called side is not ours: each a rollout of its own (D11) ----
+  - {to: postgres, port: 5432, from: [kanban-app, dashboard-backend, tyrin, wiki-server, timeguru, sword, zhen-app, zhen-agentd, logstore-writer], state: exception, reason: "the Well checks a password per role over TLS 1.3 and asks for no client certificate; a wrong step on this listener stops every write, so it is a rollout of its own, the first of them"}
+  - {to: clickhouse, port: 8123, from: [vector, dashboard-backend, clickhouse-schema], state: exception, reason: "plain HTTP inside the compose network and on the P2P link, a password per user"}
+  - {to: victoriametrics, port: 8428, from: [prometheus, grafana, huginn, warden, dashboard-backend, sword, chaos-controller], state: exception, reason: "plain HTTP on loopback, the P2P link and the overlay, a password per user"}
+  - {to: vector, port: 9598, from: [victoria, prometheus], state: exception, reason: "plain HTTP on the docker gateway; its own counters only"}
+  - {to: alertmanager, port: 9093, from: [prometheus, alert-mailer, warden], state: exception, reason: "plain HTTP inside the monitoring network and on loopback"}
+  - {to: prometheus, port: 9090, from: [prometheus, warden], state: exception, reason: "plain HTTP inside the monitoring network and on loopback"}
+  - {to: node-exporter, port: 9100, from: [victoria, prometheus, warden], state: exception, reason: "plain HTTP on the overlay; host metrics only"}
+  - {to: grafana, port: 3000, from: [dashboard-backend], state: exception, reason: "https with its own certificate; it is asked for its health only, and people sign in there"}
+  - {to: traefik, port: 21000, from: [dashboard-backend], state: exception, reason: "Traefik's own ping page, asked for its health only"}
+  - {to: llama-server, port: 8081, from: [zhen-app, zhen-agentd], state: exception, reason: "plain HTTP on loopback only; llama.cpp's server has no client certificate check"}
