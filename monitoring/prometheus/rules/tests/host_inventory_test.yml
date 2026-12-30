@@ -108,9 +108,9 @@ tests:
   # of the process is a new alert, whatever stands there already.
   - interval: 1m
     input_series:
-      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="past-the-limit",process="30-300"}'
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="past-the-limit",process="30-300-0a1b2c3d4e5f"}'
         values: '1x9 stale'
-      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="past-the-limit",process="31-310"}'
+      - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="past-the-limit",process="31-310-0a1b2c3d4e5f"}'
         values: '_x10 2x20'
       - series: 'unheaded_host_tunnel_seen{job="huginn",host="west",name="not-looked-at",process="0-499606"}'
         values: '_x20 4002x10'
@@ -118,18 +118,18 @@ tests:
       - eval_time: 9m
         alertname: HostTunnelSeen
         exp_alerts:
-          - exp_labels: {severity: critical, urgency: none, host: west, name: past-the-limit, process: 30-300}
+          - exp_labels: {severity: critical, urgency: none, host: west, name: past-the-limit, process: 30-300-0a1b2c3d4e5f}
             exp_annotations:
               summary: "More tunnels nobody stated run on west than are named: 1 more"
-              description: "The newest are named; the newest of the others is process 30-300. Somebody may be hiding one among many: ps -eo pid,user,lstart,cgroup,args --sort=start_time on west lists them all."
+              description: "The newest are named; the newest of the others is process 30-300-0a1b2c3d4e5f (its number, its start, a checksum of all the others). Somebody may be hiding one among many: ps -eo pid,user,lstart,cgroup,args --sort=start_time on west lists them all."
               runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
       - eval_time: 21m
         alertname: HostTunnelSeen
         exp_alerts:
-          - exp_labels: {severity: critical, urgency: none, host: west, name: past-the-limit, process: 31-310}
+          - exp_labels: {severity: critical, urgency: none, host: west, name: past-the-limit, process: 31-310-0a1b2c3d4e5f}
             exp_annotations:
               summary: "More tunnels nobody stated run on west than are named: 2 more"
-              description: "The newest are named; the newest of the others is process 31-310. Somebody may be hiding one among many: ps -eo pid,user,lstart,cgroup,args --sort=start_time on west lists them all."
+              description: "The newest are named; the newest of the others is process 31-310-0a1b2c3d4e5f (its number, its start, a checksum of all the others). Somebody may be hiding one among many: ps -eo pid,user,lstart,cgroup,args --sort=start_time on west lists them all."
               runbook_url: "wiki/Alerting.md#what-the-host-did-not-expect"
           - exp_labels: {severity: critical, urgency: none, host: west, name: not-looked-at, process: 0-499606}
             exp_annotations:

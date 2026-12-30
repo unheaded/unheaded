@@ -60,8 +60,9 @@
 #   ssh-unread       an ssh whose options are longer than 1 KiB in all, 64 of
 #                    them or 64 flags in one, or that hides them
 #   past-the-limit   there are more than HOST_TUNNELS_MAX. The newest are named,
-#                    and this one's process is the newest of the others, so a
-#                    tunnel that starts changes a series whatever stands there
+#                    and this one's process is the newest of the others and a
+#                    checksum of them all, so a tunnel that starts, or a process
+#                    that becomes one, changes a series whatever stands there
 #                    already; the value is how many others
 #   not-looked-at    the time was up; the value is how many were not looked at.
 #                    Its process is 0-HOUR (hours since 1970): it is told again
@@ -195,15 +196,15 @@ unit_of() {
 add() { [[ " $kinds " == *" $1 "* ]] || kinds+=" $1"; }
 
 # next_arg [MOST]: sets arg from the open cmdline (fd 3); 1 at the end. cut is
-# 1 when it was not read whole or this process has used up its bounds.
+# 1 when it was not read whole or this process has used up its bounds. Two
+# characters are read even then: they tell an option from the remote command.
 arg="" cut=0 args_read=0 bytes_left=0
 next_arg() {
-    local most="${1:-$bytes_left}"
-    arg="" cut=0
-    ((most > 0)) || { cut=1; return 0; }
+    local bound="${1:-$bytes_left}" most
+    arg="" cut=0 most=$((bound > 2 ? bound : 2))
     IFS= read -r -d '' -n "$most" -u 3 arg || [[ -n "$arg" ]] || return 1
     args_read=$((args_read + 1)) bytes_left=$((bytes_left - ${#arg} - 1))
-    ((${#arg} < most && args_read <= 64)) || cut=1
+    ((${#arg} < bound && args_read <= 64)) || cut=1
 }
 
 # option VALUE: what -o asks for. ssh takes white space, one = and quotes
@@ -357,7 +358,12 @@ tunnels_left=$((${#unstated[@]} > tunnels_max ? ${#unstated[@]} - tunnels_max : 
 for ((n = ${#unstated[@]} - 1; n >= tunnels_left; n--)); do
     seen_tunnel+=("name=\"${unstated[n]% *}\",process=\"${unstated[n]#* }\"} 1")
 done
-((tunnels_left == 0)) || seen_tunnel+=("name=\"past-the-limit\",process=\"${unstated[tunnels_left - 1]#* }\"} $tunnels_left")
+if ((tunnels_left > 0)); then
+    # A process may have started before all the others and become a tunnel now:
+    # the sum of what is left out changes with it.
+    sum="$(printf '%s\n' "${unstated[@]:0:tunnels_left}" | sha256sum)"
+    seen_tunnel+=("name=\"past-the-limit\",process=\"${unstated[tunnels_left - 1]#* }-${sum:0:12}\"} $tunnels_left")
+fi
 ((unseen == 0)) || seen_tunnel+=("name=\"not-looked-at\",process=\"0-$((EPOCHSECONDS / 3600))\"} $unseen")
 
 # --- listeners --------------------------------------------------------------

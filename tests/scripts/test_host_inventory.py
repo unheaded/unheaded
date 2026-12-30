@@ -80,7 +80,7 @@ class Host:
             if k.startswith(TUNNEL):
                 name, process = re.fullmatch(TUNNEL + r'\{name="([^"]*)",process="([^"]*)"\}', k).groups()
                 assert v == "1" or name in ("past-the-limit", "not-looked-at"), k
-                assert re.fullmatch(r"[0-9]+-[0-9]+", process), k
+                assert re.fullmatch(r"[0-9]+-[0-9]+" + "(-[0-9a-f]{12})" * (name == "past-the-limit"), process), k
                 out[name] = out.get(name, 0) + 1
         return out
 
@@ -482,6 +482,38 @@ def test_options_that_just_fill_the_bounds_hide_nothing(host, length):
     assert list(host.tunnels()) in (["ssh-unread"], ["ssh-reverse"])
 
 
+@pytest.mark.parametrize("flood", [["-oSetEnv=A=", "x"], ["-", "v"]])
+def test_options_after_the_host_that_just_fill_the_bounds_hide_nothing(host, flood):
+    """Review R1: with no byte left the next option passed for the remote command."""
+    head = ["ssh", "h"]
+    used = sum(len(a) + 1 for a in head)
+    first, fill = flood
+    for total in range(1000, 1041):
+        args, left = list(head), total - used
+        while left:
+            size = min(left, 61) if fill == "v" else left  # one cluster of flags is read to 64
+            size -= left - size == 1 or left - size == 2  # the rest must hold "-v" and its end
+            args.append((first + fill * size)[:size - 1])
+            left -= size
+        assert sum(len(a) + 1 for a in args) == total
+        host.process("ssh", [*args, "-NTR", "2222:localhost:22"])
+    told = host.tunnels(HOST_TUNNELS_MAX="50")
+    assert sum(told.values()) == 41 and set(told) <= {"ssh-reverse", "ssh-unread"}, told
+
+
+@pytest.mark.parametrize("standing", [20, 21, 40])
+def test_a_process_older_than_the_decoys_that_becomes_a_tunnel(host, standing):
+    """Review R2: a start survives exec, so the newest are not all that is new."""
+    d = host.process("bash", ["bash"], pid=50, start=10)
+    for i in range(standing):
+        host.process("ngrok", ["ngrok"], pid=500 + i)
+    before = set(tunnel_keys(host.run()))
+    assert set(tunnel_keys(host.run())) == before, "nothing changed"
+    (d / "comm").write_text("ssh\n")
+    (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in REVERSE) + b"\0")
+    assert set(tunnel_keys(host.run())) - before
+
+
 def test_other_processes_do_not_use_up_the_time(host):
     for i in range(10000):
         host.process("sleep", ["x" * 5000, "1"], pid=20000 + i)
@@ -543,13 +575,19 @@ def tunnel_keys(m):
     return [k for k in m if k.startswith(TUNNEL)]
 
 
+def past(m, newest):
+    """The past-the-limit series, whose process is the newest left out and a checksum of all."""
+    (k,) = [k for k in m if '"past-the-limit"' in k]
+    assert re.fullmatch(re.escape(f'{TUNNEL}{{name="past-the-limit",process="{newest}-') + '[0-9a-f]{12}"}', k), k
+    return k
+
+
 def test_past_the_limit_the_newest_are_named_and_the_newest_left_out_too(host):
     for i in range(5):
         host.process("cloudflared", ["cloudflared"], pid=900 - i, start=1000 + i)
     m = host.run(HOST_TUNNELS_MAX="3")
-    assert tunnel_keys(m) == [f'{TUNNEL}{{name="cloudflared",process="{p}"}}' for p in ("896-1004", "897-1003", "898-1002")] + [
-        f'{TUNNEL}{{name="past-the-limit",process="899-1001"}}']
-    assert m[f'{TUNNEL}{{name="past-the-limit",process="899-1001"}}'] == m[f'{LEFT}{{kind="tunnel"}}'] == "2"
+    assert tunnel_keys(m) == [f'{TUNNEL}{{name="cloudflared",process="{p}"}}' for p in ("896-1004", "897-1003", "898-1002")] + [past(m, "899-1001")]
+    assert m[past(m, "899-1001")] == m[f'{LEFT}{{kind="tunnel"}}'] == "2"
 
 
 @pytest.mark.parametrize("standing", [19, 20, 21, 40, 200])
@@ -571,8 +609,7 @@ def test_a_burst_within_one_run(host, place, told):
         host.process(*(("ssh", REVERSE) if i == place else ("ngrok", ["ngrok"])), pid=500 + i)
     m = host.run()
     assert any("ssh-reverse" in k for k in m) == told
-    assert f'{TUNNEL}{{name="past-the-limit",process="510-5100"}}' in set(tunnel_keys(m)) - before
-    assert m[f'{TUNNEL}{{name="past-the-limit",process="510-5100"}}'] == "12"
+    assert past(m, "510-5100") in set(tunnel_keys(m)) - before and m[past(m, "510-5100")] == "12"
 
 
 def test_the_stated_one_is_the_first_that_started(host):
