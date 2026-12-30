@@ -165,6 +165,17 @@ const WebSocketClient = (function() {
     }
 
     /**
+     * A stream does not say why it was refused. One read of the cards does: a
+     * 401 to a fetch shows the login (auth.js). Once until a stream opens.
+     */
+    let askedForLogin = false;
+    function askForLogin() {
+        if (askedForLogin) return;
+        askedForLogin = true;
+        window.fetch(new URL('api/v1/tasks', document.baseURI).toString()).catch(() => {});
+    }
+
+    /**
      * Connect via SSE (Server-Sent Events) as fallback
      * @returns {Promise<void>}
      */
@@ -190,6 +201,7 @@ const WebSocketClient = (function() {
                 console.log('[SSE] Connected');
                 isConnecting = false;
                 reconnectAttempts = 0;
+                askedForLogin = false;
                 useSSE = true;
                 updateState(ConnectionState.CONNECTED);
                 resolve();
@@ -218,11 +230,6 @@ const WebSocketClient = (function() {
                 }
             });
 
-            // The server ends each stream after a few minutes, so that the
-            // next one is asked for with the login of then. No fault.
-            let ended = false;
-            eventSource.addEventListener('stream.end', () => { ended = true; });
-
             // Timeline events - THE META MOMENT
             eventSource.addEventListener('timeline.updated', (event) => {
                 try {
@@ -247,13 +254,10 @@ const WebSocketClient = (function() {
             });
 
             eventSource.onerror = (error) => {
-                if (ended && eventSource.readyState !== EventSource.CLOSED) {
-                    ended = false; // the browser opens the next one; if that fails it is told below
-                    return;
-                }
                 console.error('[SSE] Error:', error);
                 isConnecting = false;
                 if (eventSource.readyState === EventSource.CLOSED) {
+                    askForLogin();
                     updateState(ConnectionState.DISCONNECTED);
                     if (!isManuallyClosed) {
                         scheduleReconnect();

@@ -320,7 +320,7 @@ container-gateway: ## Build Gateway container
 ##@ Development
 
 dev: ## Run development environment (docker-compose)
-	@missing=$$(grep -oE 'configs/certs/dev/[a-z0-9-]+:' docker-compose.yml | cut -f1 -d: | sort -u | while read -r d; do [ -d "$$d" ] || echo "$$d"; done); \
+	@missing=$$(grep -oE 'configs/certs/dev/[a-z0-9-]+:' docker-compose.yml | cut -f1 -d: | sort -u | while read -r d; do [ -e "$$d/ca.pem" ] || { [ -d "$$d" ] && [ ! -x "$$d" ]; } || echo "$$d"; done); \
 	if [ -n "$$missing" ]; then echo "no certificates in:" $$missing >&2; \
 	echo "run: scripts/gen-dev-certs.sh && sudo scripts/gen-dev-certs.sh" >&2; exit 1; fi
 	@echo "Starting development environment..."

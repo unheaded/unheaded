@@ -1008,9 +1008,10 @@ func (d *Daemon) publishDriftEvents(drifts []DriftReport) {
 // ============================================================================
 
 // wrapAuth puts the auth middleware in front of mux. The read-only state
-// endpoints (/api/v1/info, /api/v1/state and below) stay open like /health:
-// Sword's readiness ping and steel-echo's discover mode read them without a
-// key, and they carry infrastructure state only (never user data). Every
+// endpoints (/api/v1/info, /api/v1/state and below) open to a program as
+// /metrics does (auth.SkipProgramReads): Sword's readiness ping and
+// steel-echo's discover mode read them without a key, and they carry
+// infrastructure state only (never user data). Every
 // container write (PUT/DELETE/chaos under /api/v1/containers) and the
 // reconcile trigger stay behind the key; the handlers refuse them as well
 // when auth is off (authEnabled).

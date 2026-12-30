@@ -54,7 +54,7 @@ Q6 (removing the tunnel client) and Q7 (the startup script) are work in the plan
 
 **D3. A limit counts a client's unit.** An IPv4 address, or an IPv6 network of a length that is a setting, 64 by default. This is ADR-165's H5. Every limit and login budget of a front uses it.
 
-**D4. A forwarding header from an undeclared peer makes the request "outside".** It is never anonymous, whatever network the peer is in. It cannot sign in: 403, with a line that tells the operator to declare the proxy. It is counted (`unheaded_http_unknown_proxy_requests_total`) and logged. The headers that mark a request this way include `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP` and `True-Client-IP`.
+**D4. A forwarding header from an undeclared peer makes the request "outside".** It is never anonymous, whatever network the peer is in. It cannot sign in: 403, with a line that tells the operator to declare the proxy. It is counted (`unheaded_http_unknown_proxy_requests_total`) and logged, by every service whose auth is on or that has the shared HTTP metrics; a listener with `/metrics` alone and a service of neither kind do not count. The headers that mark a request this way include `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP` and `True-Client-IP`.
 
 The same holds for an undeclared proxy that stands behind a declared one. A tunnel client on the host that speaks to the declared proxy is, to that proxy, a client on loopback or on the Docker gateway. So when a declared proxy names the client and the request shows that this client itself passed on somebody's request, it came `relayed`: it is outside, cannot sign in, needs a credential on every gated path even where `AUTH_ANONYMOUS_FROM` is empty, and is counted. The client stays the one the declared proxy named, so limits still tell clients apart. What shows it:
 
@@ -72,7 +72,7 @@ What a declared proxy writes itself, such as Traefik's `X-Real-IP` and `X-Forwar
 - a verified client cert whose name is allowed (D9), shown by a client inside `AUTH_ANONYMOUS_FROM`;
 - an operator session.
 
-`AUTH_ANONYMOUS_FROM` stays as the network condition and opens nothing by itself. This holds while client certs are required. With the key of D8 at `ask` or `false`, the gate follows the network alone, with D4 applied. The page shell stays open; it holds no data. `/metrics` of a service that is no page, and of the issuer, takes a cert from any network where `AUTH_ANONYMOUS_FROM` is unset; the compose files set it.
+`AUTH_ANONYMOUS_FROM` stays as the network condition and opens nothing by itself. This holds while client certs are required. With the key of D8 at `ask` or `false`, the gate follows the network alone, with D4 applied. The page shell stays open; it holds no data. `/metrics` of a service that is no page, and of the issuer, takes a cert from any network where `AUTH_ANONYMOUS_FROM` is unset; the compose files set it for every service with this gate. The issuer takes no session and no token there: a cert only.
 
 **D8. A cert is required by default on every link between two of our services or programs.** `UNHEADED_TLS_MTLS_ENABLED` takes three values:
 

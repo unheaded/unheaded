@@ -253,10 +253,6 @@ func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
 		}
 		// An empty MultiAuthenticator refuses every request (401).
 		refuse := auditedAuthenticator{&MultiAuthenticator{}, cfg.Proxies, audit}
-		if cfg.anonymousFromErr != nil {
-			// The networks are not known, so no network opens /metrics.
-			return SkipAuthPaths(Middleware(refuse), "/health", "/ready")
-		}
 		return skipProbes(cfg, Middleware(refuse))
 	}
 	return mw

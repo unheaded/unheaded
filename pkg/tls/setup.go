@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	stdlog "log"
 	"net"
 	"net/http"
 	"os"
@@ -271,7 +272,37 @@ func Serve(srv *http.Server, ln net.Listener) error {
 	if cfg == nil {
 		return srv.Serve(ln)
 	}
+	if srv.ErrorLog == nil {
+		srv.ErrorLog = stdlog.New(serverErrors{}, "", 0)
+	}
 	return srv.Serve(NewListener(ln, cfg))
+}
+
+// serverErrors is net/http's error log on a listener of ours. The line of a
+// failed handshake holds text of the caller's certificate, of any length and
+// before anything is known of the caller: it is cut, and counts with the
+// refusals of its address (mayLog). Every other line, a panic's stack among
+// them, goes on as it would without this.
+type serverErrors struct{}
+
+const handshakeError = "http: TLS handshake error from "
+
+func (serverErrors) Write(p []byte) (int, error) {
+	line := string(p)
+	if rest, ok := strings.CutPrefix(line, handshakeError); ok {
+		addr, _, _ := strings.Cut(rest, ": ")
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			host = addr
+		}
+		if !mayLog("http "+host, time.Now()) {
+			refusalsNotLogged.Inc()
+			return len(p), nil
+		}
+		line = cut(strings.TrimSpace(line), 300)
+	}
+	_ = stdlog.Output(2, line)
+	return len(p), nil
 }
 
 var plaintextWarned sync.Map

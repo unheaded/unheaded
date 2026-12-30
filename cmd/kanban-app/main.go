@@ -97,7 +97,8 @@ type Server struct {
 	// archiveNeedsLogin: auth is on, so deleted and archived cards are read
 	// with a login only (archiveBehindLogin).
 	archiveNeedsLogin bool
-	streamLife        time.Duration // of /api/v1/stream; 0: defaultStreamLife
+	guard             http.Handler  // the auth in front of every route, for auth.StillAllowed
+	streamCheck       time.Duration // 0: defaultStreamCheck
 
 	tasks           []Task // DEPRECATED: Use store or taskManager instead
 	tasksMu         sync.RWMutex
@@ -326,10 +327,11 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 
 	// Auth (AUTH_ENABLED=true, ADR-103): reads open, writes need an operator
 	// session (board login) or a token.
-	handler, err = s.archiveBehindLogin(handler, authCfg, authRoutes)
+	handler, err = s.archiveBehindLogin(auth.StopRecheck(handler), authCfg, authRoutes)
 	if err != nil {
 		return nil, err
 	}
+	s.guard = handler
 
 	handler = corsMiddleware(handler) // CORS
 
@@ -938,14 +940,10 @@ func tooLong(title, description *string, now *Task) error {
 // (120/min per address) does not bound how many stay open.
 const maxSSEClients = 256
 
-// defaultStreamLife ends a stream so that the page opens another: whether the
-// caller may read the cards is asked when a stream is opened and not again, and
-// a login, a session or a certificate may have ended since.
-const defaultStreamLife = 5 * time.Minute
-
-// streamEnds tells the page that this end is no fault; the browser opens the
-// next stream after retry milliseconds.
-const streamEnds = "retry: 500\nevent: stream.end\ndata: {}\n\n"
+// defaultStreamCheck is how often an open stream asks again whether its caller
+// may read the cards: the login, session or certificate it was opened with may
+// have ended.
+const defaultStreamCheck = 5 * time.Minute
 
 // handleSSE handles Server-Sent Events for real-time updates
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
@@ -1050,19 +1048,20 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
-	life := s.streamLife
-	if life <= 0 {
-		life = defaultStreamLife
+	every := s.streamCheck
+	if every <= 0 {
+		every = defaultStreamCheck
 	}
-	end := time.NewTimer(life)
-	defer end.Stop()
+	again := time.NewTicker(every)
+	defer again.Stop()
 
 	// Wait for events or disconnect
 	for {
 		select {
-		case <-end.C:
-			send(streamEnds)
-			return
+		case <-again.C:
+			if s.guard != nil && !auth.StillAllowed(s.guard, r) {
+				return // the page asks for the next one, and is told to log in
+			}
 		case <-r.Context().Done():
 			return
 		case msg, ok := <-clientCh:

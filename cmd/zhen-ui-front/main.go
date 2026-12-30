@@ -673,7 +673,8 @@ func newErrorLogWriter(log zerolog.Logger) io.Writer {
 }
 
 func (w errorLogWriter) Write(p []byte) (int, error) {
-	w.log.Warn().Str("source", "net/http").Msg(strings.TrimRight(string(p), "\n"))
+	// Cut: a failed handshake's line holds text of the caller's certificate.
+	w.log.Warn().Str("source", "net/http").Msg(strings.TrimRight(string(p[:min(len(p), 4096)]), "\n"))
 	return len(p), nil
 }
 

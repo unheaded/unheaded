@@ -540,7 +540,7 @@ func (b *BFF) serverSession(r *http.Request) (sessions.Session, error) {
 	if !s.Live(now) {
 		return ended()
 	}
-	if now.Sub(s.LastUsedAt) >= b.sess.touchEvery {
+	if !auth.IsRecheck(r) && now.Sub(s.LastUsedAt) >= b.sess.touchEvery {
 		touched, err := b.sess.store.Touch(ctx, key, now, now.Add(b.sess.idle))
 		switch {
 		case err != nil:

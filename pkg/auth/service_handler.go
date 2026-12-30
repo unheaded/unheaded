@@ -170,6 +170,9 @@ func SkipProgramReads(cfg ServiceAuthConfig, mw func(http.Handler) http.Handler,
 	if mw == nil {
 		return nil
 	}
+	if cfg.anonymousFromErr != nil {
+		return mw // the networks are not known, so no network opens anything
+	}
 	routes := programReads(cfg, paths...)
 	open := SkipAuthPaths(mw, routes.ProgramReads...)
 	return func(next http.Handler) http.Handler {

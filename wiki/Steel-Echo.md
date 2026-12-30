@@ -26,7 +26,7 @@ steel-echo load --discover http://127.0.0.1:19006 --svc steel-echo --rps 20 --ou
 | Flag | |
 |---|---|
 | `--target URL` | fixed target (the stable proxy endpoint) |
-| `--discover CUIRASS --svc NAME [--port 8080] [--refresh 2s]` | every refresh period, `GET /api/v1/state/actual` (no key needed) and round-robin over the healthy, running, managed instances labelled `svc=NAME`; traffic share = replica share. Loopback and garbage addresses refused; a failed refresh keeps the last targets; a tick with no healthy target counts as `errconn` |
+| `--discover CUIRASS --svc NAME [--port 8080] [--refresh 2s]` | every refresh period, `GET /api/v1/state/actual` (no key needed from a network of its `AUTH_ANONYMOUS_FROM`; over TLS with a client certificate) and round-robin over the healthy, running, managed instances labelled `svc=NAME`; traffic share = replica share. Loopback and garbage addresses refused; a failed refresh keeps the last targets; a tick with no healthy target counts as `errconn` |
 | `--rps` (1..5000), `--duration` (≤ 24 h), `--timeout` (2 s) | |
 | `--out CSV` | one line per second: `ts,sent,ok,err5xx,errconn,p50_ms,p99_ms,versions_seen`; 3xx/4xx count in `sent` only |
 

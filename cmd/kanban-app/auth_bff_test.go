@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/bff/bfftest"
@@ -154,6 +155,14 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 	for _, c := range cases {
 		if got := from(c.target, c.remote, ""); got != c.want {
 			t.Errorf("GET %s from %s: %d, want %d", c.target, c.remote, got, c.want)
+		}
+	}
+	// What an open stream asks of the same chain (handleSSE).
+	for remote, want := range map[string]bool{"127.0.0.1:1": true, "192.168.69.50:1": false} {
+		req := get("/api/v1/stream")
+		req.RemoteAddr = remote
+		if got := auth.StillAllowed(s.guard, req); got != want {
+			t.Errorf("a stream of %s may go on: %v, want %v", remote, got, want)
 		}
 	}
 	// Through a proxy nobody declared, from an address inside the networks:
