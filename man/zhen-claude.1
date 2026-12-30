@@ -1,4 +1,4 @@
-.TH ZHEN\-CLAUDE 1 "2026-12-14" "unheaded 42f05ae14" "Unheaded Kingdom"
+.TH ZHEN\-CLAUDE 1 "2026-12-30" "unheaded 7cb2bab9e" "Unheaded Kingdom"
 .SH NAME
 zhen\-claude \- ZhenAI's bridge to the Claude API (ADR\-104): a one\-shot prompt or a REPL, every tool call through the Champion gate.
 .SH SYNOPSIS
@@ -82,7 +82,7 @@ time limit for the local model's answer (default 2m0s)
 llama\-server base URL for \-route auto (env ZHEN_LOCAL_LLM_URL) (default http://127.0.0.1:8081)
 .TP
 .B \-\-log\-level \fISTRING\fR
-audit log level: debug, info, warn, error (default info)
+older name of LOG_LEVEL: debug, info, warn, error
 .TP
 .B \-\-max\-iterations \fIN\fR
 API calls allowed per turn (tool loop bound) (default 16)
