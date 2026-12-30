@@ -65,7 +65,7 @@ func started(t *testing.T, level string, older ...Older) (Level, *bytes.Buffer) 
 		log.SetOutput(w)
 		log.SetFlags(flags)
 		four.Store(false)
-		inUse.Store(int32(InfoLevel))
+		inUse.Store(InfoLevel)
 		zlog.Logger = z
 	})
 	t.Setenv(EnvLevel, level)
@@ -199,5 +199,14 @@ func TestConsole_AValueIsNoField(t *testing.T) {
 	cw := &ConsoleWriter{Out: &b, NoColor: true, TimeFormat: "15:04"}
 	if _, err := cw.Write([]byte(`{"level":"info","message":"request","path":"/x status=200"}`)); err != nil || !strings.Contains(b.String(), `path="/x status=200"`) {
 		t.Errorf("%v %s", err, b.String())
+	}
+}
+
+// Read when the package's variables are made, before any init or Start.
+var bornWith = GetGlobalLogger().Level()
+
+func TestGlobalLogger_InfoBeforeStart(t *testing.T) {
+	if bornWith != InfoLevel {
+		t.Errorf("the global logger starts at %v, want info", bornWith)
 	}
 }

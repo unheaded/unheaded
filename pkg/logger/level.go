@@ -90,14 +90,17 @@ func slogName(v slog.Level) string {
 	return "error"
 }
 
-// inUse is the level Start set. Its zero is debug's number, hence the init.
-var inUse atomic.Int32
-
-func init() { inUse.Store(int32(InfoLevel)) }
+// inUse is the level Start set. It has info from its declaration on: this
+// package's global logger is made before any init runs.
+var inUse = func() *atomic.Value {
+	v := new(atomic.Value)
+	v.Store(InfoLevel)
+	return v
+}()
 
 // InUse is the level Start read, and info before it. A logger made without a
 // level of its own (New, DefaultConfig) has it.
-func InUse() Level { return Level(inUse.Load()) }
+func InUse() Level { return inUse.Load().(Level) }
 
 // four is set by Start: a line is spelled with one of the four levels.
 var four atomic.Bool
@@ -146,7 +149,7 @@ func start(w io.Writer, service string, older []Older) (Level, error) {
 		}
 		return Level(z).spelled()
 	}
-	inUse.Store(int32(l))
+	inUse.Store(l)
 	SetLevel(l)
 	z := zerolog.New(w).With().Timestamp().Str("service", service).Logger()
 	zlog.Logger = z
