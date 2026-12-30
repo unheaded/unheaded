@@ -166,13 +166,16 @@ const WebSocketClient = (function() {
 
     /**
      * A stream does not say why it was refused. One read of the cards does: a
-     * 401 to a fetch shows the login (auth.js). Once until a stream opens.
+     * 401 to a fetch shows the login (auth.js). Once until a stream opens; any
+     * other answer (a proxy's 502 while the board restarts) says nothing yet.
      */
     let askedForLogin = false;
     function askForLogin() {
         if (askedForLogin) return;
         askedForLogin = true;
-        window.fetch(new URL('api/v1/tasks', document.baseURI).toString()).catch(() => {});
+        window.fetch(new URL('api/v1/tasks', document.baseURI).toString())
+            .then(answer => { askedForLogin = answer.status === 401; })
+            .catch(() => { askedForLogin = false; });
     }
 
     /**

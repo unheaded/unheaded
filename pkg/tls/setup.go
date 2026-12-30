@@ -278,7 +278,9 @@ func Serve(srv *http.Server, ln net.Listener) error {
 // serverErrors is net/http's error log on a listener of ours. The line of a
 // failed handshake holds text of the caller's certificate, of any length and
 // before anything is known of the caller: it is cut, and counts with the
-// refusals of its address (mayLog). Every other line, a panic's stack among
+// refusals of its address (mayLog). Of the lines a peer causes by the way it
+// speaks HTTP/2, one for each frame if it likes, most name no address: they
+// are cut too and share one budget. Every other line, a panic's stack among
 // them, goes on as it would without this.
 type serverErrors struct{}
 
@@ -297,9 +299,21 @@ func (serverErrors) Write(p []byte) (int, error) {
 			return len(p), nil
 		}
 		line = cut(strings.TrimSpace(line), 300)
+	} else if peerSpokeHTTP2Badly(line) {
+		if !mayLog("http2", time.Now()) {
+			refusalsNotLogged.Inc()
+			return len(p), nil
+		}
+		line = cut(strings.TrimSpace(line), 300)
 	}
 	_ = stdlog.Output(2, line)
 	return len(p), nil
+}
+
+func peerSpokeHTTP2Badly(line string) bool {
+	return strings.HasPrefix(line, "http2: ") && !strings.HasPrefix(line, "http2: panic serving ") ||
+		strings.HasPrefix(line, "timeout waiting for SETTINGS frames from ") ||
+		strings.HasPrefix(line, "timeout waiting for PING response")
 }
 
 var plaintextWarned sync.Map

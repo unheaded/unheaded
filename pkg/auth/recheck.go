@@ -13,7 +13,9 @@ type recheckKey struct{}
 // IsRecheck reports whether r is not a request of its own but asks again
 // whether one that is still being answered may go on (StillAllowed). It is no
 // use of a session: an authenticator that notes uses does not note it.
-func IsRecheck(r *http.Request) bool { return r.Context().Value(recheckKey{}) != nil }
+func IsRecheck(r *http.Request) bool { return isRecheck(r.Context()) }
+
+func isRecheck(ctx context.Context) bool { return ctx.Value(recheckKey{}) != nil }
 
 // StillAllowed returns guard's answer, now, to a request it let through before,
 // for a stream that outlives the login, session or certificate it was opened

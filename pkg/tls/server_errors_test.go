@@ -107,3 +107,32 @@ func TestServe_HandshakeErrorsAreCutAndLimited(t *testing.T) {
 		}
 	}
 }
+
+// One connection to a front, no certificate, no login, no request: GOAWAY frames with error code 1 only.
+func TestServe_HTTP2LinesAreLimited(t *testing.T) {
+	c := makeCallers(t)
+	pqtls.ResetRefusalLimit()
+	var errs lockedBuffer
+	url := serveLogged(t, true, &errs)
+	conn, err := tls.Dial("tcp", strings.TrimSuffix(strings.TrimPrefix(url, "https://"), "/"),
+		&tls.Config{RootCAs: c.pool, MinVersion: tls.VersionTLS13, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	b := []byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00")
+	// GOAWAY, 16 bytes of debug data
+	f := append([]byte{0, 0, 24, 7, 0, 0, 0, 0, 0}, 0, 0, 0, 0, 0, 0, 0, 1)
+	f = append(f, "sixteen bytes of"...)
+	for range 20000 {
+		b = append(b, f...)
+	}
+	if _, err := conn.Write(b); err != nil {
+		t.Logf("the server stopped reading: %v", err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	lines := strings.Count(errs.String(), "\n")
+	if lines == 0 || lines > 15 { // 5 a second
+		t.Errorf("%d lines from one connection of a stranger", lines)
+	}
+}
