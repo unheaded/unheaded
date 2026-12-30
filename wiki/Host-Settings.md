@@ -153,8 +153,11 @@ What the startup starts (since 2026-12-29):
 | `KINGDOM_HOST` | `hostname -s` | this host's name in the registry |
 | `KINGDOM_REGISTRY` | `config/monitoring/expectations.yaml` of the checkout, then `/etc/unheaded/expectations.yaml` | the registry; reading it needs `python3-yaml` |
 | `KINGDOM_UNIT_WAIT` | `300` | seconds to wait for one unit, and for all failed units together. A job that takes longer goes on and is named as still at work |
+| `KINGDOM_STOP_GRACE` | `60` | seconds a container has to stop before Docker kills it (1 to 240). It must fit in the shutdown unit's `TimeoutStopSec` |
 
 With `KINGDOM_ROOT` set, the shutdown unit runs `docker compose down` on every reboot, which removes the containers: enable `kingdom-startup.service` too, or nothing brings them back.
+
+At a power-off the script leaves the LXD containers to LXD, whose own stop shuts them down; run by hand, it stops them itself.
 
 A phase of the shutdown that fails is reported as failed, the later ones still run, and the exit is 1. A unit is stopped through systemd, without waiting for its job: a wait inside the unit's own stop could last for ever.
 

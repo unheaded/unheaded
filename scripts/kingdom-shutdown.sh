@@ -12,6 +12,9 @@
 #
 # KINGDOM_ROOT: the checkout with docker-compose.yml, for a copy installed
 # outside it (setup-host.sh writes it to /etc/unheaded/kingdom.env).
+# KINGDOM_STOP_GRACE: seconds a container has to stop before it is killed
+# (default 60, 1 to 240: the unit's TimeoutStopSec must hold it). Docker's own
+# 10 is too short for the stores.
 
 # No -e: a stop that breaks off leaves the rest running. What no line below
 # expects to fail is counted by the ERR trap.
@@ -179,6 +182,12 @@ running() {
     return 1
 }
 
+STOP_GRACE="${KINGDOM_STOP_GRACE:-60}"
+if [[ ! "$STOP_GRACE" =~ ^[1-9][0-9]{0,2}$ ]] || ((STOP_GRACE > 240)); then
+    log_warn "KINGDOM_STOP_GRACE '$STOP_GRACE' is not 1 to 240 seconds: 60 is used"
+    STOP_GRACE=60
+fi
+
 # ── Phase 0: Silence alert mail (ADR-100) ────────────────────────────
 # A planned stop burns error budget like an outage; without this the SLOs
 # page about it. 30m covers a reboot; kingdom-startup silences its own
@@ -267,7 +276,7 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
 
     if [[ -f "$COMPOSE_FILE" ]]; then
         log_info "  docker compose down..."
-        run docker compose "${COMPOSE_ARGS[@]}" down || problem "docker compose down failed"
+        run docker compose "${COMPOSE_ARGS[@]}" down --timeout "$STOP_GRACE" || problem "docker compose down failed"
     fi
 
     # Stop any straggler unheaded containers. The monitoring stack is left
@@ -280,7 +289,7 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
         if [[ -n "$stragglers" ]]; then
             log_info "  Stopping straggler containers..."
             # shellcheck disable=SC2086  # a whitespace-separated list of container IDs
-            run docker stop $stragglers || problem "docker stop failed"
+            run docker stop -t "$STOP_GRACE" $stragglers || problem "docker stop failed"
         fi
     fi
 
@@ -289,7 +298,11 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
 
     # ── Phase 3: Stop LXD containers ───────────────────────────
     log_info "Phase 3: Stopping LXD containers..."
-    if have_lxd; then
+    # At a power-off systemd refuses the snap's client its scope, and LXD's own
+    # stop, which comes after this unit's, shuts its instances down.
+    if [[ "$(systemctl is-system-running 2>/dev/null || true)" == stopping ]]; then
+        log_info "  The host is going down: LXD stops its own containers"
+    elif have_lxd; then
         lxd_containers=$(lxc list -cn,s --format csv | awk -F, '/^unheaded-/ && $2 != "STOPPED" { print $1 }') ||
             { problem "cannot list the LXD containers"; lxd_containers=""; }
         if [[ -n "$lxd_containers" ]]; then

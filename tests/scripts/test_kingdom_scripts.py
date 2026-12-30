@@ -153,6 +153,33 @@ def test_an_lxd_container_that_hangs_is_forced_and_one_that_stays_is_red(rig):
     assert rig.run("shutdown").returncode == 1
 
 
+def test_at_a_power_off_lxd_stops_its_own(rig):
+    """The snap's client gets no scope from a systemd that is stopping
+    (2026-12-29); LXD's own stop shuts its instances down."""
+    rig.stub("lxc", "exit 1")
+    rig.stub("systemctl", '[[ "$1" == is-system-running ]] && { echo stopping; exit 1; }; exit 1')
+    p = rig.run("shutdown")
+    assert p.returncode == 0 and "Phase 3 complete" in p.stdout, p.stdout
+    assert "lxc " not in rig.logged()
+
+
+@pytest.mark.parametrize(("env", "want"), [({}, "60"), ({"KINGDOM_STOP_GRACE": "90"}, "90")])
+def test_a_store_has_time_to_close(rig, env, want):
+    """With Docker's 10 s the three stores were killed (2026-12-29)."""
+    rig.stub("docker", 'case "$1" in ps) echo "abc unheaded-dev" ;; esac')
+    assert rig.run("shutdown", **env).returncode == 0
+    assert f"docker stop -t {want} abc" in rig.logged()
+    assert re.search(rf"^docker compose .* down --timeout {want}$", rig.logged(), re.MULTILINE)
+
+
+@pytest.mark.parametrize("bad", ["", "x", "0", "-5", "241", "1m"])
+def test_a_grace_that_is_no_number_of_seconds_is_the_default(rig, bad):
+    rig.stub("docker", 'case "$1" in ps) echo "abc unheaded-dev" ;; esac')
+    p = rig.run("shutdown", KINGDOM_STOP_GRACE=bad)
+    assert "docker stop -t 60 abc" in rig.logged()
+    assert ("KINGDOM_STOP_GRACE" in p.stdout) == bool(bad)
+
+
 # What pgrep -f sees, and whether it is ours to stop.
 LINES = {
     "/app/wotan --log-level info": True,
