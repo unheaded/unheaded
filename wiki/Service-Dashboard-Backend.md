@@ -18,6 +18,7 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 | Memory | `GOMEMLIMIT` set; ~210-235 MiB plateau after the 2026-09 OOM fixes |
 | Login | `AUTH_ENABLED=true` with `AUTH_ISSUER_URL`: people log in on the page (`/auth/login`, [unheaded-auth](Service-Auth)) and hold an HttpOnly session cookie. Every `/api/` call and WebSocket then needs a login (viewer reads, operator writes) or a service token (`AUTH_ALLOW_CALLERS=unheaded-cli`); the pages themselves stay open |
 | Ready | `GET /ready` (no login) is 200 when every dependency this host is configured for answers, else 503 with `failed` and `checks` (`ok` or `down` for `well`, `wotan`, `victoriametrics`; the answer is kept for `--ready-cache`, 5 s). A Wotan that is configured and does not answer is `down`; so is one whose client could not be built |
+| Who reads `/metrics` | a client with a certificate of the deployment's CA from a network in `AUTH_ANONYMOUS_FROM`, or a login; through a proxy nobody declared, a login only ([Behind a proxy](Behind-A-Proxy.md), [Service auth](Service-Auth.md)) |
 | A host without Wotan | says so: `DASHBOARD_WOTAN=absent` (below). An address that is empty or does not answer never means it |
 | Compliance profile switch | `POST /api/v1/compliance/profile` `{host, profile, mode, reason}`: admin or operator login only, actor = the login; writes as `config_admin` (`WELL_CONFIG_ADMIN_PASSWORD`, not set in compose: 503 until it is) |
 

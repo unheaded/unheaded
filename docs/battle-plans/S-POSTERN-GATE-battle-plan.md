@@ -312,11 +312,11 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 **Goal**: both lanes reviewed by fresh eyes, one whole run clean, the work in develop.
 **Prerequisite**: Phases 5 and 6. **Time**: 6 h, mostly waiting. **Agent**: coordinator; reviewers one at a time.
 
-- [ ] **Step 167** [SECURITY] ~60m: a fresh reviewer for lane A, given the diff and ADR-168, not this plan's conclusions. It tries: a spoofed leftmost hop; a header sent by a LAN client straight at the port; 10 000 hops; a CR or LF in a header; a duplicate header; an IPv4-mapped peer; a trusted list of `0.0.0.0/0`. Verdict into `$S/review-a.md`.
-- [ ] **Step 168** [DECIDE]: a trusted list that holds `0.0.0.0/0` or `::/0`. RECOMMENDATION: the start is refused. Rationale: it makes every client's header true. Override: none.
-- [ ] **Step 169** [CODE] ~varies: every finding of medium or higher is mended with its own test and commit; lower ones go to `$S/lows.md`.
-- [ ] **Step 170** [SECURITY] ~45m: a fresh reviewer for lane C: can a label carry an argument; can a user without root clear or plant a mark; does a missing list fail closed. Verdict into `$S/review-c.md`; mend as in Step 169.
-- [ ] **Step 171** [B] ~5m: merge both lanes into `feat/postern-gate`, lane A first; conflicts by hand, never `-X theirs`.
+- [x] **Step 167** [SECURITY] ~60m: a fresh reviewer for lane A, given the diff and ADR-168, not this plan's conclusions. It tries: a spoofed leftmost hop; a header sent by a LAN client straight at the port; 10 000 hops; a CR or LF in a header; a duplicate header; an IPv4-mapped peer; a trusted list of `0.0.0.0/0`. Verdict into `$S/review-a.md`. *Done: review-a, review-at, then review-m and review-n of the mends.*
+- [x] **Step 168** [DECIDE]: a trusted list that holds `0.0.0.0/0` or `::/0`. RECOMMENDATION: the start is refused. Rationale: it makes every client's header true. Override: none. *Done: refused.*
+- [x] **Step 169** [CODE] ~varies: every finding of medium or higher is mended with its own test and commit; lower ones go to `$S/lows.md`.
+- [x] **Step 170** [SECURITY] ~45m: a fresh reviewer for lane C: can a label carry an argument; can a user without root clear or plant a mark; does a missing list fail closed. Verdict into `$S/review-c.md`; mend as in Step 169. *Done: review-c, review-c2.*
+- [x] **Step 171** [B] ~5m: merge both lanes into `feat/postern-gate`, lane A first; conflicts by hand, never `-X theirs`.
 - [ ] **Step 172** [B][SEQ] ~120m: the whole run on two clones of that head, not between 07:00 and 13:00Z: `bash ~/.local/state/unheaded/round5/verify-split.sh /var/tmp/postern-a /var/tmp/postern-b postern1`
 - [ ] **Step 173** [V] ~2m: `tail -3 ~/.local/state/unheaded/round5/postern1.out` reads `VERDICT` clean, or names only what `$S/baseline.txt` names.
 - [ ] **Step 174** [D]: not clean: mend on `feat/postern-gate`, run again as `postern2`. Two failed runs: `[STUCK]`, report.
@@ -368,13 +368,13 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 **Goal**: every page that described the old behaviour describes the new one; the open ends are handed over.
 **Prerequisite**: Phase 10, or Phase 8 if west waits for him. **Time**: 3 h. **Agent**: coordinator or one agent.
 
-- [ ] **Step 205** [DOC-UPDATE] ~40m: a new `wiki/Behind-A-Proxy.md`: what an undeclared proxy gets, how to declare one, worked settings for a tunnel client, nginx and Caddy, and that a tunnel on a host mails at once with no way to declare it; linked from `_Sidebar.md` and `Home.md`.
-- [ ] **Step 206** [DOC-UPDATE] ~40m: `wiki/Host-Settings.md` (the new keys with defaults), `Service-Auth.md:260`, `Load-Balancers.md:67`, `Service-Kanban-App.md:89-92`, `Security.md:33`, `Alerting.md` (the two at-once names, and that no window quiets them), a new `wiki/Log-Levels.md` (the four levels, what each means, `LOG_LEVEL`, the access line's rule), the wiki pages that name `UNHEADED_TLS_MTLS_ENABLED` (the three values, the names setting with a pattern and a single name, the list of exceptions), `Expectations.md`, `Systemd-Units.md`, `Service-Dashboard-Backend.md`, `db/.env.example:105-109`.
-- [ ] **Step 207** [DOC-UPDATE] ~15m: vor, the sysadmin page on secrets: a token goes in a file a program reads, never on a command line; what the sudo log keeps. No token text anywhere.
-- [ ] **Step 208** [DOC-UPDATE] ~20m: the controls this closes, in the compliance mapping where its neighbours are recorded, then `well sync` and `well findings` as batch 2 did.
-- [ ] **Step 209** [TEST] ~5m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py` and the man page check.
+- [x] **Step 205** [DOC-UPDATE] ~40m: a new `wiki/Behind-A-Proxy.md`: what an undeclared proxy gets, how to declare one, worked settings for a tunnel client, nginx and Caddy, and that a tunnel on a host mails at once with no way to declare it; linked from `_Sidebar.md` and `Home.md`.
+- [x] **Step 206** [DOC-UPDATE] ~40m: `wiki/Host-Settings.md` (the new keys with defaults), `Service-Auth.md:260`, `Load-Balancers.md:67`, `Service-Kanban-App.md:89-92`, `Security.md:33`, `Alerting.md` (the two at-once names, and that no window quiets them), a new `wiki/Log-Levels.md` (the four levels, what each means, `LOG_LEVEL`, the access line's rule), the wiki pages that name `UNHEADED_TLS_MTLS_ENABLED` (the three values, the names setting with a pattern and a single name, the list of exceptions), `Expectations.md`, `Systemd-Units.md`, `Service-Dashboard-Backend.md`, `db/.env.example:105-109`. *Done: `Expectations.md` describes kinds, not rows: nothing to change.*
+- [x] **Step 207** [DOC-UPDATE] ~15m: vor, the sysadmin page on secrets: a token goes in a file a program reads, never on a command line; what the sudo log keeps. No token text anywhere. *Done: vor, branch `docs/secrets-command-line`, `sheets/secrets/command-line-secrets.md`.*
+- [ ] **Step 208** [DOC-UPDATE] ~20m: the controls this closes, in the compliance mapping where its neighbours are recorded, then `well sync` and `well findings` as batch 2 did. *UH-AUTHN-02 and UH-AC-02 are in the catalogue; `well sync` after the merge.*
+- [x] **Step 209** [TEST] ~5m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py` and the man page check.
 - [ ] **Step 210** [C]: commit `docs(wiki): a page behind a proxy`.
-- [ ] **Step 211** [W] ~10m: east, for a sitting: `$S/east-sitting.md` with the drop-in lines for the new keys, the certs east's callers need, the day in `ask`, the two list files filled from east's own state, and the order to install. Nothing on east is touched.
+- [x] **Step 211** [W] ~10m: east, for a sitting: `$S/east-sitting.md` with the drop-in lines for the new keys, the certs east's callers need, the day in `ask`, the two list files filled from east's own state, and the order to install. Nothing on east is touched.
 - [ ] **Step 212** [W] ~10m: ADR-168's status line says what is built and live; it stays Proposed until Stevie's word. The incident record gets its "what changed" section.
 - [ ] **Step 213** [W] ~10m: `~/tmp/next.md`: state, what waits for him, `$S/lows.md`; tick this plan's boxes from the records.
 - [ ] **Step 214** [V]: **FINAL EXIT GATE**: doc links pass; develop clean and ahead, not pushed; every `[STUCK]` has its report; `$S/west-proof.md` or the reason west waited is on file.
