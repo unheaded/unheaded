@@ -102,6 +102,7 @@ Recent:
 - [[kev-poller|Service-KEV-Poller]] — CISA KEV feed, tagged against what we run (ADR-055)
 - [[Sword|Service-Sword]] — deploys through Cuirass: rolling, blue-green, canary with analysis, rollback
 - [[Auth issuer|Service-Auth]] — built-in OIDC issuer: password login, 15-minute EdDSA tokens, JWKS (ADR-103)
+- [[Behind a proxy|Behind-A-Proxy]] — what a page does behind a proxy or a tunnel, and how to declare one (ADR-168)
 - [[Security keys|Security-Keys]] — an admin login needs a security key after the password; enrolment, breakglass, alerts (ADR-157)
 - [[Identity providers|Identity-Providers]] — sign in with your own OIDC provider at the issuer; the providers file, host commands, what is kept (ADR-158, draft)
 - [[Tyrin|Service-Tyrin]] — third-party verdicts: keep, replace or cut on every outside dependency, append-only, behind the login (ADR-113)
@@ -120,6 +121,7 @@ Recent:
 - [[Port Registry|Port-Registry]]
 - [[Transport Cascade|Transport-Cascade]] — gRPC primary, HTTP fallback
 - [[Log Aggregation|Log-Aggregation]]
+- [[Log levels|Log-Levels]] — the four levels, `LOG_LEVEL`, the access line
 - [[Service Discovery|Service-Discovery]]
 
 ## Mímir's Law (ADR-043)
