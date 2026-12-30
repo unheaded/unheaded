@@ -11,7 +11,7 @@ Every service has the same four levels, takes them from one setting and spells t
 
 ## The setting
 
-`LOG_LEVEL`: `debug`, `info`, `warn` or `error`; unset is `info`. Any other value stops the start and names the key. It is read once, at the start (`logger.MustStart`, `pkg/logger/level.go`), for zerolog, `pkg/logger`, `log/slog` and the standard library's log. A line of the last has no level of its own and is written at `info`, unless it begins with `[DEBUG]`, `[INFO]`, `[WARN]` or `[ERROR]`.
+`LOG_LEVEL`: `debug`, `info`, `warn` or `error`; unset is `info`. Any other value stops the start and names the key. It is read once, at the start (`logger.MustStart`, `pkg/logger/level.go`), for zerolog, `pkg/logger`, `log/slog` and the standard library's log. A line of the last has no level of its own and is written at `info`, unless it begins with `[DEBUG]`, `[INFO]`, `[WARN]` or `[ERROR]`; a panic or an accept error that `net/http` reports is an `error`.
 
 Tyrin's `TYRIN_LOG_LEVEL` and the `--log-level` flags still work and take the same four values; `LOG_LEVEL` goes before them. A program that uses one says so at its start.
 

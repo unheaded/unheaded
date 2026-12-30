@@ -176,7 +176,7 @@ func MustStart(service string, older ...Older) Level {
 
 // plain gives the lines of the standard library's log a level: the one a line
 // names itself in front ("[WARN] ..."), as the client libraries under pkg/ do,
-// else info.
+// error for what net/http says of a server's own fault, else info.
 type plain struct{ z zerolog.Logger }
 
 func (p plain) Write(b []byte) (int, error) {
@@ -185,6 +185,11 @@ func (p plain) Write(b []byte) (int, error) {
 		if rest, ok := strings.CutPrefix(msg, mark); ok {
 			msg, l = rest, named
 			break
+		}
+	}
+	for _, fault := range []string{"http: panic serving ", "http2: panic serving ", "http: Accept error: "} {
+		if strings.HasPrefix(msg, fault) {
+			l = zerolog.ErrorLevel
 		}
 	}
 	p.z.WithLevel(l).Msg(msg)

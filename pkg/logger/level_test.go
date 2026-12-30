@@ -173,6 +173,22 @@ func TestStart_PlainLines(t *testing.T) {
 	}
 }
 
+// What net/http says of a server's own fault has no mark, and is no less an
+// error for it: at error the panic and its stack are still there.
+func TestStart_AServersFaultIsAnError(t *testing.T) {
+	_, b := started(t, "error")
+	log.Print("http: panic serving 192.0.2.1:1: x\ngoroutine 1 [running]:")
+	log.Print("http2: panic serving 192.0.2.1:1: x\ngoroutine 1 [running]:")
+	log.Print("http: Accept error: too many open files; retrying in 5ms")
+	log.Print("http: TLS handshake error from 192.0.2.1:1: EOF")
+	if got := strings.Join(levels(t, b), " "); got != "error error error" {
+		t.Errorf("levels %q: %s", got, b.String())
+	}
+	if !strings.Contains(b.String(), "goroutine 1") {
+		t.Errorf("no stack: %s", b.String())
+	}
+}
+
 func TestStart_SaysAnOlderNameOnce(t *testing.T) {
 	_, b := started(t, "", Older{"OLD", "info"}, Older{"UNUSED", ""})
 	if n := strings.Count(b.String(), "OLD"); n != 1 || strings.Contains(b.String(), "UNUSED") {

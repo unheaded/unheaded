@@ -56,18 +56,21 @@ const stream = async (state, event) => { const s = streams.at(-1); s.readyState 
         assert.ok(sockets.length - opened <= 1, `${sockets.length - opened} tries at once`);
         if (sockets.length > opened) { await noSocket(); await stream(2, 'onerror'); }
         // 5 s and 10 s are the two connection timeouts; the rest is a try.
-        const waiting = [...timers.values()].filter(t => t.ms !== 5000 && t.ms !== 10000).length;
+        const waiting = [...timers.values()].filter(t => t.ms !== 5000 && t.ms !== 10000 && t.ms !== 300000).length;
         assert.ok(waiting <= 1, `${waiting} tries waiting`);
     }
     assert.notEqual(client.getState(), 'error', 'gave up');
     // A refused stream does not say why: one read does, and shows the login.
-    // The 502 says nothing about a login, so it is asked again; a 401 is asked
-    // for once.
+    // The 502 says nothing about a login, so it is asked again; after a 401
+    // only every five minutes: auth.js may have had no answer of its own.
     assert.ok(asked.length > 1 && asked.length <= sockets.length, `asked ${asked.length} times`);
     status = 401;
     asked.length = 0;
-    for (let i = 0; i < 10; i++) { await advance(31e3); await noSocket(); await stream(2, 'onerror'); }
+    const refused = async n => { for (let i = 0; i < n; i++) { await advance(31e3); await noSocket(); await stream(2, 'onerror'); } };
+    await refused(9);
     assert.deepEqual(asked, [['https://board.test/api/v1/tasks', 401]]);
+    await refused(2);
+    assert.equal(asked.length, 2, 'a login that was not shown is asked for again');
     const opened = sockets.length;
     await advance(31e3);
     assert.equal(sockets.length, opened + 1, 'it still tries');
@@ -75,7 +78,7 @@ const stream = async (state, event) => { const s = streams.at(-1); s.readyState 
     await stream(1, 'onopen');
     assert.equal(client.getState(), 'connected');
     await stream(2, 'onerror');
-    assert.equal(asked.length, 2, 'asked again after a stream that was open');
+    assert.equal(asked.length, 3, 'asked again after a stream that was open');
     client.disconnect();
     await advance(3600e3);
     assert.equal(sockets.length, opened + 1, 'closed means closed');
