@@ -64,14 +64,14 @@ func TestARequestIsOneLine(t *testing.T) {
 	hello := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("hello")) })
 	h, lines := logged(t, gatetest.Operator(), map[string]http.Handler{"GET /api/v1/runbooks/<name>": hello, "GET /health": hello, "GET /static/": http.NotFoundHandler()})
 	ask(h, http.MethodGet, "/api/v1/runbooks/canary?q=canary", map[string]string{"User-Agent": "canary", "Cookie": "canary=canary"})
-	same(t, "a read", lines(), `[{"bytes_in":0,"bytes_out":5,"client":"203.0.113.7","level":"info","message":"request","method":"GET","route":"GET /api/v1/runbooks/\u003cname\u003e","status":200,"subject":"olga"}]`)
+	same(t, "a read", lines(), `[{"bytes_in":0,"bytes_out":5,"client":"203.0.113.7","level":"info","message":"request","method":"GET","route":"GET /api/v1/runbooks/\u003cname\u003e","status":200,"status_class":"2xx","subject":"olga"}]`)
 	ask(h, "CANARY", "/api/v1/runbooks/x", page())
-	if got := lines(); len(got) != 1 || got[0]["method"] != "other" || got[0]["status"] != 405.0 || got[0]["route"] != "/api/v1/runbooks/<name>" {
+	if got := lines(); len(got) != 1 || got[0]["method"] != "other" || got[0]["status"] != 405.0 || got[0]["status_class"] != "4xx" || got[0]["level"] != "warn" || got[0]["route"] != "/api/v1/runbooks/<name>" {
 		t.Errorf("another method: %v", got)
 	}
 	r := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/query", strings.NewReader("1234567"))
 	h.ServeHTTP(httptest.NewRecorder(), r)
-	if got := lines(); len(got) != 1 || got[0]["bytes_in"] != 7.0 || got[0]["status"] != 501.0 {
+	if got := lines(); len(got) != 1 || got[0]["bytes_in"] != 7.0 || got[0]["status"] != 501.0 || got[0]["status_class"] != "5xx" || got[0]["level"] != "error" {
 		t.Errorf("a body: %v", got)
 	}
 	// A probe every few seconds is not news. One that is refused is.

@@ -71,16 +71,16 @@ func TestClientAddr(t *testing.T) {
 
 		// A declared proxy.
 		{"trusted, one hop", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 198.51.100.7"}, "198.51.100.7", ViaTrusted},
-		{"trusted, a chain past another proxy", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 203.0.113.1, 198.51.100.7, 192.0.2.9"}, "198.51.100.7", ViaTrusted},
-		{"trusted, a spoofed leftmost hop", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 127.0.0.1, 198.51.100.7"}, "198.51.100.7", ViaTrusted},
+		{"trusted, a chain past another proxy", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 203.0.113.1, 198.51.100.7, 192.0.2.9"}, "198.51.100.7", ViaRelayed},
+		{"trusted, a spoofed leftmost hop", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 127.0.0.1, 198.51.100.7"}, "198.51.100.7", ViaRelayed},
 		{"trusted, a spoofed leftmost hop that names a proxy", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 192.0.2.1, 198.51.100.7"}, "198.51.100.7", ViaTrusted},
-		{"trusted, two lines are one chain", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 127.0.0.1", "X-Forwarded-For: 198.51.100.7"}, "198.51.100.7", ViaTrusted},
+		{"trusted, two lines are one chain", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 127.0.0.1", "X-Forwarded-For: 198.51.100.7"}, "198.51.100.7", ViaRelayed},
 		{"trusted, two spellings of the name have no order", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 198.51.100.7", "x-forwarded-for: 127.0.0.1"}, "192.0.2.1", ViaUnknown},
 		{"trusted, no header", "192.0.2.0/24", "", peer, nil, "192.0.2.1", ViaDirect},
 		{"trusted, every hop is a proxy", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 192.0.2.9"}, "192.0.2.1", ViaTrusted},
 		{"trusted, a hop that does not parse", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 198.51.100.7, nonsense"}, "192.0.2.1", ViaUnknown},
 		{"trusted, a bad hop behind a proxy", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 198.51.100.7, nonsense, 192.0.2.9"}, "192.0.2.1", ViaUnknown},
-		{"trusted, a bad hop past the client is not reached", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: nonsense, 198.51.100.7"}, "198.51.100.7", ViaTrusted},
+		{"trusted, a bad hop past the client is not reached", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: nonsense, 198.51.100.7"}, "198.51.100.7", ViaRelayed},
 		{"trusted, an empty chain", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For:"}, "192.0.2.1", ViaUnknown},
 		{"trusted, an empty nearest hop", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: 198.51.100.7,"}, "192.0.2.1", ViaUnknown},
 		{"trusted, a hop with a zone", "192.0.2.0/24", "", peer, []string{"X-Forwarded-For: fe80::1%eth0"}, "192.0.2.1", ViaUnknown},
@@ -104,7 +104,7 @@ func TestClientAddr(t *testing.T) {
 
 		// HTTP_CLIENT_ADDR_HEADER.
 		{"named header", "192.0.2.0/24", "CF-Connecting-IP", peer, []string{"Cf-Connecting-Ip: 198.51.100.7"}, "198.51.100.7", ViaTrusted},
-		{"named header beside a chain that agrees", "192.0.2.0/24", "CF-Connecting-IP", peer, []string{"Cf-Connecting-Ip: 198.51.100.7", "X-Forwarded-For: 127.0.0.1, 198.51.100.7"}, "198.51.100.7", ViaTrusted},
+		{"named header beside a chain that agrees", "192.0.2.0/24", "CF-Connecting-IP", peer, []string{"Cf-Connecting-Ip: 198.51.100.7", "X-Forwarded-For: 127.0.0.1, 198.51.100.7"}, "198.51.100.7", ViaRelayed},
 		{"named header the client sent, passed on by a proxy that adds a chain", "192.0.2.0/24", "CF-Connecting-IP", peer, []string{"Cf-Connecting-Ip: 127.0.0.1", "X-Forwarded-For: 198.51.100.7"}, "192.0.2.1", ViaUnknown},
 		{"named header beside a bad chain", "192.0.2.0/24", "CF-Connecting-IP", peer, []string{"Cf-Connecting-Ip: 198.51.100.7", "X-Forwarded-For: nonsense"}, "192.0.2.1", ViaUnknown},
 		{"named header twice", "192.0.2.0/24", "CF-Connecting-IP", peer, []string{"Cf-Connecting-Ip: 127.0.0.1", "Cf-Connecting-Ip: 198.51.100.7"}, "192.0.2.1", ViaUnknown},
@@ -135,7 +135,7 @@ func TestClientAddr_AsTheServerReadsIt(t *testing.T) {
 	if got := ClientAddr(r, Proxies{}); got.Via != ViaUnknown || got.Client != "192.0.2.1" {
 		t.Errorf("undeclared: %+v", got)
 	}
-	if got := ClientAddr(r, proxies(t, "192.0.2.1", "")); got.Via != ViaTrusted || got.Client != "198.51.100.7" {
+	if got := ClientAddr(r, proxies(t, "192.0.2.1", "")); got.Via != ViaRelayed || got.Client != "198.51.100.7" {
 		t.Errorf("declared: %+v", got)
 	}
 }
@@ -319,7 +319,7 @@ func FuzzClientAddr(f *testing.F) {
 				continue
 			}
 			a, err := netip.ParseAddr(got.Client)
-			if err != nil || trusted.Contains(a.Unmap()) || got.Via != ViaTrusted {
+			if err != nil || trusted.Contains(a.Unmap()) || got.Via == ViaDirect || got.Via == ViaUnknown {
 				t.Fatalf("client from a header: %+v (%v)", got, err)
 			}
 			// The nearest entry of a chain is the proxy's: a chain the
@@ -359,6 +359,10 @@ func TestInstrument_CountsUnknownProxies(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), asked("203.0.113.9:1", "Cf-Connecting-Ip: 198.51.100.7"))
 	if out := scrapeService(t, svc); !strings.Contains(out, series("1")) {
 		t.Fatalf("one unknown proxy request, want one counted:\n%s", out)
+	}
+	h.ServeHTTP(httptest.NewRecorder(), asked("192.0.2.1:1", "X-Forwarded-For: 198.51.100.7, 172.28.1.1"))
+	if out := scrapeService(t, svc); !strings.Contains(out, series("2")) {
+		t.Fatalf("an unknown proxy behind the declared one was not counted:\n%s", out)
 	}
 }
 

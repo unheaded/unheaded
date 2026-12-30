@@ -324,6 +324,7 @@ func (p *ReverseProxy) proxyRequest(w http.ResponseWriter, r *http.Request, back
 		Str("route", p.cfg.Name).
 		Str("backend", backend).
 		Int("status", resp.StatusCode).
+		Str("status_class", httputil.StatusClass(resp.StatusCode)).
 		Int64("duration_ms", duration.Milliseconds()).
 		Str("trace_id", traceID).
 		Msg("Backend request completed")

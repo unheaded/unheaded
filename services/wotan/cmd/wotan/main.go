@@ -32,6 +32,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/grpcstop"
 	"unheaded/pkg/httputil"
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/metrics/prom"
 	pqtls "unheaded/pkg/tls"
 	"unheaded/services/wotan/internal/api"
@@ -127,7 +128,7 @@ func main() {
 
 	// Initialize structured logging
 	logger.Initialize(logger.Config{
-		Level:      config.LogLevel,
+		Level:      klog.MustStart("wotan", klog.Older{Name: "--log-level", Value: config.LogLevel}).String(),
 		Pretty:     config.LogPretty,
 		WithCaller: false,
 	})
@@ -258,13 +259,13 @@ func main() {
 
 	// Setup HTTP server with REST API and middleware chain
 	httpMux := setupHTTPRoutes(apiServer, ready, m)
-	httpHandler := setupMiddleware(httpMux, rateLimiter, config.CORSOrigins)
+	authCfg := auth.LoadServiceAuthConfig("wotan")
+	httpHandler := setupMiddleware(httpMux, rateLimiter, config.CORSOrigins, authCfg.Proxies)
 
 	// Service auth (AUTH_ENABLED=true, ADR-103 §6): every HTTP request and
 	// gRPC call carries a service token from a caller in AUTH_ALLOW_CALLERS;
 	// auto-approve keys on the token's verified subject. A bad auth
 	// configuration refuses to start rather than serve open.
-	authCfg := auth.LoadServiceAuthConfig("wotan")
 	srvHandler, grpcAuthOpts, err := wotanAuth(httpHandler, authCfg)
 	if err != nil {
 		log.Fatal().Err(err).Msg("auth configuration unusable (ADR-103)")
@@ -544,7 +545,7 @@ func parseFlags(fs *flag.FlagSet, args []string) Config {
 	fs.StringVar(&config.GRPCTLSKeyFile, "grpc-tls-key", "", "the gRPC listener's key (default: the -mesh-key.pem twin if present, else --tls-key)")
 
 	// Logging flags
-	fs.StringVar(&config.LogLevel, "log-level", "info", "Log level (debug, info, warn, error)")
+	fs.StringVar(&config.LogLevel, "log-level", "", "older name of LOG_LEVEL: debug, info, warn, error")
 	fs.BoolVar(&config.LogPretty, "log-pretty", false, "Pretty print logs for development")
 
 	// Rate limiting flags
@@ -641,10 +642,10 @@ func setupHTTPRoutes(s *api.Server, ready *busReady, m *metrics.Metrics) *http.S
 }
 
 // setupMiddleware creates the middleware chain
-func setupMiddleware(handler http.Handler, rateLimiter *middleware.RateLimiter, corsOrigins []string) http.Handler {
+func setupMiddleware(handler http.Handler, rateLimiter *middleware.RateLimiter, corsOrigins []string, proxies httputil.Proxies) http.Handler {
 	return middleware.Chain(handler,
-		middleware.Recovery, // Recover from panics
-		middleware.Logging,  // Structured logging
+		middleware.Recovery,                                 // Recover from panics
+		middleware.Logging(proxies),                         // Structured logging
 		middleware.MetricsFor(middleware.MuxRoute(handler)), // Prometheus metrics, path = mux pattern
 		middleware.SecurityHeaders,                          // Security headers
 		middleware.CORS(corsOrigins),                        // CORS support

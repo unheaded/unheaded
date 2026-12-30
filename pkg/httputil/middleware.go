@@ -66,7 +66,7 @@ func NewServiceMetrics(serviceName string) *ServiceMetrics {
 		// see the rise that creates a series.
 		unknownProxy: auto.NewCounter(prom.CounterOpts{
 			Name:        "unheaded_http_unknown_proxy_requests_total",
-			Help:        "Requests with a forwarding header from a peer that HTTP_TRUSTED_PROXIES does not name, or one that cannot be read",
+			Help:        "Requests with a forwarding header from a peer that HTTP_TRUSTED_PROXIES does not name, one that cannot be read, or one from a client of a named proxy that was itself a proxy",
 			ConstLabels: prom.Labels{"service": serviceName},
 		}),
 		proxies: proxies,
@@ -113,7 +113,7 @@ func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.
 		start := time.Now()
 		path := RouteLabel(mux, r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		if ClientAddr(r, m.proxies).Via == ViaUnknown {
+		if ClientAddr(r, m.proxies).ThroughUnknownProxy() {
 			m.unknownProxy.Inc()
 		}
 

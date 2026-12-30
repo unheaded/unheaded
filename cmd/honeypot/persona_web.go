@@ -17,6 +17,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"unheaded/pkg/httputil"
 )
 
 const (
@@ -297,7 +299,7 @@ func (ps *persona) web(c net.Conn) {
 	}
 	resp, code, bait := ps.webRespond(reqLine)
 	ev := ps.log.Warn().Str("event", "request").Str("src", escape([]byte(c.RemoteAddr().String()), maxField)).
-		Str("line", escape(line, maxCommandLog)).Int("status", code)
+		Str("line", escape(line, maxCommandLog)).EmbedObject(httputil.Answer(code))
 	if bait != "" {
 		if m := ps.m.read[bait]; m != nil {
 			m.Inc()

@@ -445,6 +445,10 @@ func TestSourceGate_UnknownProxyIsOutside(t *testing.T) {
 		{"a declared proxy, only X-Real-IP", "172.28.1.1", "", inside, gw, [][2]string{{"X-Real-IP", "127.0.0.1"}}, "", http.StatusUnauthorized},
 		{"a declared proxy, a named header the client sent", "172.28.1.1", "CF-Connecting-IP", inside, gw,
 			[][2]string{{"CF-Connecting-IP", "127.0.0.1"}, {"X-Forwarded-For", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"a tunnel client in front of the declared proxy", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9, 127.0.0.1"}}, "", http.StatusUnauthorized},
+		{"... whose mark the proxy passed on", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "127.0.0.1"}, {"CF-Connecting-IP", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"... where no networks are named", "172.28.1.1", "", nil, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9, 127.0.0.1"}}, "", http.StatusUnauthorized},
+		{"... with a credential", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9, 127.0.0.1"}}, "Bearer good", http.StatusOK},
 		{"a declared proxy, where no networks are named", "172.28.1.1", "", nil, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9"}}, "", http.StatusOK},
 	} {
 		t.Run(c.name, func(t *testing.T) {

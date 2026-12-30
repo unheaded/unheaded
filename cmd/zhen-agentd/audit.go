@@ -13,11 +13,14 @@ import (
 	"sync"
 	"time"
 
+	zlog "github.com/rs/zerolog/log"
+
 	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/storage"
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/database"
+	klog "unheaded/pkg/logger"
 	"unheaded/pkg/transport"
 	wotanClient "unheaded/pkg/wotan-client"
 )
@@ -104,7 +107,7 @@ func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAud
 		w, err := agentdWellAuditor(ctx, events, requests, a)
 		claudebridge.AuditTrailUp(err == nil)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: no audit trail (%v); llm_requests and audit_events are not recorded\n", err)
+			zlog.Warn().Msgf("-audit-well: no audit trail (%v); llm_requests and audit_events are not recorded", err)
 		} else {
 			a.well = w
 			chain = append(chain, w)
@@ -163,23 +166,24 @@ func agentdWellAuditor(ctx context.Context, eventsDSN, requestsDSN string, a *ag
 	var requests claudebridge.RequestSink
 	switch requestsDSN {
 	case "":
-		fmt.Fprintf(os.Stderr, "zhen-agentd: %s is not set: gate decisions are recorded, llm_requests rows are not\n", envWellOpsDSN)
+		zlog.Warn().Msgf("%s is not set: gate decisions are recorded, llm_requests rows are not", envWellOpsDSN)
 	default:
 		if db, err := open(requestsDSN); err != nil {
 			// The trail does not wait for the telemetry.
-			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — %s: the Well is unreachable (%v); llm_requests rows are not recorded\n", envWellOpsDSN, err)
+			zlog.Warn().Msgf("%s: the Well is unreachable (%v); llm_requests rows are not recorded", envWellOpsDSN, err)
 		} else {
 			requests = requestSink(pctx, db)
 		}
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
+	// The gate's decisions are a record: LOG_LEVEL can add to it, not hide it.
+	log := slog.New(slog.NewJSONHandler(os.Stderr, klog.SlogOptions(min(klog.InUse(), klog.InfoLevel)))).With("service", "zhen-agentd")
 	return agentdWellSink(requests, events, log)
 }
 
 func requestSink(ctx context.Context, db *sql.DB) claudebridge.RequestSink {
 	energy := claudebridge.LLMRequestsHasEnergy(ctx, db)
 	if !energy {
-		fmt.Fprintln(os.Stderr, "zhen-agentd: llm_requests has no energy columns until migration 044 is applied; estimates are dropped")
+		zlog.Warn().Msg("llm_requests has no energy columns until migration 044 is applied; estimates are dropped")
 	}
 	return claudebridge.SQLRequestSink{DB: db, Energy: energy}
 }

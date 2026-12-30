@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,7 +32,7 @@ var auditBuffers = sync.Pool{New: func() any {
 const auditBufferKeep = 8 << 10
 
 // appendAuditEvent appends e as one JSON line: the fields in AuditEvent's
-// order, the last eight left out when empty (its omitempty tags).
+// order, the last ten left out when empty (its omitempty tags).
 func appendAuditEvent(dst []byte, e *AuditEvent) []byte {
 	dst = append(dst, `{"timestamp":`...)
 	dst = appendAuditString(dst, e.Timestamp)
@@ -47,6 +48,10 @@ func appendAuditEvent(dst []byte, e *AuditEvent) []byte {
 	dst = appendAuditField(dst, `,"client":`, e.Client)
 	dst = appendAuditField(dst, `,"via":`, e.Via)
 	dst = appendAuditField(dst, `,"reason":`, e.Reason)
+	if e.Status != 0 {
+		dst = strconv.AppendInt(append(dst, `,"status":`...), int64(e.Status), 10)
+	}
+	dst = appendAuditField(dst, `,"status_class":`, e.StatusClass)
 	return append(dst, '}', '\n')
 }
 

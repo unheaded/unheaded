@@ -4,12 +4,13 @@
 package main
 
 import (
-	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"unheaded/pkg/httputil"
 )
 
 // rateLimiter implements per-IP token-bucket rate limiting. Same shape
@@ -20,12 +21,13 @@ type rateLimiter struct {
 	limiters map[string]*rate.Limiter
 	rate     rate.Limit
 	burst    int
+	proxies  httputil.Proxies
 }
 
 // newRateLimiter constructs a per-IP token-bucket limiter and starts
 // a background sweeper that evicts inactive limiters every minute.
 // rps=0 disables rate limiting (returns nil).
-func newRateLimiter(rps float64, burst int) *rateLimiter {
+func newRateLimiter(rps float64, burst int, proxies httputil.Proxies) *rateLimiter {
 	if rps <= 0 {
 		return nil
 	}
@@ -33,6 +35,7 @@ func newRateLimiter(rps float64, burst int) *rateLimiter {
 		limiters: make(map[string]*rate.Limiter),
 		rate:     rate.Limit(rps),
 		burst:    burst,
+		proxies:  proxies,
 	}
 	go rl.sweep()
 	return rl
@@ -83,7 +86,7 @@ func (rl *rateLimiter) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ip := clientIP(r)
+		ip := clientIP(r, rl.proxies)
 		if !rl.get(ip).Allow() {
 			rateLimitedRequests.Inc()
 			w.Header().Set("Retry-After", "1")
@@ -96,13 +99,10 @@ func (rl *rateLimiter) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// clientIP names the client by its TCP peer. The limiter runs before auth, so
-// a header the client wrote cannot be the key: no proxy sits in front of the
-// daemon, and one that did would need its own trust rule.
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+// clientIP names the client the limiter counts: its address, or its network
+// for an IPv6 one. The limiter runs before auth, so a header the client wrote
+// cannot be the key: one counts only from a declared proxy
+// (HTTP_TRUSTED_PROXIES).
+func clientIP(r *http.Request, proxies httputil.Proxies) string {
+	return httputil.ClientAddr(r, proxies).Unit
 }

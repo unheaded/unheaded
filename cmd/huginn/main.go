@@ -30,8 +30,11 @@ import (
 	"syscall"
 	"time"
 
+	zlog "github.com/rs/zerolog/log"
+
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -414,9 +417,10 @@ func main() {
 		}
 	}
 
+	logger.MustStart("huginn")
 	cfg, err := loadConfig(*configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "huginn: config load error: %v\n", err)
+		zlog.Error().Msgf("config load error: %v", err)
 		os.Exit(1)
 	}
 
@@ -451,7 +455,7 @@ func main() {
 	var dbc *dbCollector
 	if len(cfg.Databases) > 0 {
 		dbc = newDBCollector(cfg.Databases)
-		fmt.Fprintf(os.Stderr, "huginn: db collector active (%d databases)\n", len(cfg.Databases))
+		zlog.Info().Msgf("db collector active (%d databases)", len(cfg.Databases))
 	}
 
 	devs := &devCache{dir: "/sys/dev/block"}
@@ -474,21 +478,21 @@ func main() {
 
 	dl, err := newDelivery(cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "huginn: %v\n", err)
+		zlog.Error().Msgf("%v", err)
 		os.Exit(1)
 	}
 	scrapePage, err := withReadiness(context.Background(), dl, allMetrics)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "huginn: %v\n", err)
+		zlog.Error().Msgf("%v", err)
 		os.Exit(1)
 	}
 	mux := newMux(func(h string) any { return collect(h) }, label, scrapePage)
 
 	go dl.pushLoop(context.Background(), &http.Client{Timeout: 5 * time.Second}, allMetrics, func(err error) {
-		fmt.Fprintf(os.Stderr, "huginn: vm push failed: %v\n", err)
+		zlog.Warn().Msgf("vm push failed: %v", err)
 	})
 
-	fmt.Fprintf(os.Stderr, "huginn: host=%s listen=%s vm=%s push_interval=%s disk_interval=%s\n",
+	zlog.Info().Msgf("host=%s listen=%s vm=%s push_interval=%s disk_interval=%s",
 		label, cfg.Listen,
 		cfg.Sinks.VictoriaMetrics.URL,
 		cfg.Sinks.VictoriaMetrics.PushInterval,
@@ -506,7 +510,7 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 	if err := serveAll(srv, cfg.Listen); err != nil {
-		fmt.Fprintf(os.Stderr, "huginn: listen: %v\n", err)
+		zlog.Error().Msgf("listen: %v", err)
 		os.Exit(1)
 	}
 }
@@ -575,14 +579,14 @@ func serveAll(srv *http.Server, list string) error {
 		go func() { errs <- srv.Serve(ln) }()
 	}
 	for _, addr := range pending {
-		fmt.Fprintf(os.Stderr, "huginn: %s is not on this host yet; retrying every %s\n", addr, listenRetry)
+		zlog.Warn().Msgf("%s is not on this host yet; retrying every %s", addr, listenRetry)
 		go func() {
 			ln, err := httputil.AwaitAddr(addr, listenRetry, bindAddr, done)
 			switch {
 			case err != nil:
 				errs <- err
 			case ln != nil:
-				fmt.Fprintf(os.Stderr, "huginn: now listening on %s\n", addr)
+				zlog.Info().Msgf("now listening on %s", addr)
 				errs <- srv.Serve(ln)
 			}
 		}()

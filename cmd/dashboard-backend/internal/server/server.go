@@ -458,6 +458,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create websocket server: %w", err)
 	}
+	wsServer.SetProxies(auth.LoadServiceAuthConfig("dashboard-backend").Proxies)
 
 	// Every metric is read from VictoriaMetrics (ADR-147 decision 9).
 	vm, err := newVMClient(config.VMUrl)
@@ -570,8 +571,12 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	}
 	// Security headers on every response; the CSP is set further out.
 	httpHandler = withSecurityHeaders(httpHandler)
-	// Outermost, so auth rejections are counted too.
+	// Outermost, so auth rejections are counted, and have a line, too.
 	httpHandler = s.instrumentHTTP(httpHandler)
+	httpHandler = httputil.AccessLogFunc(httpHandler, httputil.LogAccess(log), httputil.AccessConfig{
+		Proxies: auth.LoadServiceAuthConfig("dashboard-backend").Proxies,
+		Quiet:   staticPaths,
+	})
 	// The cross-service family CLAUDE.md requires, on the default registry.
 	httpHandler = httputil.SecurityHeaders(httputil.NewServiceMetrics("dashboard").Instrument(s.mux, httpHandler), httputil.WithCSP(dashboardCSP))
 
@@ -776,6 +781,9 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("/verdicts", s.handleStaticFile("verdicts.html"))
 	s.mux.HandleFunc("/", s.handleStaticIndex)
 }
+
+// staticPaths are the pages' own files, at debug in the access log.
+var staticPaths = []string{"/css/", "/js/", "/dashboard.js", "/styles.css"}
 
 // handleStaticIndex serves the dashboard index.html
 func (s *Server) handleStaticIndex(w http.ResponseWriter, r *http.Request) {

@@ -111,7 +111,7 @@ func TestNothingAsksTheModelForACompletion(t *testing.T) {
 // text or loads a model.
 func TestTheAppHoldsNoModel(t *testing.T) {
 	modules := []string{"github.com/google/uuid", "github.com/lib/pq", "github.com/rs/zerolog", "golang.org/x/time/rate", "gopkg.in/yaml.v3"}
-	packages := []string{"cmdline", "database", "httputil", "markdown", "metrics", "ports", "tls", "vorclient", "vorquery", "zhencapture", "zhenmemory", "zhenrag"}
+	packages := []string{"cmdline", "database", "httputil", "logger", "markdown", "metrics", "ports", "tls", "vorclient", "vorquery", "zhencapture", "zhenmemory", "zhenrag"}
 	used := map[string]bool{}
 	for _, f := range programFiles(t) {
 		for _, name := range f.imports {

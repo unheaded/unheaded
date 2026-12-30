@@ -238,6 +238,9 @@ func recordCanary(r *http.Request, service string, proxies httputil.Proxies, aud
 	canaryUsed.WithLabelValues(service).Inc()
 	e := requestEvent(r, proxies)
 	e.EventType, e.Result, e.Reason = AuditCanaryUsed, "denied", "canary key presented"
+	if r.Method != auditMethodGRPC {
+		e.Status = http.StatusUnauthorized
+	}
 	audit(e)
 }
 

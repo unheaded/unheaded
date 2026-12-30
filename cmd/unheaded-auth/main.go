@@ -39,6 +39,8 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
 	"unheaded/pkg/webauthn"
@@ -58,6 +60,7 @@ func envOr(k, def string) string {
 }
 
 func main() {
+	logger.MustStart(serviceName)
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
@@ -128,6 +131,11 @@ func runServer(args []string, stderr io.Writer) int {
 		return 1
 	}
 	defer closeFed()
+	proxies, err := httputil.ProxiesFromEnv()
+	if err != nil {
+		log.Error().Err(err).Msg("refusing to start")
+		return 1
+	}
 	iss, err := newIssuer(issuerConfig{
 		IssuerURL:     *issuerURL,
 		KeyFile:       *keyFile,
@@ -146,6 +154,7 @@ func runServer(args []string, stderr io.Writer) int {
 		Identity:      fedCfg.Identity,
 		FedStateTTL:   fedCfg.FedStateTTL,
 		Revoker:       fedCfg.Revoker,
+		Proxies:       proxies,
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")

@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"unheaded/pkg/auth"
+	"unheaded/pkg/httputil"
 )
 
 // A login front that speaks for a person (ADR-114 N5, note of 2026-12-24).
@@ -123,6 +123,7 @@ type personGate struct {
 	revert  []string
 	audit   func(auth.AuditEvent)
 	now     func() time.Time
+	proxies httputil.Proxies // whom the records believe about a client
 
 	mu     sync.Mutex
 	warned map[string]time.Time
@@ -139,12 +140,14 @@ func newPersonGate(service string, ui, revert []string, audit func(auth.AuditEve
 }
 
 // event is an audit record of r.
-func gateEvent(r *http.Request, kind, result, subject, reason string) auth.AuditEvent {
-	ip := r.RemoteAddr
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		ip = host
+func gateEvent(r *http.Request, proxies httputil.Proxies, kind, result, subject, reason string) auth.AuditEvent {
+	from := httputil.ClientAddr(r, proxies)
+	status := 0
+	if result == auditDenied {
+		status = http.StatusForbidden // the gate has no other refusal
 	}
-	return auth.AuditEvent{EventType: kind, Result: result, Subject: subject, Endpoint: r.URL.Path, Method: r.Method, IP: ip, Reason: reason}
+	return auth.AuditEvent{Status: status, EventType: kind, Result: result, Subject: subject, Endpoint: r.URL.Path, Method: r.Method,
+		IP: from.Peer, Client: from.Client, Via: string(from.Via), Reason: reason}
 }
 
 // via names the front in a record's reason.
@@ -158,7 +161,8 @@ func via(front, reason string) string {
 // frontPerson turns a named front's identity into the person it speaks
 // for. It runs behind the auth chain, which has verified the front's token.
 type frontPerson struct {
-	audit func(auth.AuditEvent)
+	audit   func(auth.AuditEvent)
+	proxies httputil.Proxies
 }
 
 func (p frontPerson) record(e auth.AuditEvent) {
@@ -174,7 +178,7 @@ func (p frontPerson) Authenticate(_ context.Context, r *http.Request) (*auth.Ide
 	}
 	person := front.Extra["act"]
 	if person == "" {
-		p.record(gateEvent(r, auth.AuditUnauthorized, auditDenied, front.Subject, "named in "+envUIFronts+" and its token names no person"))
+		p.record(gateEvent(r, p.proxies, auth.AuditUnauthorized, auditDenied, front.Subject, "named in "+envUIFronts+" and its token names no person"))
 		return nil, fmt.Errorf("%w: %s is named in %s and its token names no person", auth.ErrForbidden, front.Subject, envUIFronts)
 	}
 	var roles []string
@@ -188,7 +192,7 @@ func (p frontPerson) Authenticate(_ context.Context, r *http.Request) (*auth.Ide
 	if amr := front.Extra["act_amr"]; amr != "" {
 		extra["amr"] = amr
 	}
-	p.record(gateEvent(r, auth.AuditAuthenticated, auditAllowed, person, via(front.Subject, "")))
+	p.record(gateEvent(r, p.proxies, auth.AuditAuthenticated, auditAllowed, person, via(front.Subject, "")))
 	return &auth.Identity{Subject: person, Roles: roles, Extra: extra}, nil
 }
 
@@ -200,7 +204,7 @@ func underRevert(p string) bool {
 
 // refuse answers a service that names a person and is not named here.
 func (g *personGate) refuse(w http.ResponseWriter, r *http.Request, caller string) {
-	g.audit(gateEvent(r, auth.AuditUnauthorized, auditDenied, caller,
+	g.audit(gateEvent(r, g.proxies, auth.AuditUnauthorized, auditDenied, caller,
 		"its token names a person (act) and it is not in "+envUIFronts))
 	g.mu.Lock()
 	now := g.now()
@@ -233,7 +237,7 @@ func (g *personGate) wrap(next http.Handler) http.Handler {
 			e.Reason = via(front, e.Reason)
 			g.audit(e)
 		}
-		persons[front] = auth.Middleware(frontPerson{audit: g.audit})(auth.RBACMiddleware(rules)(next))
+		persons[front] = auth.Middleware(frontPerson{audit: g.audit, proxies: g.proxies})(auth.RBACMiddleware(rules)(next))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// ServiceSubject: only an identity proved by a service's own key.
@@ -282,5 +286,6 @@ func listenerChain(cfg auth.ServiceAuthConfig, noAuth bool, host string, getenv 
 		return nil, nil, nil
 	}
 	gate := newPersonGate(cfg.ServiceName, fronts, splitFronts(getenv(envRevertFronts)), audit)
+	gate.proxies = cfg.Proxies
 	return func(h http.Handler) http.Handler { return mw(gate.wrap(h)) }, fronts, nil
 }

@@ -168,20 +168,16 @@ func (m *LoggingMiddleware) Handler(next http.Handler) http.Handler {
 // record logs and counts one request. The query and the Referer's are left
 // out: tokens and codes travel there.
 func (m *LoggingMiddleware) record(r *http.Request, rw *responseWriter, traceID string, duration time.Duration) {
-
-	// Get client IP
-	clientIP := ClientIP(r, m.trustedProxies)
-
 	referer, _, _ := strings.Cut(r.Referer(), "?")
 
-	// Log the request
-	m.log.Info().
-		Str("method", r.Method).
-		Str("path", r.URL.Path).
-		Int("status", rw.status).
+	var cfg httputil.AccessConfig
+	if m.trustedProxies != nil {
+		cfg.Proxies = *m.trustedProxies
+	}
+	a := cfg.Record(r)
+	a.Status, a.Duration = rw.status, duration
+	httputil.AccessFields(m.log.Log(logger.Level(a.Level())), a).
 		Int("size", rw.size).
-		Int64("duration_ms", duration.Milliseconds()).
-		Str("client_ip", clientIP).
 		Str("user_agent", r.UserAgent()).
 		Str("trace_id", traceID).
 		Str("referer", referer).

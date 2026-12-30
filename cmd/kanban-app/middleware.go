@@ -194,8 +194,9 @@ func (rl *RateLimiter) cleanup() {
 		Msg("rate limiter cleanup")
 }
 
-// rateLimitMiddleware wraps handler with rate limiting
-func rateLimitMiddleware(limiter *RateLimiter) func(http.Handler) http.Handler {
+// rateLimitMiddleware wraps handler with rate limiting. A refusal has its line
+// in the access log, which is outside.
+func rateLimitMiddleware(limiter *RateLimiter, proxies httputil.Proxies) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Exempt long-lived streaming endpoints from rate limiting.
@@ -207,15 +208,7 @@ func rateLimitMiddleware(limiter *RateLimiter) func(http.Handler) http.Handler {
 				return
 			}
 
-			// Extract client IP
-			clientIP := getClientIP(r)
-
-			if !limiter.Allow(clientIP) {
-				log.Warn().
-					Str("client_ip", clientIP).
-					Str("path", r.URL.Path).
-					Msg("rate limit exceeded")
-
+			if !limiter.Allow(getClientIP(r, proxies)) {
 				http.Error(w, "Rate limit exceeded", http.StatusTooManyRequests)
 				return
 			}
@@ -225,21 +218,11 @@ func rateLimitMiddleware(limiter *RateLimiter) func(http.Handler) http.Handler {
 	}
 }
 
-// getClientIP is the address the rate limiter keys on: the peer, port
-// stripped, and never a header a client could set.
-func getClientIP(r *http.Request) string {
-	return stripPort(r.RemoteAddr)
-}
-
-// stripPort removes the port suffix from an address string.
-// Handles both IPv4 ("1.2.3.4:8080") and IPv6 ("[::1]:8080") forms.
-func stripPort(addr string) string {
-	for i := len(addr) - 1; i >= 0; i-- {
-		if addr[i] == ':' {
-			return addr[:i]
-		}
-	}
-	return addr
+// getClientIP is what the rate limiter keys on: the client's address, or its
+// network for an IPv6 one. A forwarding header counts only from a declared
+// proxy.
+func getClientIP(r *http.Request, proxies httputil.Proxies) string {
+	return httputil.ClientAddr(r, proxies).Unit
 }
 
 // ============================================================================

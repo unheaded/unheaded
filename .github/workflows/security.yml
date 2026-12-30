@@ -562,6 +562,9 @@ jobs:
       - name: One reader of forwarding headers (ADR-168)
         run: ./scripts/check-forwarded-headers.sh
 
+      - name: LOG_LEVEL in every program (ADR-168)
+        run: ./scripts/check-log-levels.sh
+
   # ============================================================================
   # Security Gate
   # ============================================================================

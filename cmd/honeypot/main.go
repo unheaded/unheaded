@@ -28,7 +28,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rs/zerolog"
+
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/logger"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -49,7 +52,13 @@ var spec = cmdline.Spec{
 	Details:  "Exit codes: 0 ok, 1 failure, 2 usage or configuration error. Every key: wiki/Tripwire.md.",
 }
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	if logger.MustStart("honeypot") > logger.WarnLevel {
+		// What touched a decoy is written at warn, and nothing may hide it.
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 {

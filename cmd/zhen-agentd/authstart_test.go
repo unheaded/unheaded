@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"unheaded/pkg/auth"
+	"unheaded/pkg/httputil"
 )
 
 // M-019 (a): no listener without auth, unless -no-auth on loopback.
@@ -140,7 +141,7 @@ func TestRateLimitDefaultIsOn(t *testing.T) {
 	if defaultRateLimitRPS <= 0 {
 		t.Fatalf("defaultRateLimitRPS = %v, want > 0", defaultRateLimitRPS)
 	}
-	if newRateLimiter(defaultRateLimitRPS, defaultRateBurst) == nil {
+	if newRateLimiter(defaultRateLimitRPS, defaultRateBurst, httputil.Proxies{}) == nil {
 		t.Fatal("the default rate limit builds no limiter")
 	}
 }

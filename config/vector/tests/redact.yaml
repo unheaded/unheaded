@@ -34,3 +34,23 @@ tests:
           - type: vrl
             source: |
               assert_eq!(.message, "Started unheaded-wotan.service")
+
+  # An access line (pkg/httputil, ADR-168 D6): who asked, by which road, and
+  # the answer arrive as they were written.
+  - name: a dashboard access line keeps client, via and status
+    inputs:
+      - insert_at: redact_secrets
+        type: log
+        log_fields:
+          message: '{"level":"warn","service":"dashboard-backend","method":"GET","path":"/api/v1/stats","status":401,"status_class":"4xx","remote_addr":"172.28.1.200","client":"203.0.113.9","via":"trusted","message":"request"}'
+    outputs:
+      - extract_from: redact_secrets
+        conditions:
+          - type: vrl
+            source: |
+              line = object!(parse_json!(string!(.message)))
+              assert_eq!(line.status, 401)
+              assert_eq!(line.status_class, "4xx")
+              assert_eq!(line.remote_addr, "172.28.1.200")
+              assert_eq!(line.client, "203.0.113.9")
+              assert_eq!(line.via, "trusted")

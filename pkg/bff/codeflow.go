@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/httputil"
 )
 
 // The code flow (S-FEDERATE Phase 2, ADR-158 build order 1). With
@@ -233,7 +235,7 @@ func (b *BFF) start(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.unknownRoad(r) {
 		b.logUnknownRoad(r)
-		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+unknownProxyLine+".")
+		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+httputil.UnknownProxyMessage+".")
 		return
 	}
 	handle, err1 := random32()
@@ -244,7 +246,7 @@ func (b *BFF) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := b.now()
-	if !b.states.put(handle, loginState{state: state, verifier: verifier, ret: safeReturn(r.URL.Query().Get("return")), client: clientAddr(r), expires: now.Add(loginStateTTL)}, now) {
+	if !b.states.put(handle, loginState{state: state, verifier: verifier, ret: safeReturn(r.URL.Query().Get("return")), client: b.clientAddr(r).Unit, expires: now.Add(loginStateTTL)}, now) {
 		w.Header().Set("Retry-After", "60")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_logins_in_progress"})
 		return
@@ -283,10 +285,10 @@ func (b *BFF) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.unknownRoad(r) {
 		b.logUnknownRoad(r)
-		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+unknownProxyLine+".")
+		callbackRefused(w, http.StatusForbidden, "Sign-in refused: "+httputil.UnknownProxyMessage+".")
 		return
 	}
-	client := clientAddr(r)
+	from := b.clientAddr(r)
 	ck, err := r.Cookie(b.loginCookieName())
 	if err != nil {
 		callbackRefused(w, http.StatusBadRequest, "Sign-in failed: this browser did not start it here. Go back and log in again.")
@@ -298,15 +300,15 @@ func (b *BFF) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	switch {
 	case !ok:
-		log.Warn().Str("service", b.cfg.ServiceName).Str("source", client).Msg("bff: login callback with an unknown, used or expired state")
+		b.answerLine(from, http.StatusBadRequest).Msg("bff: login callback with an unknown, used or expired state")
 		callbackRefused(w, http.StatusBadRequest, "Sign-in failed: the attempt expired or was used. Go back and log in again.")
 		return
 	case q.Get("error") != "":
-		log.Warn().Str("service", b.cfg.ServiceName).Str("source", client).Str("error", truncate(q.Get("error"), 64)).Msg("bff: the issuer refused the login")
+		b.answerLine(from, http.StatusBadRequest).Str("error", truncate(q.Get("error"), 64)).Msg("bff: the issuer refused the login")
 		callbackRefused(w, http.StatusBadRequest, "Sign-in was refused. Go back and log in again.")
 		return
 	case len(q["state"]) != 1 || subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(ls.state)) != 1:
-		log.Warn().Str("service", b.cfg.ServiceName).Str("source", client).Msg("bff: login callback state does not match this browser's")
+		b.answerLine(from, http.StatusBadRequest).Msg("bff: login callback state does not match this browser's")
 		callbackRefused(w, http.StatusBadRequest, "Sign-in failed: the answer does not belong to this browser. Go back and log in again.")
 		return
 	case len(q["code"]) != 1 || q.Get("code") == "" || len(q.Get("code")) > 512:
@@ -315,14 +317,14 @@ func (b *BFF) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, status := b.redeem(r.Context(), q.Get("code"), ls.verifier)
 	if status != http.StatusOK {
-		log.Warn().Str("service", b.cfg.ServiceName).Str("source", client).Int("status", status).Msg("bff: the issuer did not redeem the code")
+		b.answerLine(from, http.StatusBadGateway).Int("issuer_status", status).Msg("bff: the issuer did not redeem the code")
 		callbackRefused(w, http.StatusBadGateway, "Sign-in failed at the sign-in service. Go back and log in again.")
 		return
 	}
 	// The session is made by the same code as a password login; its JSON
 	// answer is caught here, and the browser is sent back instead.
 	rec := &captureWriter{h: http.Header{}, code: http.StatusOK}
-	b.finishLogin(rec, r, issuerReply{AccessToken: tok}, client)
+	b.finishLogin(rec, r, issuerReply{AccessToken: tok}, from)
 	if rec.code != http.StatusOK {
 		callbackRefused(w, rec.code, "Sign-in succeeded but no session could be made. Try again later.")
 		return

@@ -95,7 +95,7 @@ var (
 	listenAddr    = flag.String("listen", ports.DefaultAddr(ports.DashboardBackend), "HTTP listen address")
 	wotanAddr     = flag.String("wotan", "", "Wotan HTTP address (host:port); default WOTAN_ADDR, then localhost:18000")
 	wotanGRPCAddr = flag.String("wotan-grpc-addr", "", "Wotan gRPC address for TopicStream (enables real eBPF events)")
-	debug         = flag.Bool("debug", false, "Enable debug logging")
+	debug         = flag.Bool("debug", false, "older name of LOG_LEVEL=debug")
 	jsonLogs      = flag.Bool("json", false, "Output logs in JSON format")
 
 	// Health settings
@@ -146,12 +146,12 @@ func main() {
 	}
 
 	// Setup logging using Kingdom's native logger
-	logConfig := logger.DefaultConfig()
+	older := logger.Older{Name: "--debug"}
 	if *debug {
-		logConfig.Level = logger.DebugLevel
-	} else {
-		logConfig.Level = logger.InfoLevel
+		older.Value = "debug"
 	}
+	logger.MustStart("dashboard-backend", older)
+	logConfig := logger.DefaultConfig() // the level is LOG_LEVEL's
 	if !*jsonLogs {
 		logConfig.ConsoleMode = true
 		logConfig.ColorEnabled = true

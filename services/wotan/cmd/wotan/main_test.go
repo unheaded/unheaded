@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"unheaded/pkg/httputil"
 	"unheaded/services/wotan/internal/api"
 	"unheaded/services/wotan/internal/member"
 	"unheaded/services/wotan/internal/metrics"
@@ -48,7 +49,7 @@ func TestParseFlags_Defaults(t *testing.T) {
 		{"GRPCPort", cfg.GRPCPort, 18001},
 		{"AdminEnabled", cfg.AdminEnabled, false},
 		{"EnableTLS", cfg.EnableTLS, false},
-		{"LogLevel", cfg.LogLevel, "info"},
+		{"LogLevel", cfg.LogLevel, ""},
 		{"RateLimit", cfg.RateLimit, 100.0},
 		{"RateBurst", cfg.RateBurst, 200},
 		{"ReadTimeout", cfg.ReadTimeout, 15 * time.Second},
@@ -327,7 +328,7 @@ func TestSetupMiddleware_Composes(t *testing.T) {
 	})
 
 	rl := middleware.NewRateLimiter(rate.Limit(1000), 1000, time.Minute)
-	wrapped := setupMiddleware(inner, rl, []string{"*"})
+	wrapped := setupMiddleware(inner, rl, []string{"*"}, httputil.Proxies{})
 
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	w := httptest.NewRecorder()
@@ -353,7 +354,7 @@ func TestSetupMiddleware_RateLimiterEnforces(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	rl := middleware.NewRateLimiter(rate.Limit(0), 1, time.Minute)
-	wrapped := setupMiddleware(inner, rl, []string{"*"})
+	wrapped := setupMiddleware(inner, rl, []string{"*"}, httputil.Proxies{})
 
 	// First request: pass (consumes the burst).
 	req1 := httptest.NewRequest(http.MethodGet, "/test", nil)

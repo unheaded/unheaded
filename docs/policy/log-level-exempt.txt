@@ -1,0 +1,33 @@
+# Programs that do not read LOG_LEVEL (scripts/check-log-levels.sh, ADR-168 D6):
+# they write no log, only what the person or the unit that runs them asked for.
+# Remove a row when the program calls logger.MustStart.
+cmd/alert-policy/main.go	checks a file and prints what it found
+cmd/audit-receiver/main.go	a daemon that stands alone on another machine; its few lines are faults and have no level yet
+cmd/audit-sender/main.go	a daemon; its few lines are faults and have no level yet
+cmd/cask-verify/main.go	checks a file and prints the verdict
+cmd/cert-gen/main.go	makes certs once and prints their paths
+cmd/crypto-inventory/main.go	prints an inventory
+cmd/depaudit/main.go	prints a report
+cmd/gjallarhorn-sender/main.go	sends one packet for a person at a terminal
+cmd/healthprobe/main.go	asks once for a container's health; the exit code is the answer
+cmd/lich-security/main.go	prints a report
+cmd/osv-poller/main.go	one run from a timer; prints only what failed
+cmd/perf-benchmark/main.go	prints measurements
+cmd/steel-echo/main.go	a load tool a person runs; prints its result
+cmd/unheaded-aide/main.go	one run from a timer; prints its report
+cmd/unheaded-baseline/main.go	one run from a timer; prints only what failed
+cmd/unheaded-crypto-facts/main.go	one run from a timer; prints only what failed
+cmd/unheaded-keygen/main.go	makes a key once and prints its path
+cmd/unheaded-remediate/main.go	a person runs it; prints what it did
+cmd/unheaded-watch/main.go	prints only what failed; its findings are metrics
+cmd/unheaded/main.go	a stub that prints one line
+cmd/upc-cartridgectl/main_linux.go	a person runs it; prints what it did
+cmd/upc-cartridgectl/main_other.go	a person runs it; says that this system is not supported
+cmd/vulnmatch/main.go	prints a report
+cmd/well-migrate/main.go	a person runs it; prints what it did
+cmd/well-retention/main.go	one run from a timer; prints what it removed
+cmd/yggdrasil-evidence/main.go	writes one evidence file
+cmd/zhen-agent/main.go	a person runs it; prints its trace
+cmd/zhen-cli/main.go	a person runs it
+cmd/zhen-codeindex/main.go	builds an index once and prints a summary
+cmd/zhen-rag/main.go	a person runs it

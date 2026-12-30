@@ -39,7 +39,8 @@ TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|`[^`]*`|\'(?:[^\'\\\
 # In any case, with underscores as hyphens. "Forwarded" is also a plain word,
 # so it counts only as the whole string.
 NAME = re.compile(r"x-forwarded|x-original-forwarded-for|x-real-ip|cf-connecting-ip|(?:true|fly|fastly|x|x-cluster)-client-ip"
-                  r"|x-envoy-external-address|x-azure-clientip")
+                  r"|x-envoy-external-address|x-azure-clientip|proxy-client-ip|x-proxyuser-ip|x-vercel-forwarded-for|x-nf-client-connection-ip"
+                  r"|do-connecting-ip|incap-client-ip")
 
 
 def found(text):

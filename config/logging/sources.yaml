@@ -16,7 +16,8 @@
 # canary:    logger | http-get | dns-query | none: <reason>
 #
 # Privacy (Step 28): pihole/pihole-log and lan/dns-queries name every LAN client
-# and every domain it looks up; the nginx access logs carry client IPs. Both are
+# and every domain it looks up; the nginx access logs and the access lines of the
+# dashboard, kanban, the wiki, Tyrin and the gateway carry client IPs. All are
 # personal data under the retention policy. They ship to ClickHouse on west
 # (loopback only, one database user) and nowhere else.
 #

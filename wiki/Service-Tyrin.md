@@ -105,7 +105,7 @@ In the Well, database `unheaded_config`, schema `tyrin` (migrations 065 for the 
 | `TYRIN_STORE` | `well` | `well` or `jsonl` |
 | `TYRIN_LOG` | `/var/lib/unheaded/tyrin/verdicts.jsonl` | the file for `jsonl` |
 | `TYRIN_READ_ONLY` | `false` | `true` refuses every verdict |
-| `TYRIN_LOG_LEVEL` | `info` | `debug` logs every request and every refused verdict (ADR-113 R8) |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; `debug` adds probes, files and every refused verdict (ADR-113 R8). `TYRIN_LOG_LEVEL` is its older name and still read |
 | `TYRIN_ADVISORIES` | `/var/lib/unheaded/tyrin/advisories.json` | the enrichment report `serve` shows (written by `tyrin enrich`), also the source of the VEX |
 | `TYRIN_EXPORT_KEY_FILE` | `/etc/unheaded/keys/tyrin-export.key` | the ML-DSA private key that signs `/api/v1/export` and `/api/v1/vex.signed`; no file: those two answer 503 |
 | `TYRIN_EXPORT_PUBKEY` | `/etc/unheaded/keys/tyrin-export.pub` | for `tyrin check -export` and `tyrin verify`: the public key, when `-export-key` / `-key` is not given |

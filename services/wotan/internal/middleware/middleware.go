@@ -73,8 +73,13 @@ func (f *failureLog) allow(status int, now time.Time) (bool, int) {
 // (2026-10-18) everything before was gone, and a client sending ~150 bad
 // requests a second hid among them. Failures (4xx warn, 5xx error) are
 // logged with method and path, at most once per status every
-// failureLogEvery, with the count held back in between.
-func Logging(next http.Handler) http.Handler {
+// failureLogEvery, with the count held back in between. proxies is whom the
+// lines believe about a client.
+func Logging(proxies httputil.Proxies) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler { return logging(next, httputil.AccessConfig{Proxies: proxies}) }
+}
+
+func logging(next http.Handler, cfg httputil.AccessConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 
@@ -106,13 +111,12 @@ func Logging(next http.Handler) http.Handler {
 		next.ServeHTTP(wrapped, r)
 
 		// Log request completion
-		duration := time.Since(start)
 		status := wrapped.statusCode
+		a := cfg.Record(r)
+		a.Status, a.Duration = status, time.Since(start)
 		if status < 400 {
-			reqLogger.Debug().
-				Int("status_code", status).
+			httputil.AccessFields(reqLogger.Debug(), a).
 				Int("response_size", wrapped.size).
-				Dur("duration_ms", duration).
 				Msg("http_request_complete")
 			return
 		}
@@ -120,16 +124,8 @@ func Logging(next http.Handler) http.Handler {
 		if !ok {
 			return
 		}
-		ev := reqLogger.Warn()
-		if status >= 500 {
-			ev = reqLogger.Error()
-		}
-		ev.Str("method", r.Method).
-			Str("path", r.URL.Path).
-			Str("remote_addr", r.RemoteAddr).
-			Int("status_code", status).
+		httputil.AccessFields(reqLogger.WithLevel(a.Level()), a).
 			Int("response_size", wrapped.size).
-			Dur("duration_ms", duration).
 			Int("same_status_not_logged", held).
 			Msg("http_request_failed")
 	})

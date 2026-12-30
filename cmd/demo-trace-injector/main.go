@@ -13,11 +13,13 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"math/rand"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/logger"
 	wotan "unheaded/pkg/wotan-client"
 )
 
@@ -115,19 +117,20 @@ func main() {
 	// auto_approve. Key: AUTH_KEY_FILE (e.g. ~/.config/unheaded/cli.key),
 	// else /etc/unheaded/keys/unheaded-cli.key; none: one warning and a
 	// Wotan with auth on refuses the publishes.
+	logger.MustStart("demo-trace-injector")
 	wotan.InitServiceIdentity("unheaded-cli")
 	c, err := wotan.NewClientWithGRPC("localhost:18000", "localhost:18001")
 	if err != nil {
-		log.Fatalf("wotan client: %v", err)
+		log.Fatal().Msgf("wotan client: %v", err)
 	}
 	ctx := context.Background()
 	topics := []string{"traces.flow", "traces.latency", "traces.packet"}
 	for _, t := range topics {
 		if _, err := c.Subscribe(ctx, t, "trace-collector"); err != nil {
-			log.Printf("subscribe %s: %v", t, err)
+			log.Warn().Msgf("subscribe %s: %v", t, err)
 		}
 	}
-	log.Printf("demo-trace-injector: publishing to %v", topics)
+	log.Info().Msgf("demo-trace-injector: publishing to %v", topics)
 
 	start := uint64(time.Now().UnixNano())
 	var pubs int
@@ -198,7 +201,7 @@ func main() {
 		}
 
 		if pubs%140 == 0 {
-			log.Printf("demo-trace-injector: alive, ~%d flow batches published", pubs)
+			log.Info().Msgf("demo-trace-injector: alive, ~%d flow batches published", pubs)
 		}
 		time.Sleep(1 * time.Second)
 	}
@@ -210,6 +213,6 @@ func publish(ctx context.Context, c *wotan.Client, topic string, v interface{}) 
 		return
 	}
 	if err := c.Publish(ctx, topic, b); err != nil {
-		log.Printf("publish %s: %v", topic, err)
+		log.Warn().Msgf("publish %s: %v", topic, err)
 	}
 }

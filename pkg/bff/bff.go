@@ -35,15 +35,16 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/auth"
@@ -243,6 +244,8 @@ type BFF struct {
 	limits  map[string]*window
 
 	failures *loginFailures
+
+	lastRoadLog atomic.Int64 // unix second of the last logged unknown proxy
 
 	states       *loginStates // the code flow's open logins (codeflow.go)
 	authorizeURL string
@@ -451,17 +454,18 @@ func (b *BFF) passwordOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// unknownProxyLine is what a person is told who tries to sign in through a
-// proxy this host does not know.
-const unknownProxyLine = "this page is reached through a proxy the host does not know: ask the operator to declare it"
-
 // unknownRoad reports whether r came through a proxy this host does not know.
 func (b *BFF) unknownRoad(r *http.Request) bool {
-	return httputil.ClientAddr(r, b.cfg.Proxies).Via == httputil.ViaUnknown
+	return b.clientAddr(r).ThroughUnknownProxy()
 }
 
+// logUnknownRoad logs a refusal, at most one in quietLogEvery: nobody has to
+// sign in to cause one. unheaded_http_unknown_proxy_requests_total has them all.
 func (b *BFF) logUnknownRoad(r *http.Request) {
-	log.Warn().Str("service", b.cfg.ServiceName).Str("source", clientAddr(r)).Int("status", http.StatusForbidden).
+	if !b.quietly(&b.lastRoadLog) {
+		return
+	}
+	b.answerLine(b.clientAddr(r), http.StatusForbidden).
 		Msg("bff: sign-in refused: it came through a proxy that is not in " + httputil.EnvTrustedProxies)
 }
 
@@ -473,7 +477,7 @@ func (b *BFF) knownRoad(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if b.unknownRoad(r) {
 			b.logUnknownRoad(r)
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "unknown_proxy", "message": unknownProxyLine})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "unknown_proxy", "message": httputil.UnknownProxyMessage})
 			return
 		}
 		h(w, r)
@@ -489,7 +493,7 @@ func (b *BFF) noSession(r *http.Request) map[string]string {
 		body["login"] = FlowCode
 	}
 	if b.unknownRoad(r) {
-		body["message"] = unknownProxyLine
+		body["message"] = httputil.UnknownProxyMessage
 	}
 	return body
 }
@@ -522,14 +526,23 @@ func requestedWith(r *http.Request) bool {
 	return r.Header.Get(HeaderRequestedWith) == RequestedWithValue
 }
 
-// clientAddr is the peer address, never a forwarded header a client could
-// set to dodge the limit.
-func clientAddr(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+// clientAddr is whom r came from. Every limit here counts its Unit; a header
+// is believed only from a declared proxy, so a client cannot write itself a
+// new budget.
+func (b *BFF) clientAddr(r *http.Request) httputil.Addr {
+	return httputil.ClientAddr(r, b.cfg.Proxies)
+}
+
+// line puts on e the service and where a request came from: source is the
+// connection's peer, client and via who that was and how they came.
+func (b *BFF) line(e *zerolog.Event, a httputil.Addr) *zerolog.Event {
+	return e.Str("service", b.cfg.ServiceName).Str("source", a.Peer).EmbedObject(a)
+}
+
+// answerLine begins the line about a request answered with status, at the
+// level that status has.
+func (b *BFF) answerLine(a httputil.Addr, status int) *zerolog.Event {
+	return b.line(log.WithLevel(httputil.Answer(status).Level()), a).EmbedObject(httputil.Answer(status))
 }
 
 // allowLogin counts one attempt for the client and for client+username.
@@ -605,16 +618,17 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": "invalid_request"})
 		return
 	}
-	client := clientAddr(r)
-	if !b.allowLogin(client, req.Username) {
+	from := b.clientAddr(r)
+	if !b.allowLogin(from.Unit, req.Username) {
+		b.answerLine(from, http.StatusTooManyRequests).Msg("bff: too many login attempts")
 		w.Header().Set("Retry-After", "60")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_attempts"})
 		return
 	}
 
-	if wait, ok := b.failures.charge(client, req.Username); !ok {
+	if wait, ok := b.failures.charge(from.Unit, req.Username); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds()+0.999)))
-		log.Warn().Str("service", b.cfg.ServiceName).Str("source", client).Msg("bff: login failure budget spent")
+		b.answerLine(from, http.StatusTooManyRequests).Msg("bff: login failure budget spent")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_locked"})
 		return
 	}
@@ -627,7 +641,7 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 		// The password was right and a security key decides. The issuer's
 		// ticket stays here; the browser gets the options. The charge stays
 		// until the key step succeeds (ADR-157; S-KEY-GATE Step 110).
-		if !b.startPending(w, pending{kind: pendingLogin, client: client, user: req.Username, ticket: reply.Ticket}, pendingLoginTTL) {
+		if !b.startPending(w, pending{kind: pendingLogin, from: from, user: req.Username, ticket: reply.Ticket}, pendingLoginTTL) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "public_key": reply.PublicKey, "keys_needed": reply.KeysNeeded})
@@ -638,10 +652,10 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 	}
 	switch status {
 	case http.StatusOK:
-		b.failures.success(client, req.Username)
+		b.failures.success(from.Unit, req.Username)
 	case http.StatusUnauthorized:
 	default:
-		b.failures.refund(client, req.Username)
+		b.failures.refund(from.Unit, req.Username)
 	}
 	if status != http.StatusOK {
 		if retry != "" {
@@ -655,27 +669,27 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 		if msg == "" {
 			msg = "issuer_unavailable"
 		}
-		log.Warn().Str("service", b.cfg.ServiceName).Str("source", client).Int("status", status).Msg("bff: login refused")
+		b.answerLine(from, status).Msg("bff: login refused")
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
-	b.finishLogin(w, r, reply, client)
+	b.finishLogin(w, r, reply, from)
 }
 
 // finishLogin turns the issuer's token into a session: after a password, or
 // after the security key step.
-func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, reply issuerReply, client string) {
+func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, reply issuerReply, from httputil.Addr) {
 	tok := reply.AccessToken
 	id, err := b.verify(r.Context(), tok)
 	if err != nil {
-		log.Error().Err(err).Str("service", b.cfg.ServiceName).Msg("bff: the issuer's token did not verify")
+		b.answerLine(from, http.StatusBadGateway).Err(err).Msg("bff: the issuer's token did not verify")
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "issuer_token_invalid"})
 		return
 	}
 	if b.sess != nil {
 		// The token has done its work: it proved who logged in. It is not
 		// kept, and the session does not end with it.
-		b.loginServerSide(w, r, id, client, reply.BelowFloor)
+		b.loginServerSide(w, r, id, from, reply.BelowFloor)
 		return
 	}
 	life, err := tokenLife(tok, b.now())
@@ -696,12 +710,12 @@ func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, reply issuerRe
 	}
 	expires := b.now().Add(life)
 	if err := b.store.Put(r.Context(), storeKey(sid), Session{Token: tok, Subject: id.Subject, Roles: id.Roles, Expires: expires}); err != nil {
-		log.Error().Err(err).Str("service", b.cfg.ServiceName).Msg("bff: cannot store session")
+		b.answerLine(from, http.StatusServiceUnavailable).Err(err).Msg("bff: cannot store session")
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "sessions_unavailable"})
 		return
 	}
 	b.setSessionCookie(w, sid, int(life/time.Second))
-	log.Info().Str("service", b.cfg.ServiceName).Str("user", id.Subject).Strs("roles", id.Roles).Str("amr", id.Extra["amr"]).Str("source", client).Msg("bff: login")
+	b.answerLine(from, http.StatusOK).Str("user", id.Subject).Strs("roles", id.Roles).Str("amr", id.Extra["amr"]).Msg("bff: login")
 	writeJSON(w, http.StatusOK, withFloorNotice(meBodyAMR(id.Subject, id.Roles, expires, splitAMR(id.Extra["amr"])), reply.BelowFloor))
 }
 

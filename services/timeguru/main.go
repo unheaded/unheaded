@@ -20,6 +20,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/transport"
@@ -66,7 +67,7 @@ func main() {
 	}
 
 	// Configure zerolog
-	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	logger.MustStart("timeguru")
 	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
 
 	// Load the timeline

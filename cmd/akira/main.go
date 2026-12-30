@@ -41,6 +41,7 @@ import (
 	"unheaded/pkg/critalert"
 	"unheaded/pkg/health"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
@@ -224,7 +225,7 @@ func main() {
 	wotanClient.InitServiceIdentity("akira") // ADR-103 §6: every Wotan call carries akira's service token
 
 	// Logger
-	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	logger.MustStart("akira")
 	log.Logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339}).
 		With().Timestamp().Str("service", "akira").Logger()
 

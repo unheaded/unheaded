@@ -22,6 +22,7 @@ import (
 
 	"unheaded/cmd/unheaded-cli/cmd"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/logger"
 )
 
 // Version information - set at build time
@@ -37,6 +38,8 @@ func main() {
 		cmdline.PrintVersion(os.Stdout, cmdline.Spec{Name: "unheaded", Version: Version})
 		return
 	}
+
+	logger.MustStart("unheaded-cli")
 
 	// Set version info for commands
 	cmd.SetVersionInfo(Version, Commit, BuildTime)

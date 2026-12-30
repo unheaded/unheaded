@@ -29,6 +29,7 @@ import (
 	"unheaded/pkg/healthreport"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/logagg"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
@@ -68,7 +69,7 @@ func main() {
 	cmdline.Parse(cmdline.Spec{Name: "timeguru", Purpose: "Timeguru: the Kingdom's timeline service. Configured from the environment; takes no options."})
 	wotanClient.InitServiceIdentity("timeguru") // ADR-103 §6: every Wotan call carries timeguru's service token
 	// Configure zerolog — structured JSON in prod, console for dev
-	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	logger.MustStart("timeguru")
 	log.Logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339}).
 		With().Timestamp().Str("service", "timeguru").Logger()
 

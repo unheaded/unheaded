@@ -39,6 +39,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/journald"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/logsources"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/syslog"
@@ -869,6 +870,7 @@ func checkJournalSocket(path string) error {
 }
 
 func main() {
+	logger.MustStart(serviceName)
 	cfg, err := parseFlags(os.Args[1:], os.Stdout, os.Stderr)
 	var exit *cmdline.ExitError
 	if errors.As(err, &exit) {

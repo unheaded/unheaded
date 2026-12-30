@@ -50,11 +50,20 @@ Q6 (removing the tunnel client) and Q7 (the startup script) are work in the plan
 
 **D1. Proxies are declared.** `HTTP_TRUSTED_PROXIES` is a list of networks, empty by default. A value that does not parse stops the start, with the key's name in the message. So does a list that holds `0.0.0.0/0` or `::/0`: it would make every client's header true.
 
-**D2. The client is the nearest hop that is not a trusted proxy.** `X-Forwarded-For` is read from the right, and only when the TCP peer is a trusted proxy; from anyone else it names nobody. `HTTP_CLIENT_ADDR_HEADER` may name one header with a single value (such as `CF-Connecting-IP`) to read instead, under the same condition. One function in `pkg/httputil` does this, and a gate refuses a second reader. It answers with the peer, the client, and how the request came: `direct`, `trusted` or `unknown`. A chain that does not parse, or is too long, is `unknown`.
+**D2. The client is the nearest hop that is not a trusted proxy.** `X-Forwarded-For` is read from the right, and only when the TCP peer is a trusted proxy; from anyone else it names nobody. `HTTP_CLIENT_ADDR_HEADER` may name one header with a single value (such as `CF-Connecting-IP`) to read instead, under the same condition. One function in `pkg/httputil` does this, and a gate refuses a second reader. It answers with the peer, the client, and how the request came: `direct`, `trusted`, `relayed` or `unknown`. A chain that does not parse, or is too long, is `unknown`. `relayed` is D4's second case.
 
 **D3. A limit counts a client's unit.** An IPv4 address, or an IPv6 network of a length that is a setting, 64 by default. This is ADR-165's H5. Every limit and login budget of a front uses it.
 
 **D4. A forwarding header from an undeclared peer makes the request "outside".** It is never anonymous, whatever network the peer is in. It cannot sign in: 403, with a line that tells the operator to declare the proxy. It is counted (`unheaded_http_unknown_proxy_requests_total`) and logged. The headers that mark a request this way include `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP` and `True-Client-IP`.
+
+The same holds for an undeclared proxy that stands behind a declared one. A tunnel client on the host that speaks to the declared proxy is, to that proxy, a client on loopback or on the Docker gateway. So when a declared proxy names the client and the request shows that this client itself passed on somebody's request, it came `relayed`: it is outside, cannot sign in, needs a credential on every gated path even where `AUTH_ANONYMOUS_FROM` is empty, and is counted. The client stays the one the declared proxy named, so limits still tell clients apart. What shows it:
+
+- a further hop in `X-Forwarded-For`, `X-Original-Forwarded-For` or `Forwarded` that is neither the client nor a declared proxy, or cannot be read;
+- a header for one address (`X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` and their like, or the header `HTTP_CLIENT_ADDR_HEADER` names) that names someone else;
+- more entries in `Via` or `X-Forwarded-Host`, `-Port`, `-Proto`, `-Server` than there are declared proxies on the way;
+- a tunnel's own mark (`CF-*`, `CDN-Loop`, `Tailscale-*`) without its address header, when the client is loopback or private.
+
+What a declared proxy writes itself, such as Traefik's `X-Real-IP` and `X-Forwarded-Host`, says nothing beyond that proxy and stays `trusted`.
 
 ### What opens
 
@@ -102,7 +111,7 @@ The slice this takes from ADR-166 is one line of its "Where to look first": a po
 
 ### What stays as it is
 
-The issuer (`cmd/unheaded-auth`) takes no forwarded address. It counts the address of its TCP peer. The Zhen front keeps stripping every forwarding header and setting its own (ADR-138).
+The issuer (`cmd/unheaded-auth`) takes no forwarded address for its limits. It counts the address of its TCP peer. It refuses the steps of a sign-in on the roads D4 names, as every front does. The Zhen front keeps stripping every forwarding header and setting its own (ADR-138); it refuses such a sign-in before it strips them, also where the app behind it does the login.
 
 ## What this does not solve
 
@@ -117,9 +126,10 @@ Also not solved:
 
 1. **A proxy that holds an allowed cert, sits inside the networks and adds no header** opens the data to everyone it serves. Nothing at the service can see it. A cert is not to be given to a proxy.
 2. **A declared proxy is believed.** If it passes on a client's own `X-Forwarded-For` as its last hop, or is taken over, the client address is what it says.
-3. **A session works through an undeclared proxy.** Sign-in is refused there, but a session cookie obtained by another road is still a session.
-4. **Root on the host** can change the lists, the scripts and the certs. ADR-167 is the answer to that, not this.
-5. **The past.** Who read the board in those days stays unknown.
+3. **A tunnel that sends only `X-Forwarded-For`, in front of a declared proxy that overwrites it,** leaves nothing to see: the request is that of a client on loopback or the Docker gateway. Traefik overwrites by default, and so does our gateway. The host's inventory (D7) is what catches the tunnel.
+4. **A session works through an undeclared proxy.** Sign-in is refused there, but a session cookie obtained by another road is still a session.
+5. **Root on the host** can change the lists, the scripts and the certs. ADR-167 is the answer to that, not this.
+6. **The past.** Who read the board in those days stays unknown.
 
 ## Considered and refused
 
@@ -137,8 +147,9 @@ Also not solved:
 |---|---|---|
 | `HTTP_TRUSTED_PROXIES` | empty: no proxy is trusted | stops the start; so do `0.0.0.0/0` and `::/0` |
 | `HTTP_CLIENT_ADDR_HEADER` | unset: `X-Forwarded-For` | stops the start |
-| the IPv6 client prefix length (name set when built) | 64 | stops the start |
+| `HTTP_CLIENT_IPV6_PREFIX` | 64 | stops the start |
 | `AUTH_ANONYMOUS_FROM` | as today | stops the start, as today |
+| `WIKI_OPEN_READS` | unset: with `AUTH_ENABLED=true` and no `AUTH_ISSUER_URL` the wiki does not start. `true` shows its pages to everybody instead. With an issuer it changes nothing | any value but `true` counts as unset |
 | `UNHEADED_TLS_MTLS_ENABLED` | `true` | stops the start |
 | `UNHEADED_TLS_CLIENT_NAMES` | unset: every cert the CA signed | stops the start |
 | `LOG_LEVEL` | `info` | stops the start |
@@ -155,6 +166,10 @@ Also not solved:
 
 - A script that reads the board or `/metrics` over loopback today gets 401 once certs are required, until it has one. The plan lists every such reader first.
 - An adopter who puts a proxy in front must declare it, or nobody can sign in. The message says so.
+- A visitor whose own forward proxy adds `X-Forwarded-For` cannot sign in where the declared proxy appends to that header: the request looks like a tunnel's. The edge should overwrite the header.
+- Any visitor behind a declared proxy can raise the unknown-proxy counter, and so its alert, by sending such a header. The counter says that somebody claimed to be a proxy, not that a tunnel is there.
+- Declaring a shared address, such as loopback or a Docker gateway, ends anonymous local reads from it: a scrape or a script at that address cannot be told from the proxy, and gets 401. A proxy is better given an address of its own.
+- A wiki that ran with auth on and no issuer does not come up after the update until `AUTH_ISSUER_URL` names one, or `WIKI_OPEN_READS=true` says that its pages are for everybody.
 - The operator's own tunnel mails the operator.
 - A lost or mistyped setting closes a service instead of opening it.
 - Certs become something every host must issue, renew and watch for each caller, probes and Prometheus included.

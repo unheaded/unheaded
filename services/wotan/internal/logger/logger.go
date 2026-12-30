@@ -13,6 +13,8 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/httputil"
 )
 
 // contextKey is the key for logger in context
@@ -110,8 +112,9 @@ func HTTPRequest(logger *zerolog.Logger, method, path, remoteAddr string, status
 		Str("method", method).
 		Str("path", path).
 		Str("remote_addr", remoteAddr).
-		Int("status_code", statusCode).
-		Dur("duration_ms", duration).
+		Int("status", statusCode).
+		Str("status_class", httputil.StatusClass(statusCode)).
+		Dur("duration", duration).
 		Msg("http_request")
 }
 

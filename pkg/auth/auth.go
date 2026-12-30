@@ -86,20 +86,26 @@ func Middleware(auth Authenticator) func(http.Handler) http.Handler {
 				err = ErrUnauthenticated
 			}
 			if err != nil {
-				switch {
-				case errors.Is(err, ErrRateLimited):
-					http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
-				case errors.Is(err, ErrForbidden):
-					http.Error(w, "Forbidden", http.StatusForbidden)
-				default:
-					http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				}
+				status := refusalStatus(err)
+				http.Error(w, http.StatusText(status), status)
 				return
 			}
 			ctx := context.WithValue(r.Context(), identityKey, identity)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// refusalStatus is the answer to a request an Authenticator refused with err,
+// and what the audit trail says it was.
+func refusalStatus(err error) int {
+	switch {
+	case errors.Is(err, ErrRateLimited):
+		return http.StatusTooManyRequests
+	case errors.Is(err, ErrForbidden):
+		return http.StatusForbidden
+	}
+	return http.StatusUnauthorized
 }
 
 // MultiAuthenticator tries multiple authenticators in order.
