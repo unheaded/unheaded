@@ -545,7 +545,7 @@ def test_the_limits_of_a_run_fit_in_the_units_time():
     text = SCRIPT.read_text()
     most = int(re.search(r'"\$seconds" -le ([0-9]+)', text)[1])
     assert text.count('"$seconds"') - 2 == 2  # the check and its line apart: ss, and find once for all directories
-    assert 3 * most + 10 < int(re.search(r"^TimeoutStartSec=([0-9]+)s$", unit, re.M)[1])
+    assert 3 * most + 10 < int(re.search(r"^TimeoutStartSec=([0-9]+)s$", unit, re.MULTILINE)[1])
 
 
 def test_a_full_file_is_whole_under_huginns_limit(host):
