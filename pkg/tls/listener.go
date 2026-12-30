@@ -6,6 +6,7 @@ package tls
 import (
 	"crypto/tls"
 	"errors"
+	stdlog "log"
 	"net"
 	"net/http"
 	"slices"
@@ -273,6 +274,9 @@ func servingConfig(srv *http.Server) *tls.Config {
 		}
 		srv.TLSConfig.NextProtos = np
 		cfg = srv.TLSConfig.Clone()
+		if srv.ErrorLog == nil {
+			srv.ErrorLog = stdlog.New(serverErrors{}, "", 0)
+		}
 	}
 	serving[srv] = cfg
 	return cfg

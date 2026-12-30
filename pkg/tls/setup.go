@@ -272,9 +272,6 @@ func Serve(srv *http.Server, ln net.Listener) error {
 	if cfg == nil {
 		return srv.Serve(ln)
 	}
-	if srv.ErrorLog == nil {
-		srv.ErrorLog = stdlog.New(serverErrors{}, "", 0)
-	}
 	return srv.Serve(NewListener(ln, cfg))
 }
 
