@@ -350,9 +350,9 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 **Goal**: on west every link between our services shows a cert, seen in numbers for a day, then required.
 **Prerequisite**: Phase 9 (every service runs in `ask`). **Time**: 1 h of work across at least 24 h. **Agent**: coordinator, `[SEQ]` throughout.
 
-- [ ] **Step 193** [S][B] ~20m: certs for Prometheus, the warden, the probes and the CLI, issued from west's CA as the certs under `/etc/unheaded/tls` were, each key owned by its user, mode 0600. No key on a command line, none printed.
-- [ ] **Step 194** [S][B] ~10m: Prometheus's config with the cert lines and its mount; reload; `up` stays 1 for every https job.
-- [ ] **Step 195** [V] ~5m: `sum by (service) (unheaded_tls_client_cert_total{result="shown"})` rises for every service in `links.yaml`.
+- [x] **Step 193** [S][B] ~20m: certs for Prometheus, the warden, the probes and the CLI, issued from west's CA as the certs under `/etc/unheaded/tls` were, each key owned by its user, mode 0600. No key on a command line, none printed. *Done with Phase 9.*
+- [x] **Step 194** [S][B] ~10m: Prometheus's config with the cert lines and its mount; reload; `up` stays 1 for every https job. *Done with Phase 9.*
+- [x] **Step 195** [V] ~5m: `sum by (service) (unheaded_tls_client_cert_total{result="shown"})` rises for every service in `links.yaml`. *Done 18:05Z: shown on all ten services that ask, Wotan, logstore-writer and Tyrin among them; `none` only from the checks by hand.*
 - [ ] **Step 196** [V] 24 h: one day in `ask`, then `sum by (service) (increase(unheaded_tls_client_cert_total{result="none"}[24h]))`. On a front `none` is the browsers and is expected; on a service listener it must be 0.
 - [ ] **Step 197** [D]: a service listener counts `none`: Phase 5's access line names the peer; that caller is missing from `links.yaml`. Add it, give it its cert, wait a day again. Never switch with a count above 0.
 - [ ] **Step 198** [S][B] ~20m: a planned stop, then the key leaves west's env files, one service at a time, `/ready` after each, Wotan last. The default, require, holds.
@@ -373,9 +373,9 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 - [x] **Step 207** [DOC-UPDATE] ~15m: vor, the sysadmin page on secrets: a token goes in a file a program reads, never on a command line; what the sudo log keeps. No token text anywhere. *Done: vor, branch `docs/secrets-command-line`, `sheets/secrets/command-line-secrets.md`.*
 - [x] **Step 208** [DOC-UPDATE] ~20m: the controls this closes, in the compliance mapping where its neighbours are recorded, then `well sync` and `well findings` as batch 2 did. *UH-AUTHN-02 and UH-AC-02 are in the catalogue; `well sync` after the merge.* *Done: `well sync` and `well findings` 2026-12-30.*
 - [x] **Step 209** [TEST] ~5m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py` and the man page check.
-- [ ] **Step 210** [C]: commit `docs(wiki): a page behind a proxy`.
+- [x] **Step 210** [C]: commit `docs(wiki): a page behind a proxy`. *Done.*
 - [x] **Step 211** [W] ~10m: east, for a sitting: `$S/east-sitting.md` with the drop-in lines for the new keys, the certs east's callers need, the day in `ask`, the two list files filled from east's own state, and the order to install. Nothing on east is touched.
-- [ ] **Step 212** [W] ~10m: ADR-168's status line says what is built and live; it stays Proposed until Stevie's word. The incident record gets its "what changed" section.
+- [x] **Step 212** [W] ~10m: ADR-168's status line says what is built and live; it stays Proposed until Stevie's word. The incident record gets its "what changed" section. *Done 2026-12-30.*
 - [ ] **Step 213** [W] ~10m: `~/tmp/next.md`: state, what waits for him, `$S/lows.md`; tick this plan's boxes from the records.
 - [ ] **Step 214** [V]: **FINAL EXIT GATE**: doc links pass; develop clean and ahead, not pushed; every `[STUCK]` has its report; `$S/west-proof.md` or the reason west waited is on file.
 

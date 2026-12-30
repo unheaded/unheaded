@@ -110,24 +110,39 @@ dead.
 
 ## Action items
 
-As of 2026-12-30 those marked built are on the branch `feat/postern-gate`: none
-is merged or live. They are the work of
+As of 2026-12-30 those marked live are merged into `develop` and run on west; east
+has none of them. They are the work of
 [S-POSTERN-GATE](../battle-plans/S-POSTERN-GATE-battle-plan.md), under
 [ADR-168](../adr/ADR-168-a-page-behind-a-proxy.md) (Proposed).
 
 | Action | Tracked as | State |
 |---|---|---|
-| 1. One function that says who the client is; proxies are declared | S-POSTERN-GATE Phase 3 (ADR-168 D1, D2) | built |
-| 2. A forwarding header from an undeclared proxy is outside: no data, no sign-in; `/ws` and the wiki's `/metrics` behind the gate | S-POSTERN-GATE Phase 4 (D4, D5) | built |
-| 3. Limits and login budgets count the real client | S-POSTERN-GATE Phase 5 (D3) | built |
-| 4. An access line in every service that names peer, client and road, refusals too | S-POSTERN-GATE Phase 5 (D6) | built |
-| 5. The same log levels in every service from one setting | S-POSTERN-GATE Phase 5 (D6) | built |
-| 6. A cert on every link between our services; a network alone opens nothing | S-POSTERN-GATE Phases 6 and 10 (D5, D8 to D11) | built; west requires certs after Phase 10 |
-| 7. The host names unexpected units, listeners and tunnel programs | S-POSTERN-GATE Phase 7 (D7) | built |
-| 8. Package changes are shipped and noted in the daily audit | S-POSTERN-GATE Phase 7 (D7) | built |
-| 9. An undeclared proxy and a tunnel mail at once | S-POSTERN-GATE Phase 7 (D7) | built |
-| Remove what the tunnel client left on west: package, units, an enabled update timer, a root-only token file. Only after the new check has seen them, as its proof | S-POSTERN-GATE Steps 187 and 188 | waits for Phase 9 |
-| Write down that a token goes in a file and never on a command line | S-POSTERN-GATE Step 207 | planned |
+| 1. One function that says who the client is; proxies are declared | S-POSTERN-GATE Phase 3 (ADR-168 D1, D2) | live |
+| 2. A forwarding header from an undeclared proxy is outside: no data, no sign-in; `/ws` and the wiki's `/metrics` behind the gate | S-POSTERN-GATE Phase 4 (D4, D5) | live |
+| 3. Limits and login budgets count the real client | S-POSTERN-GATE Phase 5 (D3) | live |
+| 4. An access line in every service that names peer, client and road, refusals too | S-POSTERN-GATE Phase 5 (D6) | live |
+| 5. The same log levels in every service from one setting | S-POSTERN-GATE Phase 5 (D6) | live |
+| 6. A cert on every link between our services; a network alone opens nothing | S-POSTERN-GATE Phases 6 and 10 (D5, D8 to D11) | live, asked for and not yet required; west requires certs after Phase 10 |
+| 7. The host names unexpected units, listeners and tunnel programs | S-POSTERN-GATE Phase 7 (D7) | live |
+| 8. Package changes are shipped and noted in the daily audit | S-POSTERN-GATE Phase 7 (D7) | live |
+| 9. An undeclared proxy and a tunnel mail at once | S-POSTERN-GATE Phase 7 (D7) | live |
+| Remove what the tunnel client left on west: package, units, an enabled update timer, a root-only token file. Only after the new check has seen them, as its proof | S-POSTERN-GATE Steps 187 and 188 | done 2026-12-30, after the check had named all three units; the token file is in a root-only backup until it is deleted |
+| Write down that a token goes in a file and never on a command line | S-POSTERN-GATE Step 207 | written in vor, not merged there |
+
+## What changed
+
+Tried on west, 2026-12-30 17:08Z, with `CF-Connecting-IP` and `X-Forwarded-For` as
+a tunnel sends them:
+
+| Request | By the old rule | Now |
+|---|---|---|
+| The board's cards, `/ws` and the stream, through an undeclared proxy | open | 401 |
+| The dashboard's `/metrics`, the same way | open | 401 |
+| A sign-in, the same way (board, dashboard, wiki, Tyrin) | not refused for it | 403 |
+| The board's cards, direct from the host | open | open |
+
+Each refusal is a line in the log with `via=unknown`. Not tried yet: that an
+undeclared proxy and a tunnel by name each bring a mail.
 
 ## Threshold check
 
