@@ -53,7 +53,8 @@
 # those fixed names become labels, never an argument: a token may sit in one.
 # The unit a process runs in is read from its cgroup, never from what it says
 # of itself. Not seen: a renamed program, a forward set in an ssh config file
-# or asked of a running master (-O forward), one that lives between two runs.
+# or asked of a running master (-O forward) or typed at its ~C prompt, an ssh
+# that wrote over its own arguments, one that lives between two runs.
 #
 # Any account may start processes, so what is read of one is bounded, no
 # program is started for one, and a bound that is hit is a tunnel_seen too:
@@ -63,7 +64,8 @@
 #                    and this one's process is the newest of the others and a
 #                    checksum of them all, so a tunnel that starts, or a process
 #                    that becomes one, changes a series whatever stands there
-#                    already; the value is how many others
+#                    already; the value is how many others. A process that
+#                    was told is not told again, whatever it does later
 #   not-looked-at    the time was up; the value is how many were not looked at.
 #                    Its process is 0-HOUR (hours since 1970): it is told again
 #                    each hour, and with it what started meanwhile
