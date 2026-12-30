@@ -321,9 +321,9 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 - [x] **Step 173** [V] ~2m: `tail -3 ~/.local/state/unheaded/round5/postern1.out` reads `VERDICT` clean, or names only what `$S/baseline.txt` names. *Done: `postern2` at `0f439f5cb` clean but for the known test that needs root.*
 - [x] **Step 174** [D]: not clean: mend on `feat/postern-gate`, run again as `postern2`. Two failed runs: `[STUCK]`, report. *Done: `postern1` failed on a race in a test of pkg/tls and on the alert path test, which gave the mailer no CA; both mended, `postern2` clean.*
 - [x] **Step 175** [B] ~5m: `git -C "$R" checkout develop && git -C "$R" merge --no-ff feat/postern-gate` (a command of its own, never inside a gate's command). *Done: `93d0f1c96`, 2026-12-30.*
-- [ ] **Step 176** [TEST] ~60m: after the merge, on develop: the whole Go suite with `-race` and every gate, through `verify-split.sh` as `postern-develop`.
+- [x] **Step 176** [TEST] ~60m: after the merge, on develop: the whole Go suite with `-race` and every gate, through `verify-split.sh` as `postern-develop`. *Done: clean but for the known test that needs root, at `7da56ba52` (develop and this file and the ledger).*
 - [x] **Step 177** [C]: the ledger rows of the sweep for every file touched, as batch26 did; nothing is pushed.
-- [ ] **Step 178** [V]: **PHASE 8 EXIT GATE**: both reviews read "ready"; `postern-develop` clean; `git -C "$R" status -sb` shows develop ahead and clean.
+- [x] **Step 178** [V]: **PHASE 8 EXIT GATE**: both reviews read "ready"; `postern-develop` clean; `git -C "$R" status -sb` shows develop ahead and clean. *Done: the last review, review-o, reads READY; it came after the merge. Its three lows are in lows.md.*
 
 ## PHASE 9: WEST, WITH THE REQUEST OF 12-25 (Steps 179 to 192)
 
@@ -342,7 +342,7 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 - [x] **Step 188** [S][B] ~10m (Q6): only after Step 187: `sudo systemctl disable --now cloudflared-update.timer`, `sudo apt-get purge -y cloudflared`, remove `/etc/systemd/system/cloudflared*.service` and `.timer`, `/etc/apt/sources.list.d/cloudflared.list`, `/usr/share/keyrings/cloudflare-main.gpg`, `/etc/cloudflared`; `sudo systemctl daemon-reload`. The alert clears within two runs. *Done 17:09Z; `/etc/cloudflared` holds a token and was moved to the backup directory, not deleted.*
 - [ ] **Step 189** [V] ~10m: a tunnel by name: `cp /bin/sleep /var/tmp/cloudflared && /var/tmp/cloudflared 900 &` gives `HostTunnelSeen` and one mail; kill it, remove the file, the alert clears.
 - [ ] **Step 190** [V] ~5m: the standing tunnel to orion runs and raises nothing: `unheaded_host_tunnel_seen` has no series for it, its unit is on the list with its reason. It is never stopped for this proof.
-- [ ] **Step 191** [V] ~30m: thirty minutes later: no failed unit, the warden misses nothing, the caps of the mailer were not hit. A dated entry in `mon-mon/west-rollout.md` with every undo.
+- [x] **Step 191** [V] ~30m: thirty minutes later: no failed unit, the warden misses nothing, the caps of the mailer were not hit. A dated entry in `mon-mon/west-rollout.md` with every undo. *Done 17:42Z.*
 - [ ] **Step 192** [V]: **PHASE 9 EXIT GATE**: Steps 181 to 183, 185, 187, 189, 190 each have their evidence line in `$S/west-proof.md`.
 
 ## PHASE 10: WEST ASKS FOR CERTS, THEN REQUIRES THEM (Steps 193 to 204)
