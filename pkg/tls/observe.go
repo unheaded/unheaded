@@ -314,7 +314,7 @@ func observeProcess() {
 
 // refusalLog is where refused handshakes are logged; nil is the process's
 // logger.
-var refusalLog *zerolog.Logger
+var refusalLog atomic.Pointer[zerolog.Logger]
 
 const (
 	refusalLinesPerSecond = 5   // from one address
@@ -363,7 +363,7 @@ func refused(r Refusal, now func() time.Time) {
 		refusalsNotLogged.Inc()
 		return
 	}
-	l := refusalLog
+	l := refusalLog.Load()
 	if l == nil {
 		l = &log.Logger
 	}

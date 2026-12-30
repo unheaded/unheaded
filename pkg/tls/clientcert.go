@@ -343,7 +343,7 @@ func (c *ClientCerts) note(remote net.Addr, cs *tls.ConnectionState, handshake e
 	case errors.As(why, &bad) && len(bad.UnverifiedCertificates) > 0:
 		names = bad.UnverifiedCertificates[0].DNSNames
 	}
-	l := refusalLog
+	l := refusalLog.Load()
 	if l == nil {
 		l = &log.Logger
 	}
