@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-168: A page behind a proxy: a proxy nobody declared is outside, a program shows a cert, the host names what it did not expect
 
-**Status:** Proposed. The questions that shape it were answered by Stevie on 2026-12-29 (below). Nothing of it is built or live yet: every decision here describes what S-POSTERN-GATE is to build, and "today" means `develop` at `61f2a957f`.
+**Status:** Proposed. The questions that shape it were answered by Stevie on 2026-12-29 (below). Built on `feat/postern-gate` as of 2026-12-30 and reviewed twice; not merged into `develop` and not live on any host. "Today" in the text means `develop` at `61f2a957f`, before it.
 **Date:** 2026-12-29
 **Related:**
 - [The incident of 2026-12-25](../incidents/2026-12-25-board-readable-through-a-tunnel.md), the cause
