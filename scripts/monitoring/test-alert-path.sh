@@ -156,7 +156,8 @@ docker run --rm --user 0 --network none -e TOK="$TOK" -v "$NET-webhook:/w" --ent
 	fail "the webhook token volume could not be made"
 authed() { api -H "Authorization: Bearer $TOK" "$@"; }
 # What a beat needs (check 10): the warden and the tools that make its key and
-# the listener's certificate, all from this tree; the state of the two mailers
+# the certificates of the listener and of the wardens, all from this tree; the
+# state of the two mailers
 # that are started again, so it is on a volume and not on a tmpfs.
 docker volume create "$NET-beat" >/dev/null
 docker volume create "$NET-state" >/dev/null
@@ -165,13 +166,13 @@ docker run --rm --network none -v "$NET-beat:/beat" -v "$NET-state:/state" -v "$
 	'mkdir /beat/bin /beat/watched; echo there >/beat/watched/there
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /beat/bin/ ./cmd/warden ./cmd/unheaded-keygen ./cmd/cert-gen
 	for h in west east; do /beat/bin/unheaded-keygen -dir /beat/keys -trust-dir /beat/trust "warden-$h"; done
-	/beat/bin/cert-gen -out /beat/tls -services alert-mailer; rm /beat/tls/*ca-key.pem
+	/beat/bin/cert-gen -out /beat/tls -services alert-mailer,warden; rm /beat/tls/*ca-key.pem
 	chown -R 16710:16710 /beat /state /state-east' >"$T/beat.log" 2>&1 ||
 	fail "the wardens, their keys and the beats' certificate could not be made: $(tail -5 "$T/beat.log")"
 # beats HOST: the settings of a mailer on HOST that hears HOST's warden.
 beats() {
 	BEATS=(-e ALERT_MAILER_HOST="$1" -e BEAT_HOSTS="$1" -e AUTH_ALLOW_CALLERS="warden-$1" -e AUTH_TRUST_DIR=/beat/trust
-		-e BEAT_TLS_CERT=/beat/tls/alert-mailer.pem -e BEAT_TLS_KEY_FILE=/beat/tls/alert-mailer-key.pem
+		-e UNHEADED_TLS_CA_CERT=/beat/tls/ca.pem -e BEAT_TLS_CERT=/beat/tls/alert-mailer.pem -e BEAT_TLS_KEY_FILE=/beat/tls/alert-mailer-key.pem
 		-e BEAT_INTERVAL=10s -e BEAT_MIN_INTERVAL=5s
 		-e ALERT_MAILER_REGISTRY=/registry/expectations.yaml -e ALERT_MAILER_LOG_SOURCES=/registry/sources.yaml
 		-v "$NET-beat:/beat:ro" -v "$T/registry:/registry:ro")
@@ -183,7 +184,8 @@ warden() {
 		--registry /registry/expectations.yaml --log-sources /registry/sources.yaml --file-roots /beat/watched \
 		--state-dir /var/lib/unheaded --textfile-dir /var/lib/unheaded --user-units "" --relay-metrics "" \
 		--beat-to "$1=127.0.0.1:19133" --beat-interval 10s --beat-timeout 1s --beat-again 1s \
-		--beat-key "/beat/keys/warden-$1.key" --ca /beat/tls/ca.pem >/dev/null
+		--beat-key "/beat/keys/warden-$1.key" --ca /beat/tls/ca.pem \
+		--cert /beat/tls/warden.pem --key /beat/tls/warden-key.pem >/dev/null
 }
 docker run -d --name "$NET-sink" --network "$NET" "$SINK_IMAGE" >/dev/null
 # Plaintext, no login: the sink has no TLS. STARTTLS and the login are the
