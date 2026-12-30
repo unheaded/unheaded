@@ -5,9 +5,10 @@ package tls
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -21,7 +22,19 @@ type ServerConfig struct {
 	CAPEM []byte
 	// RequireClientCert enables mTLS (RequireAndVerifyClientCert).
 	// When false, the server still uses TLS but does not demand a client cert.
+	//
+	// Deprecated: it is ClientCerts' CertRequire, or CertOff.
 	RequireClientCert bool
+	// ClientCerts is the mode (ADR-168 D8). "": what RequireClientCert says.
+	ClientCerts ClientCertMode
+	// ClientNames are the allowed names (ParseClientNames); "": every
+	// certificate CAPEM signed.
+	ClientNames string
+	// Front: people reach this listener in a browser. It asks for a client
+	// certificate and fails no handshake over one.
+	Front bool
+	// Service is the name in the client certificates' metrics; "": the program's.
+	Service string
 }
 
 // NewServerTLSConfig builds a *tls.Config suitable for an mTLS HTTP/gRPC server.
@@ -29,7 +42,7 @@ type ServerConfig struct {
 // Enforced settings:
 //   - TLS 1.3 minimum, the Browser key-exchange profile (pq.go)
 //   - Cipher suites: TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256
-//   - Client cert verification when RequireClientCert is true
+//   - Client certificates as ClientCerts, ClientNames and Front say (clientcert.go)
 func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
 	cert, err := tls.X509KeyPair(cfg.CertPEM, cfg.KeyPEM)
 	if err != nil {
@@ -45,22 +58,34 @@ func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
 		},
 	}
 
-	ApplyBrowser(tlsCfg) // ADR-159: browsers and scrapers reach this; no classical-only client
-
-	if cfg.RequireClientCert {
-		// An empty CA file must not read as "ask no client for a certificate".
-		if len(cfg.CAPEM) == 0 {
-			return nil, errors.New("tls: client certificates are required but there is no CA certificate to verify them with")
+	mode := cfg.ClientCerts
+	if mode == "" {
+		mode = CertOff
+		if cfg.RequireClientCert {
+			mode = CertRequire
 		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(cfg.CAPEM) {
-			return nil, errors.New("tls: failed to parse CA certificate")
-		}
-		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
-		tlsCfg.ClientCAs = pool
+	}
+	// An empty CA file must not read as "ask no client for a certificate".
+	if mode != CertOff && len(cfg.CAPEM) == 0 {
+		return nil, errors.New("tls: client certificates are asked for but there is no CA certificate to verify them with")
+	}
+	service := cfg.Service
+	if service == "" {
+		service = ProgramName()
+	}
+	rule, err := newClientCerts(service, mode, cfg.ClientNames, cfg.CAPEM)
+	if err != nil {
+		return nil, err
+	}
+	rule.front = cfg.Front
+	rule.install(tlsCfg)
+	if mode != CertOff {
 		NoteCertificates(roleServer, "ca", "server-config", cfg.CAPEM)
 	}
 
+	// After ClientAuth is set, which the counters read. ADR-159: browsers and
+	// scrapers reach this; no classical-only client.
+	ApplyBrowser(tlsCfg)
 	return tlsCfg, nil
 }
 
@@ -82,3 +107,6 @@ func NewTLSServer(addr string, handler http.Handler, cfg ServerConfig) (*http.Se
 		IdleTimeout:       120 * time.Second,
 	}, nil
 }
+
+// ProgramName is this program's name in the metrics: that of its executable.
+func ProgramName() string { return filepath.Base(os.Args[0]) }

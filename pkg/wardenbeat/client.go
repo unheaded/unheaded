@@ -42,13 +42,18 @@ type Client struct {
 
 // NewClient makes a client that mints as identity with the key in keyFile. The
 // key is read once here, so a warden without one does not start, and looked at
-// again for each beat, so one that was replaced is used.
-func NewClient(identity, keyFile string, ca *x509.CertPool, timeout time.Duration) (*Client, error) {
+// again for each beat, so one that was replaced is used. cert is the certificate
+// it shows a mailer that asks for one (ADR-168 D8); nil shows none.
+func NewClient(identity, keyFile string, ca *x509.CertPool, cert *tls.Certificate, timeout time.Duration) (*Client, error) {
 	if ca == nil {
 		return nil, errors.New("a beat goes over TLS, and no deployment CA is set")
 	}
 	if _, err := auth.LoadServiceTokenMinter(identity, keyFile); err != nil {
 		return nil, fmt.Errorf("the key of %s: %w", identity, err)
+	}
+	var certs []tls.Certificate
+	if cert != nil {
+		certs = []tls.Certificate{*cert}
 	}
 	return &Client{identity: identity, keyFile: keyFile, timeout: timeout, http: &http.Client{
 		// Nobody is followed, with a token in hand least of all.
@@ -56,7 +61,7 @@ func NewClient(identity, keyFile string, ca *x509.CertPool, timeout time.Duratio
 		Transport: &http.Transport{
 			Proxy:                  nil, // whatever the environment says
 			DialContext:            (&net.Dialer{Timeout: timeout}).DialContext,
-			TLSClientConfig:        utls.ApplyStrict(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: ca}),
+			TLSClientConfig:        utls.ApplyStrict(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: ca, Certificates: certs}),
 			TLSHandshakeTimeout:    timeout,
 			ResponseHeaderTimeout:  timeout,
 			MaxResponseHeaderBytes: maxHeader,

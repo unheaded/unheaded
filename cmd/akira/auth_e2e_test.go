@@ -6,6 +6,7 @@ package main
 import (
 	"math"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"unheaded/pkg/auth/authtest"
@@ -31,6 +32,16 @@ func TestAuthE2E_Akira(t *testing.T) {
 	for _, p := range []string{"/health", "/ready", "/metrics", "/api/v1/status"} {
 		if c := authtest.Code(h, http.MethodGet, p, "", ""); c != http.StatusOK {
 			t.Errorf("GET %s = %d, want 200 without a token", p, c)
+		}
+	}
+	// Through a proxy nobody declared these are nobody's to read (ADR-168 D4).
+	for _, p := range []string{"/metrics", "/api/v1/status"} {
+		r := httptest.NewRequest(http.MethodGet, p, nil)
+		r.Header.Set("X-Forwarded-For", "203.0.113.9")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("GET %s through an undeclared proxy: %d, want 401", p, w.Code)
 		}
 	}
 	if c := authtest.Code(h, http.MethodPost, "/api/v1/status", "{}", ""); c != http.StatusUnauthorized {

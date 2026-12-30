@@ -432,7 +432,12 @@
 
       # TLS configuration
       UNHEADED_TLS_MIN_VERSION = config.unheaded.tls.minVersion;
-      UNHEADED_TLS_MTLS_ENABLED = if config.unheaded.tls.mtls.enable then "true" else "false";
+      # require, ask or off (pkg/tls): off opens the gated routes by network
+      # alone, and the service says so in its log and metrics (ADR-168 D8).
+      UNHEADED_TLS_MTLS_ENABLED =
+        if !config.unheaded.tls.mtls.enable || config.unheaded.tls.mtls.verifyClient == "off" then "false"
+        else if config.unheaded.tls.mtls.verifyClient == "optional" then "ask"
+        else "true";
       UNHEADED_TLS_VERIFY_CLIENT = config.unheaded.tls.mtls.verifyClient;
 
       # Secrets path

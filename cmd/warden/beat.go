@@ -145,7 +145,11 @@ func newBeater(cfg config, w *warden, stale time.Duration) (*beater, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := wardenbeat.NewClient(cfg.beatIdentity, cfg.beatKey, pool, cfg.beatTimeout)
+	cert, err := loadPair(cfg)
+	if err != nil {
+		return nil, err
+	}
+	client, err := wardenbeat.NewClient(cfg.beatIdentity, cfg.beatKey, pool, cert, cfg.beatTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("--beat-key: %w", err)
 	}

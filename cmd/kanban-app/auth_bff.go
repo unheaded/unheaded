@@ -31,6 +31,7 @@ func (s *Server) kanbanAuthRoutes(mux *http.ServeMux, cfg auth.ServiceAuthConfig
 	routes := auth.ServiceRoutes{OpenReads: []string{"/"}, OpenPaths: []string{"/auth"}}
 	routes.AnonymousFrom = cfg.AnonymousFrom
 	routes.Proxies = cfg.Proxies
+	routes.ClientCerts = cfg.ClientCerts
 	// /ws is /api/v1/stream under another name: every change of every card.
 	routes.SourceGated = []string{"/api", "/ws", "/metrics"}
 	if !cfg.Enabled {

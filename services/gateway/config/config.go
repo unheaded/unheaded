@@ -166,6 +166,11 @@ type TLSConfig struct {
 	KeyFile string `json:"key_file"`
 	// RequireClientCert enforces mTLS (client must present a certificate).
 	RequireClientCert bool `json:"require_client_cert"`
+	// clientCertMode is what the environment says in place of
+	// RequireClientCert: UNHEADED_TLS_MTLS_ENABLED as written, "" when it
+	// decides nothing.
+	clientCertMode string
+	clientNames    string
 	// MinVersion is "1.3" or empty: there is no other.
 	MinVersion string `json:"min_version"`
 	// Profile is the key exchange, "browser" (default) or "strict" (ADR-159).
@@ -321,7 +326,16 @@ func (c *Config) tlsFromEnv() {
 	// Clients show a certificate unless told otherwise, as at every service.
 	// With a certificate of its own the gateway faces browsers, which have
 	// none: there it has to be asked for.
-	c.TLS.RequireClientCert = env.RequireClientCert && (c.Server.TLSCertFile == "" || os.Getenv(pqtls.EnvMTLS) != "")
+	switch v := env.ClientCertMode; {
+	case v != "":
+		c.TLS.clientCertMode = v
+	case c.Server.TLSCertFile == "":
+		c.TLS.clientCertMode = "true"
+	default:
+		c.TLS.clientCertMode = "false"
+	}
+	c.TLS.RequireClientCert = c.TLS.clientCertMode == "true"
+	c.TLS.clientNames = env.ClientNames
 }
 
 // proxiesFromEnv takes the three settings every service has for its proxies
@@ -344,13 +358,19 @@ func (c *Config) proxiesFromEnv() {
 
 // ListenerTLS is what the listener serves with. Enabled is false for plain HTTP.
 func (c *Config) ListenerTLS() pqtls.ServiceTLSConfig {
+	mode := c.TLS.clientCertMode
+	if mode == "" {
+		mode = strconv.FormatBool(c.TLS.Enabled && c.TLS.RequireClientCert)
+	}
 	l := pqtls.ServiceTLSConfig{
-		Enabled:           c.TLS.Enabled,
-		CertFile:          c.TLS.CertFile,
-		KeyFile:           c.TLS.KeyFile,
-		CAFile:            c.TLS.CACertFile,
-		RequireClientCert: c.TLS.Enabled && c.TLS.RequireClientCert,
-		Profile:           c.TLS.Profile,
+		Enabled:        c.TLS.Enabled,
+		CertFile:       c.TLS.CertFile,
+		KeyFile:        c.TLS.KeyFile,
+		CAFile:         c.TLS.CACertFile,
+		ClientCertMode: mode,
+		ClientNames:    c.TLS.clientNames,
+		Service:        "gateway",
+		Profile:        c.TLS.Profile,
 	}
 	if c.Server.TLSCertFile != "" {
 		l.Enabled, l.CertFile, l.KeyFile = true, c.Server.TLSCertFile, c.Server.TLSKeyFile

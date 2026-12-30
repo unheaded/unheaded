@@ -60,10 +60,12 @@ const (
 )
 
 // fetcher makes the warden's requests: to its own host only, with the
-// deployment CA only, without a credential, and without following anyone.
+// deployment CA only, without a credential but the warden's own certificate,
+// and without following anyone.
 type fetcher struct {
 	cfg  config
 	pool *x509.CertPool
+	cert []tls.Certificate // what the warden shows a listener that asks: at most one
 
 	mu         sync.Mutex
 	transports map[string]*http.Transport
@@ -82,7 +84,27 @@ func newFetcher(cfg config) (*fetcher, error) {
 		return nil, err
 	}
 	f.pool = pool
+	cert, err := loadPair(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if cert != nil {
+		f.cert = []tls.Certificate{*cert}
+	}
 	return f, nil
+}
+
+// loadPair reads the warden's own certificate, which our listeners ask a program
+// for (ADR-168 D8); nil when no setting names one.
+func loadPair(cfg config) (*tls.Certificate, error) {
+	if cfg.certFile == "" {
+		return nil, nil
+	}
+	c, err := tls.LoadX509KeyPair(cfg.certFile, cfg.keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("the warden's certificate (--cert, --key): %w", err)
+	}
+	return &c, nil
 }
 
 // loadCA reads the deployment CA.
@@ -124,7 +146,7 @@ func (f *fetcher) transport(tlsName string) *http.Transport {
 	t := &http.Transport{
 		Proxy:                  nil, // never through a proxy, whatever the environment says
 		DialContext:            dialer.DialContext,
-		TLSClientConfig:        utls.ApplyStrict(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: tlsName}),
+		TLSClientConfig:        utls.ApplyStrict(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: f.cert, ServerName: tlsName}),
 		TLSHandshakeTimeout:    f.cfg.httpTimeout,
 		ResponseHeaderTimeout:  f.cfg.httpTimeout,
 		DisableKeepAlives:      true, // a new connection each time: an old one proves nothing about now

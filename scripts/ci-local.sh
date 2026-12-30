@@ -108,6 +108,7 @@ run_step "SPDX Headers" scripts/check-spdx.sh
 
 # 4b. One reader of the client's address (ADR-168)
 run_step "one reader of forwarding headers" scripts/check-forwarded-headers.sh
+run_step "every link between two programs has a row" scripts/check-mtls-links.sh
 
 # 4c. One level setting in every program (ADR-168)
 run_step "LOG_LEVEL in every program" scripts/check-log-levels.sh

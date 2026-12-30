@@ -446,7 +446,7 @@ func apiHandler(a akiraAPI, node string, cfg auth.ServiceAuthConfig) (http.Handl
 }
 
 func behindAuth(mux *http.ServeMux, cfg auth.ServiceAuthConfig) (http.Handler, error) {
-	return auth.NewServiceHandler(mux, cfg, auth.ServiceRoutes{OpenReads: []string{"/api/v1/status"}})
+	return auth.NewServiceHandler(mux, cfg, auth.ServiceRoutes{OpenReads: []string{"/api/v1/status"}, ProgramReads: []string{"/api/v1/status"}})
 }
 
 // watchReady starts Akira's readiness gauge: what mux's own /ready answers,

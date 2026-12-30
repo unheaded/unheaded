@@ -40,6 +40,7 @@ func roadBoard(t *testing.T, anon, trusted string) (http.Handler, *authtest.Fixt
 	s.sync.step(s.ctx)
 	cfg := f.Config("kanban-app", "dashboard-backend")
 	cfg.AnonymousFrom = []netip.Prefix{netip.MustParsePrefix(anon)}
+	cfg.ClientCerts = authtest.NetworkAlone(t, "kanban-app") // the road decides, not a missing certificate
 	p, err := httputil.ParseTrustedProxies(trusted)
 	if err != nil {
 		t.Fatal(err)

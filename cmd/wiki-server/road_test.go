@@ -19,6 +19,7 @@ func TestRoad_WikiWithIssuer(t *testing.T) {
 	f := authtest.New(t, "wiki-server")
 	cfg := f.Config("wiki-server")
 	cfg.AnonymousFrom = []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")}
+	cfg.ClientCerts = authtest.NetworkAlone(t, "wiki-server") // the road decides, not a missing certificate
 	ws := setupTestWiki(t)
 	h, err := wrapAuth(ws, setupMux(ws), cfg)
 	if err != nil {

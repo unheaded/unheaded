@@ -67,11 +67,15 @@ ReadOnlyPaths=-/etc/unheaded/trust.d
 # serve TLS only, so this unit dials them with the Kingdom CA. Its own
 # listener is plain HTTP until chaos.env sets UNHEADED_TLS_CERT and
 # UNHEADED_TLS_KEY_FILE, then TLS (pkg/tls.ServesTLS). The certificate must
-# name 127.0.0.1 for its health report; the caller's identity is its key, not
-# a client certificate.
+# name 127.0.0.1 for its health report, and a caller must then show one too.
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
-Environment=UNHEADED_TLS_MTLS_ENABLED=false
+# The certificate our listeners ask a caller for (ADR-168 D8,
+# deploy/systemd/README.md#tls); its key is 0640 root:<this unit's group>.
+Environment=UNHEADED_TLS_CLIENT_CERT=/etc/unheaded/tls/chaos-controller/chaos-controller.pem
+Environment=UNHEADED_TLS_CLIENT_KEY_FILE=/etc/unheaded/tls/chaos-controller/chaos-controller-key.pem
+# Which of the CA's certificates may call, by DNS name; unset: all of them.
+# Environment=UNHEADED_TLS_CLIENT_NAMES=web-01.example.com,*.example.com
 ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
 
 User=unheaded-chaos

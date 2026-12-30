@@ -15,12 +15,14 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/auth"
+	"unheaded/pkg/auth/authtest"
 )
 
 // S-WEST-GROUND Phase 3 (ADR-147 decision 16): with AUTH_ANONYMOUS_FROM set,
 // /metrics needs a credential from outside those networks. The UI's own pages
 // stay open, and nothing changes when the variable is unset.
 func TestMetricsNeedsCredentialFromOutside(t *testing.T) {
+	t.Setenv("UNHEADED_TLS_MTLS_ENABLED", "false") // the network alone decides (ADR-168 D8)
 	t.Setenv("AUTH_ANONYMOUS_FROM", "127.0.0.0/8,172.16.0.0/12")
 	e := newBFFEnv(t, nil)
 	from := func(target, remote, authz string) int {
@@ -56,6 +58,7 @@ func TestMetricsNeedsCredentialFromOutside(t *testing.T) {
 // The dashboard asks the source gate itself before its open UI reads, so it
 // has to ask with the same proxies as the chain (ADR-168 D5).
 func TestMetricsThroughAProxy(t *testing.T) {
+	t.Setenv("UNHEADED_TLS_MTLS_ENABLED", "false") // the network alone decides (ADR-168 D8)
 	t.Setenv("AUTH_ANONYMOUS_FROM", "127.0.0.0/8,172.16.0.0/12")
 	t.Setenv("HTTP_TRUSTED_PROXIES", "172.28.1.9")
 	e := newBFFEnv(t, nil)
@@ -106,7 +109,17 @@ func TestAnonymousFromWithAuthOffWarns(t *testing.T) {
 	}
 }
 
+// With client certificates required, /metrics opens to a certificate from a
+// named network and to nothing else without a credential (ADR-168 D5).
+func TestMetricsNeedsACertAndANetwork(t *testing.T) {
+	certs := authtest.NewClientCerts(t, "dashboard-backend", "")
+	t.Setenv("AUTH_ANONYMOUS_FROM", authtest.GateNetworks)
+	t.Setenv("HTTP_TRUSTED_PROXIES", authtest.GateProxy)
+	certs.CheckGate(t, newBFFEnv(t, nil).h, http.Header{"X-Forwarded-For": {authtest.GateClient}}, "/metrics")
+}
+
 func TestMetricsOpenWhenAnonymousFromUnset(t *testing.T) {
+	t.Setenv("UNHEADED_TLS_MTLS_ENABLED", "false") // the network alone decides (ADR-168 D8)
 	t.Setenv("AUTH_ANONYMOUS_FROM", "")
 	e := newBFFEnv(t, nil)
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)

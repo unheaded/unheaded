@@ -98,6 +98,28 @@ They mint the same tokens, byte for byte (Ed25519 is deterministic), and `tests/
 
 A missing key is one warning and calls without a token, as for the Go clients. Still anonymous: the `curl`s in `scripts/bare-metal/validate-cross-host.sh` and `runbooks/wotan/cluster-*` (their publishes send a `sender_id` body Wotan does not read, and `cluster/promote` is the admin API); `scripts/demo-start.sh` only reads the open `/health`. None of the Rust clients speaks TLS yet (Phase 8).
 
+## Client certificates
+
+A listener of ours takes a program's word with two proofs (ADR-168 D5, D8): a certificate the deployment CA signed, and, for what needs an identity, the service token. `config/tls/links.yaml` lists every link and whether its caller shows one; `scripts/check-mtls-links.sh` holds it to the configuration.
+
+| Setting | Values | Default |
+|---|---|---|
+| `UNHEADED_TLS_MTLS_ENABLED` | `true`: a service refuses the connection of a caller without a certificate; a front (dashboard, board, wiki, Tyrin, the issuer) serves its pages to anyone and wants one for its gated routes. `ask`: the certificate is asked for, counted and logged, and nothing depends on it. `false`: not asked for. Any other value stops the start | `true` |
+| `UNHEADED_TLS_CLIENT_NAMES` | DNS names of the certificates that may call, separated by commas: `web-01.example.com` is that name, `*.example.com` any one label before it. Only DNS names count, never the subject. `localhost` is refused: every certificate of `cert-gen` carries it | unset: every certificate of the CA |
+| `UNHEADED_TLS_CA_CERT` | the CA file both sides trust | none: with TLS on it must be set |
+| `UNHEADED_TLS_CLIENT_CERT`, `UNHEADED_TLS_CLIENT_KEY_FILE` | the pair this program shows as a client | its listener's pair, if it has one |
+
+- **A gated route** (the board's `/api`, `/metrics` of the four pages) opens without a login to a client that shows a certificate, is inside `AUTH_ANONYMOUS_FROM` and came directly. A certificate on a proxy's connection is the proxy's: it opens nothing for the proxy's clients, and Traefik has none. With no network named, no certificate opens these routes. `/metrics` of the other services opens the same way, and there an unset list means any network.
+- **Without TLS on the listener** nobody can show a certificate: a service's `/metrics` then opens by network alone, and the service says so at start.
+- **`ask` and `false`** open the gated routes by network alone. The service warns at start, `unheaded_tls_mtls_mode{mode}` says which, `unheaded_auth_source_gate_opened_total{by="network"}` counts each request, and `MTLSNotRequired` is in the daily digest.
+- **A board or a `/metrics` for everybody** needs `UNHEADED_TLS_MTLS_ENABLED=ask` or `false` on that service.
+- **A browser** may offer a personal certificate of another CA. The page loads: it counts as no certificate. A browser offers only certificates of the CAs the server names, so most ask the person nothing.
+- **A changed CA file or name list** is read at the next start. The names are checked on every connection, resumed ones too.
+- **Who called without one**: `unheaded_tls_client_cert_total{service,result}` and the log line `TLS client certificate`, with the caller's address and the certificate's DNS names.
+- **Rolling it out**: first the new binaries, then the settings. A binary from before 2026-12-29 reads every value but `false` as `true`, so `ask` there REQUIRES a certificate. Then `ask`, certificates for the callers, a look at `result!="shown"` and at the log, and `true` last.
+- **A scrape by hand**: `curl --cacert ca.pem --cert unheaded-cli.pem --key unheaded-cli-key.pem https://127.0.0.1:19000/metrics`.
+- **Not covered**: the Well, ClickHouse, VictoriaMetrics, Alertmanager and the other software that is not ours, and our plain HTTP listeners. Each has its reason in `config/tls/links.yaml`.
+
 ## Browser login: the backend-for-frontend
 
 Browsers never hold a bearer token ([ADR-103](../docs/adr/ADR-103-service-auth-token-distribution.md) §4). dashboard-backend (20000), kanban-app (20001) and, when its env file names an issuer, wiki-server (20002) each run `pkg/bff` (each page's own backend logs its users in, under its own cookie name). What follows is the default, where a session ends with the issuer's token; [Server-side sessions](#server-side-sessions) is the other mode, where it does not:

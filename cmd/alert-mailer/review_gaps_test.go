@@ -642,7 +642,7 @@ func startBeatApp(t *testing.T, env map[string]string) (*app, *hostEnv, *authtes
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.ls.shutdown(time.Second) })
-	return a, h, f, pqtls.ApplyStrict(&tls.Config{RootCAs: ca.CertPool(), MinVersion: tls.VersionTLS13}), addr
+	return a, h, f, pqtls.ApplyStrict(&tls.Config{RootCAs: ca.CertPool(), Certificates: []tls.Certificate{wardenCert(t, ca)}, MinVersion: tls.VersionTLS13}), addr
 }
 
 // closedBy reports whether the other end closes c within d.

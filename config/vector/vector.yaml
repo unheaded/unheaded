@@ -543,6 +543,8 @@ sinks:
       token: "${LOGSTORE_INGEST_TOKEN}"   # from compose; no default credential
     tls:
       ca_file: /etc/vector/tls/ca.pem
+      crt_file: /etc/vector/tls/vector.pem   # the writer refuses a caller without one (ADR-168 D8)
+      key_file: /etc/vector/tls/vector-key.pem
     healthcheck:
       enabled: false
     acknowledgements:

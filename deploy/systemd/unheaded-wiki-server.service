@@ -34,7 +34,12 @@ Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CERT=/etc/unheaded/tls/wiki-server/wiki-server.pem
 Environment=UNHEADED_TLS_KEY_FILE=/etc/unheaded/tls/wiki-server/wiki-server-key.pem
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
-Environment=UNHEADED_TLS_MTLS_ENABLED=false
+# Which of the CA's certificates may call, by DNS name; unset: all of them.
+# Environment=UNHEADED_TLS_CLIENT_NAMES=web-01.example.com,*.example.com
+# Who reads the gated routes with a certificate and no login: programs on
+# this host. A scraper elsewhere is added by its network, in a drop-in or the
+# environment file.
+Environment=AUTH_ANONYMOUS_FROM=127.0.0.0/8,::1/128
 # Login (ADR-103 section 4, pkg/bff): service tokens from trust.d, no key of
 # its own (it mints none). AUTH_ISSUER_URL names the issuer the host can
 # reach and lives in the environment file: without it the wiki does not

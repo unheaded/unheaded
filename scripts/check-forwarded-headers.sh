@@ -6,7 +6,9 @@
 # GATING). A non-test Go file other than pkg/httputil/clientaddr.go that names a
 # forwarding header in a string fails, unless
 # docs/policy/forwarded-headers-baseline.txt has a row for it. A second reader
-# is how a header from anyone becomes an address somebody believes.
+# is how a header from anyone becomes an address somebody believes. The headers a
+# proxy names its client's certificate in are on the list too: X-Client-Cert,
+# X-SSL-Client-Verify and X-Forwarded-Client-Cert (under x-forwarded).
 #
 # The rows can only become fewer: a row whose file names no such header any
 # more fails, and so do more rows than CEILING. Whoever adds one changes both.
@@ -40,7 +42,9 @@ TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|`[^`]*`|\'(?:[^\'\\\
 # so it counts only as the whole string.
 NAME = re.compile(r"x-forwarded|x-original-forwarded-for|x-real-ip|cf-connecting-ip|(?:true|fly|fastly|x|x-cluster)-client-ip"
                   r"|x-envoy-external-address|x-azure-clientip|proxy-client-ip|x-proxyuser-ip|x-vercel-forwarded-for|x-nf-client-connection-ip"
-                  r"|do-connecting-ip|incap-client-ip")
+                  r"|do-connecting-ip|incap-client-ip"
+                  # A proxy's word for its client's certificate stands for none (ADR-168 D10).
+                  r"|x-client-cert|x-ssl-client-verify")
 
 
 def found(text):

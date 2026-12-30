@@ -591,7 +591,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	}
 	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is an
 	// error, never a plaintext listener.
-	if _, err := utls.ConfigureServer(s.httpServer); err != nil {
+	if _, err := utls.ConfigureFront(s.httpServer); err != nil {
 		return nil, err
 	}
 

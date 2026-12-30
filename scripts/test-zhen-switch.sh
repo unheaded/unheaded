@@ -33,6 +33,10 @@ PROM_URL="${PROM_URL:-http://127.0.0.1:9090}"
 VM_URL="${VM_URL:-http://127.0.0.1:8428}"
 DASH_URL="${DASH_URL:-https://127.0.0.1:20000}"
 CA="${UNHEADED_TLS_CA_CERT:-/etc/unheaded/tls/ca.pem}"
+# The dashboard's /metrics answers a program that shows a certificate
+# (ADR-168 D5): two paths, under pkg/tls's names; the operator's own by default.
+own="$(cd "$(dirname "$0")/.." && pwd)/configs/certs/dev/unheaded-cli/unheaded-cli"
+CERT="${UNHEADED_TLS_CLIENT_CERT:-$own.pem}" KEY="${UNHEADED_TLS_CLIENT_KEY_FILE:-$own-key.pem}"
 MODULES_RUN="${MODULES_RUN:-/run/unheaded/modules}"
 
 usage() {
@@ -60,7 +64,7 @@ verdict() { # id, ok(0/1), what
     if [ "$2" -eq 0 ]; then pass "$1" "$3"; else fail "$1" "$3"; fi
 }
 
-get() { curl -s -m5 --cacert "$CA" "$1" 2>/dev/null; }
+get() { local c=(); [ -r "$KEY" ] && c=(--cert "$CERT" --key "$KEY"); curl -s -m5 --cacert "$CA" "${c[@]}" "$1" 2>/dev/null; }
 
 # json_has FILTER: reads JSON on stdin, prints yes/no for the named test.
 json_test() {

@@ -266,6 +266,16 @@ func main() {
 	// gRPC call carries a service token from a caller in AUTH_ALLOW_CALLERS;
 	// auto-approve keys on the token's verified subject. A bad auth
 	// configuration refuses to start rather than serve open.
+	// --enable-tls and its files are this program's own; who must show a
+	// certificate is UNHEADED_TLS_MTLS_ENABLED and UNHEADED_TLS_CLIENT_NAMES,
+	// checked against UNHEADED_TLS_CA_CERT, as at every service.
+	var callers *pqtls.ClientCerts
+	if config.EnableTLS {
+		if callers, err = pqtls.ListenerClientCerts("wotan"); err != nil {
+			log.Fatal().Err(err).Msg("TLS client certificates")
+		}
+		authCfg.ClientCerts = callers
+	}
 	srvHandler, grpcAuthOpts, err := wotanAuth(httpHandler, authCfg)
 	if err != nil {
 		log.Fatal().Err(err).Msg("auth configuration unusable (ADR-103)")
@@ -284,7 +294,7 @@ func main() {
 		MaxHeaderBytes:    1 << 20, // 1 MB
 	}
 
-	// Configure TLS if enabled
+	// Configure TLS if enabled.
 	if config.EnableTLS {
 		if config.TLSCertFile == "" || config.TLSKeyFile == "" {
 			log.Fatal().Msg("TLS enabled but cert/key files not provided")
@@ -296,8 +306,7 @@ func main() {
 		if err != nil {
 			log.Fatal().Err(err).Msg("TLS certificate")
 		}
-		httpServer.TLSConfig = httpTLSConfig()
-		httpServer.TLSConfig.Certificates = []tls.Certificate{cert}
+		httpServer.TLSConfig = httpTLSConfig(cert, callers)
 	}
 
 	// Start HTTP server
@@ -381,7 +390,7 @@ func main() {
 		}
 		log.Info().Str("cert", certFile).Bool("mesh_pair_beside_http", mesh).Msg("grpc_tls_certificate")
 		// Strict (ADR-159): TLS 1.3, the ML-KEM-1024 groups, AES-256.
-		grpcOpts = append(grpcOpts, grpc.Creds(pqtls.ServerTLSConfigToCredentials(grpcTLSConfig(cert))))
+		grpcOpts = append(grpcOpts, grpc.Creds(pqtls.ServerTLSConfigToCredentials(grpcTLSConfig(cert, callers))))
 	}
 	grpcServer = grpc.NewServer(grpcOpts...)
 

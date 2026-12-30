@@ -41,7 +41,7 @@ type config struct {
 	statusFile, listen         string
 	fileRoots                  []string
 	localAddrs                 []netip.Addr
-	caFile                     string
+	caFile, certFile, keyFile  string
 	systemctl                  string
 	systemctlTimeout           time.Duration
 	httpTimeout, bootGrace     time.Duration
@@ -117,6 +117,17 @@ func account(dst func(*config) *uint32) func(*config, string) error {
 		}
 		*dst(c) = uint32(n)
 		return nil
+	}
+}
+
+// optionalPath is dirPath for a setting that may be empty.
+func optionalPath(dst func(*config) *string) func(*config, string) error {
+	return func(c *config, v string) error {
+		if v == "" {
+			*dst(c) = ""
+			return nil
+		}
+		return dirPath(dst)(c, v)
 	}
 }
 
@@ -197,13 +208,9 @@ func settings() []setting {
 			}
 			return nil
 		}},
-		{"ca", "WARDEN_CA", "", "the deployment CA, the only one an https row is verified against (default: $UNHEADED_TLS_CA_CERT)", func(c *config, v string) error {
-			if v != "" && (!filepath.IsAbs(v) || filepath.Clean(v) != v) {
-				return fmt.Errorf("%q is not a clean absolute path", v)
-			}
-			c.caFile = v
-			return nil
-		}},
+		{"ca", "WARDEN_CA", "", "the deployment CA, the only one an https row is verified against (default: $UNHEADED_TLS_CA_CERT)", optionalPath(func(c *config) *string { return &c.caFile })},
+		{"cert", "WARDEN_CERT", "", "the warden's own certificate, shown to a listener that asks for one (default: $UNHEADED_TLS_CLIENT_CERT); with --key", optionalPath(func(c *config) *string { return &c.certFile })},
+		{"key", "WARDEN_KEY", "", "the file with that certificate's key (default: $UNHEADED_TLS_CLIENT_KEY_FILE)", optionalPath(func(c *config) *string { return &c.keyFile })},
 		{"systemctl", "WARDEN_SYSTEMCTL", "/usr/bin/systemctl", "the systemctl to ask", dirPath(func(c *config) *string { return &c.systemctl })},
 		{"systemctl-timeout", "WARDEN_SYSTEMCTL_TIMEOUT", "10s", "how long systemctl may take before every unit of that call is unknown", duration(func(c *config) *time.Duration { return &c.systemctlTimeout })},
 		{"http-timeout", "WARDEN_HTTP_TIMEOUT", "4s", "how long a /ready, a page or a /metrics may take, body included", duration(func(c *config) *time.Duration { return &c.httpTimeout })},
@@ -298,11 +305,18 @@ func parseRun(args []string, stdout, stderr io.Writer) (cfg config, code int, ex
 				}
 			case "ca":
 				v = os.Getenv("UNHEADED_TLS_CA_CERT")
+			case "cert":
+				v = os.Getenv("UNHEADED_TLS_CLIENT_CERT")
+			case "key":
+				v = os.Getenv("UNHEADED_TLS_CLIENT_KEY_FILE")
 			}
 		}
 		if err := st.set(&cfg, v); err != nil {
 			return cfg, cmdline.ReportUsageError(stderr, s, "--%s: %v", st.flag, err), true
 		}
+	}
+	if (cfg.certFile == "") != (cfg.keyFile == "") {
+		return cfg, cmdline.ReportUsageError(stderr, s, "--cert and --key go together: only one is set"), true
 	}
 	if cfg.statusFile == "" {
 		cfg.statusFile = filepath.Join(cfg.stateDir, statusName)

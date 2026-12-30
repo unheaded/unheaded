@@ -416,6 +416,7 @@ func wrapAuth(ws *WikiServer, mux *http.ServeMux, authCfg auth.ServiceAuthConfig
 		OpenPaths:     []string{"/auth"},
 		AnonymousFrom: authCfg.AnonymousFrom,
 		Proxies:       authCfg.Proxies,
+		ClientCerts:   authCfg.ClientCerts,
 		SourceGated:   []string{"/metrics"},
 	}
 	var gate func(http.Handler) http.Handler
@@ -548,28 +549,16 @@ func newServer(addr string, handler http.Handler) *http.Server {
 }
 
 // newListener returns the server for addr: TLS when the process serves TLS
-// (UNHEADED_TLS_ENABLED with a certificate and key, pkg/tls; the Preferred
-// profile, browsers reach this, or Strict with UNHEADED_TLS_PROFILE=strict),
-// plain HTTP otherwise. The second value is what to call to serve.
+// (UNHEADED_TLS_ENABLED with a certificate and key, pkg/tls; browsers reach
+// this, so it asks for a client certificate and requires none in the
+// handshake), plain HTTP otherwise. The second value is what to call to serve.
 func newListener(addr string, handler http.Handler) (*http.Server, func(*http.Server) error, error) {
 	if !pqtls.ServesTLS() {
 		return newServer(addr, handler), (*http.Server).ListenAndServe, nil
 	}
-	cfg := pqtls.LoadServiceTLSConfig()
-	certPEM, err := os.ReadFile(cfg.CertFile)
-	if err != nil {
-		return nil, nil, fmt.Errorf("tls certificate: %w", err)
-	}
-	keyPEM, err := os.ReadFile(cfg.KeyFile)
-	if err != nil {
-		return nil, nil, fmt.Errorf("tls key: %w", err)
-	}
-	srv, err := pqtls.NewTLSServer(addr, handler, pqtls.ServerConfig{CertPEM: certPEM, KeyPEM: keyPEM})
+	srv, _, err := pqtls.MaybeWrapFront(addr, handler)
 	if err != nil {
 		return nil, nil, err
-	}
-	if cfg.Profile == "strict" {
-		pqtls.ApplyStrict(srv.TLSConfig)
 	}
 	srv.ReadHeaderTimeout = 5 * time.Second
 	srv.MaxHeaderBytes = 1 << 20

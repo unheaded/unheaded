@@ -341,6 +341,32 @@ tests:
               description: "The limit is thresholds.key_max_age of the crypto policy. Which file: sudo unheaded-crypto-facts --list. Rolling a signing key: wiki/Crypto-Policy.md"
               runbook_url: "wiki/Crypto-Policy.md"
 
+  # A service that does not require a client certificate (ADR-168 D8).
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_mtls_mode{job="timeguru",service="timeguru",mode="ask"}'
+        values: '1x40'
+      - series: 'unheaded_tls_mtls_mode{job="timeguru",service="timeguru",mode="require"}'
+        values: '0x40'
+      - series: 'unheaded_tls_mtls_mode{job="wotan",service="wotan",mode="off"}'
+        values: '0x40'
+      - series: 'unheaded_tls_mtls_mode{job="wotan",service="wotan",mode="require"}'
+        values: '1x40'
+      - series: 'unheaded_tls_mtls_mode{job="akira",service="akira",mode="off"}'
+        values: '1x5 0x35'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MTLSNotRequired
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MTLSNotRequired
+        exp_alerts:
+          - exp_labels: {job: "timeguru", service: "timeguru", mode: "ask", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "timeguru does not require a client certificate (mode ask)"
+              description: "UNHEADED_TLS_MTLS_ENABLED is ask or false there: whoever is in AUTH_ANONYMOUS_FROM reads what programs read, by address alone. It is a setting for a roll-out; unset it when every caller has a certificate"
+              runbook_url: "wiki/Crypto-Policy.md"
+
   # A key file others can read.
   - interval: 1m
     input_series:

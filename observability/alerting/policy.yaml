@@ -241,6 +241,10 @@ promote:
     urgency: ticket
     reason: >-
       A peer refused on a link whose two ends are ours. The digest until Stevie rules on ADR-160 question 1 (is it an intrusion sign?).
+  - alert: MTLSNotRequired
+    urgency: ticket
+    reason: >-
+      A service opens its gated routes by network alone (ADR-168 D8). The digest, every day while it lasts.
   - alert: CryptoSuiteReorderLost
     urgency: ticket
     reason: >-

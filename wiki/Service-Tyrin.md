@@ -85,7 +85,7 @@ Who changed which verdict, and when: table `tyrin.verdict_audit` in `unheaded_co
 - Every call needs a login (the browser, through `pkg/bff`), an API key or a service token. There is no open mode: `serve` refuses to start without `AUTH_ENABLED=true`.
 - The page shell (`/`, `/app.js`, `/app.css`) holds no data and loads without a login, so it can show the login panel.
 - Recording a verdict needs a person with the admin or operator role. A service token is refused even with those roles, and an observer can only read. The recorded author is the authenticated subject.
-- `/metrics` is open only to `AUTH_ANONYMOUS_FROM`, when that is set.
+- `/metrics` is open to a direct caller inside `AUTH_ANONYMOUS_FROM` (the unit ships loopback) that shows a certificate of the deployment CA ([[Service Auth|Service-Auth]], "Client certificates").
 
 ## Data
 

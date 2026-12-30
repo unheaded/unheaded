@@ -88,7 +88,7 @@ func newBeatRig(t *testing.T) *beatRig {
 	t.Cleanup(func() { _ = srv.Close() })
 	r.url = "https://" + ln.Addr().String()
 	r.client = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
-		TLSClientConfig:   pqtls.ApplyStrict(&tls.Config{RootCAs: ca.CertPool(), MinVersion: tls.VersionTLS13}),
+		TLSClientConfig:   pqtls.ApplyStrict(&tls.Config{RootCAs: ca.CertPool(), Certificates: []tls.Certificate{wardenCert(t, ca)}, MinVersion: tls.VersionTLS13}),
 		DisableKeepAlives: true,
 	}}
 	return r
@@ -1068,5 +1068,48 @@ func TestBeatListenerIsStrictTLS(t *testing.T) {
 	t.Setenv("UNHEADED_TLS_KEY_FILE", "/nonexistent")
 	if _, err := r.beats.server(http.NotFoundHandler()); err != nil {
 		t.Errorf("the beats' listener read the process's TLS variables: %v", err)
+	}
+}
+
+// wardenCert is what a warden shows the beats' listener.
+func wardenCert(t *testing.T, ca *pqtls.CA) tls.Certificate {
+	t.Helper()
+	sc, err := ca.IssueCert(pqtls.CertRequest{ServiceName: "warden", TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := tls.X509KeyPair(sc.CertPEM, sc.KeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// The beats' listener asks a warden for a certificate like any service of ours
+// (ADR-168 D8), and says which setting it lacks.
+func TestBeatsNeedACertificate(t *testing.T) {
+	r := newBeatRig(t)
+	tr := r.client.Transport.(*http.Transport).Clone()
+	tr.TLSClientConfig.Certificates = nil
+	bare := &http.Client{Timeout: 5 * time.Second, Transport: tr}
+	if resp, err := bare.Post(r.url+"/v1/beat/west", "application/json", strings.NewReader("{}")); err == nil {
+		_ = resp.Body.Close()
+		t.Errorf("without a certificate: status %d, want no connection", resp.StatusCode)
+	}
+	resp, err := r.client.Post(r.url+"/v1/beat/west", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatalf("with one: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("with a certificate and no token: %d, want 401: the token is still asked for", resp.StatusCode)
+	}
+	for k, v := range map[string]string{pqtls.EnvCACert: "", pqtls.EnvMTLS: "yes", pqtls.EnvClientNames: "*"} {
+		old := r.h.env[k]
+		r.h.env[k] = v
+		if cfg, _, _, errOut := r.h.load(t); cfg != nil || !strings.Contains(errOut, k) {
+			t.Errorf("%s=%q: started, or an error that does not name it: %q", k, v, errOut)
+		}
+		r.h.env[k] = old
 	}
 }

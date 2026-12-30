@@ -122,8 +122,9 @@ type stack struct {
 	repo, dir string
 	container string
 	bounds    bounds
-	http      *http.Client
-	db        *sql.DB // the superuser of the throwaway server
+	http      *http.Client // shows the operator's certificate
+	bare      *http.Client // shows none
+	db        *sql.DB      // the superuser of the throwaway server
 
 	wotan, issuer, timeguru, board *program
 	wotanGRPC, pgPort              int
@@ -274,7 +275,7 @@ func (s *stack) configure(t *testing.T) {
 	common := func(name string) map[string]string {
 		return map[string]string{
 			"PATH": "/usr/bin:/bin", "HOME": at("home"), "TMPDIR": at("home"),
-			"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_MTLS_ENABLED": "false",
+			"UNHEADED_TLS_ENABLED":   "true",
 			"UNHEADED_TLS_CA_CERT":   at("tls", name, "ca.pem"),
 			"UNHEADED_TLS_CERT":      at("tls", name, name+".pem"),
 			"UNHEADED_TLS_KEY_FILE":  at("tls", name, name+"-key.pem"),
@@ -358,7 +359,7 @@ func (s *stack) build(t *testing.T) {
 
 	bin := func(n string) string { return filepath.Join(s.dir, "bin", n) }
 	s.tool(t, s.dir, nil, "", bin("cert-gen"), "-out", filepath.Join(s.dir, "tls"), "-layout", "per-service",
-		"-services", "wotan,unheaded-auth,timeguru,kanban-app,postgres,dashboard-backend", "-ttl", "2h")
+		"-services", "wotan,unheaded-auth,timeguru,kanban-app,postgres,dashboard-backend,unheaded-cli", "-ttl", "2h")
 	for _, n := range []string{"wotan", "unheaded-auth", "timeguru", "kanban-app", "dashboard-backend"} {
 		s.tool(t, s.dir, nil, "", bin("unheaded-keygen"), "-dir", filepath.Join(s.dir, "keys"), "-trust-dir", filepath.Join(s.dir, "trust.d"), n)
 	}
@@ -374,8 +375,15 @@ func (s *stack) build(t *testing.T) {
 	if !pool.AppendCertsFromPEM(ca) {
 		t.Fatal("cert-gen wrote no CA")
 	}
-	s.http = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13}, ForceAttemptHTTP2: true}}
+	own, err := tls.LoadX509KeyPair(filepath.Join(s.dir, "tls", "unheaded-cli", "unheaded-cli.pem"), filepath.Join(s.dir, "tls", "unheaded-cli", "unheaded-cli-key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := func(certs ...tls.Certificate) *http.Client {
+		return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: pool, Certificates: certs, MinVersion: tls.VersionTLS13}, ForceAttemptHTTP2: true}}
+	}
+	s.http, s.bare = client(own), client()
 }
 
 // writeTimeline is timeguru's source file, with one milestone of this name.
@@ -750,6 +758,10 @@ func (a answer) want(status int) error {
 
 // call sends one request to p; body is JSON or nil.
 func (s *stack) call(method string, p *program, path string, body io.Reader, change func(*http.Request)) (answer, error) {
+	return s.callAs(s.http, method, p, path, body, change)
+}
+
+func (s *stack) callAs(client *http.Client, method string, p *program, path string, body io.Reader, change func(*http.Request)) (answer, error) {
 	req, err := http.NewRequest(method, "https://127.0.0.1:"+strconv.Itoa(p.port)+path, body)
 	if err != nil {
 		return answer{}, err
@@ -760,7 +772,7 @@ func (s *stack) call(method string, p *program, path string, body io.Reader, cha
 	if change != nil {
 		change(req)
 	}
-	res, err := s.http.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return answer{}, err
 	}

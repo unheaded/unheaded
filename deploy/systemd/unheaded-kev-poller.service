@@ -42,6 +42,10 @@ EnvironmentFile=-/etc/unheaded/kev-poller.env
 # listener stays plain HTTP: no certificate of its own here (pkg/tls.ServesTLS).
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
+# The certificate our listeners ask a caller for (ADR-168 D8,
+# deploy/systemd/README.md#tls); its key is 0640 root:<this unit's group>.
+Environment=UNHEADED_TLS_CLIENT_CERT=/etc/unheaded/tls/kev-poller/kev-poller.pem
+Environment=UNHEADED_TLS_CLIENT_KEY_FILE=/etc/unheaded/tls/kev-poller/kev-poller-key.pem
 ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
 # --stack: install config/kev-poller/stack.yaml as /etc/unheaded/kev-stack.yaml
 ExecStart=/usr/local/bin/kev-poller --listen ${KEV_LISTEN} --state-dir /var/lib/unheaded/threat-feeds/cisa-kev --stack /etc/unheaded/kev-stack.yaml

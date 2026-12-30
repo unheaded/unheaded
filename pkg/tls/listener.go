@@ -147,7 +147,7 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 	live := cfg.Clone()
 	profile := profileOf(live.CurvePreferences)
 	if profile == "" {
-		return tls.NewListener(inner, live)
+		return watch(tls.NewListener(inner, live), live)
 	}
 	noteServer(live, inner.Addr().String())
 	caller := live.GetConfigForClient
@@ -200,7 +200,7 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 		c.CurvePreferences = want
 		return c, nil
 	}
-	return tls.NewListener(inner, live)
+	return watch(tls.NewListener(inner, live), live)
 }
 
 var errNoGroup = errors.New("tls: the config chosen for this client has no key-exchange group this listener allows")

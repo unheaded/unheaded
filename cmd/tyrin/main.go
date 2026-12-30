@@ -475,6 +475,7 @@ func serve(cat *verdict.Catalog) error {
 		OpenPaths:     []string{"/auth"},
 		AnonymousFrom: authCfg.AnonymousFrom,
 		Proxies:       authCfg.Proxies,
+		ClientCerts:   authCfg.ClientCerts,
 		SourceGated:   []string{"/metrics"},
 	}
 	login, err := loginFront(mux)
@@ -514,7 +515,7 @@ func serve(cat *verdict.Catalog) error {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
-	tlsOn, err := utls.ConfigureServer(hs)
+	tlsOn, err := utls.ConfigureFront(hs)
 	if err != nil {
 		return err
 	}

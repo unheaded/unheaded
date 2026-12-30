@@ -261,8 +261,9 @@ expect "each package: one name, its unit, its account, its key" "$bad" ""
 expect "a TLS unit's postinst requires its CA, cert and key" \
 	"$(deb_tls_files "$REPO_ROOT/deploy/systemd/unheaded-wotan.service" | tr '\n' ' ')" \
 	"/etc/unheaded/tls/wotan/ca.pem /etc/unheaded/tls/wotan/wotan.pem /etc/unheaded/tls/wotan/wotan-key.pem "
-expect "a CA-only unit requires the CA" \
-	"$(deb_tls_files "$REPO_ROOT/deploy/systemd/unheaded-kev-poller.service")" "/etc/unheaded/tls/ca.pem"
+expect "a caller's unit requires the CA and the pair it shows" \
+	"$(deb_tls_files "$REPO_ROOT/deploy/systemd/unheaded-kev-poller.service" | tr '\n' ' ')" \
+	"/etc/unheaded/tls/ca.pem /etc/unheaded/tls/kev-poller/kev-poller.pem /etc/unheaded/tls/kev-poller/kev-poller-key.pem "
 
 # debian/control is generated from the same table and committed as is.
 expect "debian/control is the generated one (scripts/build-all-debs.sh --control > debian/control)" \
@@ -309,7 +310,8 @@ expect "the front's unit holds no capability and names no CA or profile" \
 ZA="$REPO_ROOT/deploy/systemd/$(deb_unit_for zhen-app)"
 expect "zhen-app ships its own unit" "$(deb_unit_for zhen-app)" "unheaded-zhen-app.service"
 expect "zhen-app holds no service key" "$(deb_identity_for zhen-app)" ""
-expect "zhen-app's postinst requires the CA, and no cert or key" "$(deb_tls_files "$ZA")" "/etc/unheaded/tls/ca.pem"
+expect "zhen-app's postinst requires the CA and the pair it shows" "$(deb_tls_files "$ZA" | tr '\n' ' ')" \
+	"/etc/unheaded/tls/ca.pem /etc/unheaded/tls/zhen-app/zhen-app.pem /etc/unheaded/tls/zhen-app/zhen-app-key.pem "
 expect "the app's unit holds no capability and may bind no port" \
 	"$(grep -cE '^(AmbientCapabilities=.+|CapabilityBoundingSet=.+|SocketBindAllow=)' "$ZA" || true)" "0"
 expect "the app's environment file is required" "$(sed -n 's/^EnvironmentFile=//p' "$ZA")" "/etc/unheaded/zhen-app.env"

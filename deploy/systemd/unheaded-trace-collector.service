@@ -69,6 +69,10 @@ Environment=AUTH_ALLOW_CALLERS=unheaded-cli
 # listener stays plain HTTP: no certificate of its own here (pkg/tls.ServesTLS).
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
+# The certificate our listeners ask a caller for (ADR-168 D8,
+# deploy/systemd/README.md#tls); its key is 0640 root:<this unit's group>.
+Environment=UNHEADED_TLS_CLIENT_CERT=/etc/unheaded/tls/trace-collector/trace-collector.pem
+Environment=UNHEADED_TLS_CLIENT_KEY_FILE=/etc/unheaded/tls/trace-collector/trace-collector-key.pem
 ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
 EnvironmentFile=-/etc/unheaded/trace-collector.env
 ExecStart=/usr/local/bin/trace-collector-go --unified --interface ${TRACE_IFACE} --metrics-addr ${TRACE_METRICS_ADDR} --ebpf-obj-dir /usr/local/lib/unheaded/ebpf --map-pin-path= --log-json

@@ -16,6 +16,7 @@ import (
 	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/bff/bfftest"
+	"unheaded/pkg/httputil"
 )
 
 // S-IRON-GATE Steps 211-216: the board's own login (pkg/bff, ADR-103 §4).
@@ -45,7 +46,9 @@ func TestAuthBFF_KanbanBoardLogin(t *testing.T) {
 	f := authtest.New(t, "kanban-app", "dashboard-backend")
 	s := NewServer(Config{Port: "0"})
 	t.Cleanup(s.cancel)
-	h, err := s.buildHandler(f.Config("kanban-app", "dashboard-backend"))
+	cfg := f.Config("kanban-app", "dashboard-backend")
+	cfg.ClientCerts = authtest.NetworkAlone(t, "kanban-app") // the public board takes this setting (ADR-168 D5, D8)
+	h, err := s.buildHandler(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +114,7 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 	t.Cleanup(s.cancel)
 	cfg := f.Config("kanban-app", "dashboard-backend")
 	cfg.AnonymousFrom = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	cfg.ClientCerts = authtest.NetworkAlone(t, "kanban-app")
 	h, err := s.buildHandler(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +178,30 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 	if got := from("/api/v1/tasks", "192.168.69.50:1", f.Bearer("dashboard-backend", "kanban-app")); got != http.StatusOK {
 		t.Errorf("GET /api/v1/tasks from the LAN with a token: %d, want 200", got)
 	}
+}
+
+// With client certificates required the board's data opens to a certificate from
+// a named network and to nothing else without a credential (ADR-168 D5).
+func TestTaskListNeedsACertAndANetwork(t *testing.T) {
+	t.Setenv("AUTH_ISSUER_URL", "")
+	t.Setenv("RATE_LIMIT_ENABLED", "false")
+	f := authtest.New(t, "kanban-app", "dashboard-backend")
+	certs := authtest.NewClientCerts(t, "kanban-app", "")
+	s := NewServer(Config{Port: "0"})
+	t.Cleanup(s.cancel)
+	cfg := f.Config("kanban-app", "dashboard-backend")
+	cfg.AnonymousFrom = []netip.Prefix{netip.MustParsePrefix(authtest.GateNetworks)}
+	cfg.ClientCerts = certs.Rule
+	t.Setenv("HTTP_TRUSTED_PROXIES", authtest.GateProxy)
+	var err error
+	if cfg.Proxies, err = httputil.ProxiesFromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.buildHandler(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs.CheckGate(t, h, http.Header{"X-Forwarded-For": {authtest.GateClient}}, "/api/v1/tasks", "/api/v1/stream", "/ws", "/metrics")
 }
 
 func TestAuthBFF_KanbanAuthOff(t *testing.T) {

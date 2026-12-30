@@ -12,6 +12,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
+	"unheaded/pkg/httputil"
 )
 
 // S-IRON-GATE Phase 6 (Steps 179-182, wiki-server): with auth on, no issuer
@@ -24,7 +25,9 @@ func TestAuthE2E_WikiServer(t *testing.T) {
 	t.Setenv(envOpenReads, "true")
 	f := authtest.New(t, "wiki-server", "unheaded-cli")
 	ws := setupTestWiki(t)
-	h, err := wrapAuth(ws, setupMux(ws), f.Config("wiki-server"))
+	cfg := f.Config("wiki-server")
+	cfg.ClientCerts = authtest.NetworkAlone(t, "wiki-server") // else /metrics needs a client certificate (ADR-168 D5)
+	h, err := wrapAuth(ws, setupMux(ws), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +92,7 @@ func TestWikiMetricsIsSourceGated(t *testing.T) {
 	} {
 		cfg := f.Config("wiki-server", "unheaded-cli")
 		cfg.AnonymousFrom = c.anonymous
+		cfg.ClientCerts = authtest.NetworkAlone(t, "wiki-server")
 		ws := setupTestWiki(t)
 		h, err := wrapAuth(ws, setupMux(ws), cfg)
 		if err != nil {
@@ -108,6 +112,29 @@ func TestWikiMetricsIsSourceGated(t *testing.T) {
 			t.Errorf("%s: GET %s %d, want %d", c.name, c.target, rec.Code, c.want)
 		}
 	}
+}
+
+// With client certificates required, /metrics opens to a certificate from a
+// named network and to nothing else without a credential (ADR-168 D5).
+func TestWikiMetricsNeedsACertAndANetwork(t *testing.T) {
+	t.Setenv("AUTH_ISSUER_URL", "")
+	t.Setenv(envOpenReads, "true")
+	f := authtest.New(t, "wiki-server")
+	certs := authtest.NewClientCerts(t, "wiki-server", "")
+	t.Setenv("HTTP_TRUSTED_PROXIES", authtest.GateProxy)
+	cfg := f.Config("wiki-server")
+	cfg.AnonymousFrom = []netip.Prefix{netip.MustParsePrefix(authtest.GateNetworks)}
+	cfg.ClientCerts = certs.Rule
+	var err error
+	if cfg.Proxies, err = httputil.ProxiesFromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	ws := setupTestWiki(t)
+	h, err := wrapAuth(ws, setupMux(ws), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs.CheckGate(t, h, http.Header{"X-Forwarded-For": {authtest.GateClient}}, "/metrics")
 }
 
 func TestAuthE2E_WikiServerRefusesBadConfig(t *testing.T) {

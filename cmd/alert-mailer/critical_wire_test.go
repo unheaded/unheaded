@@ -287,7 +287,7 @@ func TestListenersDoNotReadTheTLSVariable(t *testing.T) {
 	// What each file may use of pkg/tls: none of these reads the environment.
 	allowed := map[string][]string{
 		"smtp.go":   {"pqtls.ApplyOutbound("},
-		"beat.go":   {"pqtls.NewServerTLSConfig(", "pqtls.ServerConfig{", "pqtls.ApplyStrict("},
+		"beat.go":   {"pqtls.NewServerTLSConfig(", "pqtls.ServerConfig{", "pqtls.ApplyStrict(", "pqtls.ClientCerts", "pqtls.ListenerClientCertsFrom("}, // the last two: whose certificate the beats' listener takes
 		"listen.go": {"pqtls.Serve("},
 	}
 	entries, err := os.ReadDir(".")

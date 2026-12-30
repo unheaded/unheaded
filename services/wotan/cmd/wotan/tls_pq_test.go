@@ -18,6 +18,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/peer"
 
+	pqtls "unheaded/pkg/tls"
 	"unheaded/pkg/tls/pqtest"
 	wotanClient "unheaded/pkg/wotan-client"
 )
@@ -25,13 +26,58 @@ import (
 // ADR-105: Wotan's listeners negotiate a hybrid ML-KEM group. The tests read
 // ConnectionState.CurveID, so re-pinning a classical curve turns them red.
 
+// asksNobody is the rule of a Wotan told to ask for no client certificate:
+// these tests are about the key exchange.
+func asksNobody(t *testing.T) *pqtls.ClientCerts {
+	t.Helper()
+	t.Setenv(pqtls.EnvMTLS, "false")
+	rule, err := pqtls.ListenerClientCerts("wotan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rule
+}
+
+// Both listeners refuse a caller without a certificate when the environment
+// says nothing, and Wotan does not start without a CA to check one with.
+func TestWotanRequiresAClientCertificate(t *testing.T) {
+	for _, k := range []string{pqtls.EnvEnabled, pqtls.EnvMTLS, pqtls.EnvClientNames, pqtls.EnvCACert} {
+		t.Setenv(k, "")
+	}
+	if _, err := pqtls.ListenerClientCerts("wotan"); err == nil {
+		t.Error("no CA and no error")
+	}
+	ca, err := pqtls.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(file, ca.CertPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(pqtls.EnvCACert, file)
+	rule, err := pqtls.ListenerClientCerts("wotan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := pqtest.SelfSigned(t)
+	for name, cfg := range map[string]*tls.Config{"http": httpTLSConfig(cert, rule), "grpc": grpcTLSConfig(cert, rule)} {
+		if cfg.ClientAuth != tls.RequireAndVerifyClientCert || cfg.ClientCAs == nil {
+			t.Errorf("%s: ClientAuth %v, CAs %v", name, cfg.ClientAuth, cfg.ClientCAs != nil)
+		}
+	}
+	t.Setenv(pqtls.EnvMTLS, "yes")
+	if _, err := pqtls.ListenerClientCerts("wotan"); err == nil {
+		t.Error("a value that means nothing was taken")
+	}
+}
+
 // TestHTTPTLSHybrid: the HTTP listener's config (Browser) with a default Go
 // client negotiates a hybrid group over a real loopback socket, and refuses
 // a client that offers classical groups only.
 func TestHTTPTLSHybrid(t *testing.T) {
 	cert := pqtest.SelfSigned(t)
-	cfg := httpTLSConfig()
-	cfg.Certificates = []tls.Certificate{cert}
+	cfg := httpTLSConfig(cert, asksNobody(t))
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -96,7 +142,7 @@ func startGRPC(t *testing.T, cert tls.Certificate) (addr string, groups chan tls
 		}
 		return h(ctx, req)
 	}
-	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(grpcTLSConfig(cert))), grpc.UnaryInterceptor(record))
+	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(grpcTLSConfig(cert, asksNobody(t)))), grpc.UnaryInterceptor(record))
 	hs := health.NewServer()
 	healthpb.RegisterHealthServer(srv, hs)
 	hs.SetServingStatus("wotan", healthpb.HealthCheckResponse_SERVING)

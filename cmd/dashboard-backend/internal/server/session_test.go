@@ -168,6 +168,7 @@ func TestBFF_ServiceTokensStillWork(t *testing.T) {
 }
 
 func TestBFF_OpenPaths(t *testing.T) {
+	t.Setenv("UNHEADED_TLS_MTLS_ENABLED", "false") // else /metrics needs a client certificate (ADR-168 D5)
 	e := newBFFEnv(t, nil)
 	for _, p := range []string{"/health", "/ready", "/metrics", "/", "/index.html", "/logs", "/compliance", "/auth/auth.js", "/.well-known/security.txt"} {
 		if code := e.do(http.MethodGet, p, "", nil).Code; code == http.StatusUnauthorized || code == http.StatusForbidden {
