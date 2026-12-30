@@ -15,6 +15,8 @@ tests:
         values: "0+60x70"
       - series: "huginn_textfile_mtime_seconds{file=\"crypto_facts.prom\",host=\"west\"}"
         values: "0+60x70"
+      - series: "huginn_textfile_mtime_seconds{file=\"host_inventory.prom\",host=\"west\"}"
+        values: "0+60x70"
       - series: "huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"}"
         values: "0+60x70"
       - series: "huginn_textfile_mtime_seconds{file=\"module_listeners.prom\",host=\"west\"}"
@@ -69,6 +71,8 @@ tests:
         values: "0+60x70"
       - series: "unheaded_host_boot_timestamp_seconds"
         values: "1x70"
+      - series: "unheaded_host_inventory_last_run_timestamp_seconds"
+        values: "0+60x70"
       - series: "unheaded_host_state_last_run_timestamp_seconds"
         values: "0+60x70"
       - series: "unheaded_http_requests_total{job=\"wotan\"}"
@@ -1448,6 +1452,17 @@ tests:
               host: "west"
               kind: "series"
               severity: "warning"
+              signal: "west/series/host-inventory"
+              urgency: "none"
+            exp_annotations:
+              summary: "west/series/host-inventory has not been there for 5m: a unit, a listener or a tunnel that nobody stated would not be named"
+              description: "west/series/host-inventory: no sample of unheaded_host_inventory_last_run_timestamp_seconds for 5m: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "series"
+              severity: "warning"
               signal: "west/series/host-state"
               urgency: "none"
             exp_annotations:
@@ -1649,6 +1664,18 @@ tests:
             exp_annotations:
               summary: "the textfile crypto_facts.prom on west has not been there for 45m: the ages of keys and certificates are old figures"
               description: "west/file/textfile-crypto-facts: no sample of huginn_textfile_mtime_seconds{file=\"crypto_facts.prom\",host=\"west\"} for 45m: its age is not known"
+              runbook_url: "wiki/Expectations.md#file"
+          - exp_labels:
+              file: "host_inventory.prom"
+              finding: "absent"
+              host: "west"
+              kind: "file"
+              severity: "warning"
+              signal: "west/file/textfile-host-inventory"
+              urgency: "none"
+            exp_annotations:
+              summary: "the textfile host_inventory.prom on west has not been there for 5m: the list of what is unexpected on west is old"
+              description: "west/file/textfile-host-inventory: no sample of huginn_textfile_mtime_seconds{file=\"host_inventory.prom\",host=\"west\"} for 5m: its age is not known"
               runbook_url: "wiki/Expectations.md#file"
           - exp_labels:
               file: "host_state.prom"

@@ -54,17 +54,21 @@ mailer:
   # AuthMFAReset and AuthKeyCounterRegressed (S-KEY-GATE Step 158): ADR-157
   # section 2 says a reset mails at once, and a key's counter going back is
   # a cloned key, an indicator of compromise.
-  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed, ZhenApprovalRefused, AuthMFAReset, AuthKeyCounterRegressed]
+  # HostTunnelSeen and UnknownProxySeen (S-POSTERN-GATE Phase 7): a way into
+  # the house that nobody stated. They share the caps below like the others:
+  # immediate_past_cap is a number for the whole list, not a list of its own.
+  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed, ZhenApprovalRefused, AuthMFAReset, AuthKeyCounterRegressed, HostTunnelSeen, UnknownProxySeen]
   # An immediate page is told apart by these labels as well as its name, and
   # one key is mailed at most once per window (ADR-154 D8 "one page per source
   # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
   # address, so "source" is the decoy, the host, the service the canary was
-  # shown to, the class of traffic, the bait, the way a login was tried. A label
+  # shown to, the class of traffic, the bait, the way a login was tried, the
+  # name of the tunnel program and its process (each tunnel mails). A label
   # that tells two kinds apart and is not listed here costs the second one up to
   # a window; it is never lost (each alert is news by itself). One that fires
   # again inside the window is owed: mailed when the window ends, over by then
   # or not. That it is over is a line in the digest (Stevie, 2026-12-26).
-  immediate_key_labels: [host, decoy, service, class, bait, method]
+  immediate_key_labels: [host, decoy, service, class, bait, method, name, process]
   immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
   # allowed mail says so; past it nothing is sent until midnight but the
@@ -225,6 +229,7 @@ start_grace: 15m
 #     urgency: ticket
 #     reason: why the SLOs miss it
 #     snooze_until: "12-01-2026"        # optional, with snooze_reason (above)
+#     never_quiet: true                 # optional: a page that takes no snooze
 promote:
   # The crypto rules (S-CNSA-NOW Step 150): all to the digest, none at once.
   # SSHClassicalOffered and CryptoOutboundClassical are information and stay none.
@@ -236,6 +241,10 @@ promote:
     urgency: ticket
     reason: >-
       A peer refused on a link whose two ends are ours. The digest until Stevie rules on ADR-160 question 1 (is it an intrusion sign?).
+  - alert: MTLSNotRequired
+    urgency: ticket
+    reason: >-
+      A service opens its gated routes by network alone (ADR-168 D8). The digest, every day while it lasts.
   - alert: CryptoSuiteReorderLost
     urgency: ticket
     reason: >-
@@ -312,6 +321,32 @@ promote:
     urgency: page
     reason: >-
       A key nobody is given was presented to a service: it came from a decoy (ADR-154 D8, at once).
+  # What a host did not expect (S-POSTERN-GATE Phase 7). A maintenance window
+  # and a planned-stop mark quiet neither of the two that mail at once, and
+  # never_quiet refuses a snooze on them: a tunnel is stated in the host's
+  # units list or it is told.
+  - alert: HostTunnelSeen
+    urgency: page
+    never_quiet: true
+    reason: >-
+      A tunnel program runs that no list states: a way in past the edge, and every service stays healthy. One ran for 3.5 days in December 2026.
+  - alert: UnknownProxySeen
+    urgency: page
+    never_quiet: true
+    reason: >-
+      Requests reach a service through a proxy nobody declared: something new stands in front of it, and no SLO burns.
+  - alert: HostUnitUnexpected
+    urgency: page
+    reason: >-
+      A unit file no list states: what starts with the host and nobody put there. No SLO sees it. A page; the digest while delivery is digest.
+  - alert: HostListenerUnexpected
+    urgency: page
+    reason: >-
+      A port is open that no list states, or wider than stated. No SLO sees it. A page; the digest while delivery is digest.
+  - alert: HostInventoryStale
+    urgency: page
+    reason: >-
+      The check that would name a tunnel does not run: none of the three above can fire. A page; the digest while delivery is digest.
   - alert: AuthMFAReset
     urgency: page
     reason: >-

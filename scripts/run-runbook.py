@@ -678,6 +678,13 @@ class Progress:
             return None
         ctx = ssl.create_default_context(cafile=os.environ.get("UNHEADED_TLS_CA_CERT") or None)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        # Wotan refuses a caller without a certificate (ADR-168 D8). Two paths,
+        # both or neither, under pkg/tls's names.
+        cert, key = (os.environ.get(k, "").strip() for k in ("UNHEADED_TLS_CLIENT_CERT", "UNHEADED_TLS_CLIENT_KEY_FILE"))
+        if bool(cert) != bool(key):
+            raise ValueError("UNHEADED_TLS_CLIENT_CERT and UNHEADED_TLS_CLIENT_KEY_FILE go together: only one is set")
+        if cert:
+            ctx.load_cert_chain(cert, key)
         return ctx
 
     def join(self):

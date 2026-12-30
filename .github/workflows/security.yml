@@ -559,6 +559,15 @@ jobs:
       - name: HTTP listeners use pkg/auth or are recorded
         run: ./scripts/check-http-auth.sh
 
+      - name: One reader of forwarding headers (ADR-168)
+        run: ./scripts/check-forwarded-headers.sh
+
+      - name: LOG_LEVEL in every program (ADR-168)
+        run: ./scripts/check-log-levels.sh
+
+      - name: Every link between two programs is in the inventory (ADR-168 D8, D11)
+        run: ./scripts/check-mtls-links.sh
+
   # ============================================================================
   # Security Gate
   # ============================================================================

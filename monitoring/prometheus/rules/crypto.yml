@@ -38,6 +38,18 @@ groups:
           description: "Both ends of a strict link are the Kingdom's own binaries, so a refusal is an old binary, a wrong configuration, or somebody else. The peer's address and what it offered are in the service's log line \"TLS handshake refused by the crypto policy\""
           runbook_url: "wiki/Crypto-Policy.md"
 
+      - alert: MTLSNotRequired
+        expr: |
+          unheaded_tls_mtls_mode{mode!="require"} == 1
+        for: 15m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "{{ $labels.service }} does not require a client certificate (mode {{ $labels.mode }})"
+          description: "UNHEADED_TLS_MTLS_ENABLED is ask or false there: whoever is in AUTH_ANONYMOUS_FROM reads what programs read, by address alone. It is a setting for a roll-out; unset it when every caller has a certificate"
+          runbook_url: "wiki/Crypto-Policy.md"
+
       - alert: CryptoSuiteReorderLost
         expr: |
           unheaded_tls_suite_reorder_active == 0

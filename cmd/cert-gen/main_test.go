@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -93,11 +94,13 @@ func TestDefaultServices_NamesAreLowercaseHyphenated(t *testing.T) {
 
 // S-IRON-GATE Phase 8: a certificate for every first-party compose service
 // by its compose name (the name a caller dials and so the SAN TLS verifies),
-// and the CLI's client certificate.
+// and one for every program that calls one of them (ADR-168 D8).
 func TestDefaultServices_CoverFirstPartyComposeServices(t *testing.T) {
 	t.Parallel()
 	want := []string{"wotan", "timeguru", "akira", "dashboard-backend", "kanban-app", "cuirass", "auth",
-		"sword", "logstore-writer", "unheaded-cli"}
+		"sword", "logstore-writer", "unheaded-cli", "victoria", "prometheus", "vector", "alert-mailer", "warden",
+		"health-sweep", "trace-collector", "heimdall", "kev-poller", "anomaly", "baseline", "zhen-agentd", "zhen-app",
+		"chaos-controller", "compliance-evidence", "zhen-ui-front", "tyrin"}
 	have := map[string]bool{}
 	for _, s := range defaultServices {
 		have[s.Name] = true
@@ -106,6 +109,35 @@ func TestDefaultServices_CoverFirstPartyComposeServices(t *testing.T) {
 		if !have[n] {
 			t.Errorf("no default certificate for %s", n)
 		}
+	}
+}
+
+// A directory the two compose files mount from configs/certs/dev is one this
+// program makes by default: a fresh checkout has no other step.
+func TestDefaultServices_CoverEveryComposeMount(t *testing.T) {
+	t.Parallel()
+	have := map[string]bool{"ca.pem": true}
+	for _, s := range defaultServices {
+		have[s.Name] = true
+	}
+	mount := regexp.MustCompile(`configs/certs/dev/([a-z0-9.-]+)`)
+	n := 0
+	for _, f := range []string{"../../docker-compose.yml", "../../monitoring/docker-compose.yml"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if m := mount.FindStringSubmatch(line); m != nil && strings.HasPrefix(strings.TrimSpace(line), "- ") {
+				n++
+				if !have[m[1]] {
+					t.Errorf("%s mounts configs/certs/dev/%s, which nothing makes", f, m[1])
+				}
+			}
+		}
+	}
+	if n < 12 {
+		t.Fatalf("read %d mounts: this test checks too little", n)
 	}
 }
 

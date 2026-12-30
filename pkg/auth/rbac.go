@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"path"
 	"strings"
+
+	"unheaded/pkg/httputil"
 )
 
 // Standard RBAC role constants.
@@ -43,6 +45,16 @@ type RBACConfig struct {
 	DefaultPolicy []string
 	// AuditFunc is called on every RBAC decision (optional).
 	AuditFunc func(event AuditEvent)
+	// Proxies is whom the audit line believes about the client;
+	// NewServiceChain sets it.
+	Proxies httputil.Proxies
+}
+
+// audit records a decision; status is the answer of a refusal, else 0.
+func (cfg RBACConfig) audit(r *http.Request, kind, result, subject, reason string, status int) {
+	e := requestEvent(r, cfg.Proxies)
+	e.EventType, e.Result, e.Service, e.Subject, e.Reason, e.Status = kind, result, cfg.ServiceName, subject, reason, status
+	cfg.AuditFunc(e)
 }
 
 // RBACMiddleware enforces role-based access control on HTTP handlers.
@@ -62,15 +74,7 @@ func RBACMiddleware(cfg RBACConfig) func(http.Handler) http.Handler {
 			identity := IdentityFromContext(r.Context())
 			if identity == nil {
 				if cfg.AuditFunc != nil {
-					cfg.AuditFunc(AuditEvent{
-						EventType: AuditRBACDenied,
-						Service:   cfg.ServiceName,
-						Endpoint:  r.URL.Path,
-						Method:    r.Method,
-						IP:        peerIP(r),
-						Result:    "denied",
-						Reason:    "no identity in context",
-					})
+					cfg.audit(r, AuditRBACDenied, "denied", "", "no identity in context", http.StatusUnauthorized)
 				}
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
@@ -78,31 +82,14 @@ func RBACMiddleware(cfg RBACConfig) func(http.Handler) http.Handler {
 
 			if !satisfies(identity, required) || !satisfies(identity, alsoRequired) {
 				if cfg.AuditFunc != nil {
-					cfg.AuditFunc(AuditEvent{
-						EventType: AuditRBACDenied,
-						Service:   cfg.ServiceName,
-						Endpoint:  r.URL.Path,
-						Method:    r.Method,
-						IP:        peerIP(r),
-						Subject:   identity.Subject,
-						Result:    "denied",
-						Reason:    "insufficient role",
-					})
+					cfg.audit(r, AuditRBACDenied, "denied", identity.Subject, "insufficient role", http.StatusForbidden)
 				}
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
 
 			if cfg.AuditFunc != nil {
-				cfg.AuditFunc(AuditEvent{
-					EventType: AuditRBACAllowed,
-					Service:   cfg.ServiceName,
-					Endpoint:  r.URL.Path,
-					Method:    r.Method,
-					IP:        peerIP(r),
-					Subject:   identity.Subject,
-					Result:    "allowed",
-				})
+				cfg.audit(r, AuditRBACAllowed, "allowed", identity.Subject, "", 0)
 			}
 
 			next.ServeHTTP(w, r)

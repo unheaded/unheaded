@@ -11,12 +11,12 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
+
+	zlog "github.com/rs/zerolog/log"
 
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
@@ -91,7 +91,7 @@ func startMetricsServer(addr string, m *heimdallMetrics) (string, func(context.C
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			// The listener died under a running daemon; drift detection
 			// itself is unaffected, so say so and keep scanning.
-			fmt.Fprintf(os.Stderr, "[METRICS] listener stopped: %v\n", err)
+			zlog.Error().Msgf("metrics: listener stopped: %v", err)
 		}
 	}()
 	return ln.Addr().String(), srv.Shutdown, nil

@@ -35,8 +35,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/rs/zerolog"
-
 	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/critalert"
@@ -99,6 +97,8 @@ type Server struct {
 	// archiveNeedsLogin: auth is on, so deleted and archived cards are read
 	// with a login only (archiveBehindLogin).
 	archiveNeedsLogin bool
+	guard             http.Handler  // the auth in front of every route, for auth.StillAllowed
+	streamCheck       time.Duration // 0: defaultStreamCheck
 
 	tasks           []Task // DEPRECATED: Use store or taskManager instead
 	tasksMu         sync.RWMutex
@@ -322,26 +322,29 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 
 	// Apply middleware stack (order matters!)
 	var handler http.Handler = mux
-	handler = httputil.AccessLogFunc(handler, logRequest, getRequestID) // Logging (innermost — sees request ID); probes at debug
-	handler = requestIDMiddleware(handler)                              // X-Request-ID injection
-	handler = requestSizeLimitMiddleware(1024 * 1024)(handler)          // 1MB max request
-	handler = securityHeadersMiddleware(handler)                        // Security headers
+	handler = requestSizeLimitMiddleware(1024 * 1024)(handler) // 1MB max request
+	handler = securityHeadersMiddleware(handler)               // Security headers
 
 	// Auth (AUTH_ENABLED=true, ADR-103): reads open, writes need an operator
 	// session (board login) or a token.
-	handler, err = s.archiveBehindLogin(handler, authCfg, authRoutes)
+	handler, err = s.archiveBehindLogin(auth.StopRecheck(handler), authCfg, authRoutes)
 	if err != nil {
 		return nil, err
 	}
+	s.guard = handler
 
 	handler = corsMiddleware(handler) // CORS
 
 	// Rate limiting (configurable)
 	if getEnv("RATE_LIMIT_ENABLED", "true") == "true" {
 		rateLimiter := NewRateLimiter(s.ctx, 120, 30) // 120 req/min, burst 30 (page load is ~15 resources)
-		handler = rateLimitMiddleware(rateLimiter)(handler)
+		handler = rateLimitMiddleware(rateLimiter, authCfg.Proxies)(handler)
 		log.Info().Msg("Rate limiting enabled: 120 req/min, burst 30")
 	}
+
+	// Outside auth, CORS and the limiter, so that a refusal has a line; the
+	// request ID outside that, so that the line has one.
+	handler = requestIDMiddleware(accessLog(handler, authCfg.Proxies))
 
 	// Outermost, so rate-limited and CORS-rejected requests are counted too.
 	handler = httputil.SecurityHeaders(httputil.NewServiceMetrics("kanban").Instrument(mux, handler))
@@ -419,7 +422,7 @@ func (s *Server) buildHTTPServer() (tlsOn bool, err error) {
 	}
 	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is an
 	// error, never a plaintext listener.
-	return utls.ConfigureServer(s.httpServer)
+	return utls.ConfigureFront(s.httpServer)
 }
 
 // Shutdown gracefully shuts down the server
@@ -527,24 +530,14 @@ func (s *Server) pollTimeguru(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// logRequest writes one request line through the service's logger at the
-// level httputil chooses: probe paths answered well at debug, a failing
-// probe at warn, every other request at info.
-func logRequest(a httputil.AccessRecord) {
-	ev := log.Info()
-	switch a.Level() {
-	case zerolog.DebugLevel:
-		ev = log.Debug()
-	case zerolog.WarnLevel:
-		ev = log.Warn()
-	}
-	ev.Str("method", a.Method).
-		Str("path", a.Path).
-		Int("status", a.Status).
-		Dur("duration", a.Duration).
-		Str("remote_addr", a.RemoteAddr).
-		Str("request_id", a.RequestID).
-		Msg("request")
+// accessLog is the board's request log. It names the files of the page, and
+// the health route the page and the timeline ask, as quiet.
+func accessLog(next http.Handler, proxies httputil.Proxies) http.Handler {
+	return httputil.AccessLogFunc(next, httputil.LogAccess(log), httputil.AccessConfig{
+		Proxies:   proxies,
+		Quiet:     []string{"/css/", "/js/", "/api/v1/health"},
+		RequestID: getRequestID,
+	})
 }
 
 // writable: there is a database (The Well) to write to, and the board has
@@ -947,6 +940,11 @@ func tooLong(title, description *string, now *Task) error {
 // (120/min per address) does not bound how many stay open.
 const maxSSEClients = 256
 
+// defaultStreamCheck is how often an open stream asks again whether its caller
+// may read the cards: the login, session or certificate it was opened with may
+// have ended.
+const defaultStreamCheck = 5 * time.Minute
+
 // handleSSE handles Server-Sent Events for real-time updates
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// Check if client supports SSE
@@ -1050,9 +1048,20 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
+	every := s.streamCheck
+	if every <= 0 {
+		every = defaultStreamCheck
+	}
+	again := time.NewTicker(every)
+	defer again.Stop()
+
 	// Wait for events or disconnect
 	for {
 		select {
+		case <-again.C:
+			if s.guard != nil && !auth.StillAllowed(s.guard, r) {
+				return // the page asks for the next one, and is told to log in
+			}
 		case <-r.Context().Done():
 			return
 		case msg, ok := <-clientCh:
@@ -1269,7 +1278,7 @@ func main() {
 	}
 	// Setup logging - use Kingdom's native logger
 	log = logger.NewWithConfig(logger.Config{
-		Level:         logger.InfoLevel,
+		Level:         logger.MustStart("kanban-app"),
 		TimeFormat:    time.RFC3339,
 		CallerEnabled: true,
 		ConsoleMode:   true,

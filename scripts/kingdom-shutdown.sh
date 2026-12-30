@@ -7,12 +7,18 @@
 #
 # LXD containers are stopped, not deleted: kingdom-startup.sh starts them
 # again, and their data is in them (deploy-alpha.sh --teardown deletes them).
-# Exit 1 when something it was to stop did not stop.
+# Exit 1 when something it was to stop did not stop. A phase that fails is said
+# to have failed, and the ones after it still run.
 #
 # KINGDOM_ROOT: the checkout with docker-compose.yml, for a copy installed
 # outside it (setup-host.sh writes it to /etc/unheaded/kingdom.env).
+# KINGDOM_STOP_GRACE: seconds a container has to stop before it is killed
+# (default 60, 1 to 240: the unit's TimeoutStopSec must hold it). Docker's own
+# 10 is too short for the stores.
 
-set -euo pipefail
+# No -e: a stop that breaks off leaves the rest running. What no line below
+# expects to fail is counted by the ERR trap.
+set -uo pipefail
 
 # Colors for output
 RED='\033[0;31m'
@@ -89,6 +95,29 @@ prog_re() { printf '^([^ ]*/)?%s( |$)' "$1"; }
 # What did not stop; the end says so and exits 1.
 PROBLEMS=0
 problem() { log_warn "  $*"; PROBLEMS=$((PROBLEMS + 1)); }
+trap 'problem "line $LINENO failed: $BASH_COMMAND"' ERR
+# phase_end <n>: "complete" only when nothing went wrong since the last one.
+BEFORE=0
+phase_end() {
+    if ((PROBLEMS > BEFORE)); then
+        log_error "Phase $1 FAILED: $((PROBLEMS - BEFORE)) problem(s) above"
+    else
+        log_success "Phase $1 complete"
+    fi
+    BEFORE=$PROBLEMS
+}
+
+# as_root: root runs it itself. sudo refuses to work under a unit with
+# NoNewPrivileges=, and root has no need of it.
+as_root() { if [[ "$(id -u)" -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
+
+# have_lxd: LXD's client is there. Ubuntu's /usr/sbin/lxc is a script that
+# installs the snap when it is called without one.
+have_lxd() {
+    local c
+    c="$(command -v lxc)" || return 1
+    [[ "$c" == /usr/sbin/lxc && -e /snap/bin/lxd.lxc ]] || ! grep -q 'lxd-installer' "$c"
+}
 
 # Dry-run wrapper — runs command or prints it
 run() {
@@ -133,6 +162,31 @@ BINARIES=(
     unheaded-cli
     wotan
 )
+# The units of those that have one (SERVICES of kingdom-startup.sh).
+declare -A UNITS_OF=(
+    [trace-collector-go]="unheaded-trace-collector"
+    [kanban-app]="unheaded-kanban unheaded-kanban-app"
+    [dashboard-backend]="unheaded-dashboard unheaded-dashboard-backend"
+    [protocol-api]="unheaded-protocol-api"
+    [timeguru]="unheaded-timeguru"
+    [unheaded-daemon]="unheaded-daemon unheaded-unheaded-daemon"
+    [wotan]="unheaded-wotan"
+)
+# running <program>: as a process, or as a unit that is not yet down.
+running() {
+    local u
+    pgrep -f "$(prog_re "$1")" > /dev/null 2>&1 && return 0
+    for u in ${UNITS_OF[$1]:-}; do
+        systemctl is-active --quiet "$u" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+STOP_GRACE="${KINGDOM_STOP_GRACE:-60}"
+if [[ ! "$STOP_GRACE" =~ ^[1-9][0-9]{0,2}$ ]] || ((STOP_GRACE > 240)); then
+    log_warn "KINGDOM_STOP_GRACE '$STOP_GRACE' is not 1 to 240 seconds: 60 is used"
+    STOP_GRACE=60
+fi
 
 # ── Phase 0: Silence alert mail (ADR-100) ────────────────────────────
 # A planned stop burns error budget like an outage; without this the SLOs
@@ -151,18 +205,20 @@ run "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/monitoring/planned-stop.sh" a
 # ── Phase 1: Graceful SIGTERM to Go services ──────────────────────────
 log_info "Phase 1: Sending SIGTERM to Unheaded services..."
 killed=0
-# Under its unit, stop it through systemd (deploy/systemd/unheaded-trace-collector.service).
-if systemctl is-active --quiet unheaded-trace-collector 2>/dev/null; then
-    log_info "  Stopping unheaded-trace-collector.service..."
-    run systemctl stop unheaded-trace-collector || true
-    ((killed++)) || true
-fi
 for bin in "${BINARIES[@]}"; do
-    if pgrep -f "$(prog_re "$bin")" > /dev/null 2>&1; then
-        log_info "  Stopping $bin..."
-        run pkill -f "$(prog_re "$bin")" 2>/dev/null || true
-        ((killed++)) || true
-    fi
+    running "$bin" || continue
+    log_info "  Stopping $bin..."
+    # A unit is stopped by systemd, or Restart= could bring it back. --no-block:
+    # at a shutdown its stop is part of a transaction this script is part of
+    # too, and waiting inside it for another job of it can wait for ever. The
+    # loop below looks for itself, for a time that ends.
+    for u in ${UNITS_OF[$bin]:-}; do
+        if systemctl is-active --quiet "$u" 2>/dev/null; then
+            run systemctl stop --no-block "$u" || problem "$u: systemctl stop failed"
+        fi
+    done
+    run pkill -f "$(prog_re "$bin")" 2>/dev/null || true
+    killed=$((killed + 1))
 done
 
 if [[ $killed -eq 0 ]]; then
@@ -174,7 +230,7 @@ else
         while [[ $elapsed -lt 10 ]]; do
             still_running=false
             for bin in "${BINARIES[@]}"; do
-                if pgrep -f "$(prog_re "$bin")" > /dev/null 2>&1; then
+                if running "$bin"; then
                     still_running=true
                     break
                 fi
@@ -191,11 +247,16 @@ else
             if pgrep -f "$(prog_re "$bin")" > /dev/null 2>&1; then
                 log_warn "  Force-killing $bin..."
                 pkill -9 -f "$(prog_re "$bin")" 2>/dev/null || true
+                sleep 1
             fi
+            # A program seen again is a container's, which phase 2 stops.
+            for u in ${UNITS_OF[$bin]:-}; do
+                ! systemctl is-active --quiet "$u" 2>/dev/null || problem "$u is still running"
+            done
         done
     fi
 fi
-log_success "Phase 1 complete"
+phase_end 1
 echo ""
 
 # ── Phase 2: Stop Docker containers ──────────────────────────────────
@@ -215,7 +276,7 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
 
     if [[ -f "$COMPOSE_FILE" ]]; then
         log_info "  docker compose down..."
-        run docker compose "${COMPOSE_ARGS[@]}" down || problem "docker compose down failed"
+        run docker compose "${COMPOSE_ARGS[@]}" down --timeout "$STOP_GRACE" || problem "docker compose down failed"
     fi
 
     # Stop any straggler unheaded containers. The monitoring stack is left
@@ -228,17 +289,21 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
         if [[ -n "$stragglers" ]]; then
             log_info "  Stopping straggler containers..."
             # shellcheck disable=SC2086  # a whitespace-separated list of container IDs
-            run docker stop $stragglers || problem "docker stop failed"
+            run docker stop -t "$STOP_GRACE" $stragglers || problem "docker stop failed"
         fi
     fi
 
-    log_success "Phase 2 complete"
+    phase_end 2
     echo ""
 
     # ── Phase 3: Stop LXD containers ───────────────────────────
     log_info "Phase 3: Stopping LXD containers..."
-    if command -v lxc &> /dev/null; then
-        lxd_containers=$(lxc list -cn,s --format csv 2>/dev/null | awk -F, '/^unheaded-/ && $2 != "STOPPED" { print $1 }') ||
+    # At a power-off systemd refuses the snap's client its scope, and LXD's own
+    # stop, which comes after this unit's, shuts its instances down.
+    if [[ "$(systemctl is-system-running 2>/dev/null || true)" == stopping ]]; then
+        log_info "  The host is going down: LXD stops its own containers"
+    elif have_lxd; then
+        lxd_containers=$(lxc list -cn,s --format csv | awk -F, '/^unheaded-/ && $2 != "STOPPED" { print $1 }') ||
             { problem "cannot list the LXD containers"; lxd_containers=""; }
         if [[ -n "$lxd_containers" ]]; then
             while IFS= read -r ctr; do
@@ -251,7 +316,7 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
     else
         log_info "  lxc not installed (skip)"
     fi
-    log_success "Phase 3 complete"
+    phase_end 3
     echo ""
 else
     log_info "Phase 2: Skipped (--keep-containers)"
@@ -263,12 +328,15 @@ fi
 if [[ "$KEEP_BPF" != "true" ]]; then
     log_info "Phase 4: Cleaning eBPF state..."
     if [[ -d /sys/fs/bpf/unheaded ]]; then
-        run sudo rm -rf /sys/fs/bpf/unheaded
-        log_success "  Pinned BPF maps removed"
+        if run as_root rm -rf /sys/fs/bpf/unheaded; then
+            log_success "  Pinned BPF maps removed"
+        else
+            problem "the pinned BPF maps are still there"
+        fi
     else
         log_info "  No pinned BPF maps found (skip)"
     fi
-    log_success "Phase 4 complete"
+    phase_end 4
     echo ""
 else
     log_info "Phase 4: Skipped (--keep-bpf)"
@@ -292,7 +360,7 @@ if [[ -n "$orphans" ]]; then
 else
     log_success "  Doom Range clear — no orphan listeners"
 fi
-log_success "Phase 5 complete"
+phase_end 5
 echo ""
 
 # ── EAST server shutdown ──────────────────────────────────────────────
@@ -304,10 +372,10 @@ if [[ "$RESET_EAST" == "true" ]]; then
         # Unit names of the .deb packages: unheaded-daemon was
         # unheaded-unheaded-daemon before 0.2.0. Wotan last.
         # shellcheck disable=SC2016 # expanded on east, on purpose
-        ssh govan@east 'n=0 rc=0
+        ssh govan@east 'n=0 rc=0 sudo=sudo; [ "$(id -u)" -ne 0 ] || sudo=
             for u in unheaded-daemon unheaded-unheaded-daemon unheaded-wotan kingdom-shutdown; do
                 systemctl cat "$u" >/dev/null 2>&1 || continue
-                n=$((n + 1)); sudo systemctl stop "$u" || rc=1
+                n=$((n + 1)); $sudo systemctl stop "$u" || rc=1
             done
             [ "$n" -gt 0 ] || { echo "no Unheaded unit on this host"; rc=1; }
             exit $rc' \

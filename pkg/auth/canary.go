@@ -20,6 +20,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 )
@@ -215,15 +216,16 @@ type canaryGuard struct {
 	Authenticator
 	set     *canarySet
 	service string
+	proxies httputil.Proxies
 	audit   func(AuditEvent)
 }
 
 // newCanaryGuard makes the guard, and its counter at 0: a counter that first
 // exists when a canary is used looks, after a restart, like the one from
 // before it, and CanaryKeyUsed could miss the second use.
-func newCanaryGuard(a Authenticator, set *canarySet, service string, audit func(AuditEvent)) canaryGuard {
+func newCanaryGuard(a Authenticator, set *canarySet, service string, proxies httputil.Proxies, audit func(AuditEvent)) canaryGuard {
 	canaryUsed.WithLabelValues(service)
-	return canaryGuard{Authenticator: a, set: set, service: service, audit: audit}
+	return canaryGuard{Authenticator: a, set: set, service: service, proxies: proxies, audit: audit}
 }
 
 // canaryRecordedKey marks a request whose canary NewServiceChain has already
@@ -232,10 +234,13 @@ func newCanaryGuard(a Authenticator, set *canarySet, service string, audit func(
 type canaryRecordedKey struct{}
 
 // recordCanary counts and audits one request that presented a canary key.
-func recordCanary(r *http.Request, service string, audit func(AuditEvent)) {
+func recordCanary(r *http.Request, service string, proxies httputil.Proxies, audit func(AuditEvent)) {
 	canaryUsed.WithLabelValues(service).Inc()
-	e := requestEvent(r)
+	e := requestEvent(r, proxies)
 	e.EventType, e.Result, e.Reason = AuditCanaryUsed, "denied", "canary key presented"
+	if r.Method != auditMethodGRPC {
+		e.Status = http.StatusUnauthorized
+	}
 	audit(e)
 }
 
@@ -243,7 +248,7 @@ func recordCanary(r *http.Request, service string, audit func(AuditEvent)) {
 func (g canaryGuard) Authenticate(ctx context.Context, r *http.Request) (*Identity, error) {
 	if g.set.match(r) {
 		if recorded, _ := r.Context().Value(canaryRecordedKey{}).(bool); !recorded {
-			recordCanary(r, g.service, g.audit)
+			recordCanary(r, g.service, g.proxies, g.audit)
 		}
 		return nil, fmt.Errorf("%w: invalid API key", ErrUnauthenticated)
 	}

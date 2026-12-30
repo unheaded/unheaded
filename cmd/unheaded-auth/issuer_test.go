@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"unheaded/pkg/auth"
+	"unheaded/pkg/auth/authtest"
 )
 
 // testParams keeps argon2id cheap in tests; production hashes use
@@ -596,5 +598,32 @@ func TestLogin_AnAccountAtTheFloorHearsNothing(t *testing.T) {
 	}
 	if _, said := out["password_below_floor"]; said {
 		t.Errorf("a warning for a good password: %v", out)
+	}
+}
+
+// /metrics is for a program with a certificate, as on every front (ADR-168 D5).
+func TestMetricsNeedACertificate(t *testing.T) {
+	certs := authtest.NewClientCerts(t, serviceName, "")
+	_, iss := serve(t, newFixture(t), func(c *issuerConfig) { c.Gate.ClientCerts = certs.Rule })
+	h := iss.Handler()
+	for _, c := range []struct {
+		name string
+		set  func(*http.Request)
+		want int
+	}{
+		{"no certificate", func(r *http.Request) { r.TLS = &tls.ConnectionState{HandshakeComplete: true} }, 401},
+		{"a certificate", func(r *http.Request) { r.TLS = certs.Allowed }, 200},
+		{"a certificate through an undeclared proxy", func(r *http.Request) {
+			r.TLS = certs.Allowed
+			r.Header.Set("CF-Connecting-IP", "203.0.113.9")
+		}, 401},
+	} {
+		r := httptest.NewRequest("GET", "/metrics", nil)
+		c.set(r)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s: %d, want %d", c.name, w.Code, c.want)
+		}
 	}
 }

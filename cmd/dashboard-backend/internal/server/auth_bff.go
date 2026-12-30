@@ -99,8 +99,11 @@ func (s *Server) wrapAuth(cfg auth.ServiceAuthConfig, next http.Handler) (http.H
 		RBAC:           dashboardRBAC(),
 		Authenticators: extra,
 		// ADR-147 decision 16: with AUTH_ANONYMOUS_FROM set, /metrics needs a
-		// credential from outside those networks.
+		// credential from outside those networks, and from behind a proxy this
+		// host does not know (ADR-168).
 		AnonymousFrom: cfg.AnonymousFrom,
+		Proxies:       cfg.Proxies,
+		ClientCerts:   cfg.ClientCerts,
 		SourceGated:   []string{"/metrics"},
 	}
 	chain, err := auth.NewServiceChain(cfg, routes)

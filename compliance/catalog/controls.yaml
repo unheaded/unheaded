@@ -1388,6 +1388,59 @@ controls:
       iso27001-2022: [A.8.5]
       hipaa-security: ["164.312(a)(1)", "164.312(d)"]
 
+  - id: UH-AUTHN-02
+    title: Links between our programs are declared to show a client certificate
+    statement: >-
+      config/tls/links.yaml names each link between two programs that the
+      compose files, units, scrape jobs and health lists show, and says for
+      each whether the caller shows a certificate. scripts/check-mtls-links.sh
+      fails on a link with no row, on a row that says "cert" where the caller
+      has none configured, on an exception without a reason, and on a tracked
+      file that sets UNHEADED_TLS_MTLS_ENABLED to anything but true
+      (ADR-168 D8, D11). A link only code knows is in the list by hand and is
+      not checked.
+    rationale: >-
+      Identification and authentication of services and devices before a
+      connection is used (IA-9, IA-3); 800-171 03.05.02; CSF PR.AA-03; ISO
+      A.8.5; SOC 2 CC6.1.
+    declared: reads the configuration in the repository, not what a host runs or whether its mode is still ask
+    freshness_days: 7
+    evidence:
+      - {kind: gate-script, ref: scripts/check-mtls-links.sh}
+    mappings:
+      nist-800-53r5: [IA-3, IA-9]
+      nist-800-171r3: ["03.05.02"]
+      nist-csf-2: [PR.AA-03]
+      soc2-security: [CC6.1]
+      iso27001-2022: [A.8.5]
+
+  - id: UH-AC-02
+    title: One reader decides where a request came from
+    statement: >-
+      No Go program but pkg/httputil/clientaddr.go names a header in which a
+      proxy forwards a client's address or certificate, except the files
+      listed in docs/policy/forwarded-headers-baseline.txt, whose number can
+      only fall. That reader takes a request through a proxy nobody declared
+      as one from outside (ADR-168 D2, D4). scripts/check-forwarded-headers.sh
+      reads source text: a header name put together at run time is not seen,
+      and what the reader decides is held by its own tests, not by this
+      evidence.
+    rationale: >-
+      Access enforcement that depends on the caller's network (AC-3) and
+      boundary protection (SC-7) fail when any program believes an address
+      its caller wrote; 800-171 03.01.02 and 03.13.01; CSF PR.AA-05; ISO
+      A.8.3; SOC 2 CC6.6.
+    declared: reads the source in the repository, not the programs a host runs
+    freshness_days: 7
+    evidence:
+      - {kind: gate-script, ref: scripts/check-forwarded-headers.sh}
+    mappings:
+      nist-800-53r5: [AC-3, SC-7]
+      nist-800-171r3: ["03.01.02", "03.13.01"]
+      nist-csf-2: [PR.AA-05]
+      soc2-security: [CC6.6]
+      iso27001-2022: [A.8.3]
+
   - id: UH-BACKUP-01
     title: The database is backed up within its recovery point
     statement: >-

@@ -104,13 +104,17 @@ func New(cfg *config.Config, log *logger.Logger) (*Gateway, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
+	proxies, err := cfg.RateLimit.Proxies()
+	if err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
 
 	// Create metrics registry
 	metricsReg := metrics.NewRegistry()
 
 	// Create router
 	router := routes.NewRouter(log, metricsReg)
-	router.SetTrustedProxies(cfg.RateLimit.TrustedProxies)
+	router.SetProxies(proxies)
 
 	// Create health checker
 	healthChecker := proxy.NewHealthChecker(30*time.Second, 5*time.Second, log)
@@ -184,7 +188,8 @@ func (g *Gateway) buildHandler() http.Handler {
 
 	// The request log and metrics, before all that refuse a request
 	loggingMw := middleware.NewLoggingMiddleware(g.log, g.metrics)
-	loggingMw.SetTrustedProxies(g.cfg.RateLimit.TrustedProxies)
+	proxies, _ := g.cfg.RateLimit.Proxies() // New has judged it
+	loggingMw.SetProxies(proxies)
 	loggingMw.SetRouteLabel(g.routeLabel)
 	handler = loggingMw.Handler(handler)
 
@@ -326,11 +331,13 @@ func (g *Gateway) Start(ctx context.Context) error {
 	// All other requests go to the gateway
 	mux.Handle("/", handler)
 
+	proxies, _ := g.cfg.RateLimit.Proxies() // New has judged it
+
 	// Create HTTP server
 	g.httpServer = &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
 		Addr:              fmt.Sprintf(":%d", g.cfg.Server.HTTPPort),
-		Handler:           mux,
+		Handler:           httputil.CountUnknownProxies("gateway", proxies, mux),
 		ReadTimeout:       g.cfg.Server.ReadTimeout,
 		WriteTimeout:      g.cfg.Server.WriteTimeout,
 		IdleTimeout:       g.cfg.Server.IdleTimeout,

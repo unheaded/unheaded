@@ -17,6 +17,9 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/httputil"
+	pqtls "unheaded/pkg/tls"
 )
 
 // serviceHandlerFixture: keys for "svc" (the service), "caller" (trusted and
@@ -352,9 +355,16 @@ func (goodBearer) Authenticate(_ context.Context, r *http.Request) (*Identity, e
 }
 
 // S-WEST-GROUND Phase 3 (ADR-147 decision 16): routes named in SourceGated are
-// open only to callers whose RemoteAddr is in AnonymousFrom; anyone else needs
-// a credential. Empty AnonymousFrom changes nothing.
+// open only to clients in AnonymousFrom; anyone else needs
+// a credential. Empty AnonymousFrom changes nothing. That is the rule where
+// client certificates are not required (ADR-168 D8);
+// TestSourceGate_ACertAndANetwork has the one where they are.
 func TestSourceGatedOpenRoutes(t *testing.T) {
+	t.Setenv(pqtls.EnvMTLS, "false")
+	certs, err := pqtls.ClientCertsFromEnv("svc")
+	if err != nil {
+		t.Fatal(err)
+	}
 	inside := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12")}
 	cases := []struct {
 		name      string
@@ -378,7 +388,7 @@ func TestSourceGatedOpenRoutes(t *testing.T) {
 		{"loopback reads the task list", inside, []string{"/api"}, []string{"/"}, "/api/v1/tasks", "127.0.0.1:5555", "", "", http.StatusOK},
 		{"a mapped IPv4 address is unwrapped", inside, []string{"/metrics"}, nil, "/metrics", "[::ffff:172.28.1.9]:40000", "", "", http.StatusOK},
 		{"an address that does not parse is outside", inside, []string{"/metrics"}, nil, "/metrics", "not-an-address", "", "", http.StatusUnauthorized},
-		{"X-Forwarded-For is never read", inside, []string{"/metrics"}, nil, "/metrics", "192.168.69.50:1234", "", "127.0.0.1", http.StatusUnauthorized},
+		{"X-Forwarded-For from a peer nobody declared is never read", inside, []string{"/metrics"}, nil, "/metrics", "192.168.69.50:1234", "", "127.0.0.1", http.StatusUnauthorized},
 		{"a path below a gated prefix is gated", inside, []string{"/api"}, []string{"/"}, "/api", "192.168.69.50:1234", "", "", http.StatusUnauthorized},
 		{"a prefix match is per segment", inside, []string{"/api"}, []string{"/"}, "/apix", "192.168.69.50:1234", "", "", http.StatusOK},
 		{"a dot segment never opens a gated path", inside, []string{"/metrics"}, nil, "/x/../metrics", "192.168.69.50:1234", "", "", http.StatusUnauthorized},
@@ -386,7 +396,7 @@ func TestSourceGatedOpenRoutes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cfg := ServiceAuthConfig{Enabled: true, ServiceName: "svc"}
+			cfg := ServiceAuthConfig{Enabled: true, ServiceName: "svc", ClientCerts: certs}
 			h, err := NewServiceHandler(okHandler(), cfg, ServiceRoutes{
 				OpenReads:      c.openReads,
 				AnonymousFrom:  c.anonymous,
@@ -406,6 +416,73 @@ func TestSourceGatedOpenRoutes(t *testing.T) {
 			}
 			if got := codeOf(h, r); got != c.want {
 				t.Errorf("GET %s from %s: %d, want %d", c.target, c.remote, got, c.want)
+			}
+		})
+	}
+}
+
+// The request of 2026-12-25 and its neighbours (ADR-168 D4, D5): a tunnel
+// client on the host reached a service from the Docker gateway, inside the
+// networks, and every visitor of it counted as local.
+func TestSourceGate_UnknownProxyIsOutside(t *testing.T) {
+	const gw = "172.28.1.1:40000"
+	inside := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12")}
+	for _, c := range []struct {
+		name      string
+		trusted   string
+		header    string
+		anonymous []netip.Prefix
+		remote    string
+		hdr       [][2]string
+		authz     string
+		want      int
+	}{
+		{"a tunnel client at the gateway", "", "", inside, gw, [][2]string{{"CF-Connecting-IP", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"... at loopback", "", "", inside, "127.0.0.1:40000", [][2]string{{"X-Forwarded-For", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"... whose visitor claims to be local", "", "", inside, gw, [][2]string{{"X-Forwarded-For", "127.0.0.1"}}, "", http.StatusUnauthorized},
+		{"... with an empty value", "", "", inside, gw, [][2]string{{"X-Forwarded-For", ""}}, "", http.StatusUnauthorized},
+		{"... where no networks are named", "", "", nil, gw, [][2]string{{"CF-Connecting-IP", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"... with a credential", "", "", inside, gw, [][2]string{{"CF-Connecting-IP", "203.0.113.9"}}, "Bearer good", http.StatusOK},
+		{"no header, as ever", "", "", inside, gw, nil, "", http.StatusOK},
+
+		{"a declared proxy, client inside", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "172.28.3.4"}}, "", http.StatusOK},
+		{"a declared proxy, client outside", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"a declared proxy, a client that wrote a local hop", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "127.0.0.1, 203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"... or a line of its own", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "127.0.0.1"}, {"X-Forwarded-For", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"a declared proxy that names nobody", "172.28.1.1", "", inside, gw, nil, "", http.StatusUnauthorized},
+		{"a declared proxy, only X-Real-IP", "172.28.1.1", "", inside, gw, [][2]string{{"X-Real-IP", "127.0.0.1"}}, "", http.StatusUnauthorized},
+		{"a declared proxy, a named header the client sent", "172.28.1.1", "CF-Connecting-IP", inside, gw,
+			[][2]string{{"CF-Connecting-IP", "127.0.0.1"}, {"X-Forwarded-For", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"a tunnel client in front of the declared proxy", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9, 127.0.0.1"}}, "", http.StatusUnauthorized},
+		{"... whose mark the proxy passed on", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "127.0.0.1"}, {"CF-Connecting-IP", "203.0.113.9"}}, "", http.StatusUnauthorized},
+		{"... where no networks are named", "172.28.1.1", "", nil, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9, 127.0.0.1"}}, "", http.StatusUnauthorized},
+		{"... with a credential", "172.28.1.1", "", inside, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9, 127.0.0.1"}}, "Bearer good", http.StatusOK},
+		{"a declared proxy, where no networks are named", "172.28.1.1", "", nil, gw, [][2]string{{"X-Forwarded-For", "203.0.113.9"}}, "", http.StatusOK},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("AUTH_ENABLED", "true")
+			t.Setenv(pqtls.EnvMTLS, "false") // the network alone decides (ADR-168 D8)
+			t.Setenv(httputil.EnvTrustedProxies, c.trusted)
+			t.Setenv(httputil.EnvClientAddrHeader, c.header)
+			h, err := NewServiceHandler(okHandler(), LoadServiceAuthConfig("svc"), ServiceRoutes{
+				OpenReads:      []string{"/"},
+				AnonymousFrom:  c.anonymous,
+				SourceGated:    []string{"/api"},
+				Authenticators: []Authenticator{goodBearer{}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/tasks", nil)
+			r.RemoteAddr = c.remote
+			for _, kv := range c.hdr {
+				r.Header.Add(kv[0], kv[1])
+			}
+			if c.authz != "" {
+				r.Header.Set("Authorization", c.authz)
+			}
+			if got := codeOf(h, r); got != c.want {
+				t.Errorf("%d, want %d", got, c.want)
 			}
 		})
 	}

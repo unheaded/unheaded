@@ -69,12 +69,14 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `check-compose-bind-nesting.sh` | a bind mount in any compose file sits inside another's mountpoint (ADR-091) |
 | `check-dep-staleness.sh` | a direct Go module's latest release is over 24 months old with no row in `docs/policy/dependency-watch.md`, or over 36 months with no findings-register entry; runs `cmd/depaudit`, needs the module proxy |
 | `check-evidence-pack.sh` | `yggdrasil-evidence` accepts a tampered fixture pack or refuses a valid one (ADR-105) |
+| `check-forwarded-headers.sh` | a non-test Go file other than `pkg/httputil/clientaddr.go` names a forwarding header and has no row in `docs/policy/forwarded-headers-baseline.txt`, or a row is stale; shrink-only by the count in the script |
 | `check-go-env.sh` | `GOFLAGS=-mod=readonly`, `GOSUMDB` or `GOTOOLCHAIN` differ from go.mod in the Makefile or `ci.yml` |
 | `check-http-auth.sh` | an HTTP listener's package does not use `pkg/auth` and the file is not in `docs/policy/http-auth-baseline.txt` |
 | `check-http-timeouts.sh` | an `http.Server` literal lacks `ReadHeaderTimeout`, or a server is made without one (`http.ListenAndServe`, `http.Serve`, `new(http.Server)`) |
 | `check-image-digests.sh` | a third-party compose image has no `@sha256:` digest and is not in `docs/policy/image-digest-baseline.txt` (shrink-only) |
 | `check-image-drift.sh` | a host check: a running compose container's image differs from its pin, or a container has no service in the files any more (ADR-117) |
 | `check-json-responses.sh` | a handler encodes JSON straight to its ResponseWriter instead of `httputil.WriteJSON` |
+| `check-log-levels.sh` | a program under `cmd/` or `services/` that logs does not take `LOG_LEVEL` (`logger.MustStart`), a file sets a level of its own, a row of `docs/policy/log-level-exempt.txt` is stale, or the count of plain `log.Print` calls differs from the one in the script |
 | `check-log-sources.sh` | a unit, compose service or host has no entry in `config/logging/sources.yaml`, or the file does not validate (the tests in `pkg/logsources`) |
 | `check-expectations.sh` | a unit, timer, container, scrape job, scheduled workflow, page, listener, backup or generated document has no row in `config/monitoring/expectations.yaml`, a row names nothing in the tree, or the file does not validate ([[Expectations]]) |
 | `check-manifest-yaml.sh` | a tracked YAML manifest does not parse |

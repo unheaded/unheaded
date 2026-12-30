@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Last synced from canonical:** 2026-12-28 (164 entries, ADR-001 to ADR-167 plus 012b and 69420)
+**Last synced from canonical:** 2026-12-29 (165 entries, ADR-001 to ADR-168 plus 012b and 69420)
 
 Mirror of [docs/adr/ADR-INDEX.md](../docs/adr/ADR-INDEX.md) — the canonical source. If they diverge, trust the canonical.
 
@@ -16,12 +16,14 @@ Mirror of [docs/adr/ADR-INDEX.md](../docs/adr/ADR-INDEX.md) — the canonical so
 
 2026-12-28: recounted over all 164 rows, through ADR-167 (ADR-166 and ADR-167 added on 2026-12-25, both Proposed; ADR-076, 098, 113, 154 and 160 moved Proposed → Accepted on 2026-12-26, Stevie's word, and ADR-109's D6 with them, which moves no count): Accepted 90, Proposed 38, Total 164. `tests/scripts/test_adr_index.py` now holds the tables to the rows and the rows to the files; no ADR changed its status that day.
 
+2026-12-29: ADR-168 added, Proposed: Proposed 39, Total 165.
+
 The Proposed ADRs were read against the code on 2026-12-28: [the review](../docs/adr/PROPOSED-REVIEW-2026-12-28.md).
 
 | Status | Count |
 |--------|-------|
 | Accepted | 90 |
-| Proposed | 38 |
+| Proposed | 39 |
 | Planned | 9 |
 | In Progress | 1 |
 | Deferred | 2 |
@@ -35,7 +37,7 @@ The Proposed ADRs were read against the code on 2026-12-28: [the review](../docs
 | Shipped | 1 |
 | Withdrawn | 1 |
 | Brainstorm | 1 |
-| **Total** | **164** |
+| **Total** | **165** |
 
 | ADR | Title | Status | Date |
 |-----|-------|--------|------|
@@ -203,6 +205,7 @@ The Proposed ADRs were read against the code on 2026-12-28: [the review](../docs
 | [165](../docs/adr/ADR-165-one-home-for-each-security-decision.md) | One home for each security decision and each shared fact, with a shrink-only gate for each: one request chain in `pkg/httputil` (headers, body decoder, errors, client address as an IPv4 address or IPv6 /64), a Monad handed out only with what was verified (six of ten programs act on it unverified; none is attached), one service skeleton, one atomic file write, the stale root `services.yaml` deleted. Leaves the unreached services to ADR-128 to ADR-134. From three audits of 2026-12-16, checked again; six questions | **Proposed** (pitch, parked under ADR-112; H1 and H6 ruled, built and live 2026-12-16, H2 to H5 open) | 2026-12-16 |
 | [166](../docs/adr/ADR-166-events-judged-as-they-arrive.md) | Events judged as they arrive: a series compared with its own normal, so a level that shifts and stays (HTTP status shares, TCP and UDP traffic, CPU, memory, the rate a volume fills) is said once at the change, with the level before and after and the deploy or restart nearest to it. Riemann's ideas (state transitions, held states, rolling baselines, an index with expiry) built first-party, no JVM: shift rows in ADR-116's registry as generated rules first, then a stream engine in Go that judges events, not samples; twelve questions | **Proposed** (pitch, parked under ADR-112; in brainstorm with Stevie, then a battle plan) | 2026-12-25 |
 | [167](../docs/adr/ADR-167-the-audit-stream-leaves-the-kingdom.md) | The audit stream leaves the Kingdom, live, to places its agents cannot touch: who did what (tool actions, approvals, logins, `sudo`, commands), numbered and chained, buffered on disk, sent in full to a small box in the lab and as a Zhen subset to Stevie's own server; the receivers only append, judge the chain and mail at once when the stream stops without a goodbye; set up by Stevie's hand alone | **Proposed** (D1 to D4 decided by Stevie 2026-12-25); sender and receiver built and merged 2026-12-26 (`c1eb68569`), installed nowhere; missing: both receivers, by his hand; questions open | 2026-12-25 |
+| [168](../docs/adr/ADR-168-a-page-behind-a-proxy.md) | A page behind a proxy: proxies are declared (`HTTP_TRUSTED_PROXIES`), a forwarding header from an undeclared one makes the request outside (no data, no sign-in), limits count the real client (IPv4 address or IPv6 /64); a program shows a cert the deployment CA signed from a stated network, a person signs in, a network alone opens nothing; certs required by default between our services (`true`, `ask`, `false`) with allowed names by pattern; one access line and one set of log levels everywhere; the host names an unexpected unit, listener, package change and tunnel program, and a tunnel mails at once. From the incident of 2026-12-25 | **Proposed** (the questions answered by Stevie 2026-12-29; plan `S-POSTERN-GATE` started, nothing built or live yet) | 2026-12-29 |
 
 ---
 

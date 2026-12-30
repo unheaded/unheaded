@@ -3,20 +3,22 @@ package main
 
 import (
 	"bytes"
-	"log"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
 // A request's path is decoded before it reaches the middleware, so a client
 // chooses what it holds. One request must stay one log line.
 func TestLoggingMiddleware_OneRequestOneLine(t *testing.T) {
 	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	saved := log.Logger
+	log.Logger = zerolog.New(&buf)
+	t.Cleanup(func() { log.Logger = saved })
 	on := true
 	old := logRequests
 	logRequests = &on

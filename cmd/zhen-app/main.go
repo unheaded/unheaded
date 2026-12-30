@@ -42,6 +42,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/cmd/zhen-app/internal/well"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/logger"
 	pqtls "unheaded/pkg/tls"
 	"unheaded/pkg/vorclient"
 )
@@ -357,6 +358,7 @@ func serve(ctx context.Context, cfg config, ln *listen.Listener, srv *http.Serve
 }
 
 func main() {
+	logger.MustStart(serviceName)
 	socket, err := parseFlags(os.Args[1:], os.Stdout, os.Stderr)
 	var exit *cmdline.ExitError
 	if errors.As(err, &exit) {

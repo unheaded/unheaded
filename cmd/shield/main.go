@@ -63,6 +63,7 @@ func main() {
 	})
 	wotanClient.InitServiceIdentity("shield") // ADR-103 §6: every Wotan call carries shield's service token
 
+	logger.MustStart("shield")
 	log := logger.New(os.Stdout)
 	if err := portFromEnv(port); err != nil {
 		log.Error().Err(err).Msg("refusing to start")

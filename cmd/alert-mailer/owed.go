@@ -536,6 +536,7 @@ func (m *Mailer) writePage(b *strings.Builder, firing []Alert, owed []owedPage, 
 		}
 		seen[key] = true
 	}
+	m.writeKinds(b, burning, over)
 	if len(burning) > 0 {
 		b.WriteString("Burning now:\n\n")
 		for _, a := range burning {
@@ -562,6 +563,57 @@ func (m *Mailer) writePage(b *strings.Builder, firing []Alert, owed []owedPage, 
 		b.WriteString("\n")
 	}
 	b.WriteString(footer)
+}
+
+// headFrom is how many alerts a page tells of before it begins with a line for
+// each kind, and headNewest how many of a kind that line names.
+const (
+	headFrom   = 10
+	headNewest = 3
+)
+
+// writeKinds begins a long page: a line for each kind, with how many there are
+// and the newest, the rarest kind first. A flood of one kind does not bury
+// the one alert of another. The processes of one tunnel program are one kind.
+func (m *Mailer) writeKinds(b *strings.Builder, burning []Alert, over []owedPage) {
+	all := append([]Alert{}, burning...)
+	for _, o := range over {
+		all = append(all, o.Alert)
+	}
+	if len(all) < headFrom {
+		return
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].StartsAt.After(all[j].StartsAt) })
+	kinds := map[string][]Alert{}
+	var order []string // the newest first
+	for _, a := range all {
+		k := name(a)
+		if m.intrusion(a) {
+			k, _, _ = strings.Cut(m.pageKey(a), ",process=")
+			if a.Labels["process"] != "" {
+				k += "}"
+			}
+		}
+		if len(kinds[k]) == 0 {
+			order = append(order, k)
+		}
+		kinds[k] = append(kinds[k], a)
+	}
+	sort.SliceStable(order, func(i, j int) bool { return len(kinds[order[i]]) < len(kinds[order[j]]) })
+	fmt.Fprintf(b, "%d alerts, the rarest kind first:\n", len(all))
+	for _, k := range order {
+		as := kinds[k]
+		var newest []string
+		for _, a := range as[:min(len(as), headNewest)] {
+			newest = append(newest, strings.TrimSpace(a.Labels["process"]+" ("+a.StartsAt.In(m.cfg.Loc).Format("Jan 2 15:04")+")"))
+		}
+		sep := ": "
+		if len(as) > 1 {
+			sep = ", the newest: "
+		}
+		fmt.Fprintf(b, "- %d x %s%s%s\n", len(as), k, sep, strings.Join(newest, ", "))
+	}
+	b.WriteString("\n")
 }
 
 // writeOwed is one owed page: the alert, when it fired and how often, whether

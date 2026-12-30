@@ -83,32 +83,32 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 **Goal**: the boot is verified and written down, the red gate is green, the startup script starts only what belongs, batch26 is live.
 **Prerequisite**: the Kingdom up. **Time**: 2 h. **Agent**: coordinator, on west. Needs no answer but Q7 (Steps 22 to 24).
 
-- [ ] **Step 13** [V] ~1m: `docker ps --format '{{.Names}} {{.Status}}' | grep -c healthy` is 14 or more of 16 (vector and coredns carry no health check) and none is `Restarting`.
-- [ ] **Step 14** [V] ~1m: `systemctl --failed --no-legend | wc -l` and `systemctl --user --failed --no-legend | wc -l` both print 0.
-- [ ] **Step 15** [V] ~1m: the warden misses nothing: `grep -E 'missing|present' /var/lib/unheaded/textfile/warden.prom | grep -v '^#'`.
-- [ ] **Step 16** [R] ~3m: the goodbye mail and the boot mail left: `journalctl -u unheaded-alert-mailer -b -1 --no-pager | tail -20` and the same with `-b`.
-- [ ] **Step 17** [W] ~10m: `~/.local/state/unheaded/mon-mon/first-shutdown-2026-12-28.md`: what `journalctl -b -1 -u kingdom-shutdown` shows the new shutdown script did, in order, with times; what the boot of 12-29 needed by hand (the start command, five units re-run).
-- [ ] **Step 18** [W] ~2m: one dated line in `mon-mon/soak.md`: the stop of 12-28 22:25Z to 12-29 04:52Z disturbed the quiet week.
-- [ ] **Step 19** [CODE] ~10m: `scripts/lib/tool-pins.sh`: `OXLINT_VERSION` 1.99.0 and its sha256, taken the way the file's own comment says.
-- [ ] **Step 20** [TEST] ~5m: `"$LIM" bash "$R"/scripts/check-tool-freshness.sh` passes; so does the oxlint check named beside the pin.
-- [ ] **Step 21** [C]: commit `chore(tools): oxlint 1.99.0`.
-- [ ] **Step 22** [R][TEST][CODE] ~50m (Q7): first `grep -rn 'BIN_DIR\|go-run:' "$R"/scripts` and east's start record, to see that no host starts a service through the bare-binary branch today; a host that does gets a unit in a step of its own before the branch goes. Then a script test (beside the other script tests under `tests/scripts/`): a dry run prints no `go run` and no start of a bare binary; a registry in which `protocol-api` is `waived` lists no start of it. Then `scripts/kingdom-startup.sh`: both fallback branches (`:240-258`) are removed; a service starts as its container or as its unit under its own nologin user, or not at all, with a line that says which is missing; the list is filtered by the registry's `kind: ready` rows that are `expected` on this host; after the health phase it starts again each `unheaded-*` unit that is failed. The same list in `scripts/kingdom-shutdown.sh:124`.
-- [ ] **Step 23** [V] ~2m: `bash "$R"/scripts/kingdom-startup.sh --dry-run --force | grep -c -E 'protocol-api|cuirass|go run'` prints 0.
-- [ ] **Step 24** [C]: commit `fix(startup): only containers and units, only what the registry expects`.
-- [ ] **Step 25** [S][SEQ] ~30m: install batch26 on west in the order of `~/.local/state/unheaded/mon-mon/textfile-writers.md`, which stays the authority for each command and its undo.
-- [ ] **Step 26** [V] ~5m: that file's own checks: the new warden dry-run with the unit's settings, `promtool` on `slo.yml`, Prometheus reloaded, `alert-policy -sync-well` done.
-- [ ] **Step 27** [V] ~10m: ten minutes later Steps 13 to 15 hold again.
+- [x] **Step 13** [V] ~1m: `docker ps --format '{{.Names}} {{.Status}}' | grep -c healthy` is 14 or more of 16 (vector and coredns carry no health check) and none is `Restarting`.
+- [x] **Step 14** [V] ~1m: `systemctl --failed --no-legend | wc -l` and `systemctl --user --failed --no-legend | wc -l` both print 0.
+- [x] **Step 15** [V] ~1m: the warden misses nothing: `grep -E 'missing|present' /var/lib/unheaded/textfile/warden.prom | grep -v '^#'`.
+- [x] **Step 16** [R] ~3m: the goodbye mail and the boot mail left: `journalctl -u unheaded-alert-mailer -b -1 --no-pager | tail -20` and the same with `-b`.
+- [x] **Step 17** [W] ~10m: `~/.local/state/unheaded/mon-mon/first-shutdown-2026-12-28.md`: what `journalctl -b -1 -u kingdom-shutdown` shows the new shutdown script did, in order, with times; what the boot of 12-29 needed by hand (the start command, five units re-run).
+- [x] **Step 18** [W] ~2m: one dated line in `mon-mon/soak.md`: the stop of 12-28 22:25Z to 12-29 04:52Z disturbed the quiet week.
+- [x] **Step 19** [CODE] ~10m: `scripts/lib/tool-pins.sh`: `OXLINT_VERSION` 1.99.0 and its sha256, taken the way the file's own comment says.
+- [x] **Step 20** [TEST] ~5m: `"$LIM" bash "$R"/scripts/check-tool-freshness.sh` passes; so does the oxlint check named beside the pin.
+- [x] **Step 21** [C]: commit `chore(tools): oxlint 1.99.0`.
+- [x] **Step 22** [R][TEST][CODE] ~50m (Q7): first `grep -rn 'BIN_DIR\|go-run:' "$R"/scripts` and east's start record, to see that no host starts a service through the bare-binary branch today; a host that does gets a unit in a step of its own before the branch goes. Then a script test (beside the other script tests under `tests/scripts/`): a dry run prints no `go run` and no start of a bare binary; a registry in which `protocol-api` is `waived` lists no start of it. Then `scripts/kingdom-startup.sh`: both fallback branches (`:240-258`) are removed; a service starts as its container or as its unit under its own nologin user, or not at all, with a line that says which is missing; the list is filtered by the registry's `kind: ready` rows that are `expected` on this host; after the health phase it starts again each `unheaded-*` unit that is failed. The same list in `scripts/kingdom-shutdown.sh:124`.
+- [x] **Step 23** [V] ~2m: `bash "$R"/scripts/kingdom-startup.sh --dry-run --force | grep -c -E 'protocol-api|cuirass|go run'` prints 0.
+- [x] **Step 24** [C]: commit `fix(startup): only containers and units, only what the registry expects`.
+- [x] **Step 25** [S][SEQ] ~30m: install batch26 on west in the order of `~/.local/state/unheaded/mon-mon/textfile-writers.md`, which stays the authority for each command and its undo.
+- [x] **Step 26** [V] ~5m: that file's own checks: the new warden dry-run with the unit's settings, `promtool` on `slo.yml`, Prometheus reloaded, `alert-policy -sync-well` done.
+- [x] **Step 27** [V] ~10m: ten minutes later Steps 13 to 15 hold again.
 - [ ] **Step 28** [D]: a unit failed or a signal is missing: undo by the same file, in reverse order; mark Step 25 `[STUCK]`.
-- [ ] **Step 29** [W][C] ~5m: a dated entry in `mon-mon/west-rollout.md`; commit what the install changed in the tree, if anything.
-- [ ] **Step 30** [V]: **PHASE 1 EXIT GATE**: Steps 13 to 15 hold; the freshness gate is green; the dry run starts nothing waived.
+- [x] **Step 29** [W][C] ~5m: a dated entry in `mon-mon/west-rollout.md`; commit what the install changed in the tree, if anything.
+- [x] **Step 30** [V]: **PHASE 1 EXIT GATE**: Steps 13 to 15 hold; the freshness gate is green; the dry run starts nothing waived.
 
 ## PHASE 2: THE RULING ON PAPER (Steps 31 to 40)
 
 **Goal**: ADR-168 and the incident record exist, so every later step cites a decision.
 **Prerequisite**: Q1 yes. **Time**: 1.5 h. **Agent**: coordinator.
 
-- [ ] **Step 31** [R] ~15m: `docs/adr/ADR-165-*.md:55-70`, ADR-147 decision 16, `ADR-114:380-386`, `ADR-138:58-62`, `ADR-166:95-125`, `wiki/Service-Auth.md:255-262`, `wiki/Service-Kanban-App.md:89-92`.
-- [ ] **Step 32** [W] ~40m: `docs/adr/ADR-168-a-page-behind-a-proxy.md`, status Proposed, in the form of its neighbours. Decisions:
+- [x] **Step 31** [R] ~15m: `docs/adr/ADR-165-*.md:55-70`, ADR-147 decision 16, `ADR-114:380-386`, `ADR-138:58-62`, `ADR-166:95-125`, `wiki/Service-Auth.md:255-262`, `wiki/Service-Kanban-App.md:89-92`.
+- [x] **Step 32** [W] ~40m: `docs/adr/ADR-168-a-page-behind-a-proxy.md`, status Proposed, in the form of its neighbours. Decisions:
   - D1: `HTTP_TRUSTED_PROXIES`, a list of networks, empty by default; a bad value stops the start.
   - D2: the client is the nearest hop of `X-Forwarded-For` that is not a trusted proxy, read only when the peer is one. `HTTP_CLIENT_ADDR_HEADER` may name one single-value header (such as `CF-Connecting-IP`) to read instead.
   - D3: limits count an IPv4 address or an IPv6 /64 (Q8).
@@ -121,22 +121,22 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
   - D10: no header ever stands for a cert. Through any proxy, declared or not, a program has no cert at the service and needs a session.
   - D11: links to software that is not ours are listed with a reason, and the list can only shrink.
   - Stays as it is: the issuer takes no forwarded address.
-- [ ] **Step 33** [W] ~20m: `docs/incidents/2026-12-25-board-readable-through-a-tunnel.md` from `TEMPLATE.md`: times, what was reachable, what the logs show and cannot show, why decision 16 did not hold, the nine pieces this plan builds.
-- [ ] **Step 34** [W] ~5m: the ADR index row and its count, where the other ADRs are listed.
-- [ ] **Step 35** [TEST] ~3m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py`
+- [x] **Step 33** [W] ~20m: `docs/incidents/2026-12-25-board-readable-through-a-tunnel.md` from `TEMPLATE.md`: times, what was reachable, what the logs show and cannot show, why decision 16 did not hold, the nine pieces this plan builds.
+- [x] **Step 34** [W] ~5m: the ADR index row and its count, where the other ADRs are listed.
+- [x] **Step 35** [TEST] ~3m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py`
 - [ ] **Step 36** [D]: a link fails: mend the path, never the test.
-- [ ] **Step 37** [V] ~1m: no MAC address, no token, no employer in either file: `grep -nE '([0-9a-f]{2}:){5}[0-9a-f]{2}|eyJ' docs/adr/ADR-168-*.md docs/incidents/2026-12-25-*.md` is empty.
-- [ ] **Step 38** [C]: commit `docs(adr): ADR-168, a page behind a proxy; the incident of 2026-12-25`.
-- [ ] **Step 39** [B] ~2m: branch and worktrees: `git -C "$R" branch feat/postern-gate develop && git -C "$R" worktree add "$WT/postern-a" -b feat/postern-a feat/postern-gate && git -C "$R" worktree add "$WT/postern-c" -b feat/postern-c feat/postern-gate`
-- [ ] **Step 40** [V]: **PHASE 2 EXIT GATE**: both documents committed on `feat/postern-gate`; doc links pass; two worktrees exist.
+- [x] **Step 37** [V] ~1m: no MAC address, no token, no employer in either file: `grep -nE '([0-9a-f]{2}:){5}[0-9a-f]{2}|eyJ' docs/adr/ADR-168-*.md docs/incidents/2026-12-25-*.md` is empty.
+- [x] **Step 38** [C]: commit `docs(adr): ADR-168, a page behind a proxy; the incident of 2026-12-25`.
+- [x] **Step 39** [B] ~2m: branch and worktrees: `git -C "$R" branch feat/postern-gate develop && git -C "$R" worktree add "$WT/postern-a" -b feat/postern-a feat/postern-gate && git -C "$R" worktree add "$WT/postern-c" -b feat/postern-c feat/postern-gate`
+- [x] **Step 40** [V]: **PHASE 2 EXIT GATE**: both documents committed on `feat/postern-gate`; doc links pass; two worktrees exist.
 
 ## PHASE 3: ONE CLIENT ADDRESS (Steps 41 to 60)
 
 **Goal**: one function in `pkg/httputil` answers who the client is and how the request came; nothing else reads a forwarding header.
 **Prerequisite**: Phase 2. **Time**: 5 h. **Agent**: lane A in `$WT/postern-a`.
 
-- [ ] **Step 41** [R] ~15m: `services/gateway/middleware/ratelimit.go:255-300` and its tests; `pkg/auth/setup.go:143-190` (how `AUTH_ANONYMOUS_FROM` is parsed and how a bad value stops the start); `pkg/httputil/accesslog.go`.
-- [ ] **Step 42** [TEST] ~40m: `pkg/httputil/clientaddr_test.go`, a table, written first and red:
+- [x] **Step 41** [R] ~15m: `services/gateway/middleware/ratelimit.go:255-300` and its tests; `pkg/auth/setup.go:143-190` (how `AUTH_ANONYMOUS_FROM` is parsed and how a bad value stops the start); `pkg/httputil/accesslog.go`.
+- [x] **Step 42** [TEST] ~40m: `pkg/httputil/clientaddr_test.go`, a table, written first and red:
   - no trusted list, no header: client is the peer, came `direct`;
   - no trusted list, any of `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`: client is the peer, came `unknown`;
   - trusted peer, chain `a, b, trusted`: client is `b`, came `trusted`;
@@ -148,175 +148,175 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
   - an IPv4-mapped IPv6 peer matches an IPv4 network;
   - the unit of an IPv6 client is its /64, of an IPv4 client the address;
   - `HTTP_CLIENT_ADDR_HEADER` set: read from a trusted peer only, one value only.
-- [ ] **Step 43** [V] ~2m: red for the right reason: `"$LIM" go test ./pkg/httputil -run ClientAddr 2>&1 | tail -5` says undefined, not a typo.
-- [ ] **Step 44** [CODE] ~60m: `pkg/httputil/clientaddr.go`: `ParseTrustedProxies(string) (Proxies, error)`; `ClientAddr(r, Proxies) Addr` with `Peer`, `Client`, `Unit`, `Via` (`direct`, `trusted`, `unknown`). `Forwarded` is recognised for `unknown` and never parsed for an address.
-- [ ] **Step 45** [DECIDE]: `Forwarded` (RFC 7239) is not parsed. RECOMMENDATION: recognise only. Rationale: one grammar less to get wrong; every proxy we name sends `X-Forwarded-For`. Override ONLY if a declared proxy sends `Forwarded` alone.
-- [ ] **Step 46** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/httputil` green.
-- [ ] **Step 47** [TEST] ~10m: `FuzzClientAddr` in the same test file: for any header bytes and an empty trusted list, `Client == Peer`; for any header bytes, `Client` is never inside a trusted network unless it is the peer. Run `"$LIM" go test ./pkg/httputil -run xxx -fuzz FuzzClientAddr -fuzztime 60s`.
-- [ ] **Step 48** [D]: the fuzzer finds a case: add it to the table, mend, run Step 46 again.
-- [ ] **Step 49** [C]: commit `feat(httputil): one client address, trusted proxies by name`.
-- [ ] **Step 50** [CODE] ~30m: the settings: `HTTP_TRUSTED_PROXIES` and `HTTP_CLIENT_ADDR_HEADER` are read once at start beside `AUTH_ANONYMOUS_FROM`; a bad network or a header name outside `[A-Za-z0-9-]` stops the start with the key's name in the message.
-- [ ] **Step 51** [TEST] ~10m: a test per bad value; a test that an empty value is today's behaviour.
-- [ ] **Step 52** [CODE] ~30m: the counter `unheaded_http_unknown_proxy_requests_total{service}` in the shared metrics middleware; one test that it rises by one for an `unknown` request and not for a `direct` one.
-- [ ] **Step 53** [CODE] ~40m: `services/gateway/middleware/ratelimit.go` calls the shared function; its JSON key `rate_limit.trusted_proxies` now also takes networks; its tests stay green unchanged, plus one with a network.
-- [ ] **Step 54** [C]: commit `refactor(gateway): the shared client address`.
-- [ ] **Step 55** [CODE] ~40m: a gate, `scripts/check-forwarded-headers.sh`: a Go file outside `pkg/httputil/clientaddr.go` that names a forwarding header fails, but for a shrink-only list (`cmd/zhen-ui-front/main.go` strips them; `cmd/kanban-app/basepath.go` reads `X-Forwarded-Prefix`). A case for it in `scripts/check-gates-can-fail.sh`, and a line in `scripts/ci-local.sh` where its neighbours stand.
-- [ ] **Step 56** [TEST] ~5m: the gate passes on the tree and fails on a planted `r.Header.Get("X-Real-IP")`.
-- [ ] **Step 57** [TEST] ~10m: `"$LIM" go build ./... && "$LIM" go vet ./pkg/httputil/... ./services/gateway/...`
-- [ ] **Step 58** [C]: commit `test(gates): no second reader of a forwarding header`.
-- [ ] **Step 59** [W] ~5m: `$S/report-a.md`: what Phase 3 built, each decision taken on the way.
-- [ ] **Step 60** [V]: **PHASE 3 EXIT GATE**: Steps 46, 47, 51, 56 green; `git -C "$WT/postern-a" status --short` empty.
+- [x] **Step 43** [V] ~2m: red for the right reason: `"$LIM" go test ./pkg/httputil -run ClientAddr 2>&1 | tail -5` says undefined, not a typo.
+- [x] **Step 44** [CODE] ~60m: `pkg/httputil/clientaddr.go`: `ParseTrustedProxies(string) (Proxies, error)`; `ClientAddr(r, Proxies) Addr` with `Peer`, `Client`, `Unit`, `Via` (`direct`, `trusted`, `unknown`). `Forwarded` is recognised for `unknown` and never parsed for an address.
+- [x] **Step 45** [DECIDE]: `Forwarded` (RFC 7239) is not parsed. RECOMMENDATION: recognise only. Rationale: one grammar less to get wrong; every proxy we name sends `X-Forwarded-For`. Override ONLY if a declared proxy sends `Forwarded` alone.
+- [x] **Step 46** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/httputil` green.
+- [x] **Step 47** [TEST] ~10m: `FuzzClientAddr` in the same test file: for any header bytes and an empty trusted list, `Client == Peer`; for any header bytes, `Client` is never inside a trusted network unless it is the peer. Run `"$LIM" go test ./pkg/httputil -run xxx -fuzz FuzzClientAddr -fuzztime 60s`.
+- [x] **Step 48** [D]: the fuzzer finds a case: add it to the table, mend, run Step 46 again.
+- [x] **Step 49** [C]: commit `feat(httputil): one client address, trusted proxies by name`.
+- [x] **Step 50** [CODE] ~30m: the settings: `HTTP_TRUSTED_PROXIES` and `HTTP_CLIENT_ADDR_HEADER` are read once at start beside `AUTH_ANONYMOUS_FROM`; a bad network or a header name outside `[A-Za-z0-9-]` stops the start with the key's name in the message.
+- [x] **Step 51** [TEST] ~10m: a test per bad value; a test that an empty value is today's behaviour.
+- [x] **Step 52** [CODE] ~30m: the counter `unheaded_http_unknown_proxy_requests_total{service}` in the shared metrics middleware; one test that it rises by one for an `unknown` request and not for a `direct` one.
+- [x] **Step 53** [CODE] ~40m: `services/gateway/middleware/ratelimit.go` calls the shared function; its JSON key `rate_limit.trusted_proxies` now also takes networks; its tests stay green unchanged, plus one with a network.
+- [x] **Step 54** [C]: commit `refactor(gateway): the shared client address`.
+- [x] **Step 55** [CODE] ~40m: a gate, `scripts/check-forwarded-headers.sh`: a Go file outside `pkg/httputil/clientaddr.go` that names a forwarding header fails, but for a shrink-only list (`cmd/zhen-ui-front/main.go` strips them; `cmd/kanban-app/basepath.go` reads `X-Forwarded-Prefix`). A case for it in `scripts/check-gates-can-fail.sh`, and a line in `scripts/ci-local.sh` where its neighbours stand.
+- [x] **Step 56** [TEST] ~5m: the gate passes on the tree and fails on a planted `r.Header.Get("X-Real-IP")`.
+- [x] **Step 57** [TEST] ~10m: `"$LIM" go build ./... && "$LIM" go vet ./pkg/httputil/... ./services/gateway/...`
+- [x] **Step 58** [C]: commit `test(gates): no second reader of a forwarding header`.
+- [x] **Step 59** [W] ~5m: `$S/report-a.md`: what Phase 3 built, each decision taken on the way.
+- [x] **Step 60** [V]: **PHASE 3 EXIT GATE**: Steps 46, 47, 51, 56 green; `git -C "$WT/postern-a" status --short` empty.
 
 ## PHASE 4: THE GATE JUDGES THE CLIENT (Steps 61 to 80)
 
 **Goal**: the source gate, the three services' open paths and the audit line use the client; the request of 12-25 is refused.
 **Prerequisite**: Phase 3. **Time**: 5 h. **Agent**: lane A.
 
-- [ ] **Step 61** [R] ~10m: `pkg/auth/service_handler.go:30-100` and `:241-255`; `pkg/auth/audit.go:400-420`; `cmd/kanban-app/auth_bff.go`; `cmd/dashboard-backend/internal/server/auth_bff.go:90-140`; `cmd/wiki-server/main.go:393-430`.
-- [ ] **Step 62** [TEST] ~30m: in `pkg/auth/service_handler_test.go`, red first:
+- [x] **Step 61** [R] ~10m: `pkg/auth/service_handler.go:30-100` and `:241-255`; `pkg/auth/audit.go:400-420`; `cmd/kanban-app/auth_bff.go`; `cmd/dashboard-backend/internal/server/auth_bff.go:90-140`; `cmd/wiki-server/main.go:393-430`.
+- [x] **Step 62** [TEST] ~30m: in `pkg/auth/service_handler_test.go`, red first:
   - `TestSourceGate_UnknownProxyIsOutside`: peer 172.28.1.1 inside the anonymous networks, header `CF-Connecting-IP`, no trusted list: a gated path answers 401;
   - trusted peer, client inside the networks: open;
   - trusted peer, client outside: 401;
   - no header: as today.
-- [ ] **Step 63** [CODE] ~40m: `remoteIn` (`service_handler.go:74`) asks `ClientAddr`; `unknown` is never inside.
-- [ ] **Step 64** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/auth` green; `service_handler_test.go:381` (headers ignored from an undeclared peer) still passes, with its name made exact.
-- [ ] **Step 65** [C]: commit `fix(auth): the source gate judges the client, an undeclared proxy is outside`.
-- [ ] **Step 66** [TEST][CODE] ~40m: kanban. Extend `TestTaskListNeedsCredentialFromOutside` (`auth_bff_test.go:104`) to `/ws` and `/api/v1/stream`, red; then `SourceGated` gains `/ws` (`auth_bff.go:32`). `OpenReads` stays for the page shell and its static files. The cert joins the gate in Phase 6.
-- [ ] **Step 67** [R] ~30m: who reads a source-gated path today: `grep -rn '20001\|api/v1/tasks\|api/v1/stream\|/metrics' "$R"/scripts "$R"/runbooks "$R"/config "$R"/tests "$R"/monitoring/prometheus/prometheus.yml`, the registry's `url:` rows and the two-hourly probes of the roll. Each reader is listed in `$S/readers.md` with the user it runs as. Phase 6 gives each one its cert. No code here.
-- [ ] **Step 68** [TEST] ~10m: `"$LIM" go test -race -count=1 ./cmd/kanban-app` green.
-- [ ] **Step 69** [TEST][CODE] ~30m: dashboard. A test that `/metrics` through an undeclared proxy answers 401 (beside `TestMetricsNeedsCredentialFromOutside`); no code change expected beyond Step 63.
-- [ ] **Step 70** [TEST][CODE] ~40m: wiki. `SourceGated` gains `/metrics`; test first.
-- [ ] **Step 71** [DECIDE]: the wiki with auth on and no `AUTH_ISSUER_URL` opens every read with a warning (`main.go:401-403`). RECOMMENDATION: it refuses to start, unless `WIKI_OPEN_READS=true` says the host means it. Rationale: a lost env file must not publish the wiki. Override ONLY if a unit on west or east runs it that way today (`grep -n AUTH_ISSUER_URL` in the units and `/etc/unheaded/wiki-server.env` by `sudo test`, never printed).
-- [ ] **Step 72** [C]: commit `fix(kanban,wiki): /ws and /metrics behind the source gate`.
-- [ ] **Step 73** [CODE] ~30m: sign-in from `unknown` (Q3): `pkg/bff` answers 403 on `POST /auth/login` with the text "this page is reached through a proxy the host does not know: ask the operator to declare it", and the sign-in page shows the same line. Test first.
-- [ ] **Step 74** [CODE] ~30m: the audit line (`pkg/auth/audit.go:409`): `ip` stays the peer, `client` and `via` are added. Test that an old reader of `ip` sees no change.
-- [ ] **Step 75** [TEST] ~10m: `tests/e2e/live/stack_test.go:337` relies on open reads from the test's own address: it still passes without a header and gains one case with a header that expects 401. Compile only here: `"$LIM" go vet ./tests/e2e/...`
-- [ ] **Step 76** [TEST] ~15m: `"$LIM" go test -race -count=1 ./pkg/auth ./pkg/bff ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server`
-- [ ] **Step 77** [D]: a test that pinned the old behaviour fails: read it; change it only where ADR-168 names the change, and say so in the commit body.
-- [ ] **Step 78** [C]: commit `feat(bff,auth): no sign-in through an undeclared proxy; the audit line names the client`.
-- [ ] **Step 79** [W] ~5m: `$S/report-a.md` gains Phase 4.
-- [ ] **Step 80** [V]: **PHASE 4 EXIT GATE**: Step 76 green; the four cases of Step 62 pass; `$S/readers.md` exists; worktree clean.
+- [x] **Step 63** [CODE] ~40m: `remoteIn` (`service_handler.go:74`) asks `ClientAddr`; `unknown` is never inside.
+- [x] **Step 64** [TEST] ~5m: `"$LIM" go test -race -count=1 ./pkg/auth` green; `service_handler_test.go:381` (headers ignored from an undeclared peer) still passes, with its name made exact.
+- [x] **Step 65** [C]: commit `fix(auth): the source gate judges the client, an undeclared proxy is outside`.
+- [x] **Step 66** [TEST][CODE] ~40m: kanban. Extend `TestTaskListNeedsCredentialFromOutside` (`auth_bff_test.go:104`) to `/ws` and `/api/v1/stream`, red; then `SourceGated` gains `/ws` (`auth_bff.go:32`). `OpenReads` stays for the page shell and its static files. The cert joins the gate in Phase 6.
+- [x] **Step 67** [R] ~30m: who reads a source-gated path today: `grep -rn '20001\|api/v1/tasks\|api/v1/stream\|/metrics' "$R"/scripts "$R"/runbooks "$R"/config "$R"/tests "$R"/monitoring/prometheus/prometheus.yml`, the registry's `url:` rows and the two-hourly probes of the roll. Each reader is listed in `$S/readers.md` with the user it runs as. Phase 6 gives each one its cert. No code here.
+- [x] **Step 68** [TEST] ~10m: `"$LIM" go test -race -count=1 ./cmd/kanban-app` green.
+- [x] **Step 69** [TEST][CODE] ~30m: dashboard. A test that `/metrics` through an undeclared proxy answers 401 (beside `TestMetricsNeedsCredentialFromOutside`); no code change expected beyond Step 63.
+- [x] **Step 70** [TEST][CODE] ~40m: wiki. `SourceGated` gains `/metrics`; test first.
+- [x] **Step 71** [DECIDE]: the wiki with auth on and no `AUTH_ISSUER_URL` opens every read with a warning (`main.go:401-403`). RECOMMENDATION: it refuses to start, unless `WIKI_OPEN_READS=true` says the host means it. Rationale: a lost env file must not publish the wiki. Override ONLY if a unit on west or east runs it that way today (`grep -n AUTH_ISSUER_URL` in the units and `/etc/unheaded/wiki-server.env` by `sudo test`, never printed).
+- [x] **Step 72** [C]: commit `fix(kanban,wiki): /ws and /metrics behind the source gate`.
+- [x] **Step 73** [CODE] ~30m: sign-in from `unknown` (Q3): `pkg/bff` answers 403 on `POST /auth/login` with the text "this page is reached through a proxy the host does not know: ask the operator to declare it", and the sign-in page shows the same line. Test first.
+- [x] **Step 74** [CODE] ~30m: the audit line (`pkg/auth/audit.go:409`): `ip` stays the peer, `client` and `via` are added. Test that an old reader of `ip` sees no change.
+- [x] **Step 75** [TEST] ~10m: `tests/e2e/live/stack_test.go:337` relies on open reads from the test's own address: it still passes without a header and gains one case with a header that expects 401. Compile only here: `"$LIM" go vet ./tests/e2e/...`
+- [x] **Step 76** [TEST] ~15m: `"$LIM" go test -race -count=1 ./pkg/auth ./pkg/bff ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server`
+- [x] **Step 77** [D]: a test that pinned the old behaviour fails: read it; change it only where ADR-168 names the change, and say so in the commit body.
+- [x] **Step 78** [C]: commit `feat(bff,auth): no sign-in through an undeclared proxy; the audit line names the client`.
+- [x] **Step 79** [W] ~5m: `$S/report-a.md` gains Phase 4.
+- [x] **Step 80** [V]: **PHASE 4 EXIT GATE**: Step 76 green; the four cases of Step 62 pass; `$S/readers.md` exists; worktree clean.
 
 ## PHASE 5: LIMITS AND LOGS COUNT THE CLIENT (Steps 81 to 106)
 
 **Goal**: every limit and budget counts the client's unit; every service writes an access line that names peer, client and road; every service has the same log levels from one setting.
 **Prerequisite**: Phase 4. **Time**: 5 h. **Agent**: lane A.
 
-- [ ] **Step 81** [TEST][CODE] ~40m: `pkg/bff`: `clientAddr` (`bff.go:485`) becomes the shared function. Test first: two clients behind one trusted proxy have separate failure budgets (`failures.go:35-41`); behind an undeclared proxy nobody reaches the budget at all (Step 73).
-- [ ] **Step 82** [CODE] ~15m: the login line (`bff.go:662`) keeps `source` as the peer and gains `client` and `via`.
-- [ ] **Step 83** [TEST][CODE] ~30m: kanban `getClientIP` (`middleware.go:230`) becomes the shared function; `TestGetClientIP_IgnoresForwardedHeaders` stays true for an undeclared peer and gains the trusted case.
-- [ ] **Step 84** [TEST][CODE] ~30m: `cmd/zhen-agentd/ratelimit.go:102` and `uifronts.go:143`; the dashboard's WebSocket client id (`internal/websocket/server.go:382`). `ratelimit_peer_test.go` stays green.
-- [ ] **Step 85** [R][V] ~5m: the issuer is untouched: `git diff feat/postern-gate -- cmd/unheaded-auth | wc -l` prints 0.
-- [ ] **Step 86** [C]: commit `fix(limits): every limit counts the client's unit`.
-- [ ] **Step 87** [TEST][CODE] ~50m: `pkg/httputil/accesslog.go`: the line gains `client` and `via`; a stream writes one line when it opens (`event=open`) and one when it ends. The level rule (`accesslog.go:35-45`) becomes the one of Q9 for every service: a probe or a static file answered below 400 is `debug`, a served page or API call `info`, 400 to 499 `warn`, 500 and above `error`. Tests first, one per row. The fields of the line are written by one function, `status` and `status_class` among them, and `AccessLogFunc`'s users call it: no service builds the line itself. A test that a level and a code can never disagree: `info` with a 500 does not exist.
-- [ ] **Step 88** [CODE] ~30m: kanban mounts the access log outside auth and the rate limit (`main.go:326-345`), so a 401 and a 429 get a line. Test: one refused request, one line. The refusal lines of `pkg/auth` and `pkg/bff` (a denial, a failed sign-in) gain `status` and `status_class` too.
-- [ ] **Step 89** [CODE] ~40m: dashboard: `AccessLogFunc` in the chain at `internal/server/server.go:560-576`, with the shared rule and no rule of its own; its static prefix is handed to the shared function as a static path.
-- [ ] **Step 90** [CODE] ~30m: wiki: the same in `buildHandler` (`cmd/wiki-server/main.go:484-501`).
-- [ ] **Step 91** [TEST] ~10m: for each of the two: a page request gives one `info` line with `client`, `status` 200 and `status_class` `2xx`; a probe gives none at `info`; a refused request gives one `warn` line with its 401 or 403 and `4xx`.
-- [ ] **Step 92** [C]: commit `feat(logs): dashboard and wiki write an access line; refusals too`.
-- [ ] **Step 93** [SECURITY] ~15m: no line can carry a secret: the access line holds the path without its query string. Test: a request with `?token=x` logs no `x`.
-- [ ] **Step 94** [R] ~10m: `config/logging/sources.yaml` and the Vector config: the new fields are parsed or passed whole; add `client` and `via` where `remote_addr` is named. `"$LIM" bash scripts/check-expectations.sh` if a source row changed.
-- [ ] **Step 95** [TEST] ~10m: the Vector tests beside `config/vector/tests/` pass with one new case for a dashboard access line.
-- [ ] **Step 96** [C]: commit `feat(logging): client and road in the shipped line`.
-- [ ] **Step 97** [R] ~20m: the state, in `$S/log-levels.md`: for every `main` under `cmd/` and `services/`, which logging library it uses (zerolog, `pkg/logger`, `log/slog`, the plain `log`) and how its level is set today (`LOG_LEVEL`, `TYRIN_LOG_LEVEL`, a `--log-level` flag, or nothing).
-- [ ] **Step 98** [TEST][CODE] ~40m: `pkg/logger`: one function reads `LOG_LEVEL`: `debug`, `info`, `warn`, `error`; unset is `info`; any other value stops the start with the key's name. It returns the level for each of the three libraries. Tests first. An exit path may still log and stop; it is written at `error`.
-- [ ] **Step 99** [CODE] ~60m: every `main` of `$S/log-levels.md` sets its level through that function. `TYRIN_LOG_LEVEL` and the `--log-level` flags stay as older names for the same four values, and say so once at start when used. A program on the plain `log` sends it through its levelled logger at `info`, so no line is without a level.
-- [ ] **Step 100** [TEST][CODE] ~30m: gate `scripts/check-log-levels.sh`: fails when a `main` under `cmd/` or `services/` does not call the function, and when the count of plain `log.Print` calls outside tests is above the number written beside it. Added to the list of `check-gates-can-fail.sh`.
-- [ ] **Step 101** [TEST] ~30m: one spelling: for each of the three libraries a test that at `LOG_LEVEL=warn` an `info` line is not written and a `warn` line is, and that the line's `level` field reads `debug`, `info`, `warn` or `error` in lower case (`log/slog` writes upper case unless told otherwise).
-- [ ] **Step 102** [C]: commit `feat(logging): one level setting and one spelling in every service`.
-- [ ] **Step 103** [TEST] ~20m: `"$LIM" go test -race -count=1 ./pkg/... ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server ./cmd/zhen-agentd ./services/gateway/...`
+- [x] **Step 81** [TEST][CODE] ~40m: `pkg/bff`: `clientAddr` (`bff.go:485`) becomes the shared function. Test first: two clients behind one trusted proxy have separate failure budgets (`failures.go:35-41`); behind an undeclared proxy nobody reaches the budget at all (Step 73).
+- [x] **Step 82** [CODE] ~15m: the login line (`bff.go:662`) keeps `source` as the peer and gains `client` and `via`.
+- [x] **Step 83** [TEST][CODE] ~30m: kanban `getClientIP` (`middleware.go:230`) becomes the shared function; `TestGetClientIP_IgnoresForwardedHeaders` stays true for an undeclared peer and gains the trusted case.
+- [x] **Step 84** [TEST][CODE] ~30m: `cmd/zhen-agentd/ratelimit.go:102` and `uifronts.go:143`; the dashboard's WebSocket client id (`internal/websocket/server.go:382`). `ratelimit_peer_test.go` stays green.
+- [x] **Step 85** [R][V] ~5m: the issuer is untouched: `git diff feat/postern-gate -- cmd/unheaded-auth | wc -l` prints 0. **Not so (2026-12-30):** the first review (F3) had the issuer refuse a sign-in through an undeclared proxy, and the second (T1) put its `/metrics` behind the certificate gate. It is changed, on purpose.
+- [x] **Step 86** [C]: commit `fix(limits): every limit counts the client's unit`.
+- [x] **Step 87** [TEST][CODE] ~50m: `pkg/httputil/accesslog.go`: the line gains `client` and `via`; a stream writes one line when it opens (`event=open`) and one when it ends. The level rule (`accesslog.go:35-45`) becomes the one of Q9 for every service: a probe or a static file answered below 400 is `debug`, a served page or API call `info`, 400 to 499 `warn`, 500 and above `error`. Tests first, one per row. The fields of the line are written by one function, `status` and `status_class` among them, and `AccessLogFunc`'s users call it: no service builds the line itself. A test that a level and a code can never disagree: `info` with a 500 does not exist.
+- [x] **Step 88** [CODE] ~30m: kanban mounts the access log outside auth and the rate limit (`main.go:326-345`), so a 401 and a 429 get a line. Test: one refused request, one line. The refusal lines of `pkg/auth` and `pkg/bff` (a denial, a failed sign-in) gain `status` and `status_class` too.
+- [x] **Step 89** [CODE] ~40m: dashboard: `AccessLogFunc` in the chain at `internal/server/server.go:560-576`, with the shared rule and no rule of its own; its static prefix is handed to the shared function as a static path.
+- [x] **Step 90** [CODE] ~30m: wiki: the same in `buildHandler` (`cmd/wiki-server/main.go:484-501`).
+- [x] **Step 91** [TEST] ~10m: for each of the two: a page request gives one `info` line with `client`, `status` 200 and `status_class` `2xx`; a probe gives none at `info`; a refused request gives one `warn` line with its 401 or 403 and `4xx`.
+- [x] **Step 92** [C]: commit `feat(logs): dashboard and wiki write an access line; refusals too`.
+- [x] **Step 93** [SECURITY] ~15m: no line can carry a secret: the access line holds the path without its query string. Test: a request with `?token=x` logs no `x`.
+- [x] **Step 94** [R] ~10m: `config/logging/sources.yaml` and the Vector config: the new fields are parsed or passed whole; add `client` and `via` where `remote_addr` is named. `"$LIM" bash scripts/check-expectations.sh` if a source row changed.
+- [x] **Step 95** [TEST] ~10m: the Vector tests beside `config/vector/tests/` pass with one new case for a dashboard access line.
+- [x] **Step 96** [C]: commit `feat(logging): client and road in the shipped line`.
+- [x] **Step 97** [R] ~20m: the state, in `$S/log-levels.md`: for every `main` under `cmd/` and `services/`, which logging library it uses (zerolog, `pkg/logger`, `log/slog`, the plain `log`) and how its level is set today (`LOG_LEVEL`, `TYRIN_LOG_LEVEL`, a `--log-level` flag, or nothing).
+- [x] **Step 98** [TEST][CODE] ~40m: `pkg/logger`: one function reads `LOG_LEVEL`: `debug`, `info`, `warn`, `error`; unset is `info`; any other value stops the start with the key's name. It returns the level for each of the three libraries. Tests first. An exit path may still log and stop; it is written at `error`.
+- [x] **Step 99** [CODE] ~60m: every `main` of `$S/log-levels.md` sets its level through that function. `TYRIN_LOG_LEVEL` and the `--log-level` flags stay as older names for the same four values, and say so once at start when used. A program on the plain `log` sends it through its levelled logger at `info`, so no line is without a level.
+- [x] **Step 100** [TEST][CODE] ~30m: gate `scripts/check-log-levels.sh`: fails when a `main` under `cmd/` or `services/` does not call the function, and when the count of plain `log.Print` calls outside tests is above the number written beside it. Added to the list of `check-gates-can-fail.sh`.
+- [x] **Step 101** [TEST] ~30m: one spelling: for each of the three libraries a test that at `LOG_LEVEL=warn` an `info` line is not written and a `warn` line is, and that the line's `level` field reads `debug`, `info`, `warn` or `error` in lower case (`log/slog` writes upper case unless told otherwise).
+- [x] **Step 102** [C]: commit `feat(logging): one level setting and one spelling in every service`.
+- [x] **Step 103** [TEST] ~20m: `"$LIM" go test -race -count=1 ./pkg/... ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server ./cmd/zhen-agentd ./services/gateway/...`
 - [ ] **Step 104** [D]: a failure outside what this lane touched: check it against `$S/baseline.txt` before calling it new.
-- [ ] **Step 105** [W] ~5m: `$S/report-a.md` gains Phase 5, with the list of every log field added and the count of plain `log.Print` calls the gate starts from.
-- [ ] **Step 106** [V]: **PHASE 5 EXIT GATE**: Step 103 green; Step 85 prints 0; `check-log-levels.sh` green and able to fail; worktree clean.
+- [x] **Step 105** [W] ~5m: `$S/report-a.md` gains Phase 5, with the list of every log field added and the count of plain `log.Print` calls the gate starts from.
+- [x] **Step 106** [V]: **PHASE 5 EXIT GATE**: Step 103 green; Step 85 prints 0; `check-log-levels.sh` green and able to fail; worktree clean. The part about Step 85 does not hold, see there.
 
 ## PHASE 6: A CERT BETWEEN EVERY TWO SERVICES (Steps 107 to 142)
 
 **Goal**: every call from one of our services or programs to another shows a cert the deployment CA signed and whose name the called side allows; a network alone opens nothing; switching it off is a setting and is loud.
 **Prerequisite**: Phase 5. **Time**: 8 h. **Agent**: lane A.
 
-- [ ] **Step 107** [R] ~20m: `pkg/tls/setup.go:60-165` and `:296-340`, `server.go`, `observe.go:170-250`, `pq.go:140-165`; `scripts/gen-dev-certs.sh`; the nine `UNHEADED_TLS_MTLS_ENABLED: "false"` lines of `docker-compose.yml`; the ten units under `deploy/systemd/` that carry the key; `monitoring/prometheus/prometheus.yml:160-220`.
-- [ ] **Step 108** [W] ~40m: the inventory `config/tls/links.yaml`: one row per link: caller, called, port, whether the called side is a `service` or a `front`, whether the caller holds a cert today. Built from compose, the units, the registry's `url:` rows, Prometheus's jobs and `$S/readers.md`. A front is a listener people reach in a browser: kanban, dashboard, wiki, zhen-ui-front.
-- [ ] **Step 109** [DECIDE]: links whose called side is not ours (Postgres, ClickHouse, VictoriaMetrics, Vector, Alertmanager, Grafana, Traefik). RECOMMENDATION: each is a row with `state: exception` and a reason; switching client certs on in each is a rollout of its own with its own undo, the Well first, written as follow-up rows in `$S/lows.md`. Rationale: a wrong step on the Well's listener stops every write. Override ONLY if Stevie wants a store inside this plan: then it gets a phase of its own before Phase 8.
-- [ ] **Step 110** [TEST][CODE] ~30m: gate `scripts/check-mtls-links.sh`: fails when compose or a unit has a listener or a caller that `links.yaml` does not name, when an exception has no reason, and when the count of exceptions is above the number written beside it. Added to the list of `check-gates-can-fail.sh`.
-- [ ] **Step 111** [C]: commit `feat(tls): the inventory of every link, and its gate`.
-- [ ] **Step 112** [TEST] ~30m: `pkg/tls`, red first, the three values of `UNHEADED_TLS_MTLS_ENABLED`: unset or `true` requires; `ask` verifies a cert when one is shown and refuses nobody; `false` asks for none; any other value stops the start with the key's name in the message.
-- [ ] **Step 113** [CODE] ~40m: `setup.go:79` and `server.go:50-62`: the three values. A front always asks and never requires at the handshake; a service says it is a front in its code (`ServerConfig.Front`), never by a setting.
-- [ ] **Step 114** [TEST] ~30m: names, red first, as a table. `UNHEADED_TLS_CLIENT_NAMES` unset allows every cert the CA signed; `web-01.example.com` allows that name only; `*.example.com` allows `web-01.example.com` and neither `a.b.example.com` nor `example.com`; several patterns are separated by commas; a `*` anywhere but as the whole first label stops the start; an empty item stops the start; case is ignored.
-- [ ] **Step 115** [CODE] ~40m: `pkg/tls/names.go`: the patterns are parsed once at start; a verified cert is allowed when one of its DNS names matches one pattern. Hooked where `observe.go` already chains `VerifyConnection`, so a refusal happens in the handshake.
-- [ ] **Step 116** [DECIDE]: which field of the cert is matched. RECOMMENDATION: the DNS names only; a cert without one is refused with a line that says so, and `gen-dev-certs.sh` gives each cert its service name as a DNS name where it has none. Rationale: it is the field name checks already use. Override ONLY if the certs live on west or east cannot be issued again without a sitting: then the common name is read as a fallback and the wiki says so.
-- [ ] **Step 117** [TEST] ~10m: `"$LIM" go test -race -count=1 ./pkg/tls/...` green; a fuzz target for the pattern parser, 60 seconds, no crash.
-- [ ] **Step 118** [C]: commit `feat(tls): require, ask or off; allowed client names by pattern`.
-- [ ] **Step 119** [CODE] ~30m: numbers: `unheaded_tls_client_cert_total{service,result}` with `shown`, `none`, `refused_name`, `refused_chain`, and `unheaded_tls_mtls_mode{service,mode}`. One line per refusal with the cert's DNS names and the peer, never the cert. Read `observe.go:176` first: if a counter there already tells shown from none, extend it and add no second one.
-- [ ] **Step 120** [TEST] ~10m: one case per result; the refusal line holds no PEM.
-- [ ] **Step 121** [TEST] ~30m: `pkg/auth`, red first. A source-gated path:
+- [x] **Step 107** [R] ~20m: `pkg/tls/setup.go:60-165` and `:296-340`, `server.go`, `observe.go:170-250`, `pq.go:140-165`; `scripts/gen-dev-certs.sh`; the nine `UNHEADED_TLS_MTLS_ENABLED: "false"` lines of `docker-compose.yml`; the ten units under `deploy/systemd/` that carry the key; `monitoring/prometheus/prometheus.yml:160-220`.
+- [x] **Step 108** [W] ~40m: the inventory `config/tls/links.yaml`: one row per link: caller, called, port, whether the called side is a `service` or a `front`, whether the caller holds a cert today. Built from compose, the units, the registry's `url:` rows, Prometheus's jobs and `$S/readers.md`. A front is a listener people reach in a browser: kanban, dashboard, wiki, zhen-ui-front.
+- [x] **Step 109** [DECIDE]: links whose called side is not ours (Postgres, ClickHouse, VictoriaMetrics, Vector, Alertmanager, Grafana, Traefik). RECOMMENDATION: each is a row with `state: exception` and a reason; switching client certs on in each is a rollout of its own with its own undo, the Well first, written as follow-up rows in `$S/lows.md`. Rationale: a wrong step on the Well's listener stops every write. Override ONLY if Stevie wants a store inside this plan: then it gets a phase of its own before Phase 8.
+- [x] **Step 110** [TEST][CODE] ~30m: gate `scripts/check-mtls-links.sh`: fails when compose or a unit has a listener or a caller that `links.yaml` does not name, when an exception has no reason, and when the count of exceptions is above the number written beside it. Added to the list of `check-gates-can-fail.sh`.
+- [x] **Step 111** [C]: commit `feat(tls): the inventory of every link, and its gate`.
+- [x] **Step 112** [TEST] ~30m: `pkg/tls`, red first, the three values of `UNHEADED_TLS_MTLS_ENABLED`: unset or `true` requires; `ask` verifies a cert when one is shown and refuses nobody; `false` asks for none; any other value stops the start with the key's name in the message.
+- [x] **Step 113** [CODE] ~40m: `setup.go:79` and `server.go:50-62`: the three values. A front always asks and never requires at the handshake; a service says it is a front in its code (`ServerConfig.Front`), never by a setting.
+- [x] **Step 114** [TEST] ~30m: names, red first, as a table. `UNHEADED_TLS_CLIENT_NAMES` unset allows every cert the CA signed; `web-01.example.com` allows that name only; `*.example.com` allows `web-01.example.com` and neither `a.b.example.com` nor `example.com`; several patterns are separated by commas; a `*` anywhere but as the whole first label stops the start; an empty item stops the start; case is ignored.
+- [x] **Step 115** [CODE] ~40m: `pkg/tls/names.go`: the patterns are parsed once at start; a verified cert is allowed when one of its DNS names matches one pattern. Hooked where `observe.go` already chains `VerifyConnection`, so a refusal happens in the handshake.
+- [x] **Step 116** [DECIDE]: which field of the cert is matched. RECOMMENDATION: the DNS names only; a cert without one is refused with a line that says so, and `gen-dev-certs.sh` gives each cert its service name as a DNS name where it has none. Rationale: it is the field name checks already use. Override ONLY if the certs live on west or east cannot be issued again without a sitting: then the common name is read as a fallback and the wiki says so.
+- [x] **Step 117** [TEST] ~10m: `"$LIM" go test -race -count=1 ./pkg/tls/...` green; a fuzz target for the pattern parser, 60 seconds, no crash.
+- [x] **Step 118** [C]: commit `feat(tls): require, ask or off; allowed client names by pattern`.
+- [x] **Step 119** [CODE] ~30m: numbers: `unheaded_tls_client_cert_total{service,result}` with `shown`, `none`, `refused_name`, `refused_chain`, and `unheaded_tls_mtls_mode{service,mode}`. One line per refusal with the cert's DNS names and the peer, never the cert. Read `observe.go:176` first: if a counter there already tells shown from none, extend it and add no second one.
+- [x] **Step 120** [TEST] ~10m: one case per result; the refusal line holds no PEM.
+- [x] **Step 121** [TEST] ~30m: `pkg/auth`, red first. A source-gated path:
   - opens for a verified, allowed cert from inside the networks;
   - answers 401 for a cert from outside them;
   - answers 401 from inside without a cert;
   - answers 401 for a cert with a forwarding header from an undeclared peer;
   - opens for an operator session in each of those cases;
   - with the key at `ask` or `false`, follows the network alone as Phase 4 left it.
-- [ ] **Step 122** [CODE] ~40m: `service_handler.go:90-96`: the rule. The proof is the request's own verified chain (`r.TLS.VerifiedChains`).
-- [ ] **Step 123** [SECURITY] ~15m: a test that `X-Client-Cert`, `X-Forwarded-Client-Cert` and `X-SSL-Client-Verify` from any peer change nothing; `scripts/check-forwarded-headers.sh` of Phase 3 gains the three names.
-- [ ] **Step 124** [TEST] ~10m: `"$LIM" go test -race -count=1 ./pkg/auth ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server ./cmd/tyrin/...`
-- [ ] **Step 125** [C]: commit `feat(auth): a program shows a cert, a network alone opens nothing`.
-- [ ] **Step 126** [R][CODE] ~40m: our own callers: `grep -rn 'http.Client{\|tls.Config{' "$R"/cmd "$R"/services "$R"/pkg | grep -v _test` read against the inventory. A caller that builds its own client moves to `utls.ClientFromEnv`, which shows the service's cert.
-- [ ] **Step 127** [CODE] ~30m: certs for the programs that hold none: `scripts/gen-dev-certs.sh` gains each caller of `$S/readers.md` that has no directory under `configs/certs/dev/` (Prometheus, the warden and the probes at least), with client use, the key readable by its own user only.
-- [ ] **Step 128** [CODE] ~30m: Prometheus: `cert_file` and `key_file` in the `tls_config` of every https job, the mount for them in compose; `promtool check config` passes.
-- [ ] **Step 129** [TEST][CODE] ~30m: the warden's scrape and `url:` probes show the warden's cert. Test first, against a test server that requires one.
-- [ ] **Step 130** [CODE] ~40m: the scripts and runbooks of `$S/readers.md` (`qa-smoke.sh`, the roll's probes, the health phase of `kingdom-startup.sh`): `--cert` and `--key` from a path in a setting, never inline. The `healthcheck:` of a service listener in compose uses the service's own cert.
-- [ ] **Step 131** [TEST] ~10m: shellcheck on what Step 130 touched; the script tests under `tests/scripts/` pass.
-- [ ] **Step 132** [C]: commit `feat(tls): every caller holds a cert`.
-- [ ] **Step 133** [CODE] ~20m: the nine `"false"` lines leave `docker-compose.yml`, so the default holds; `UNHEADED_TLS_CLIENT_NAMES` stands beside each service as a comment with both examples. The same in the units under `deploy/systemd/` and in `db/.env.example`.
-- [ ] **Step 134** [TEST] ~10m: `check-mtls-links.sh` also fails when a tracked file sets the key to `false` or `ask` for a link that is no exception.
-- [ ] **Step 135** [CODE] ~20m: off is loud: a rule `MTLSNotRequired` (digest) fires while a service's mode is not `require`, with its promtool cases, in the rule file that holds the TLS rules, not in `host.yml`, which lane C holds.
-- [ ] **Step 136** [TEST] ~30m: one test in `pkg/tls` that starts a service listener and a front and walks the table: caller with a cert, without one, from another CA, with a name that is not allowed; for each of the three values of the key.
-- [ ] **Step 137** [TEST] ~10m: `tests/e2e/live/stack_test.go`: the test's client shows a cert, and two cases without one expect 401 on the board's API and on `/metrics`. Compile only: `"$LIM" go vet ./tests/e2e/...`
-- [ ] **Step 138** [TEST] ~20m: `"$LIM" go test -race -count=1 ./pkg/tls/... ./pkg/auth ./pkg/bff ./pkg/expectations ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server ./cmd/tyrin/... ./cmd/zhen-agentd`
+- [x] **Step 122** [CODE] ~40m: `service_handler.go:90-96`: the rule. The proof is the request's own verified chain (`r.TLS.VerifiedChains`).
+- [x] **Step 123** [SECURITY] ~15m: a test that `X-Client-Cert`, `X-Forwarded-Client-Cert` and `X-SSL-Client-Verify` from any peer change nothing; `scripts/check-forwarded-headers.sh` of Phase 3 gains the three names.
+- [x] **Step 124** [TEST] ~10m: `"$LIM" go test -race -count=1 ./pkg/auth ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server ./cmd/tyrin/...`
+- [x] **Step 125** [C]: commit `feat(auth): a program shows a cert, a network alone opens nothing`.
+- [x] **Step 126** [R][CODE] ~40m: our own callers: `grep -rn 'http.Client{\|tls.Config{' "$R"/cmd "$R"/services "$R"/pkg | grep -v _test` read against the inventory. A caller that builds its own client moves to `utls.ClientFromEnv`, which shows the service's cert.
+- [x] **Step 127** [CODE] ~30m: certs for the programs that hold none: `scripts/gen-dev-certs.sh` gains each caller of `$S/readers.md` that has no directory under `configs/certs/dev/` (Prometheus, the warden and the probes at least), with client use, the key readable by its own user only.
+- [x] **Step 128** [CODE] ~30m: Prometheus: `cert_file` and `key_file` in the `tls_config` of every https job, the mount for them in compose; `promtool check config` passes.
+- [x] **Step 129** [TEST][CODE] ~30m: the warden's scrape and `url:` probes show the warden's cert. Test first, against a test server that requires one.
+- [x] **Step 130** [CODE] ~40m: the scripts and runbooks of `$S/readers.md` (`qa-smoke.sh`, the roll's probes, the health phase of `kingdom-startup.sh`): `--cert` and `--key` from a path in a setting, never inline. The `healthcheck:` of a service listener in compose uses the service's own cert.
+- [x] **Step 131** [TEST] ~10m: shellcheck on what Step 130 touched; the script tests under `tests/scripts/` pass.
+- [x] **Step 132** [C]: commit `feat(tls): every caller holds a cert`.
+- [x] **Step 133** [CODE] ~20m: the nine `"false"` lines leave `docker-compose.yml`, so the default holds; `UNHEADED_TLS_CLIENT_NAMES` stands beside each service as a comment with both examples. The same in the units under `deploy/systemd/` and in `db/.env.example`.
+- [x] **Step 134** [TEST] ~10m: `check-mtls-links.sh` also fails when a tracked file sets the key to `false` or `ask` for a link that is no exception.
+- [x] **Step 135** [CODE] ~20m: off is loud: a rule `MTLSNotRequired` (digest) fires while a service's mode is not `require`, with its promtool cases, in the rule file that holds the TLS rules, not in `host.yml`, which lane C holds.
+- [x] **Step 136** [TEST] ~30m: one test in `pkg/tls` that starts a service listener and a front and walks the table: caller with a cert, without one, from another CA, with a name that is not allowed; for each of the three values of the key.
+- [x] **Step 137** [TEST] ~10m: `tests/e2e/live/stack_test.go`: the test's client shows a cert, and two cases without one expect 401 on the board's API and on `/metrics`. Compile only: `"$LIM" go vet ./tests/e2e/...`
+- [x] **Step 138** [TEST] ~20m: `"$LIM" go test -race -count=1 ./pkg/tls/... ./pkg/auth ./pkg/bff ./pkg/expectations ./cmd/kanban-app ./cmd/dashboard-backend/... ./cmd/wiki-server ./cmd/tyrin/... ./cmd/zhen-agentd`
 - [ ] **Step 139** [D]: a service does not start in a test for want of a CA: `setup.go:151` names the key; give the test its CA file. The check is never weakened.
-- [ ] **Step 140** [W] ~10m: `$S/report-a.md` gains Phase 6: every setting with its default, the inventory's counts, each exception with its reason.
-- [ ] **Step 141** [C]: commit `feat(tls): require is the default in every shipped file; off is loud`.
-- [ ] **Step 142** [V]: **PHASE 6 EXIT GATE**: Steps 117, 124, 136 and 138 green; `check-mtls-links.sh` green and able to fail; no tracked file switches the key off outside the exceptions; worktree clean.
+- [x] **Step 140** [W] ~10m: `$S/report-a.md` gains Phase 6: every setting with its default, the inventory's counts, each exception with its reason.
+- [x] **Step 141** [C]: commit `feat(tls): require is the default in every shipped file; off is loud`.
+- [x] **Step 142** [V]: **PHASE 6 EXIT GATE**: Steps 117, 124, 136 and 138 green; `check-mtls-links.sh` green and able to fail; no tracked file switches the key off outside the exceptions; worktree clean. Second review of Phases 3 to 6 (2026-12-30): T1 to T7 and T10 mended, T8 stated, T9 in `$S/lows.md`.
 
 ## PHASE 7: THE HOST NAMES WHAT IT DID NOT EXPECT (Steps 143 to 166)
 
 **Goal**: a unit, a listener, a package change or a tunnel program that nobody stated raises an alert; a tunnel mails at once and nothing but its end quiets it.
 **Prerequisite**: Phase 2. **Time**: 7 h. **Agent**: lane C in `$WT/postern-c`, beside lane A but never two heavy runs at once.
 
-- [ ] **Step 143** [R] ~20m: `scripts/monitoring/host-state-textfile.sh`, `module-listener-guard.sh`, `planned-stop.sh`; `monitoring/prometheus/rules/host.yml` and `modules.yml` with their tests; `observability/alerting/policy.yaml:41-110`; `runbooks/security/ioc-audit.yaml:45-136`; `config/logging/sources.yaml:330-350`; `pkg/expectations/expectations.go:47-63`.
-- [ ] **Step 144** [W] ~20m: `deploy/host-settings/west-units.txt` and `west-listeners.tsv`: every unit file under `/etc/systemd/system` and every listener west has today that belongs, one per line with its reason, taken from the registry where a row exists. The standing reverse tunnel to orion gets a row by name with ADR-167:70 as its reason. cloudflared gets none.
-- [ ] **Step 145** [TEST] ~30m: script tests first, on fixture directories (each script takes `ROOT=` for tests): a unit file not on the list is named; a listed one is not; a listener on 127.0.0.1 not on the list is named (the tunnel client's own metrics port was one); a missing list file fails loudly, never silently.
-- [ ] **Step 146** [CODE] ~50m: `scripts/monitoring/host-inventory.sh`: writes `unheaded_host_unit_unexpected{unit}`, `unheaded_host_listener_unexpected{proto,port}` and `unheaded_host_inventory_last_run_timestamp_seconds` to the textfile directory, under the ownership rules batch26 set. TCP and UDP, loopback included.
-- [ ] **Step 147** [CODE] ~40m: tunnel programs, in the same script: `HOST_TUNNEL_NAMES` (default `cloudflared ngrok tailscaled zerotier-one frpc chisel bore`, a setting) matched on the program name only, and `ssh` with `-R`, `-D` or `-w` among its flags. Writes `unheaded_host_tunnel_seen{name}`. No argument ever becomes a label: a token may sit in one. A process that runs inside a unit on the host's list (read from its cgroup, never from its arguments) is stated and is not written: that is how the standing tunnel to orion stays quiet, and it is the only way.
-- [ ] **Step 148** [TEST] ~10m: a fixture `/proc` with `ssh -NT -R ...` outside any listed unit gives `name="ssh-reverse"`; the same inside a listed unit gives nothing; one with a long token as an argument gives a label without it.
-- [ ] **Step 149** [C]: commit `feat(monitoring): the host inventory names what nobody stated`.
-- [ ] **Step 150** [CODE] ~30m: `deploy/systemd/unheaded-host-inventory.service` and `.timer` (every 5 minutes), hardened as `unheaded-module-guard` is; `scripts/check-unit-start-limits.sh` passes.
-- [ ] **Step 151** [CODE] ~40m: packages: `/var/log/dpkg.log` becomes a shipped source (`sources.yaml:335` leaves `gap`), with a counter `host_package_events_total{action}` and its Vector test. `apt/history.log` stays a gap: it carries command lines.
-- [ ] **Step 152** [DECIDE]: a package change in the IOC audit. RECOMMENDATION: a NOTE with the package names in the daily report, never exit 1. Rationale: his own upgrades are daily life; the tunnel programs are caught by name in Step 147. Override ONLY if Stevie asks for an indicator.
-- [ ] **Step 153** [CODE][TEST] ~30m: that NOTE in `runbooks/security/ioc-audit.yaml` with a case in `tests/runbooks/test_ioc_audit.py`.
-- [ ] **Step 154** [C]: commit `feat(logging): package changes are shipped and noted`.
-- [ ] **Step 155** [CODE] ~40m: rules in `monitoring/prometheus/rules/host.yml`, each `urgency: none` as its neighbours: `HostUnitUnexpected`, `HostListenerUnexpected`, `HostTunnelSeen`, `HostInventoryStale` (no run in 15 minutes), and `UnknownProxySeen` on a rise of Phase 3's counter. No rule and no label turns a seen tunnel into a planned one (Q5).
-- [ ] **Step 156** [TEST] ~20m: promtool cases beside the rule file: each fires, each clears, the scrape-gap case does not fire (the fault of 12-15).
-- [ ] **Step 157** [CODE] ~30m: `observability/alerting/policy.yaml`: all five under `promote:` as `page`; `UnknownProxySeen` and `HostTunnelSeen` under `immediate:` (Q4); `name` joins the mail key labels so two programs give two mails. Then `"$LIM" go run ./cmd/alert-policy` and commit the regenerated `monitoring/alertmanager/alertmanager.yml`.
-- [ ] **Step 158** [TEST] ~10m: `"$LIM" go test -race -count=1 ./cmd/alert-policy ./cmd/alert-mailer` green; the daily caps still hold with two more at-once names (a test that says so).
-- [ ] **Step 159** [C]: commit `feat(alerting): an undeclared proxy and a tunnel mail at once`.
-- [ ] **Step 160** [DECIDE][TEST] ~40m: may a maintenance window or a planned stop quiet `HostTunnelSeen` and `UnknownProxySeen`? RECOMMENDATION: no, both pass through every window; a test beside the policy's tests says so for `scripts/monitoring/maintenance.sh` and `planned-stop.sh`. Rationale: Q5 says no declaration quiets a tunnel, and a window is a declaration by another name. Override ONLY if Stevie says a window may quiet them.
-- [ ] **Step 161** [CODE] ~30m: registry rows in `config/monitoring/expectations.yaml` for the timer and the four series; `"$LIM" bash scripts/check-expectations.sh` green.
-- [ ] **Step 162** [CODE] ~20m: `deploy/host-settings/east-units.txt` and `east-listeners.tsv` as empty templates with a comment; nothing is installed on east by this plan.
-- [ ] **Step 163** [TEST] ~15m: `"$LIM" bash scripts/check-gates-can-fail.sh --quick` for the gates this lane touched; shellcheck on the three scripts.
-- [ ] **Step 164** [C]: commit `feat(monitoring): registry rows for the host inventory; no window quiets a tunnel`.
-- [ ] **Step 165** [W] ~5m: `$S/report-c.md`: what was built, every decision, every setting with its default.
-- [ ] **Step 166** [V]: **PHASE 7 EXIT GATE**: Steps 145, 148, 156, 158, 161, 163 green; worktree clean.
+- [x] **Step 143** [R] ~20m: `scripts/monitoring/host-state-textfile.sh`, `module-listener-guard.sh`, `planned-stop.sh`; `monitoring/prometheus/rules/host.yml` and `modules.yml` with their tests; `observability/alerting/policy.yaml:41-110`; `runbooks/security/ioc-audit.yaml:45-136`; `config/logging/sources.yaml:330-350`; `pkg/expectations/expectations.go:47-63`.
+- [x] **Step 144** [W] ~20m: `deploy/host-settings/west-units.txt` and `west-listeners.tsv`: every unit file under `/etc/systemd/system` and every listener west has today that belongs, one per line with its reason, taken from the registry where a row exists. The standing reverse tunnel to orion gets a row by name with ADR-167:70 as its reason. cloudflared gets none.
+- [x] **Step 145** [TEST] ~30m: script tests first, on fixture directories (each script takes `ROOT=` for tests): a unit file not on the list is named; a listed one is not; a listener on 127.0.0.1 not on the list is named (the tunnel client's own metrics port was one); a missing list file fails loudly, never silently.
+- [x] **Step 146** [CODE] ~50m: `scripts/monitoring/host-inventory.sh`: writes `unheaded_host_unit_unexpected{unit}`, `unheaded_host_listener_unexpected{proto,port}` and `unheaded_host_inventory_last_run_timestamp_seconds` to the textfile directory, under the ownership rules batch26 set. TCP and UDP, loopback included.
+- [x] **Step 147** [CODE] ~40m: tunnel programs, in the same script: `HOST_TUNNEL_NAMES` (default `cloudflared ngrok tailscaled zerotier-one frpc chisel bore`, a setting) matched on the program name only, and `ssh` with `-R`, `-D` or `-w` among its flags. Writes `unheaded_host_tunnel_seen{name}`. No argument ever becomes a label: a token may sit in one. A process that runs inside a unit on the host's list (read from its cgroup, never from its arguments) is stated and is not written: that is how the standing tunnel to orion stays quiet, and it is the only way.
+- [x] **Step 148** [TEST] ~10m: a fixture `/proc` with `ssh -NT -R ...` outside any listed unit gives `name="ssh-reverse"`; the same inside a listed unit gives nothing; one with a long token as an argument gives a label without it.
+- [x] **Step 149** [C]: commit `feat(monitoring): the host inventory names what nobody stated`.
+- [x] **Step 150** [CODE] ~30m: `deploy/systemd/unheaded-host-inventory.service` and `.timer` (every 5 minutes), hardened as `unheaded-module-guard` is; `scripts/check-unit-start-limits.sh` passes.
+- [x] **Step 151** [CODE] ~40m: packages: `/var/log/dpkg.log` becomes a shipped source (`sources.yaml:335` leaves `gap`), with a counter `host_package_events_total{action}` and its Vector test. `apt/history.log` stays a gap: it carries command lines.
+- [x] **Step 152** [DECIDE]: a package change in the IOC audit. RECOMMENDATION: a NOTE with the package names in the daily report, never exit 1. Rationale: his own upgrades are daily life; the tunnel programs are caught by name in Step 147. Override ONLY if Stevie asks for an indicator.
+- [x] **Step 153** [CODE][TEST] ~30m: that NOTE in `runbooks/security/ioc-audit.yaml` with a case in `tests/runbooks/test_ioc_audit.py`.
+- [x] **Step 154** [C]: commit `feat(logging): package changes are shipped and noted`.
+- [x] **Step 155** [CODE] ~40m: rules in `monitoring/prometheus/rules/host.yml`, each `urgency: none` as its neighbours: `HostUnitUnexpected`, `HostListenerUnexpected`, `HostTunnelSeen`, `HostInventoryStale` (no run in 15 minutes), and `UnknownProxySeen` on a rise of Phase 3's counter. No rule and no label turns a seen tunnel into a planned one (Q5).
+- [x] **Step 156** [TEST] ~20m: promtool cases beside the rule file: each fires, each clears, the scrape-gap case does not fire (the fault of 12-15).
+- [x] **Step 157** [CODE] ~30m: `observability/alerting/policy.yaml`: all five under `promote:` as `page`; `UnknownProxySeen` and `HostTunnelSeen` under `immediate:` (Q4); `name` joins the mail key labels so two programs give two mails. Then `"$LIM" go run ./cmd/alert-policy` and commit the regenerated `monitoring/alertmanager/alertmanager.yml`.
+- [x] **Step 158** [TEST] ~10m: `"$LIM" go test -race -count=1 ./cmd/alert-policy ./cmd/alert-mailer` green; the daily caps still hold with two more at-once names (a test that says so).
+- [x] **Step 159** [C]: commit `feat(alerting): an undeclared proxy and a tunnel mail at once`.
+- [x] **Step 160** [DECIDE][TEST] ~40m: may a maintenance window or a planned stop quiet `HostTunnelSeen` and `UnknownProxySeen`? RECOMMENDATION: no, both pass through every window; a test beside the policy's tests says so for `scripts/monitoring/maintenance.sh` and `planned-stop.sh`. Rationale: Q5 says no declaration quiets a tunnel, and a window is a declaration by another name. Override ONLY if Stevie says a window may quiet them.
+- [x] **Step 161** [CODE] ~30m: registry rows in `config/monitoring/expectations.yaml` for the timer and the four series; `"$LIM" bash scripts/check-expectations.sh` green.
+- [x] **Step 162** [CODE] ~20m: `deploy/host-settings/east-units.txt` and `east-listeners.tsv` as empty templates with a comment; nothing is installed on east by this plan.
+- [x] **Step 163** [TEST] ~15m: `"$LIM" bash scripts/check-gates-can-fail.sh --quick` for the gates this lane touched; shellcheck on the three scripts.
+- [x] **Step 164** [C]: commit `feat(monitoring): registry rows for the host inventory; no window quiets a tunnel`.
+- [x] **Step 165** [W] ~5m: `$S/report-c.md`: what was built, every decision, every setting with its default.
+- [x] **Step 166** [V]: **PHASE 7 EXIT GATE**: Steps 145, 148, 156, 158, 161, 163 green; worktree clean.
 
 ## PHASE 8: REVIEW, THE WHOLE RUN, THE MERGE (Steps 167 to 178)
 
 **Goal**: both lanes reviewed by fresh eyes, one whole run clean, the work in develop.
 **Prerequisite**: Phases 5 and 6. **Time**: 6 h, mostly waiting. **Agent**: coordinator; reviewers one at a time.
 
-- [ ] **Step 167** [SECURITY] ~60m: a fresh reviewer for lane A, given the diff and ADR-168, not this plan's conclusions. It tries: a spoofed leftmost hop; a header sent by a LAN client straight at the port; 10 000 hops; a CR or LF in a header; a duplicate header; an IPv4-mapped peer; a trusted list of `0.0.0.0/0`. Verdict into `$S/review-a.md`.
-- [ ] **Step 168** [DECIDE]: a trusted list that holds `0.0.0.0/0` or `::/0`. RECOMMENDATION: the start is refused. Rationale: it makes every client's header true. Override: none.
-- [ ] **Step 169** [CODE] ~varies: every finding of medium or higher is mended with its own test and commit; lower ones go to `$S/lows.md`.
-- [ ] **Step 170** [SECURITY] ~45m: a fresh reviewer for lane C: can a label carry an argument; can a user without root clear or plant a mark; does a missing list fail closed. Verdict into `$S/review-c.md`; mend as in Step 169.
-- [ ] **Step 171** [B] ~5m: merge both lanes into `feat/postern-gate`, lane A first; conflicts by hand, never `-X theirs`.
+- [x] **Step 167** [SECURITY] ~60m: a fresh reviewer for lane A, given the diff and ADR-168, not this plan's conclusions. It tries: a spoofed leftmost hop; a header sent by a LAN client straight at the port; 10 000 hops; a CR or LF in a header; a duplicate header; an IPv4-mapped peer; a trusted list of `0.0.0.0/0`. Verdict into `$S/review-a.md`. *Done: review-a, review-at, then review-m and review-n of the mends.*
+- [x] **Step 168** [DECIDE]: a trusted list that holds `0.0.0.0/0` or `::/0`. RECOMMENDATION: the start is refused. Rationale: it makes every client's header true. Override: none. *Done: refused.*
+- [x] **Step 169** [CODE] ~varies: every finding of medium or higher is mended with its own test and commit; lower ones go to `$S/lows.md`.
+- [x] **Step 170** [SECURITY] ~45m: a fresh reviewer for lane C: can a label carry an argument; can a user without root clear or plant a mark; does a missing list fail closed. Verdict into `$S/review-c.md`; mend as in Step 169. *Done: review-c, review-c2.*
+- [x] **Step 171** [B] ~5m: merge both lanes into `feat/postern-gate`, lane A first; conflicts by hand, never `-X theirs`.
 - [ ] **Step 172** [B][SEQ] ~120m: the whole run on two clones of that head, not between 07:00 and 13:00Z: `bash ~/.local/state/unheaded/round5/verify-split.sh /var/tmp/postern-a /var/tmp/postern-b postern1`
 - [ ] **Step 173** [V] ~2m: `tail -3 ~/.local/state/unheaded/round5/postern1.out` reads `VERDICT` clean, or names only what `$S/baseline.txt` names.
 - [ ] **Step 174** [D]: not clean: mend on `feat/postern-gate`, run again as `postern2`. Two failed runs: `[STUCK]`, report.
@@ -368,13 +368,13 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 **Goal**: every page that described the old behaviour describes the new one; the open ends are handed over.
 **Prerequisite**: Phase 10, or Phase 8 if west waits for him. **Time**: 3 h. **Agent**: coordinator or one agent.
 
-- [ ] **Step 205** [DOC-UPDATE] ~40m: a new `wiki/Behind-A-Proxy.md`: what an undeclared proxy gets, how to declare one, worked settings for a tunnel client, nginx and Caddy, and that a tunnel on a host mails at once with no way to declare it; linked from `_Sidebar.md` and `Home.md`.
-- [ ] **Step 206** [DOC-UPDATE] ~40m: `wiki/Host-Settings.md` (the new keys with defaults), `Service-Auth.md:260`, `Load-Balancers.md:67`, `Service-Kanban-App.md:89-92`, `Security.md:33`, `Alerting.md` (the two at-once names, and that no window quiets them), a new `wiki/Log-Levels.md` (the four levels, what each means, `LOG_LEVEL`, the access line's rule), the wiki pages that name `UNHEADED_TLS_MTLS_ENABLED` (the three values, the names setting with a pattern and a single name, the list of exceptions), `Expectations.md`, `Systemd-Units.md`, `Service-Dashboard-Backend.md`, `db/.env.example:105-109`.
-- [ ] **Step 207** [DOC-UPDATE] ~15m: vor, the sysadmin page on secrets: a token goes in a file a program reads, never on a command line; what the sudo log keeps. No token text anywhere.
-- [ ] **Step 208** [DOC-UPDATE] ~20m: the controls this closes, in the compliance mapping where its neighbours are recorded, then `well sync` and `well findings` as batch 2 did.
-- [ ] **Step 209** [TEST] ~5m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py` and the man page check.
+- [x] **Step 205** [DOC-UPDATE] ~40m: a new `wiki/Behind-A-Proxy.md`: what an undeclared proxy gets, how to declare one, worked settings for a tunnel client, nginx and Caddy, and that a tunnel on a host mails at once with no way to declare it; linked from `_Sidebar.md` and `Home.md`.
+- [x] **Step 206** [DOC-UPDATE] ~40m: `wiki/Host-Settings.md` (the new keys with defaults), `Service-Auth.md:260`, `Load-Balancers.md:67`, `Service-Kanban-App.md:89-92`, `Security.md:33`, `Alerting.md` (the two at-once names, and that no window quiets them), a new `wiki/Log-Levels.md` (the four levels, what each means, `LOG_LEVEL`, the access line's rule), the wiki pages that name `UNHEADED_TLS_MTLS_ENABLED` (the three values, the names setting with a pattern and a single name, the list of exceptions), `Expectations.md`, `Systemd-Units.md`, `Service-Dashboard-Backend.md`, `db/.env.example:105-109`. *Done: `Expectations.md` describes kinds, not rows: nothing to change.*
+- [x] **Step 207** [DOC-UPDATE] ~15m: vor, the sysadmin page on secrets: a token goes in a file a program reads, never on a command line; what the sudo log keeps. No token text anywhere. *Done: vor, branch `docs/secrets-command-line`, `sheets/secrets/command-line-secrets.md`.*
+- [ ] **Step 208** [DOC-UPDATE] ~20m: the controls this closes, in the compliance mapping where its neighbours are recorded, then `well sync` and `well findings` as batch 2 did. *UH-AUTHN-02 and UH-AC-02 are in the catalogue; `well sync` after the merge.*
+- [x] **Step 209** [TEST] ~5m: `"$LIM" python3 "$R"/tests/scripts/test_doc_links.py` and the man page check.
 - [ ] **Step 210** [C]: commit `docs(wiki): a page behind a proxy`.
-- [ ] **Step 211** [W] ~10m: east, for a sitting: `$S/east-sitting.md` with the drop-in lines for the new keys, the certs east's callers need, the day in `ask`, the two list files filled from east's own state, and the order to install. Nothing on east is touched.
+- [x] **Step 211** [W] ~10m: east, for a sitting: `$S/east-sitting.md` with the drop-in lines for the new keys, the certs east's callers need, the day in `ask`, the two list files filled from east's own state, and the order to install. Nothing on east is touched.
 - [ ] **Step 212** [W] ~10m: ADR-168's status line says what is built and live; it stays Proposed until Stevie's word. The incident record gets its "what changed" section.
 - [ ] **Step 213** [W] ~10m: `~/tmp/next.md`: state, what waits for him, `$S/lows.md`; tick this plan's boxes from the records.
 - [ ] **Step 214** [V]: **FINAL EXIT GATE**: doc links pass; develop clean and ahead, not pushed; every `[STUCK]` has its report; `$S/west-proof.md` or the reason west waited is on file.

@@ -13,7 +13,9 @@ const vm = require('node:vm');
 
 const sockets = [], streams = [], states = [];
 let timers = new Map(), ids = 0, now = 0;
-const win = {};
+const asked = [];
+let status = 502;
+const win = { fetch: async url => { asked.push([url, status]); return { status }; } };
 const ctx = vm.createContext({
     window: win, URL, document: { baseURI: 'https://board.test/' }, console: { log() {}, warn() {}, error() {} },
     setTimeout: (f, ms) => { timers.set(++ids, { f, ms, at: now + (ms || 0) }); return ids; },
@@ -58,12 +60,22 @@ const stream = async (state, event) => { const s = streams.at(-1); s.readyState 
         assert.ok(waiting <= 1, `${waiting} tries waiting`);
     }
     assert.notEqual(client.getState(), 'error', 'gave up');
+    // A refused stream does not say why: one read does, and shows the login.
+    // The 502 says nothing about a login, so it is asked again; a 401 is asked
+    // for once.
+    assert.ok(asked.length > 1 && asked.length <= sockets.length, `asked ${asked.length} times`);
+    status = 401;
+    asked.length = 0;
+    for (let i = 0; i < 10; i++) { await advance(31e3); await noSocket(); await stream(2, 'onerror'); }
+    assert.deepEqual(asked, [['https://board.test/api/v1/tasks', 401]]);
     const opened = sockets.length;
     await advance(31e3);
     assert.equal(sockets.length, opened + 1, 'it still tries');
     await noSocket();
     await stream(1, 'onopen');
     assert.equal(client.getState(), 'connected');
+    await stream(2, 'onerror');
+    assert.equal(asked.length, 2, 'asked again after a stream that was open');
     client.disconnect();
     await advance(3600e3);
     assert.equal(sockets.length, opened + 1, 'closed means closed');

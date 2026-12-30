@@ -77,6 +77,7 @@ import (
 
 	"unheaded/pkg/expectations"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 )
 
@@ -388,6 +389,7 @@ func parseDuration(v string) (time.Duration, error) {
 }
 
 func main() {
+	logger.MustStart("alert-mailer")
 	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 

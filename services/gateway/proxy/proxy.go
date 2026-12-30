@@ -32,7 +32,7 @@ type ReverseProxy struct {
 	circuitBreaker  *CircuitBreaker
 	transport       http.RoundTripper
 	bufferPool      sync.Pool
-	trustedProxies  map[string]bool
+	trustedProxies  *httputil.Proxies
 }
 
 // SetTrustedProxies names the peers whose forwarding headers are believed.
@@ -40,6 +40,9 @@ type ReverseProxy struct {
 func (p *ReverseProxy) SetTrustedProxies(addrs []string) {
 	p.trustedProxies = middleware.TrustedProxySet(addrs)
 }
+
+// SetProxies is SetTrustedProxies with every setting there is.
+func (p *ReverseProxy) SetProxies(trusted httputil.Proxies) { p.trustedProxies = &trusted }
 
 // NewReverseProxy creates a new reverse proxy.
 func NewReverseProxy(
@@ -321,6 +324,7 @@ func (p *ReverseProxy) proxyRequest(w http.ResponseWriter, r *http.Request, back
 		Str("route", p.cfg.Name).
 		Str("backend", backend).
 		Int("status", resp.StatusCode).
+		Str("status_class", httputil.StatusClass(resp.StatusCode)).
 		Int64("duration_ms", duration.Milliseconds()).
 		Str("trace_id", traceID).
 		Msg("Backend request completed")
@@ -443,12 +447,14 @@ var hopByHopHeaders = map[string]bool{
 
 // getScheme is the scheme the client used: https if the gateway ended TLS
 // itself, otherwise what a trusted proxy says, otherwise http.
-func getScheme(r *http.Request, trusted map[string]bool) string {
+func getScheme(r *http.Request, trusted *httputil.Proxies) string {
 	if r.TLS != nil {
 		return "https"
 	}
-	if scheme := middleware.ForwardedProto(r, trusted); scheme != "" {
-		return scheme
+	if trusted != nil {
+		if scheme := httputil.ForwardedProto(r, *trusted); scheme != "" {
+			return scheme
+		}
 	}
 	return "http"
 }

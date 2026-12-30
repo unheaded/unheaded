@@ -53,15 +53,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/rs/zerolog"
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/markdown"
 	"unheaded/pkg/metrics"
 	pqtls "unheaded/pkg/tls"
@@ -90,18 +92,32 @@ const (
 	serviceName    = "wiki-server"
 )
 
-// logf writes a structured log message to stderr.
+// stderr is the standard error of the moment.
+type stderr struct{}
+
+func (stderr) Write(p []byte) (int, error) { return os.Stderr.Write(p) }
+
+// wlog is the wiki's log: one JSON object a line. main sets its level.
+var wlog = zerolog.New(stderr{}).With().Timestamp().Str("service", serviceName).Logger()
+
+// logf writes one line. level is debug, info, warn or error; the rest is keys
+// and values, a last key without a value left out.
 func logf(level, msg string, kvPairs ...interface{}) {
-	timestamp := time.Now().Format(time.RFC3339)
-	fmt.Fprintf(os.Stderr, "[%s] %s: %s", timestamp, level, msg)
-	for i := 0; i+1 < len(kvPairs); i += 2 {
-		v := fmt.Sprint(kvPairs[i+1])
-		if strings.ContainsFunc(v, func(r rune) bool { return !strconv.IsPrint(r) }) {
-			v = strconv.Quote(v) // a page's name comes from the request: it must not start a line of its own
-		}
-		fmt.Fprintf(os.Stderr, " %v=%s", kvPairs[i], v)
+	l, err := zerolog.ParseLevel(level)
+	if err != nil {
+		l = zerolog.ErrorLevel
 	}
-	fmt.Fprintln(os.Stderr)
+	e := wlog.WithLevel(l)
+	for i := 0; i+1 < len(kvPairs); i += 2 {
+		key := fmt.Sprint(kvPairs[i])
+		switch v := kvPairs[i+1].(type) {
+		case error:
+			e = e.Str(key, v.Error())
+		default:
+			e = e.Interface(key, v)
+		}
+	}
+	e.Msg(msg)
 }
 
 // WikiServer serves markdown files as HTML.
@@ -174,7 +190,7 @@ func NewWikiServer(wikiDir string) (*WikiServer, error) {
 func (ws *WikiServer) listPages() []NavItem {
 	entries, err := os.ReadDir(ws.wikiDir)
 	if err != nil {
-		logf("ERROR", "list wiki dir", "err", err)
+		logf("error", "list wiki dir", "err", err)
 		return nil
 	}
 
@@ -293,7 +309,7 @@ func (ws *WikiServer) handleWiki(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Page not found", http.StatusNotFound)
 			return
 		}
-		logf("ERROR", "render page", "slug", path, "err", err)
+		logf("error", "render page", "slug", path, "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -317,7 +333,7 @@ func (ws *WikiServer) writePage(w http.ResponseWriter, status int, data PageData
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := ws.tmpl.Execute(w, data); err != nil {
-		logf("ERROR", "execute template", "err", err)
+		logf("error", "execute template", "err", err)
 	}
 }
 
@@ -335,7 +351,7 @@ func (ws *WikiServer) handleReady(w http.ResponseWriter, _ *http.Request) {
 	// Check that wiki directory is readable. The probe is open to anyone, so
 	// what the system said goes to the log alone.
 	if _, err := os.ReadDir(ws.wikiDir); err != nil {
-		logf("ERROR", "not ready: read the wiki directory", "err", err)
+		logf("error", "not ready: read the wiki directory", "err", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprint(w, `{"status":"not_ready","error":"the wiki directory cannot be read"}`)
 		return
@@ -388,18 +404,30 @@ func setupMux(ws *WikiServer) *http.ServeMux {
 // session cookie or a service token, /auth/* and the probes stay open, and
 // a browser without a session gets the page shell with the login panel
 // instead of a bare 401 (Stevie 2026-11-11: "tls + login on wiki"). With
-// auth on and no issuer, reads stay open as before and a warning says so.
+// auth on and no issuer the wiki does not start, unless WIKI_OPEN_READS=true
+// says that its pages are for everybody: a host that lost the file naming its
+// issuer must not publish them. /metrics is source-gated (AUTH_ANONYMOUS_FROM,
+// ADR-168 D5).
 // An error means auth is on but unusable, and the server must not start.
 func wrapAuth(ws *WikiServer, mux *http.ServeMux, authCfg auth.ServiceAuthConfig) (http.Handler, error) {
 	mux.HandleFunc("/auth/auth.js", bff.ServeAuthJS)
 	mux.HandleFunc("/auth/nav.js", bff.ServeNavJS)
-	routes := auth.ServiceRoutes{OpenPaths: []string{"/auth"}}
+	routes := auth.ServiceRoutes{
+		OpenPaths:     []string{"/auth"},
+		AnonymousFrom: authCfg.AnonymousFrom,
+		Proxies:       authCfg.Proxies,
+		ClientCerts:   authCfg.ClientCerts,
+		SourceGated:   []string{"/metrics"},
+	}
 	var gate func(http.Handler) http.Handler
 	switch bcfg := bff.ConfigFromEnv(authCfg.ServiceName); {
 	case !authCfg.Enabled:
 		routes.OpenReads = []string{"/"}
 	case !bcfg.Enabled():
-		logf("WARN", "auth on without AUTH_ISSUER_URL: the wiki's reads stay open; a write needs a token")
+		if v := os.Getenv(envOpenReads); v != "true" {
+			return nil, fmt.Errorf("AUTH_ENABLED=true without AUTH_ISSUER_URL: nobody could sign in; name the issuer, or set %s=true (now %q) to show every page to everybody", envOpenReads, v)
+		}
+		logf("warn", envOpenReads+"=true without AUTH_ISSUER_URL: every page is open to everybody; a write needs a token")
 		routes.OpenReads = []string{"/"}
 	default:
 		b, err := bff.New(bcfg)
@@ -479,6 +507,11 @@ func (c *catch401) Write(b []byte) (int, error) {
 	return c.ResponseWriter.Write(b)
 }
 
+// envOpenReads, set to true, lets a wiki with auth on and no issuer show its
+// pages without a sign-in. Any other value does not. With an issuer it changes
+// nothing: the pages need a login.
+const envOpenReads = "WIKI_OPEN_READS"
+
 // buildHandler creates the full HTTP handler stack for the wiki server.
 // vorURL is the vor that answers the search box; empty means no search.
 func buildHandler(wikiDir, vorURL string) (http.Handler, error) {
@@ -492,12 +525,14 @@ func buildHandler(wikiDir, vorURL string) (http.Handler, error) {
 		}
 	}
 	mux := setupMux(ws)
-	authed, err := wrapAuth(ws, mux, auth.LoadServiceAuthConfig("wiki-server"))
+	authCfg := auth.LoadServiceAuthConfig("wiki-server")
+	authed, err := wrapAuth(ws, mux, authCfg)
 	if err != nil {
 		return nil, fmt.Errorf("auth: %w (see ADR-103)", err)
 	}
-	// Outermost, so requests auth rejects are counted too.
-	return httputil.SecurityHeaders(httputil.NewServiceMetrics(serviceName).Instrument(mux, authed), httputil.WithCSP(wikiCSP())), nil
+	// Outermost, so requests auth rejects are counted, and have a line, too.
+	logged := httputil.AccessLog(authed, wlog, httputil.AccessConfig{Proxies: authCfg.Proxies})
+	return httputil.SecurityHeaders(httputil.NewServiceMetrics(serviceName).Instrument(mux, logged), httputil.WithCSP(wikiCSP())), nil
 }
 
 // newServer creates an http.Server with standard timeouts.
@@ -514,28 +549,16 @@ func newServer(addr string, handler http.Handler) *http.Server {
 }
 
 // newListener returns the server for addr: TLS when the process serves TLS
-// (UNHEADED_TLS_ENABLED with a certificate and key, pkg/tls; the Preferred
-// profile, browsers reach this, or Strict with UNHEADED_TLS_PROFILE=strict),
-// plain HTTP otherwise. The second value is what to call to serve.
+// (UNHEADED_TLS_ENABLED with a certificate and key, pkg/tls; browsers reach
+// this, so it asks for a client certificate and requires none in the
+// handshake), plain HTTP otherwise. The second value is what to call to serve.
 func newListener(addr string, handler http.Handler) (*http.Server, func(*http.Server) error, error) {
 	if !pqtls.ServesTLS() {
 		return newServer(addr, handler), (*http.Server).ListenAndServe, nil
 	}
-	cfg := pqtls.LoadServiceTLSConfig()
-	certPEM, err := os.ReadFile(cfg.CertFile)
-	if err != nil {
-		return nil, nil, fmt.Errorf("tls certificate: %w", err)
-	}
-	keyPEM, err := os.ReadFile(cfg.KeyFile)
-	if err != nil {
-		return nil, nil, fmt.Errorf("tls key: %w", err)
-	}
-	srv, err := pqtls.NewTLSServer(addr, handler, pqtls.ServerConfig{CertPEM: certPEM, KeyPEM: keyPEM})
+	srv, _, err := pqtls.MaybeWrapFront(addr, handler)
 	if err != nil {
 		return nil, nil, err
-	}
-	if cfg.Profile == "strict" {
-		pqtls.ApplyStrict(srv.TLSConfig)
 	}
 	srv.ReadHeaderTimeout = 5 * time.Second
 	srv.MaxHeaderBytes = 1 << 20
@@ -580,14 +603,15 @@ func main() {
 			"wiki-server --listen 127.0.0.1:20002 --listen 192.0.2.10:20002 --vor-url http://127.0.0.1:20110",
 		},
 	})
+	logger.MustStart(serviceName)
 	if len(listens) == 0 {
 		if err := listens.Set(defaultListen(*port)); err != nil {
-			logf("FATAL", "bad --port", "port", *port, "err", err)
+			logf("error", "bad --port", "port", *port, "err", err)
 			os.Exit(2)
 		}
 	}
 
-	logf("INFO", "starting wiki-server",
+	logf("info", "starting wiki-server",
 		"version", serviceVersion,
 		"listen", listens.String(),
 		"tls", pqtls.ServesTLS(),
@@ -597,7 +621,7 @@ func main() {
 
 	httpHandler, err := buildHandler(*wikiDir, *vorURL)
 	if err != nil {
-		logf("FATAL", "failed to create wiki server", "err", err)
+		logf("error", "failed to create wiki server", "err", err)
 		os.Exit(1)
 	}
 
@@ -605,14 +629,14 @@ func main() {
 	for _, addr := range listens {
 		server, serve, err := newListener(addr, httpHandler)
 		if err != nil {
-			logf("FATAL", "listener", "addr", addr, "err", err)
+			logf("error", "listener", "addr", addr, "err", err)
 			os.Exit(1)
 		}
 		servers = append(servers, server)
 		go func() {
-			logf("INFO", "wiki-server listening", "addr", server.Addr, "tls", pqtls.ServesTLS())
+			logf("info", "wiki-server listening", "addr", server.Addr, "tls", pqtls.ServesTLS())
 			if err := serve(server); err != nil && err != http.ErrServerClosed {
-				logf("FATAL", "server error", "addr", server.Addr, "err", err)
+				logf("error", "server error", "addr", server.Addr, "err", err)
 				os.Exit(1)
 			}
 		}()
@@ -622,7 +646,7 @@ func main() {
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
 	<-done
-	logf("INFO", "shutting down wiki-server")
+	logf("info", "shutting down wiki-server")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, server := range servers {

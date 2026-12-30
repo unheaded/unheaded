@@ -637,6 +637,7 @@ func main() {
 			cmdline.UnknownCommand(spec, os.Args[1])
 		}
 	}
+	logger.MustStart(serviceName)
 	log := logger.New(os.Stderr)
 	// The process's one Wotan client (ADR-147 Phase 7): events, the
 	// chaos.abort listener, discovery and health reports share it.

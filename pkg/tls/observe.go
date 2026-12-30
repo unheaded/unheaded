@@ -46,7 +46,7 @@ var (
 	}, []string{"profile", "reason"})
 	refusalsNotLogged = auto.NewCounter(prom.CounterOpts{
 		Name: "unheaded_tls_refused_log_dropped_total",
-		Help: "Refused TLS handshakes that were counted but not logged (a few lines a second from one address)",
+		Help: "Lines about refused TLS handshakes (a few a second from one address) and HTTP/2 faults (a few a second in all) that were not logged",
 	})
 	observerErrors = auto.NewCounter(prom.CounterOpts{
 		Name: "unheaded_tls_observer_errors_total",
@@ -314,7 +314,7 @@ func observeProcess() {
 
 // refusalLog is where refused handshakes are logged; nil is the process's
 // logger.
-var refusalLog *zerolog.Logger
+var refusalLog atomic.Pointer[zerolog.Logger]
 
 const (
 	refusalLinesPerSecond = 5   // from one address
@@ -363,7 +363,7 @@ func refused(r Refusal, now func() time.Time) {
 		refusalsNotLogged.Inc()
 		return
 	}
-	l := refusalLog
+	l := refusalLog.Load()
 	if l == nil {
 		l = &log.Logger
 	}

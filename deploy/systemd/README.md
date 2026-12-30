@@ -147,8 +147,10 @@ hybrid ML-KEM profile (`pkg/tls`): a classical-only client is refused, and
 a missing or unreadable certificate, key or CA stops the service instead of
 starting it in plaintext. Each sets `UNHEADED_TLS_ENABLED=true`,
 `UNHEADED_TLS_CA_CERT`, `UNHEADED_TLS_CERT`, `UNHEADED_TLS_KEY_FILE` under
-`/etc/unheaded/tls/<identity>/` and `UNHEADED_TLS_MTLS_ENABLED=false` (the
-caller's identity is its service token, not a client certificate). Wotan
+`/etc/unheaded/tls/<identity>/`. A caller shows a certificate of the same CA
+(ADR-168 D8, [Service-Auth](../../wiki/Service-Auth.md#client-certificates)):
+the default is to require one, and `UNHEADED_TLS_CLIENT_NAMES` narrows it to
+DNS names. Its service token still says who it is. Wotan
 takes its certificate from `--enable-tls --tls-cert --tls-key` (HTTP 18000
 serves the Preferred profile for scrapers and scripts, gRPC 18001 Strict).
 A Wotan client sends its service token over TLS only.
@@ -156,7 +158,12 @@ A Wotan client sends its service token over TLS only.
 The units that dial Wotan or Cuirass but keep a plain listener
 (chaos-controller, kev-poller, anomaly, baseline, trace-collector,
 zhen-agentd) set `UNHEADED_TLS_ENABLED=true` and
-`UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem` only. chaos-controller
+`UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem`, and the pair they show,
+`UNHEADED_TLS_CLIENT_CERT` and `UNHEADED_TLS_CLIENT_KEY_FILE`
+(`/etc/unheaded/tls/<identity>/`, the key 0640 `root:<the unit's group>`); so
+do zhen-app, Heimdall, the health sweep and the warden. A unit whose pair is
+named and missing does not start. The certificate needs the client use
+(`extendedKeyUsage`) and a DNS name. chaos-controller
 serves TLS once `chaos.env` also sets `UNHEADED_TLS_CERT` and
 `UNHEADED_TLS_KEY_FILE`; one without the other stops it.
 
@@ -204,10 +211,10 @@ Login: with `AUTH_ISSUER_URL=https://<issuer>:19020` in
 `/etc/unheaded/wiki-server.env` every page needs a session (the dashboard's
 login, `pkg/bff`; the issuer must list the audience `wiki-server`); a browser
 without one gets the page shell with the login panel. Without that line
-reads stay open, as the wiki was before 2026-11-11, and the unit logs a
-warning. The issuer is reached by name through the deployment CA: on a
-host that runs the compose stack, compose publishes the issuer on
-`127.0.0.1:19020` and the host has the line `127.0.0.1 auth` in
+the unit does not start; `WIKI_OPEN_READS=true` there makes it serve every
+page to everybody, with a warning in the log. The issuer is reached by name
+through the deployment CA: on a host that runs the compose stack, compose
+publishes the issuer on `127.0.0.1:19020` and the host has the line `127.0.0.1 auth` in
 `/etc/hosts` (2026-11-12). The name must stay `auth`: it is the issuer
 string in every token and a name on its certificate. A container address
 in that line stops working whenever the container gets another one.

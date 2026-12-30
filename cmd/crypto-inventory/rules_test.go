@@ -76,7 +76,7 @@ func TestRulesAreDeterministicAndComplete(t *testing.T) {
 		t.Fatal("the same policy gave two files")
 	}
 	rules := parseRules(t, a)
-	for _, name := range []string{"CryptoBelowPolicy", "CryptoDowngradeRefused", "CryptoSuiteReorderLost", "CertExpiring", "CertExpiringUrgent", "CertExpired", "KeyOverAge", "KeyFileExposed", "SSHClassicalOffered", "CryptoOutboundClassical", "CryptoTelemetryAbsent", "CryptoFactsStale", "CryptoInventoryDrift", "CryptoInventoryStale", "SigningKeyEnding"} {
+	for _, name := range []string{"CryptoBelowPolicy", "CryptoDowngradeRefused", "MTLSNotRequired", "CryptoSuiteReorderLost", "CertExpiring", "CertExpiringUrgent", "CertExpired", "KeyOverAge", "KeyFileExposed", "SSHClassicalOffered", "CryptoOutboundClassical", "CryptoTelemetryAbsent", "CryptoFactsStale", "CryptoInventoryDrift", "CryptoInventoryStale", "SigningKeyEnding"} {
 		r, ok := rules[name]
 		if !ok {
 			t.Errorf("no %s", name)
@@ -86,7 +86,7 @@ func TestRulesAreDeterministicAndComplete(t *testing.T) {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
-	if len(rules) != 15 {
+	if len(rules) != 16 {
 		t.Errorf("%d rules", len(rules))
 	}
 	if e := rules["CryptoTelemetryAbsent"].Expr; !strings.Contains(e, `{job="akira"}`) || !strings.Contains(e, `{job="wotan"}`) || strings.Contains(e, "node") {

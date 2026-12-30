@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	zlog "github.com/rs/zerolog/log"
 
 	"unheaded/pkg/database"
 )
@@ -87,7 +88,7 @@ func newDBCollector(cfgs []DBConfig) *dbCollector {
 	for _, cfg := range cfgs {
 		db, err := database.OpenDSN(cfg.DSN)
 		if err != nil {
-			fmt.Printf("huginn: db open %q: %v\n", cfg.Name, err)
+			zlog.Warn().Msgf("db open %q: %v", cfg.Name, err)
 			c.dbs = append(c.dbs, nil)
 			continue
 		}

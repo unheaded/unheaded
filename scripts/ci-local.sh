@@ -106,6 +106,13 @@ run_step "Go Vet" go vet ./...
 # 4. SPDX Header Check
 run_step "SPDX Headers" scripts/check-spdx.sh
 
+# 4b. One reader of the client's address (ADR-168)
+run_step "one reader of forwarding headers" scripts/check-forwarded-headers.sh
+run_step "every link between two programs has a row" scripts/check-mtls-links.sh
+
+# 4c. One level setting in every program (ADR-168)
+run_step "LOG_LEVEL in every program" scripts/check-log-levels.sh
+
 # 5. Rust Check + Build across all kingdom workspaces.
 #    Pre-2026-05-08: only crates/monad-mbc was wired (cmd/waf had AI-slop
 #    parse blockers). After commits 2b055608 + ac73e8e7 closed the cmd/waf

@@ -102,3 +102,34 @@ def test_the_env_example_shows_how_a_deployment_adds_its_networks():
     entries = set(m.group(1).split(","))
     # The value replaces the default, so the example repeats it.
     assert entries == HOST_NEUTRAL | DEPLOYMENT
+
+
+def test_the_dashboard_declares_the_address_traefik_really_has():
+    """ADR-168: a fixed address, no other container's, and the one the
+    dashboard believes; Traefik reaches it on that network and no other."""
+    doc = yaml.safe_load(COMPOSE_FILES[0].read_text(encoding="utf-8"))
+    fixed = {}
+    for name, spec in doc["services"].items():
+        nets = spec.get("networks") or {}
+        for net, conf in (nets.items() if isinstance(nets, dict) else ()):
+            if conf and "ipv4_address" in conf:
+                fixed[(name, net)] = conf["ipv4_address"]
+    assert fixed == {("traefik", "data"): "${TRAEFIK_DATA_IP:-172.28.1.200}"}
+    subnet = ipaddress.ip_network(doc["networks"]["data"]["ipam"]["config"][0]["subnet"])
+    address = ipaddress.ip_address("172.28.1.200")
+    assert address in subnet
+    assert int(address) - int(subnet.network_address) > 2 * len(doc["services"]), "Docker could hand it to another container"
+
+    want = {"dashboard-backend": "${HTTP_TRUSTED_PROXIES-${TRAEFIK_DATA_IP:-172.28.1.200}}"}
+    for name, spec in doc["services"].items():
+        if "HTTP_TRUSTED_PROXIES" in environment(spec):
+            assert environment(spec)["HTTP_TRUSTED_PROXIES"] == want.get(name, "${HTTP_TRUSTED_PROXIES:-}"), name
+
+    routes = yaml.safe_load((REPO / "config/traefik/dynamic.yml").read_text(encoding="utf-8"))["http"]
+    assert set(routes["services"]) == {"dashboard"}, "a new backend needs Traefik's address among its proxies"
+    (server,) = routes["services"]["dashboard"]["loadBalancer"]["servers"]
+    assert server["url"] == "https://dashboard-data:20000"
+    aliases = {net: (conf or {}).get("aliases") for net, conf in doc["services"]["dashboard-backend"]["networks"].items()}
+    assert aliases == {"data": ["dashboard-data"], "observe": None}
+    assert routes["serversTransports"]["kingdom"]["serverName"] == "dashboard-backend"
+    assert not [c for c in doc["services"]["traefik"]["command"] if "forwardedheaders" in c.lower()], "Traefik would pass on what a client claims"

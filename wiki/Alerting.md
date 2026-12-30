@@ -233,7 +233,8 @@ The mailer's settings for it, in `monitoring/.env` (the monitoring stack is star
 | `ALERT_MAILER_WOTAN_GRPC_ADDR` | the same host, port 18001 | Wotan's gRPC address, `host:port` |
 | `ALERT_MAILER_SECRETS_DIR` | an empty directory of the repository | the host directory with `smtp-password`, `heartbeat-token` and, for this, `alert-mailer.key` (Ed25519 service key) and `alerts-critical.key` (ML-DSA private key), each 0400 and owned by uid 16710 |
 | `ALERT_MAILER_WOTAN_TLS` | `true` | TLS 1.3 to Wotan with the CA below. Anything else dials plaintext, where the service token is withheld off loopback: for a Wotan without TLS and without auth only |
-| `ALERT_MAILER_WOTAN_CA_FILE` | `../configs/certs/dev/ca.pem` (relative to `monitoring/`) | the CA that signed Wotan's certificate; the default is the file Prometheus mounts. One file mount: a replaced CA is seen after the container is recreated |
+| `ALERT_MAILER_WOTAN_CA_FILE` | `../configs/certs/dev/ca.pem` (relative to `monitoring/`) | the CA that signed Wotan's certificate; the default is the CA every service of the stack trusts. One file mount: a replaced CA is seen after the container is recreated |
+| `ALERT_MAILER_WOTAN_CLIENT_DIR` | `../configs/certs/dev/alert-mailer` (relative to `monitoring/`) | the directory of `alert-mailer.pem` and `alert-mailer-key.pem` (readable by uid 16710): the certificate Wotan asks a caller for |
 | `ALERT_MAILER_WOTAN_TLS_SERVER_NAME` | `wotan` | the name Wotan's certificate is verified against, since it does not carry the host address dialled (`WOTAN_TLS_SERVER_NAME`, [[Transport Cascade|Transport-Cascade]]). Verification is never off |
 
 These settings are the Wotan client's. The mailer's webhooks (19130, for Alertmanager and the healthcheck) and old heartbeat (19131) stay plain HTTP whatever `ALERT_MAILER_WOTAN_TLS` says; a test in `cmd/alert-mailer` fails if that changes without the callers. The beats' listener (19133) is TLS by variables of its own ([Beats](#beats)).
@@ -276,6 +277,31 @@ Its alerts are muted in Alertmanager through the end of that day in `mailer.time
 **ci-develop** is recorded and notifies no one (`notify: false`, Stevie 2026-11-15, ADR-147 decision 4: out of the alert set until CI is fixed): its `slo:good` and budget are still there to read.
 
 Alerts still fire and show; only mail stops. The duration is the work; each silence runs past it until the tiers can have cleared: pages +30m (the medium tier's short window), tickets +6h (the steady tier's). A silence that ended with the work mailed about the planned outage after it was over. `cmd/alert-policy`'s tests keep the tails in step with the tiers. `scripts/kingdom-shutdown.sh` silences 30m of work before it stops anything, and `kingdom-startup.sh` 15m of warm-up (both best effort).
+
+## What the host did not expect
+
+Since 2026-12-29 (S-POSTERN-GATE Phase 7): a tunnel client had run on west for three and a half days and nothing named it. Every minute `scripts/monitoring/host-inventory.sh` (`unheaded-host-inventory.timer`, [[Systemd-Units]]) compares the host with two lists, and every finding is a page:
+
+| Alert | Fires when | Mail |
+|---|---|---|
+| HostTunnelSeen | a tunnel program (`HOST_TUNNEL_NAMES`: cloudflared, ngrok, tailscaled, zerotier-one, frpc, chisel, bore) or an `ssh` with `-R`, `-D` or `-w` runs outside a unit stated for it. Each process is an alert and a mail of its own (`process`: its id and its start) | at once |
+| UnknownProxySeen | a service was reached through a proxy that its `HTTP_TRUSTED_PROXIES` does not name | at once |
+| HostUnitUnexpected | a unit file or a drop-in that the units list does not name | digest |
+| HostListenerUnexpected | a listener the listeners list does not name, or one on a wider reach than stated, for 10 minutes | digest |
+| HostInventoryStale | for 5 minutes: the check has not run for 5 minutes (`finding="old"`), did not read one of its parts whole (`part`: a list, `ss`, a directory, or a limit was hit), or its series is not there on a host whose registry row asks for it (`absent`) | digest |
+
+- **The lists** are `deploy/host-settings/<host>-units.txt` and `<host>-listeners.txt`, installed as `/etc/unheaded/host-inventory/units.txt` and `listeners.txt`. A new unit, drop-in or port on a host gets its row, with the reason, in the same change.
+- **A tunnel is stated in one way**: the row of the unit it runs in names it in its second column, and covers one process of that kind. The unit is read from the process's cgroup. An `ssh -R` from a login, from a unit of another name, from a unit of the same name under a user's own manager or in a container is named, and so is a second one inside the stated unit.
+- **Nothing of ours quiets the two that mail at once.** `maintenance.sh` silences the urgencies page and ticket, and these carry `none`, like every promoted alert; a planned-stop mark is in none of their rules; `never_quiet: true` in the policy refuses a snooze. `cmd/alert-policy/never_quiet_test.go` runs both scripts and holds it. A silence made by hand does quiet them: Alertmanager's API has no login on loopback, so any local account can silence anything (FND-051). `curl -s http://127.0.0.1:9093/api/v2/silences` lists what is silenced.
+- **Dynamic ports** (`net.ipv4.ip_local_port_range`) are counted in `unheaded_host_listener_dynamic`, not named: UDP there, and TCP there on loopback. TCP there that others can reach is named.
+- **Limits.** What is read of one process, and the time for all, is bounded, because any account can start processes. A limit that is hit is told as a tunnel. Settings: `/etc/unheaded/host-inventory/settings.env`, listed at the head of the script.
+  - `ssh-unread`: an ssh whose options are too long to read, or hidden, as a master in the background does.
+  - `past-the-limit`: more than `HOST_TUNNELS_MAX` (20) that no list states. The newest are named, and this one's `process` is the newest of the others and a checksum of them all. So a tunnel that starts is told by its name, whatever stands there already, and a process older than those that becomes one (a start survives `exec`) is told as a change among the others. A process that was told once is not told again, whatever it does later: treat each one named or counted as live until it is gone. When more than 20 start within a minute, those that are not among the newest are only counted.
+  - `not-looked-at`: `HOST_INVENTORY_SECONDS` (10) were up. The options of the newest ssh are read first, so what is left out is the oldest; where the time was up before every process was looked at for its name, it is those with the lowest numbers, which may be new. It is told again each hour (`process` is `0-HOUR`).
+- **A flood.** The mailer's caps hold, so false tunnels delay the mail about a true one, by up to an hour while nothing else spends the caps. A page of ten alerts or more begins with a line for each kind, the rarest first, with the newest three. A true tunnel among many false ones of its own kind is in the list below that and is not picked out: read `ps` by start time.
+- **Not seen**: a tunnel program under another name, a forward set in an ssh config file, asked of a running master or typed at the `~C` prompt of a running ssh, an ssh that wrote over its own arguments, one that lives less than a minute between two runs, any tunnel while the kernel holds the read of one process's command line (the run ends at 60 s with nothing written, and `HostInventoryStale` says so in the digest; not seen on a real kernel), a listener that closes for a run every few minutes (the 10 minutes start again), which program holds a stated port, a server on a dynamic UDP port (counted only), unit files under `/usr/lib/systemd/system` (packages put them there; the package log has them), listeners inside containers and other network namespaces, a changed file of a listed unit (`scripts/check-host-settings.sh` compares some), user units and units made with `systemd-run` as such. What root on the host edits, root can hide.
+
+When one arrives: find the process (`ps -eo pid,user,lstart,cgroup,comm`, `sudo ss -Hlptnu`) or read the unit (`systemctl cat`). If it is not yours, `runbooks/security/incident-response.yaml`.
 
 ## Rules that cannot fire are deleted
 

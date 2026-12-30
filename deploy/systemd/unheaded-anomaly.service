@@ -50,6 +50,10 @@ Environment=ANOMALY_WOTAN=127.0.0.1:18000
 # listener stays plain HTTP: no certificate of its own here (pkg/tls.ServesTLS).
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
+# The certificate our listeners ask a caller for (ADR-168 D8,
+# deploy/systemd/README.md#tls); its key is 0640 root:<this unit's group>.
+Environment=UNHEADED_TLS_CLIENT_CERT=/etc/unheaded/tls/anomaly/anomaly.pem
+Environment=UNHEADED_TLS_CLIENT_KEY_FILE=/etc/unheaded/tls/anomaly/anomaly-key.pem
 ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
 EnvironmentFile=-/etc/unheaded/anomaly.env
 ExecStart=/usr/local/bin/anomaly --listen 127.0.0.1:19018 --wotan ${ANOMALY_WOTAN} --pin-dir /run/unheaded-anomaly/cart

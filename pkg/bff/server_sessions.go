@@ -20,6 +20,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff/sessions"
+	"unheaded/pkg/httputil"
 )
 
 // Server-side sessions (ADR-114 N5; decision pack 2026-11-18, row 44).
@@ -406,10 +407,10 @@ func sessionRoles(roles []string) (kept, dropped []string, err error) {
 // loginServerSide finishes a login whose token has verified: it ends the
 // session the browser presented, if any, writes a new record under a new
 // id and sets the cookie. The token is not kept.
-func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.Identity, client string, belowFloor bool) {
+func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.Identity, from httputil.Addr, belowFloor bool) {
 	roles, dropped, err := sessionRoles(id.Roles)
 	if err != nil || !sessions.ValidSubject(id.Subject) {
-		log.Error().Err(err).Str("service", b.cfg.ServiceName).Str("source", client).
+		b.answerLine(from, http.StatusBadGateway).Err(err).
 			Msg("bff: the issuer's token names a subject or roles a session cannot record; login refused")
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "issuer_token_invalid"})
 		return
@@ -455,11 +456,11 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 	if err != nil {
 		switch {
 		case errors.Is(err, sessions.ErrFull):
-			log.Error().Str("service", b.cfg.ServiceName).Int("cap", b.sess.maxLive).Msg("bff: session store full; login refused")
+			b.answerLine(from, http.StatusServiceUnavailable).Int("cap", b.sess.maxLive).Msg("bff: session store full; login refused")
 		case errors.Is(err, sessions.ErrClockSkew):
 			// The browser is told only that sessions are unavailable; the
 			// operator is told why.
-			log.Error().Err(err).Str("service", b.cfg.ServiceName).Dur("bound", b.sess.maxSkew).
+			b.answerLine(from, http.StatusServiceUnavailable).Err(err).Dur("bound", b.sess.maxSkew).
 				Msgf("bff: clock skew: this host's clock and the session store's differ by more than %s; no login is accepted until the clock is right", EnvSessionMaxClockSkew)
 		default:
 			b.logStoreError(err, "cannot store a new session")
@@ -472,7 +473,7 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 	// No Max-Age and no Expires: the server ends the session, and the
 	// browser is not asked to keep the id past its own session.
 	b.setSessionCookie(w, sid, 0)
-	ev := log.Info().Str("service", b.cfg.ServiceName).Str("user", s.Subject).Strs("roles", s.Roles).Str("source", client).
+	ev := b.answerLine(from, http.StatusOK).Str("user", s.Subject).Strs("roles", s.Roles).
 		Str("session", s.ID())
 	if ended > 0 {
 		ev = ev.Int("ended_oldest", ended).Int("per_user_cap", b.sess.maxPerUser)
@@ -499,10 +500,11 @@ func (b *BFF) serverSession(r *http.Request) (sessions.Session, error) {
 	}
 	key := storeKey(c.Value)
 	now := b.now()
-	client := clientAddr(r)
+	from := b.clientAddr(r)
+	client := from.Unit
 	if !b.sess.known.has(key, now) && b.missBudgetSpent(client) {
 		if b.quietly(&b.sess.lastMissLog) {
-			log.Warn().Str("service", b.cfg.ServiceName).Str("source", client).Int("budget", b.sess.missBudget).
+			b.line(log.Warn(), from).Int("budget", b.sess.missBudget).
 				Msg("bff: an address spent its budget of unknown session ids; further unknown ids from it are refused unread for a minute")
 		}
 		return none("no session")
@@ -538,7 +540,7 @@ func (b *BFF) serverSession(r *http.Request) (sessions.Session, error) {
 	if !s.Live(now) {
 		return ended()
 	}
-	if now.Sub(s.LastUsedAt) >= b.sess.touchEvery {
+	if !auth.IsRecheck(r) && now.Sub(s.LastUsedAt) >= b.sess.touchEvery {
 		touched, err := b.sess.store.Touch(ctx, key, now, now.Add(b.sess.idle))
 		switch {
 		case err != nil:

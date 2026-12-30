@@ -157,7 +157,7 @@ func TestMainEnding(t *testing.T) {
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 				t.Fatalf("exit = %v, want status 1:\n%s", err, out)
 			}
-			if !strings.Contains(string(out), "huginn: listen:") {
+			if !strings.Contains(string(out), `"message":"listen: `) || !strings.Contains(string(out), `"level":"error"`) {
 				t.Fatalf("no listener failure reported:\n%s", out)
 			}
 		})

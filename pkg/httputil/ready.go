@@ -153,12 +153,17 @@ var refuseStart = func(service string, err error) {
 }
 
 // RequireReadySettings refuses the start when READY_CHECK_INTERVAL or
-// READY_CHECK_TIMEOUT cannot be used. NewServiceMetrics does the same when
+// READY_CHECK_TIMEOUT cannot be used, or a setting that says which proxies to
+// believe (ProxiesFromEnv). NewServiceMetrics does the same when
 // the handler is built, which in every service is before it listens; a
 // program that opens a store or a bus before that calls this first, so that
 // it stops with nothing open.
 func RequireReadySettings(service string) {
-	if _, _, err := readyCheckSettings(); err != nil {
+	_, _, err := readyCheckSettings()
+	if err == nil {
+		_, err = ProxiesFromEnv()
+	}
+	if err != nil {
 		refuseStart(service, err)
 	}
 }

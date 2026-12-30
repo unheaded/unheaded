@@ -53,7 +53,7 @@ func serve(t *testing.T, ca *utls.CA, h http.Handler) string {
 
 func newClient(t *testing.T, f *authtest.Fixture, pool *x509.CertPool, timeout time.Duration) *Client {
 	t.Helper()
-	c, err := NewClient("warden-west", filepath.Join(f.Keys, "warden-west.key"), pool, timeout)
+	c, err := NewClient("warden-west", filepath.Join(f.Keys, "warden-west.key"), pool, nil, timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,10 +171,10 @@ func TestWhatAFailureMeans(t *testing.T) {
 func TestAClientNeedsItsKeyAndTheCA(t *testing.T) {
 	f := authtest.New(t, "warden-west")
 	key := filepath.Join(f.Keys, "warden-west.key")
-	if _, err := NewClient("warden-west", key, nil, time.Second); err == nil {
+	if _, err := NewClient("warden-west", key, nil, nil, time.Second); err == nil {
 		t.Error("a client with no CA")
 	}
-	if _, err := NewClient("warden-west", key+"x", newCA(t).CertPool(), time.Second); err == nil {
+	if _, err := NewClient("warden-west", key+"x", newCA(t).CertPool(), nil, time.Second); err == nil {
 		t.Error("a client with no key")
 	}
 }

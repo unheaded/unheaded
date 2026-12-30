@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/auth"
@@ -116,6 +117,12 @@ type issuerConfig struct {
 	// back-channel logout): migration 070's function, as identity_svc on
 	// unheaded_app. Nil: nothing to end (no sessions in the Well).
 	Revoker sessionRevoker
+	// Proxies are the proxies this host declares (httputil.ProxiesFromEnv).
+	// They decide whether a sign-in is taken (knownRoad) and nothing else:
+	// the limits count the TCP peer (sourceAddr).
+	Proxies httputil.Proxies
+	// Gate says to whom /metrics is open (programRead).
+	Gate auth.ServiceAuthConfig
 }
 
 // mfaRolesOff, as the whole of AUTH_MFA_ROLES, means no role needs a key:
@@ -148,6 +155,8 @@ type issuer struct {
 	authReqs  *authRequests       // open /authorize requests (authorize.go)
 	codes     *codes              // issued authorization codes (token.go)
 	fed       *federation         // the adopter's providers (federation.go); nil without
+
+	roadLog zerolog.Sampler // the lines of knownRoad
 
 	resetMu sync.Mutex
 	resets  *resetLedger // the mfa_reset_at counted per user (usersync.go)
@@ -294,6 +303,7 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		resets:    resets,
 		seen:      seen,
 		asserts:   newOpenAsserts(),
+		roadLog:   &zerolog.BurstSampler{Burst: 10, Period: time.Minute},
 	}
 	if len(cfg.MFAVerifiers) > 0 {
 		dir := cfg.TrustDir
@@ -420,27 +430,61 @@ func (s *issuer) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": serviceName})
 	})
 	mux.HandleFunc("GET /ready", s.ready)
-	mux.Handle("GET /metrics", prom.Handler())
+	mux.Handle("GET /metrics", s.programRead(prom.Handler()))
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.discovery)
 	mux.HandleFunc("GET /jwks.json", s.jwks)
-	mux.HandleFunc("POST /login", s.login)
-	mux.HandleFunc("POST /login/mfa", s.loginMFA)
-	mux.HandleFunc("POST /mfa/enrol/begin", s.enrolBegin)
-	mux.HandleFunc("POST /mfa/enrol/finish", s.enrolFinish)
-	mux.HandleFunc("POST /mfa/assert/begin", s.assertBegin)
-	mux.HandleFunc("POST /mfa/assert/verify", s.assertVerify)
-	mux.HandleFunc("GET /authorize", s.authorize)
-	mux.HandleFunc("POST /authorize/login", s.authorizeLogin)
-	mux.HandleFunc("POST /authorize/mfa", s.authorizeMFA)
+	mux.HandleFunc("POST /login", s.knownRoad(s.login, false))
+	mux.HandleFunc("POST /login/mfa", s.knownRoad(s.loginMFA, false))
+	mux.HandleFunc("POST /mfa/enrol/begin", s.knownRoad(s.enrolBegin, false))
+	mux.HandleFunc("POST /mfa/enrol/finish", s.knownRoad(s.enrolFinish, false))
+	mux.HandleFunc("POST /mfa/assert/begin", s.knownRoad(s.assertBegin, false))
+	mux.HandleFunc("POST /mfa/assert/verify", s.knownRoad(s.assertVerify, false))
+	mux.HandleFunc("GET /authorize", s.knownRoad(s.authorize, true))
+	mux.HandleFunc("POST /authorize/login", s.knownRoad(s.authorizeLogin, true))
+	mux.HandleFunc("POST /authorize/mfa", s.knownRoad(s.authorizeMFA, true))
 	mux.HandleFunc("GET /authorize/static/{file}", s.pageStatic)
-	mux.HandleFunc("POST /token", s.token)
-	mux.HandleFunc("POST /federation/{id}/start", s.fedStartHandler)
-	mux.HandleFunc("GET /federation/{id}/callback", s.fedCallback)
+	mux.HandleFunc("POST /token", s.knownRoad(s.token, false))
+	mux.HandleFunc("POST /federation/{id}/start", s.knownRoad(s.fedStartHandler, true))
+	mux.HandleFunc("GET /federation/{id}/callback", s.knownRoad(s.fedCallback, true))
 	mux.HandleFunc("POST /federation/{id}/backchannel-logout", s.backchannelLogout)
 	mux.HandleFunc("/scim/v2/{provider}/{rest...}", s.scimHandler)
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))
+}
+
+// programRead serves a route to a program: a client certificate where one is
+// required, from a network of AUTH_ANONYMOUS_FROM where that names any
+// (auth.ServiceRoutes.GatesRequest). The issuer has no login of its own for it.
+func (s *issuer) programRead(h http.Handler) http.Handler {
+	return auth.SkipProgramReads(s.cfg.Gate, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		})
+	})(h)
+}
+
+// knownRoad refuses a step of a sign-in, or of a new key, that came through a
+// proxy this host does not know (ADR-168 D4), with a page where a browser asks
+// (page) and JSON elsewhere. The fronts build their requests themselves and
+// send no forwarding header. Logout notices and SCIM sign nobody in: they are
+// judged by their own token.
+func (s *issuer) knownRoad(h http.HandlerFunc, page bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		from := httputil.ClientAddr(r, s.cfg.Proxies)
+		if !from.ThroughUnknownProxy() {
+			h(w, r)
+			return
+		}
+		l := log.Sample(s.roadLog)
+		l.Warn().Str("source", from.Peer).EmbedObject(from).EmbedObject(httputil.Answer(http.StatusForbidden)).
+			Msg("sign-in refused: it came through a proxy that is not in " + httputil.EnvTrustedProxies)
+		if page {
+			s.errorPage(w, http.StatusForbidden, "Sign-in refused: "+httputil.UnknownProxyMessage+".")
+			return
+		}
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "unknown_proxy", "error_description": httputil.UnknownProxyMessage})
+	}
 }
 
 // requireTLS refuses everything but the probes over plain HTTP unless

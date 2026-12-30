@@ -396,6 +396,51 @@ transforms:
         name: host_events_total
         tags: {host: "{{host}}", kind: "{{kind}}", op: "{{op}}", class: "{{class}}", user: "{{user}}", runas: "{{runas}}"}
 
+  # Package changes on the host (S-POSTERN-GATE Phase 7; a NOTE in
+  # runbooks/security/ioc-audit.yaml): dpkg's own log, which
+  # unheaded-package-log.service copies to the journal. Taken on the unit,
+  # which journald reads from the sender's cgroup, never on the text of
+  # another program. One counter, unheaded_host_package_events_total{host,
+  # action, package}, for dpkg's install, upgrade, remove and purge. package
+  # is "" for an upgrade: a routine one touches hundreds, and what the notes
+  # are for is a package that came or went. The versions stay in the row in
+  # ClickHouse.
+  journal_packages:
+    type: filter
+    inputs:
+      - journal
+    condition: |
+      (string(."_SYSTEMD_UNIT") ?? "") == "unheaded-package-log.service" && (string(."_TRANSPORT") ?? "") == "stdout" && match(string(.message) ?? "", r'^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} (install|upgrade|remove|purge) \S')
+
+  journal_package_events:
+    type: remap
+    inputs:
+      - journal_packages
+    source: |
+      p = parse_regex(string(.message) ?? "", r'^\S+ \S+ (?P<action>[a-z]+) (?P<package>\S+)') ?? {}
+      action = string(p.action) ?? "invalid"
+      package = ""
+      if action != "upgrade" {
+        package = replace(string(p.package) ?? "", r':[a-z0-9]+$$', "")
+        if !match(package, r'^[a-z0-9][a-z0-9+.-]{0,63}$$') { package = "invalid" }
+      }
+      . = {
+        "host": string(.host) ?? "unknown",
+        "action": action,
+        "package": package
+      }
+
+  journal_package_metrics:
+    type: log_to_metric
+    inputs:
+      - journal_package_events
+    metrics:
+      - type: counter
+        field: action
+        namespace: unheaded
+        name: host_package_events_total
+        tags: {host: "{{host}}", action: "{{action}}", package: "{{package}}"}
+
   # Secrets that a process printed to the journal (an uhk_ API key, a
   # bearer token, a PGPASSWORD) are masked before the row leaves the host
   # (S-LOW-FRUIT Phase 7). Tests: tests/redact.yaml. A doubled dollar sign is
@@ -498,6 +543,8 @@ sinks:
       token: "${LOGSTORE_INGEST_TOKEN}"   # from compose; no default credential
     tls:
       ca_file: /etc/vector/tls/ca.pem
+      crt_file: /etc/vector/tls/vector.pem   # the writer refuses a caller without one (ADR-168 D8)
+      key_file: /etc/vector/tls/vector-key.pem
     healthcheck:
       enabled: false
     acknowledgements:
@@ -526,6 +573,7 @@ sinks:
       - journal_auth_metrics
       - journal_ssh_metrics
       - journal_host_metrics
+      - journal_package_metrics
     address: "0.0.0.0:9598"
     # A series not updated within this many seconds is dropped. The default
     # (60) drops a unit that logs less than once a minute, which would read

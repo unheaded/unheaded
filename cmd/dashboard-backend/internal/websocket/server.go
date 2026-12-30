@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 )
 
@@ -151,6 +152,7 @@ func (c *Client) Close() {
 type Server struct {
 	config    *Config
 	log       *logger.Logger
+	proxies   httputil.Proxies // whom to believe about a client (SetProxies)
 	clients   map[*Client]bool
 	clientsMu sync.RWMutex
 	// clientAddrs counts connected clients by remote "ip:port", as this
@@ -379,7 +381,7 @@ func (s *Server) HandleWebSocketWith(w http.ResponseWriter, r *http.Request, ope
 	// Create client with atomic counter + timestamp to avoid ID collisions
 	counter := atomic.AddInt64(&s.clientIDCounter, 1)
 	client := &Client{
-		id:      fmt.Sprintf("%s-%d-%d", r.RemoteAddr, time.Now().Unix(), counter),
+		id:      clientID(httputil.ClientAddr(r, s.proxies), time.Now(), counter),
 		conn:    conn,
 		server:  s,
 		send:    make(chan []byte, s.config.BufferSize),
@@ -398,6 +400,16 @@ func (s *Server) HandleWebSocketWith(w http.ResponseWriter, r *http.Request, ope
 	s.wg.Add(2)
 	go s.clientWritePump(client)
 	go s.clientReadPump(client)
+}
+
+// SetProxies says whom to believe about a client's address. Call it before
+// serving; until then nobody is believed.
+func (s *Server) SetProxies(p httputil.Proxies) { s.proxies = p }
+
+// clientID names a connection in the log: whose it is, how it came, when, and
+// a number no other has.
+func clientID(from httputil.Addr, at time.Time, n int64) string {
+	return fmt.Sprintf("%s-%s-%d-%d", from.Client, from.Via, at.Unix(), n)
 }
 
 // upgradeConnection performs the WebSocket handshake

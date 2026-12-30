@@ -113,6 +113,7 @@ func main() {
 	})
 	wotanClient.InitServiceIdentity("anomaly") // ADR-103 §6: every Wotan call carries anomaly's service token
 
+	logger.MustStart("anomaly")
 	log := logger.New(os.Stderr)
 	var wc *wotanClient.Client
 	if *wotanAddr != "" {

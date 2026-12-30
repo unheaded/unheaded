@@ -6,6 +6,7 @@ package tls
 import (
 	"crypto/tls"
 	"errors"
+	stdlog "log"
 	"net"
 	"net/http"
 	"slices"
@@ -147,7 +148,7 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 	live := cfg.Clone()
 	profile := profileOf(live.CurvePreferences)
 	if profile == "" {
-		return tls.NewListener(inner, live)
+		return watch(tls.NewListener(inner, live), live)
 	}
 	noteServer(live, inner.Addr().String())
 	caller := live.GetConfigForClient
@@ -200,7 +201,7 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 		c.CurvePreferences = want
 		return c, nil
 	}
-	return tls.NewListener(inner, live)
+	return watch(tls.NewListener(inner, live), live)
 }
 
 var errNoGroup = errors.New("tls: the config chosen for this client has no key-exchange group this listener allows")
@@ -273,6 +274,9 @@ func servingConfig(srv *http.Server) *tls.Config {
 		}
 		srv.TLSConfig.NextProtos = np
 		cfg = srv.TLSConfig.Clone()
+		if srv.ErrorLog == nil {
+			srv.ErrorLog = stdlog.New(serverErrors{}, "", 0)
+		}
 	}
 	serving[srv] = cfg
 	return cfg

@@ -22,6 +22,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff/sessions"
+	"unheaded/pkg/httputil"
 )
 
 // Security keys through a front (ADR-157; S-KEY-GATE Phase 6). The issuer
@@ -60,7 +61,7 @@ const (
 // pending is a step left half done, by the SHA-256 of its cookie.
 type pending struct {
 	kind    pendingKind
-	client  string
+	from    httputil.Addr // the client the step is bound to, by its Unit
 	user    string
 	ticket  string // the issuer's ticket (login) or enrolment ticket
 	token   string // the issuer token an enrolment relays with
@@ -95,7 +96,7 @@ func (t *pendingTable) put(p pending, now time.Time) (string, error) {
 }
 
 // take spends a pending step: one use, the same client, the right kind.
-func (t *pendingTable) take(id string, kind pendingKind, client string, now time.Time) (pending, bool) {
+func (t *pendingTable) take(id string, kind pendingKind, unit string, now time.Time) (pending, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	k := storeKey(id)
@@ -104,7 +105,7 @@ func (t *pendingTable) take(id string, kind pendingKind, client string, now time
 		return pending{}, false
 	}
 	delete(t.m, k)
-	return p, p.kind == kind && p.client == client && !now.After(p.expires)
+	return p, p.kind == kind && p.from.Unit == unit && !now.After(p.expires)
 }
 
 // sessionFactors is how and when a session's user logged in: the issuer's
@@ -215,7 +216,7 @@ func (b *BFF) takePending(w http.ResponseWriter, r *http.Request, kind pendingKi
 	if err != nil || !validSessionID(c.Value) {
 		return pending{}, false
 	}
-	return b.pending.take(c.Value, kind, clientAddr(r), b.now())
+	return b.pending.take(c.Value, kind, b.clientAddr(r).Unit, b.now())
 }
 
 // issuerReply is what the issuer answers a login or a second step with.
@@ -381,12 +382,12 @@ func (b *BFF) loginMFA(w http.ResponseWriter, r *http.Request) {
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
 		}
-		log.Warn().Str("service", b.cfg.ServiceName).Str("source", p.client).Int("status", status).Msg("bff: security key step refused")
+		b.answerLine(p.from, keyStepStatus(reply)).Int("issuer_status", status).Msg("bff: security key step refused")
 		refuseKeyStep(w, reply)
 		return
 	}
-	b.failures.success(p.client, p.user)
-	b.finishLogin(w, r, reply, p.client)
+	b.failures.success(p.from.Unit, p.user)
+	b.finishLogin(w, r, reply, p.from)
 }
 
 // keysBegin is POST <base>/auth/keys/begin {password[, code]}: the first
@@ -405,8 +406,8 @@ func (b *BFF) keysBegin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 		return
 	}
-	client := clientAddr(r)
-	if wait, ok := b.failures.charge(client, id.Subject); !ok {
+	client := b.clientAddr(r)
+	if wait, ok := b.failures.charge(client.Unit, id.Subject); !ok {
 		w.Header().Set("Retry-After", itoaCeil(wait))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_locked"})
 		return
@@ -419,7 +420,7 @@ func (b *BFF) keysBegin(w http.ResponseWriter, r *http.Request) {
 	}
 	if reply.MFARequired {
 		// The account has a key: a later key needs a touch of it first.
-		if !b.startPending(w, pending{kind: pendingEnrolTouch, client: client, user: id.Subject, ticket: reply.Ticket}, pendingEnrolTTL) {
+		if !b.startPending(w, pending{kind: pendingEnrolTouch, from: client, user: id.Subject, ticket: reply.Ticket}, pendingEnrolTTL) {
 			return
 		}
 		writeJSON(w, http.StatusOK, withKeyNames(map[string]any{"touch_required": true, "public_key": reply.PublicKey}, reply.KeyNames))
@@ -436,7 +437,7 @@ func (b *BFF) stillLoggedIn(w http.ResponseWriter, r *http.Request, p pending) b
 	if err == nil && id.Subject == p.user {
 		return true
 	}
-	log.Warn().Err(err).Str("service", b.cfg.ServiceName).Str("user", p.user).Str("source", p.client).
+	b.answerLine(p.from, http.StatusUnauthorized).Err(err).Str("user", p.user).
 		Msg("bff: enrolment of a security key refused: no live session of the user who began it")
 	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
 	return false
@@ -471,21 +472,21 @@ func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The names went to the page with the touch it has just made.
-	b.enrolBeginWith(w, r, p.client, p.user, reply.AccessToken, req.Password, "", nil)
+	b.enrolBeginWith(w, r, p.from, p.user, reply.AccessToken, req.Password, "", nil)
 }
 
-func (b *BFF) enrolBeginWith(w http.ResponseWriter, r *http.Request, client, user, tok, password, code string, names []string) {
+func (b *BFF) enrolBeginWith(w http.ResponseWriter, r *http.Request, from httputil.Addr, user, tok, password, code string, names []string) {
 	body := map[string]string{"password": password}
 	if code != "" {
 		body["code"] = code
 	}
 	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/mfa/enrol/begin", tok, body)
 	if status != http.StatusOK || reply.EnrolTicket == "" {
-		b.relayRefusal(w, client, user, status, retry)
+		b.relayRefusal(w, from, user, status, retry)
 		return
 	}
-	b.failures.success(client, user)
-	if !b.startPending(w, pending{kind: pendingEnrolFinish, client: client, user: user, ticket: reply.EnrolTicket, token: tok}, pendingEnrolTTL) {
+	b.failures.success(from.Unit, user)
+	if !b.startPending(w, pending{kind: pendingEnrolFinish, from: from, user: user, ticket: reply.EnrolTicket, token: tok}, pendingEnrolTTL) {
 		return
 	}
 	writeJSON(w, http.StatusOK, withKeyNames(map[string]any{"public_key": reply.PublicKey}, names))
@@ -531,26 +532,35 @@ func (b *BFF) keysFinish(w http.ResponseWriter, r *http.Request) {
 // that. The step was one use, so one charge comes back at most once.
 func (b *BFF) refundUnanswered(p pending, reply issuerReply) {
 	if reply.unanswered {
-		b.failures.refund(p.client, p.user)
+		b.failures.refund(p.from.Unit, p.user)
 	}
+}
+
+// keyStepStatus is what the browser gets for a key step that failed.
+func keyStepStatus(reply issuerReply) int {
+	if reply.unanswered {
+		return http.StatusBadGateway
+	}
+	return http.StatusUnauthorized
 }
 
 // refuseKeyStep answers a key step that did not succeed. A 5xx of the issuer,
 // or no answer from it, is said as the password step says it: the key was
 // not at fault.
 func refuseKeyStep(w http.ResponseWriter, reply issuerReply) {
-	if reply.unanswered {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "issuer_unavailable"})
+	status := keyStepStatus(reply)
+	if status == http.StatusBadGateway {
+		writeJSON(w, status, map[string]string{"error": "issuer_unavailable"})
 		return
 	}
-	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+	writeJSON(w, status, map[string]string{"error": "mfa_failed"})
 }
 
 // relayRefusal answers a refused issuer call, keeping or refunding the
 // failure charge as a login does.
-func (b *BFF) relayRefusal(w http.ResponseWriter, client, user string, status int, retry string) {
+func (b *BFF) relayRefusal(w http.ResponseWriter, from httputil.Addr, user string, status int, retry string) {
 	if status != http.StatusUnauthorized {
-		b.failures.refund(client, user)
+		b.failures.refund(from.Unit, user)
 	}
 	if retry != "" {
 		w.Header().Set("Retry-After", retry)

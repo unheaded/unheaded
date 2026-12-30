@@ -163,7 +163,9 @@ steps:
       set -euo pipefail
       systemctl is-enabled unheaded-wotan unheaded-timeguru unheaded-daemon unheaded-dashboard unheaded-kanban
       systemctl list-units 'unheaded-*' --no-pager
-      curl -sk -o /dev/null -w 'wotan=%{http_code}\n' https://127.0.0.1:18000/health
+      # Wotan refuses a caller without a certificate; root shows it its own.
+      T=/etc/unheaded/tls/wotan
+      sudo curl -s --cacert $T/ca.pem --cert $T/wotan.pem --key $T/wotan-key.pem -o /dev/null -w 'wotan=%{http_code}\n' https://127.0.0.1:18000/health
     description: The services are enabled and running under their new unit names, every unit active, Wotan healthy over TLS
     verify: "ssh govan@east 'systemctl is-active --quiet unheaded-wotan unheaded-timeguru unheaded-daemon unheaded-dashboard unheaded-kanban && ! systemctl --failed --no-legend | grep -q unheaded-'"
 

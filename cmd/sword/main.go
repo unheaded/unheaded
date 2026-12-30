@@ -52,6 +52,7 @@ import (
 	"unheaded/pkg/discovery"
 	"unheaded/pkg/healthreport"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/sloguard"
 	utls "unheaded/pkg/tls"
@@ -244,6 +245,7 @@ func main() {
 		Details: "Configured by environment: WOTAN_ADDR, WOTAN_GRPC_ADDR, CUIRASS_API_KEY, AUTH_KEY_FILE, KINGDOM_NODE, SWORD_DATA_DIR, WELL_DB, VM_URL.",
 	})
 	wotanClient.InitServiceIdentity("sword") // ADR-103 §6: every Wotan call carries sword's service token
+	logger.MustStart(serviceName)
 	log := zerolog.New(os.Stderr).With().Timestamp().Str("service", serviceName).Logger()
 	c, err := loadConfig(os.Getenv)
 	if err != nil {

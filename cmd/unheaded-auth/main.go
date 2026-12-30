@@ -38,7 +38,9 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
 	"unheaded/pkg/webauthn"
@@ -58,6 +60,7 @@ func envOr(k, def string) string {
 }
 
 func main() {
+	logger.MustStart(serviceName)
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
@@ -128,6 +131,11 @@ func runServer(args []string, stderr io.Writer) int {
 		return 1
 	}
 	defer closeFed()
+	gate, err := auth.ProgramReadsConfig(serviceName)
+	if err != nil {
+		log.Error().Err(err).Msg("refusing to start")
+		return 1
+	}
 	iss, err := newIssuer(issuerConfig{
 		IssuerURL:     *issuerURL,
 		KeyFile:       *keyFile,
@@ -146,6 +154,8 @@ func runServer(args []string, stderr io.Writer) int {
 		Identity:      fedCfg.Identity,
 		FedStateTTL:   fedCfg.FedStateTTL,
 		Revoker:       fedCfg.Revoker,
+		Proxies:       gate.Proxies,
+		Gate:          gate,
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")
@@ -154,8 +164,9 @@ func runServer(args []string, stderr io.Writer) int {
 
 	// The listener's profile is pkg/tls's (Browser unless
 	// UNHEADED_TLS_PROFILE=strict): browsers reach the login page, and the
-	// fronts, which are Strict clients, get an ML-KEM-1024 group from it.
-	srv, tlsOn, err := utls.MaybeWrapServer(*listen, iss.Handler())
+	// fronts, which are Strict clients, get an ML-KEM-1024 group from it. For
+	// the browsers it asks for a client certificate and requires none.
+	srv, tlsOn, err := utls.MaybeWrapFront(*listen, iss.Handler())
 	if err != nil {
 		log.Error().Err(err).Msg("TLS configuration")
 		return 1

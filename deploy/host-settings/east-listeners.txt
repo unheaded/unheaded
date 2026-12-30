@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# East: every listener that belongs. A template: nothing of the host inventory
+# is installed on east, and east's listeners were not looked at. Fill it from
+# `ss -Hltnu` on east before the timer is enabled there, or the check names
+# every listener east has. Columns and rules: west-listeners.txt.

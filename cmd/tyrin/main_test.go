@@ -19,6 +19,7 @@ import (
 	"unheaded/cmd/tyrin/internal/vex"
 	"unheaded/pkg/crypto/mlsig"
 	"unheaded/pkg/gungnir"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/threatfeed/match"
 	"unheaded/pkg/threatfeed/osv"
@@ -56,9 +57,10 @@ func TestLoadConfig(t *testing.T) {
 	t.Setenv("TYRIN_STORE", "")
 	t.Setenv("TYRIN_READ_ONLY", "")
 	t.Setenv("TYRIN_LOG_LEVEL", "")
+	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("TYRIN_EXPORT_KEY_FILE", "")
 	c, err := loadConfig()
-	if err != nil || len(c.listen) != 1 || c.listen[0] != ":20003" || c.store != "well" || c.readOnly || c.level != "info" {
+	if err != nil || len(c.listen) != 1 || c.listen[0] != ":20003" || c.store != "well" || c.readOnly || c.level != logger.InfoLevel {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
 	if c.exportKey != "/etc/unheaded/keys/tyrin-export.key" {

@@ -29,9 +29,11 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	zlog "github.com/rs/zerolog/log"
 
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/logger"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -148,7 +150,7 @@ func (h *Hub) handleWs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if kept := h.kbd.push(instance, msg); kept < len(msg) {
-			fmt.Fprintf(os.Stderr, "[upc-tty-bridge] kbd queue full for instance 0x%02X: dropped %d bytes\n",
+			zlog.Warn().Msgf("kbd queue full for instance 0x%02X: dropped %d bytes",
 				instance, len(msg)-kept)
 		}
 	}
@@ -227,6 +229,7 @@ func main() {
 		addr = fmt.Sprintf("127.0.0.1:%d", *port)
 	}
 
+	logger.MustStart("upc-tty-bridge")
 	hub := newHub()
 
 	mux := http.NewServeMux()
@@ -238,8 +241,8 @@ func main() {
 	// Static asset endpoint for xterm.js page (served from ../../dashboard/).
 	mux.Handle("/", httputil.Files(http.Dir("../../dashboard/")))
 
-	fmt.Fprintf(os.Stderr, "[upc-tty-bridge] listening on %s\n", addr)
-	fmt.Fprintf(os.Stderr, "[upc-tty-bridge] connect: ws://%s/console?instance=222\n", addr)
+	zlog.Info().Msgf("listening on %s", addr)
+	zlog.Info().Msgf("connect: ws://%s/console?instance=222", addr)
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -251,14 +254,14 @@ func main() {
 	if *listenUnixPath != "" {
 		ul, err := listenUnix(*listenUnixPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "[upc-tty-bridge] --listen-unix: %v\n", err)
+			zlog.Error().Msgf("--listen-unix: %v", err)
 			os.Exit(1)
 		}
 		usrv = &http.Server{Handler: unixMux(hub), ReadHeaderTimeout: 10 * time.Second}
-		fmt.Fprintf(os.Stderr, "[upc-tty-bridge] ingest/drain also on unix:%s\n", *listenUnixPath)
+		zlog.Info().Msgf("ingest/drain also on unix:%s", *listenUnixPath)
 		go func() {
 			if err := usrv.Serve(ul); err != nil && err != http.ErrServerClosed {
-				fmt.Fprintf(os.Stderr, "[upc-tty-bridge] unix server error: %v\n", err)
+				zlog.Error().Msgf("unix server error: %v", err)
 			}
 		}()
 	}
@@ -278,7 +281,7 @@ func main() {
 	}()
 
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		fmt.Fprintf(os.Stderr, "[upc-tty-bridge] server error: %v\n", err)
+		zlog.Error().Msgf("server error: %v", err)
 		os.Exit(1)
 	}
 }

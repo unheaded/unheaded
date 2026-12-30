@@ -104,7 +104,7 @@ func TestHTTPRequest(t *testing.T) {
 	HTTPRequest(FromContext(context.Background()), "GET", "/api/v1/health", "127.0.0.1:1234", 200, 50*time.Millisecond)
 
 	l := lines(t, &buf)[0]
-	for k, want := range map[string]any{"method": "GET", "path": "/api/v1/health", "remote_addr": "127.0.0.1:1234", "status_code": 200.0, "duration_ms": 50.0, "message": "http_request"} {
+	for k, want := range map[string]any{"method": "GET", "path": "/api/v1/health", "remote_addr": "127.0.0.1:1234", "status": 200.0, "status_class": "2xx", "duration": 50.0, "message": "http_request"} {
 		if l[k] != want {
 			t.Errorf("%s = %v, want %v", k, l[k], want)
 		}

@@ -1,5 +1,5 @@
 version: 1.0.0
-last_updated: 2026-12-22T06:23:45.843533Z
+last_updated: 2026-12-30T07:17:05.307622Z
 status: alpha
 phases:
   - id: phase-0
@@ -91,6 +91,7 @@ phases:
       - phase-3-item-8d7e3a35
       - phase-3-item-e09a47bf
       - phase-3-item-cfeed9a8
+      - phase-3-item-7f4e7ded
       - phase-3-item-020526f9
       - phase-3-item-ef2bf6a0
       - phase-3-item-5d165ac5
@@ -472,6 +473,11 @@ milestones:
     status: completed
     progress: 100
     description: '**Back after a hard stop, and one order for what is left (2026-12-19 → 12-22).** West was powered off on 2026-12-19 with the Kingdom running and stayed off for about 59 hours; on 12-22 the stack was restored (Postgres synced its data directory and came back clean, a full dump of every database passed, no store lost a part; no backup sets exist for 12-20 and 12-21). `S-ROLL-CALL` (`docs/battle-plans/S-ROLL-CALL-battle-plan.md`) puts every open item of the 2026-12-10 series and the residue since into one order: what an agent runs, and Stevie''s sittings (certificates and signing keys, the key gate drill, the providers, S-WEST-GROUND, PostgreSQL 18, S-LOG-WEEK-2). Done from it: 60 risk acceptances renewed to 2027-03-22; the ADR index recounted (162 rows); `test-go-root.sh` rebuilds eBPF objects older than their sources; a link to one item keeps its fragment across the issuer''s login (ADR-163); oxlint and pyyaml pins. The AES-128 allowance on strict links ran out on 12-22; no running program had negotiated AES-128 since its start.'
+  - id: phase-3-item-7f4e7ded
+    name: The watchers watched, every file read, and a page behind a proxy
+    status: completed
+    progress: 100
+    description: '**The watchers watched, every file read, and a page behind a proxy (2026-12-22 → 12-30).** On develop: the Zhen chat in Go (S-ZHEN-GO, ADR-032; live on west since 12-24), sessions in the Well for every page''s front, the runbook approval gate, the audit stream (ADR-167), and the registry of expected signals with its warden and the mailer as a host unit (ADR-116). A sweep read the shell, Go, Rust, SQL, Nix and web files one by one and mended what it found, with a test each (12-27 and 12-28). S-POSTERN-GATE (`docs/battle-plans/S-POSTERN-GATE-battle-plan.md`, ADR-168) started 12-29: a request through a proxy nobody declared counts as from outside, a client certificate is asked for between our services, and units, listeners and tunnels no list names raise an alert. It is built and reviewed four times; its merge and its rollout on west are recorded in the plan.'
   - id: phase-3-item-020526f9
     name: Resolved since this list was written:* Captain Track call
     status: completed

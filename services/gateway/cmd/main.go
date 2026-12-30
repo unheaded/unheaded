@@ -61,9 +61,8 @@ func main() {
 	}
 
 	// Create logger
-	logLevel, _ := logger.ParseLevel(getEnv("LOG_LEVEL", "info"))
-	logConfig := logger.DefaultConfig()
-	logConfig.Level = logLevel
+	logger.MustStart("gateway")
+	logConfig := logger.DefaultConfig() // the level is LOG_LEVEL's
 	if getEnv("LOG_FORMAT", "json") == "console" {
 		logConfig.ConsoleMode = true
 	}

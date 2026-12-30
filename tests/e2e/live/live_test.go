@@ -214,6 +214,8 @@ func (s *stack) refusals(t *testing.T, session *http.Cookie) {
 	forged.Value = strings.Repeat("A", len(session.Value))
 	watcher := s.login(t, viewer, s.viewerPW)
 	noHeader := func(r *http.Request) { r.AddCookie(session) }
+	// A proxy nobody declared to the board (ADR-168 D4).
+	tunnel := func(r *http.Request) { as(nil)(r); r.Header.Set("X-Forwarded-For", "192.0.2.1") }
 	message := map[string]string{"payload": "x"}
 	for _, c := range []struct {
 		what, method string
@@ -228,6 +230,8 @@ func (s *stack) refusals(t *testing.T, session *http.Cookie) {
 		{"the board, a write from another site's page", http.MethodPost, s.board, tasks, card("live-refused"), noHeader, 403},
 		{"the board, a write by a viewer", http.MethodPost, s.board, tasks, card("live-refused"), as(watcher), 403},
 		{"the board, a read with no login", http.MethodGet, s.board, tasks, nil, as(nil), 401},
+		{"the board, a read through a proxy it does not know, for a client in its networks", http.MethodGet, s.board, tasks, nil, tunnel, 401},
+		{"the board, a login through a proxy it does not know", http.MethodPost, s.board, "/auth/login", map[string]string{"username": viewer, "password": s.viewerPW}, tunnel, 403},
 		{"timeguru, a read with no token", http.MethodGet, s.timeguru, "/timeline", nil, nil, 401},
 		{"timeguru, a write with no token", http.MethodPost, s.timeguru, "/api/v1/timeline/import", map[string]string{}, nil, 401},
 		{"Wotan, a subscription with no token", http.MethodPost, s.wotan, "/topics/" + cardCreated + "/subscribe", map[string]string{"display_name": "x"}, nil, 401},
@@ -236,6 +240,20 @@ func (s *stack) refusals(t *testing.T, session *http.Cookie) {
 		if err := s.do(t, c.method, c.p, c.path, c.body, c.change).want(c.status); err != nil {
 			t.Errorf("%s: %v", c.what, err)
 		}
+	}
+	// Without a client certificate (ADR-168 D5, D8): a front answers and refuses,
+	// a service takes no connection.
+	for _, path := range []string{tasks, "/metrics"} {
+		a, err := s.callAs(s.bare, http.MethodGet, s.board, path, nil, nil)
+		if err == nil {
+			err = a.want(401)
+		}
+		if err != nil {
+			t.Errorf("the board, %s with no certificate: %v", path, err)
+		}
+	}
+	if a, err := s.callAs(s.bare, http.MethodGet, s.timeguru, "/health", nil, nil); err == nil {
+		t.Errorf("timeguru answered a caller with no certificate: %d", a.status)
 	}
 	if n := s.rows(t, "live-refused"); n != 0 {
 		t.Errorf("a refused card is in the database")
@@ -376,7 +394,7 @@ type subscriber struct {
 func (s *stack) subscribe(t *testing.T) *subscriber {
 	t.Helper()
 	const name = "dashboard-backend"
-	for k, v := range map[string]string{"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_MTLS_ENABLED": "false",
+	for k, v := range map[string]string{"UNHEADED_TLS_ENABLED": "true",
 		"UNHEADED_TLS_CA_CERT":  filepath.Join(s.dir, "tls", name, "ca.pem"),
 		"UNHEADED_TLS_CERT":     filepath.Join(s.dir, "tls", name, name+".pem"),
 		"UNHEADED_TLS_KEY_FILE": filepath.Join(s.dir, "tls", name, name+"-key.pem")} {

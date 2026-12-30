@@ -110,6 +110,8 @@ Each is a flag of `warden run` and a variable; the flag wins. A variable set to 
 | `--file-roots` | `WARDEN_FILE_ROOTS` | none | directories a `file` row may lie under, separated by colons; `/` is refused. Set per host in the drop-in |
 | `--local-addrs` | `WARDEN_LOCAL_ADDRS` | none | this host's own addresses besides loopback, separated by commas. Each also needs `IPAddressAllow=` in the drop-in |
 | `--ca` | `WARDEN_CA` | `$UNHEADED_TLS_CA_CERT` | the deployment CA. Without one an https row is refused at the start |
+| `--cert` | `WARDEN_CERT` | `$UNHEADED_TLS_CLIENT_CERT` | the warden's own certificate, shown to a listener or a mailer that asks for one. Our services refuse a caller without one, `/ready` included; `/metrics` of the dashboard, the board, the wiki and Tyrin answers 401. Read at the start |
+| `--key` | `WARDEN_KEY` | `$UNHEADED_TLS_CLIENT_KEY_FILE` | its key, readable by the warden's account only. The two go together |
 | `--systemctl` | `WARDEN_SYSTEMCTL` | `/usr/bin/systemctl` | |
 | `--systemctl-timeout` | `WARDEN_SYSTEMCTL_TIMEOUT` | `10s` | after it, every unit of that call is unknown |
 | `--http-timeout` | `WARDEN_HTTP_TIMEOUT` | `4s` | for one request, body included |

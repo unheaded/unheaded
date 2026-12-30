@@ -70,7 +70,7 @@ type LoggingMiddleware struct {
 	requestsCounter  *metrics.CounterVec
 	durationHist     *metrics.HistogramVec
 	responseSizeHist *metrics.HistogramVec
-	trustedProxies   map[string]bool
+	trustedProxies   *httputil.Proxies
 	routeLabel       func(*http.Request) string
 }
 
@@ -92,11 +92,9 @@ func (m *LoggingMiddleware) pathLabel(r *http.Request) string {
 	return "unmatched"
 }
 
-// SetTrustedProxies names the peers whose forwarding headers are believed.
+// SetProxies says whom to believe about a client's address.
 // With none the direct peer is logged. Call it before serving.
-func (m *LoggingMiddleware) SetTrustedProxies(addrs []string) {
-	m.trustedProxies = TrustedProxySet(addrs)
-}
+func (m *LoggingMiddleware) SetProxies(p httputil.Proxies) { m.trustedProxies = &p }
 
 // NewLoggingMiddleware creates a new logging middleware.
 func NewLoggingMiddleware(log *logger.Logger, metricsReg *metrics.Registry) *LoggingMiddleware {
@@ -170,20 +168,16 @@ func (m *LoggingMiddleware) Handler(next http.Handler) http.Handler {
 // record logs and counts one request. The query and the Referer's are left
 // out: tokens and codes travel there.
 func (m *LoggingMiddleware) record(r *http.Request, rw *responseWriter, traceID string, duration time.Duration) {
-
-	// Get client IP
-	clientIP := ClientIP(r, m.trustedProxies)
-
 	referer, _, _ := strings.Cut(r.Referer(), "?")
 
-	// Log the request
-	m.log.Info().
-		Str("method", r.Method).
-		Str("path", r.URL.Path).
-		Int("status", rw.status).
+	var cfg httputil.AccessConfig
+	if m.trustedProxies != nil {
+		cfg.Proxies = *m.trustedProxies
+	}
+	a := cfg.Record(r)
+	a.Status, a.Duration = rw.status, duration
+	httputil.AccessFields(m.log.Log(logger.Level(a.Level())), a).
 		Int("size", rw.size).
-		Int64("duration_ms", duration.Milliseconds()).
-		Str("client_ip", clientIP).
 		Str("user_agent", r.UserAgent()).
 		Str("trace_id", traceID).
 		Str("referer", referer).

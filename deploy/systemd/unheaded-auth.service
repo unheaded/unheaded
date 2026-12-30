@@ -63,7 +63,8 @@ Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/unheaded-auth/ca.pem
 Environment=UNHEADED_TLS_CERT=/etc/unheaded/tls/unheaded-auth/unheaded-auth.pem
 Environment=UNHEADED_TLS_KEY_FILE=/etc/unheaded/tls/unheaded-auth/unheaded-auth-key.pem
-Environment=UNHEADED_TLS_MTLS_ENABLED=false
+# Which of the CA's certificates may call, by DNS name; unset: all of them.
+# Environment=UNHEADED_TLS_CLIENT_NAMES=web-01.example.com,*.example.com
 ReadOnlyPaths=-/etc/unheaded/tls/unheaded-auth
 
 # Sandbox (deploy/systemd/README.md#isolation). The user comes from

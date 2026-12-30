@@ -21,6 +21,7 @@ import (
 	"os"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/logger"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -53,7 +54,10 @@ func spec() cmdline.Spec {
 	return s
 }
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	logger.MustStart("warden")
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
 func run(args []string, stdout, stderr io.Writer) int {
 	s := spec()

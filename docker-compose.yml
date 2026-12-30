@@ -208,6 +208,8 @@ services:
       # --- Entrypoints ---
       # Unprivileged ports inside: traefik runs as its own uid with no
       # capabilities; compose maps the host's 80/443 onto them.
+      # No forwardedHeaders option, on purpose: Traefik then deletes the
+      # X-Forwarded-* and X-Real-IP a client sends and writes its own (ADR-168).
       - "--entrypoints.web.address=:8000"
       - "--entrypoints.websecure.address=:8443"
       - "--entrypoints.websecure.http3"  # HTTP/3 + QUIC
@@ -245,9 +247,14 @@ services:
       - "./configs/certs/dev/ca.pem:/etc/traefik/tls/ca.pem:ro"   # S-IRON-GATE Phase 8: backends are https
       - "traefik-certs:/certs"
     networks:
-      - control
-      - data
-      - observe
+      control:
+      data:
+        # Fixed, since dashboard-backend believes this address about its
+        # clients (HTTP_TRUSTED_PROXIES, ADR-168). Docker hands out the lowest
+        # free address of the subnet, so a high one is not given to a container
+        # that starts first. It must lie in the data subnet.
+        ipv4_address: "${TRAEFIK_DATA_IP:-172.28.1.200}"
+      observe:
     labels:
       kingdom.armor: "shield"
       kingdom.role: "gateway"
@@ -393,7 +400,7 @@ services:
       - victoria-auth:/victoria-auth:ro
       - /run/unheaded/modules:/etc/unheaded-modules:ro   # modules' rules and scrape jobs while their switch is on (ADR-149)
       - ./config/victoria/scrape.yml:/etc/victoria/scrape.yml:ro
-      - ./configs/certs/dev/ca.pem:/etc/victoria/tls/ca.pem:ro   # S-IRON-GATE Phase 8: scrapes are https
+      - ./configs/certs/dev/victoria:/etc/victoria/tls:ro   # the CA, and the certificate our listeners ask a scrape for (ADR-168 D8)
     networks:
       - observe
       - scrape   # IPv6, for the overlay targets in scrape.yml; see networks: above
@@ -625,7 +632,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./config/vector/vector.yaml:/etc/vector/vector.yaml:ro
-      - ./configs/certs/dev/ca.pem:/etc/vector/tls/ca.pem:ro   # the dev CA, to verify logstore-writer
+      - ./configs/certs/dev/vector:/etc/vector/tls:ro   # the CA, and the certificate logstore-writer asks for (ADR-168 D8)
       - /var/log/journal:/var/log/journal:ro
       - vector-data:/var/lib/unheaded-vector
     # Vector's metrics for monitoring/prometheus (job vector, rules/logs.yml).
@@ -800,8 +807,6 @@ services:
       - ALL
     tmpfs:
       - /tmp:size=64M
-    # Wotan reads its log level from --log-level only; a LOG_LEVEL env var
-    # here was never read.
     # Admin endpoints (/api/v1/admin/*) are off by default. To turn them on,
     # put WOTAN_ADMIN_API_KEY in /etc/unheaded/wotan/wotan.env (0600, see
     # deploy/systemd/wotan.env.example) and add "--admin"; with --admin and
@@ -810,20 +815,23 @@ services:
     # TLS (S-IRON-GATE Phase 8): Wotan takes its certificate from flags; HTTP
     # 18000 serves the Preferred profile, gRPC 18001 Strict (ADR-105). The
     # UNHEADED_TLS_* env below is for its healthcheck and outgoing clients.
-    command: ["--log-level", "info", "--enable-tls", "--tls-cert", "/etc/unheaded/tls/wotan.pem", "--tls-key", "/etc/unheaded/tls/wotan-key.pem"]
+    command: ["--enable-tls", "--tls-cert", "/etc/unheaded/tls/wotan.pem", "--tls-key", "/etc/unheaded/tls/wotan-key.pem"]
     env_file:
       # WOTAN_ADMIN_API_KEY; 0600 on the host, never in the repo.
       - path: /etc/unheaded/wotan/wotan.env
         required: false
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/wotan.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/wotan-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # who reads /metrics (Akira's status, Cuirass's info and state too) with a certificate and no token; see dashboard-backend
       AUTH_KEY_FILE: /run/secrets/svc_key_wotan   # ADR-103
       AUTH_TRUST_DIR: /etc/unheaded/trust.d
       # S-IRON-GATE Phase 7 (ADR-103 §6): every HTTP request and gRPC call
@@ -891,16 +899,19 @@ services:
       - /tmp:size=32M,uid=16722,gid=16722
       - /data:size=64M,uid=16722,gid=16722
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       # GOMEMLIMIT = 85% of the limit: the runtime collects before the kernel kills (ADR-147, Developer D22)
       GOMEMLIMIT: "217MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/timeguru.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/timeguru-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # who reads /metrics (Akira's status, Cuirass's info and state too) with a certificate and no token; see dashboard-backend
       AUTH_KEY_FILE: /run/secrets/svc_key_timeguru   # ADR-103
       # S-IRON-GATE Phase 6: every route but /health /ready /metrics needs a
       # service token; kanban-app reads the timeline with its own and may write.
@@ -977,15 +988,18 @@ services:
     user: "16731:16731"   # pkg/uids
     secrets: [svc_key_akira]   # ADR-103: own Ed25519 key at /run/secrets/svc_key_akira (scripts/gen-dev-keys.sh)
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       GOMEMLIMIT: "81MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/akira.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/akira-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # who reads /metrics (Akira's status, Cuirass's info and state too) with a certificate and no token; see dashboard-backend
       AUTH_KEY_FILE: /run/secrets/svc_key_akira   # ADR-103: also Akira's Wotan identity
       AUTH_TRUST_DIR: /etc/unheaded/trust.d
       # S-IRON-GATE Phase 6 recipe: every route but /health /ready /metrics and
@@ -1067,14 +1081,16 @@ services:
       - /tmp:size=32M
       - /data:size=64M
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/dashboard-backend.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/dashboard-backend-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
       AUTH_KEY_FILE: /run/secrets/svc_key_dashboard-backend   # ADR-103
       # ADR-147 decision 16: /metrics and the task list need a credential from
       # anywhere outside these networks. The default is loopback and Docker's
@@ -1084,6 +1100,13 @@ services:
       # Example, this default plus west's link to east and the overlay:
       #   AUTH_ANONYMOUS_FROM=127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32,192.168.13.0/30,fd00:dead:beef::/48
       AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"
+      # ADR-168: the proxies this service believes about its clients. Traefik
+      # routes /dashboard here, so its address is the default; set and empty is
+      # none, and then a request with a forwarding header is outside every network
+      # and cannot sign in. db/.env.example says what each takes.
+      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES-${TRAEFIK_DATA_IP:-172.28.1.200}}"
+      HTTP_CLIENT_ADDR_HEADER: "${HTTP_CLIENT_ADDR_HEADER:-}"
+      HTTP_CLIENT_IPV6_PREFIX: "${HTTP_CLIENT_IPV6_PREFIX:-64}"
       # S-IRON-GATE Phase 6: the browser's backend-for-frontend (pkg/bff).
       # People log in at /auth/login against the issuer and hold only an
       # HttpOnly, Secure session cookie; every /api/ call and WebSocket
@@ -1204,8 +1227,11 @@ services:
     extra_hosts:
       - "tyrin:host-gateway"   # the name in Tyrin's certificate, at the host
     networks:
-      - data
-      - observe
+      data:
+        # A name that exists on this network alone: both share observe with
+        # Traefik too, and its requests must come from its fixed address.
+        aliases: [dashboard-data]
+      observe:
     depends_on:
       wotan:
         condition: service_healthy
@@ -1246,18 +1272,23 @@ services:
     tmpfs:
       - /tmp:size=32M
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       GOMEMLIMIT: "108MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/kanban-app.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/kanban-app-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
       AUTH_KEY_FILE: /run/secrets/svc_key_kanban-app   # ADR-103; also mints its tokens for Timeguru
       AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # ADR-147 decision 16; a deployment's own networks come from .env, see dashboard-backend
-      # S-IRON-GATE Phase 6: reads stay open (The Meta Moment); a write needs
+      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES:-}"   # ADR-168; these three: see dashboard-backend
+      HTTP_CLIENT_ADDR_HEADER: "${HTTP_CLIENT_ADDR_HEADER:-}"
+      HTTP_CLIENT_IPV6_PREFIX: "${HTTP_CLIENT_IPV6_PREFIX:-64}"
+      # S-IRON-GATE Phase 6: reads are open to AUTH_ANONYMOUS_FROM (The Meta Moment); a write needs
       # an operator login on the board (pkg/bff: /auth/login against the
       # issuer, HttpOnly, Secure session cookie) or a token from these
       # callers. The issuer is https, verified against the dev CA (Phase 8).
@@ -1356,18 +1387,21 @@ services:
     tmpfs:
       - /tmp:size=64M
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       GOMEMLIMIT: "217MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/cuirass.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/cuirass-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # who reads /metrics (Akira's status, Cuirass's info and state too) with a certificate and no token; see dashboard-backend
       AUTH_KEY_FILE: /run/secrets/svc_key_unheaded-daemon   # ADR-103
       # S-IRON-GATE Phase 5: writes need a service token from an allowlisted
-      # caller (reads under /api/v1/info and /api/v1/state stay open).
+      # caller (reads under /api/v1/info and /api/v1/state open as /metrics does).
       AUTH_ENABLED: "true"
       AUTH_ALLOW_CALLERS: "sword,unheaded-cli"
       KINGDOM_NODE: ${KINGDOM_NODE:-west}   # host on its system.health.reports votes (pkg/healthreport, ADR-029)
@@ -1443,8 +1477,14 @@ services:
       # recreated or restarted with another one.
       - "127.0.0.1:19020:19020"
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       AUTH_LOCKOUT_FILE: /etc/unheaded/host-auth/lockout.conf
       AUTH_STATE_DIR: /var/lib/unheaded/auth   # volume auth-state (ADR-157)
+      # ADR-168: a sign-in through a proxy not named here is refused. The limits
+      # count the TCP peer whatever these say; see dashboard-backend.
+      HTTP_TRUSTED_PROXIES: "${HTTP_TRUSTED_PROXIES:-}"
+      HTTP_CLIENT_ADDR_HEADER: "${HTTP_CLIENT_ADDR_HEADER:-}"
+      HTTP_CLIENT_IPV6_PREFIX: "${HTTP_CLIENT_IPV6_PREFIX:-64}"
       # ADR-157 settings, from .env (wiki/Security-Keys.md). Each empty value is
       # the safe default: relying party demo.unheaded.org and its https origin,
       # one key, admin needs a key. AUTH_MFA_ROLES=none is the off switch.
@@ -1463,12 +1503,14 @@ services:
       GOMEMLIMIT: "217MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/auth.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/auth-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # who reads /metrics (Akira's status, Cuirass's info and state too) with a certificate and no token; see dashboard-backend
     volumes:
       - ./configs/certs/dev/auth:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       # Service public keys, read only when AUTH_MFA_VERIFIERS names a service
@@ -1540,6 +1582,7 @@ services:
     cap_drop:
       - ALL
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       # TLS 1.3 with the dev CA, like every listener. The pinned Vector
       # links OpenSSL 3.0, which offers no ML-KEM group, and no profile
       # admits a classical-only client any more (ADR-159): this listener
@@ -1551,7 +1594,8 @@ services:
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/logstore-writer.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/logstore-writer-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
       # What Vector must present as a bearer token; at least 32 bytes, or the
       # writer refuses to start.
       LOGSTORE_INGEST_TOKEN: "${LOGSTORE_INGEST_TOKEN:?set LOGSTORE_INGEST_TOKEN in .env (credentials are not stored in this repo)}"
@@ -1618,15 +1662,18 @@ services:
       - path: /etc/unheaded/sword/sword.env
         required: false
     environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"   # debug, info, warn or error (ADR-168 D6)
       GOMEMLIMIT: "108MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
-      # service's own dir only). No mTLS: identity is the service token.
+      # service's own dir only). A caller shows a certificate of the CA too (ADR-168 D8).
       UNHEADED_TLS_ENABLED: "true"
       UNHEADED_TLS_CA_CERT: /etc/unheaded/tls/ca.pem
       UNHEADED_TLS_CERT: /etc/unheaded/tls/sword.pem
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/sword-key.pem
-      UNHEADED_TLS_MTLS_ENABLED: "false"
+      UNHEADED_TLS_MTLS_ENABLED: "${UNHEADED_TLS_MTLS_ENABLED:-true}"   # ask or false in .env only while callers get theirs
+      # UNHEADED_TLS_CLIENT_NAMES: "web-01.example.com,*.example.com"   # which of the CA's certificates may call, by DNS name; unset: all; the service's own name too, for its health check
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # who reads /metrics (Akira's status, Cuirass's info and state too) with a certificate and no token; see dashboard-backend
       AUTH_KEY_FILE: /run/secrets/svc_key_sword   # ADR-103; also mints its tokens for Cuirass
       KINGDOM_NODE: ${KINGDOM_NODE:-west}   # host on its system.health.reports votes (pkg/healthreport, ADR-029)
       AUTH_TRUST_DIR: /etc/unheaded/trust.d

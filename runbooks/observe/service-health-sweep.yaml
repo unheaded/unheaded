@@ -27,6 +27,12 @@ steps:
       # a module's health is its own alert (ADR-149).
       TARGETS="${SWEEP_TARGETS_FILE:-/etc/unheaded/health-sweep.targets}"
       CA="${UNHEADED_TLS_CA_CERT:-/etc/unheaded/tls/ca.pem}"
+      # Our listeners refuse a caller without a certificate (ADR-168 D8):
+      # paths only, from the unit.
+      CERT="${UNHEADED_TLS_CLIENT_CERT:-/etc/unheaded/tls/health-sweep/health-sweep.pem}"
+      KEY="${UNHEADED_TLS_CLIENT_KEY_FILE:-/etc/unheaded/tls/health-sweep/health-sweep-key.pem}"
+      set --
+      if [ -r "$KEY" ]; then set -- --cert "$CERT" --key "$KEY"; else echo "no readable client key at $KEY: the https targets will refuse"; fi
       [ -r "$TARGETS" ] || { echo "no targets file: $TARGETS"; exit 1; }
       while read -r NAME PORT SCHEME _; do
         case "$NAME" in ''|'#'*) continue ;; esac
@@ -35,7 +41,7 @@ steps:
           http|https) ;;
           *) echo "  [FAIL] $NAME: scheme '$SCHEME' is not http or https"; UNHEALTHY=$((UNHEALTHY + 1)); continue ;;
         esac
-        STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 --cacert "$CA" "$SCHEME://localhost:$PORT/health" 2>/dev/null)
+        STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 --cacert "$CA" "$@" "$SCHEME://localhost:$PORT/health" 2>/dev/null)
         if [ "$STATUS" = "200" ]; then
           echo "  [OK]   $NAME (:$PORT)"
           HEALTHY=$((HEALTHY + 1))

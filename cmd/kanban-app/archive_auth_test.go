@@ -32,7 +32,9 @@ func TestArchive_NeedsALogin(t *testing.T) {
 	t.Cleanup(s.cancel)
 	s.sync = s.newWellSync(time.Hour)
 	s.sync.step(s.ctx)
-	h, err := s.buildHandler(f.Config("kanban-app", "zhen-agentd"))
+	cfg := f.Config("kanban-app", "zhen-agentd")
+	cfg.ClientCerts = authtest.NetworkAlone(t, "kanban-app") // the public board takes this setting (ADR-168 D5, D8)
+	h, err := s.buildHandler(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -287,7 +287,7 @@ func (s *apiKeyStore) Authenticate(ctx context.Context, key string) (*Identity, 
 	if !now.Before(rec.ExpiresAt) {
 		return nil, fmt.Errorf("%w: %w", ErrUnauthenticated, ErrAPIKeyExpired)
 	}
-	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) >= touchEvery {
+	if !isRecheck(ctx) && (rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) >= touchEvery) {
 		// Best effort: a failed timestamp write does not refuse the caller.
 		_ = s.b.touch(ctx, rec.ID, now.UTC())
 	}

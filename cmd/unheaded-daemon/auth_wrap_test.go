@@ -32,6 +32,16 @@ func TestAuthWrap_ReadsOpenWritesKeyed(t *testing.T) {
 			t.Errorf("GET %s without a key: %d, want 200 (reads stay open)", p, c)
 		}
 	}
+	// Through a proxy nobody declared these are nobody's to read (ADR-168 D4).
+	for _, p := range []string{"/metrics", "/api/v1/info", "/api/v1/state", "/api/v1/state/actual"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Header.Set("X-Forwarded-For", "203.0.113.9")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("GET %s through an undeclared proxy: %d, want 401", p, rec.Code)
+		}
+	}
 	if c := get("/api/v1/state/../containers/web"); c == http.StatusOK {
 		t.Error("a non-canonical path under a skipped prefix bypassed auth")
 	}

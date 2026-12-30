@@ -23,7 +23,7 @@ func TestSweep_APanicIsCounted(t *testing.T) {
 	})
 	mux.HandleFunc("GET /good", func(http.ResponseWriter, *http.Request) {})
 	var said []AccessRecord
-	h := m.Instrument(mux, AccessLogFunc(mux, func(a AccessRecord) { said = append(said, a) }, nil))
+	h := m.Instrument(mux, AccessLogFunc(mux, func(a AccessRecord) { said = append(said, a) }, AccessConfig{}))
 	want := map[string]int{"/none": 500, "/half": 200, "/good": 200}
 	for path, status := range want {
 		said = nil

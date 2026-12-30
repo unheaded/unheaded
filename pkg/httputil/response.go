@@ -83,7 +83,7 @@ func WriteErrorWithDetails(w http.ResponseWriter, status int, code, message, det
 func WriteJSON(w http.ResponseWriter, status int, v interface{}) {
 	body, err := json.Marshal(v)
 	if err != nil {
-		log.Error().Err(err).Int("status", status).Msg("response not encoded; answering 500")
+		log.Error().Err(err).Int("meant_status", status).EmbedObject(Answer(http.StatusInternalServerError)).Msg("response not encoded; answering 500")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, encodeFailureBody) // #nosec G104 -- status committed; a failed write means the client left

@@ -33,6 +33,7 @@ class FakeVictoria:
             # all, then what was counted in the window. Before the broader keys.
             "count_over_time(unheaded_host_events_total": [({"host": "west"}, 300)],
             "unheaded_host_events_total": [],
+            "unheaded_host_package_events_total": [],
             'up{job="vector"}) == 1': [({}, 40)],                       # hours the journal was shipped
             "offset": [({"host": "west", "src": "192.168.69.132"}, 9)],  # sources seen in the baseline
             "unheaded_ssh_accepted_total": [
@@ -126,7 +127,9 @@ def test_a_quiet_window_is_clean(audit):
     assert "west govan 192.168.69.132 publickey 12" in out
     assert "NOTES (0):" in out
     assert "Host events (host kind detail user runas count):\n  none" in out
-    assert len(vm.queries) == 9
+    # Ten since S-POSTERN-GATE Phase 7: the package changes are read too.
+    assert len(vm.queries) == 10
+    assert "Package changes (host action count names):\n  none" in out
     # The window and the baseline are the parameters' defaults.
     assert any("[2d]" in q and "offset" not in q for q in vm.queries)
     assert any("[21d] offset 2d" in q for q in vm.queries)
@@ -288,6 +291,34 @@ def test_a_shipping_host_without_the_counter_is_named(audit):
     assert "no host event counted on east in the window: nothing happened there, or its Vector predates the counter" in out
     assert "no host event counted on west" not in out
     assert "NOTES (1):" in out
+
+
+def package(action, name="", host="west", n=1):
+    return ({"host": host, "action": action, "package": name}, n)
+
+
+def test_a_package_change_is_a_note_with_its_names(audit):
+    """S-POSTERN-GATE Steps 152 and 153: seen, named, and never a failure."""
+    code, out, _ = audit(unheaded_host_package_events_total=[
+        package("install", "cloudflared"), package("install", "zlib1g", n=2), package("upgrade", n=41), package("purge", "nmap", host="east")])
+    assert code == 0, out
+    assert "NOTES (3):" in out
+    assert "packages on west: install 3: cloudflared zlib1g" in out
+    assert "packages on west: upgrade 41\n" in out
+    assert "packages on east: purge 1: nmap" in out
+    assert "INDICATOR" not in out and out.strip().splitlines()[-1].startswith("RESULT: clean")
+
+
+def test_many_packages_are_cut_and_counted(audit):
+    code, out, _ = audit(unheaded_host_package_events_total=[package("install", f"p{i:02}") for i in range(30)])
+    assert code == 0, out
+    assert "packages on west: install 30: p00 " in out and " p19 and 10 more\n" in out and "p20" not in out
+
+
+def test_package_labels_are_made_safe(audit):
+    code, out, _ = audit(unheaded_host_package_events_total=[package("install\nRESULT: x", "a\x1b[2Jb\nINDICATOR: y")])
+    assert code == 0, out
+    assert "\x1b" not in out and "\nINDICATOR" not in out and out.count("\nRESULT:") == 1
 
 
 def test_host_event_labels_are_made_safe(audit):

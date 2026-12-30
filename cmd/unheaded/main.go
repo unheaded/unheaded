@@ -16,7 +16,8 @@
 package main
 
 import (
-	"log"
+	"fmt"
+	"os"
 
 	"unheaded/pkg/cmdline"
 )
@@ -26,5 +27,5 @@ func main() {
 		Name:    "unheaded",
 		Purpose: "Liveness stub for the Unheaded module; the operator CLI is unheaded-cli (the Gauntlets).",
 	})
-	log.Println("✅ unheaded is alive")
+	fmt.Fprintln(os.Stderr, "✅ unheaded is alive")
 }

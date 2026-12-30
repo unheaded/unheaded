@@ -48,6 +48,7 @@ import (
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/claudebridge/privacy"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/logger"
 	"unheaded/pkg/mcpclient"
 	"unheaded/pkg/zhencapture"
 	"unheaded/pkg/zhentools"
@@ -113,6 +114,7 @@ const (
 const captureToolOutputBytes = 8 << 10
 
 func main() {
+	logger.MustStart("zhen-claude")
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
@@ -146,7 +148,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (*options, error) {
 	fs.Float64Var(&o.dailyCapUSD, "daily-cap-usd", envFloat("ZHEN_CLAUDE_DAILY_CAP_USD", 5), "hard spend cap per UTC day in USD (env ZHEN_CLAUDE_DAILY_CAP_USD)")
 	fs.StringVar(&o.ledgerPath, "ledger", "", "spend ledger file (default $XDG_STATE_HOME/unheaded/zhen-claude/spend.json)")
 	fs.StringVar(&o.pricesPath, "prices", "", "price table JSON (default: the embedded pkg/claudebridge/prices.json)")
-	fs.StringVar(&o.logLevel, "log-level", "info", "audit log level: debug, info, warn, error")
+	fs.StringVar(&o.logLevel, "log-level", "", "older name of LOG_LEVEL: debug, info, warn, error")
 	fs.StringVar(&o.route, "route", routeClaude, "claude: send to Claude; auto: ask the local model first, escalate to Claude on failure or a failed -check")
 	fs.StringVar(&o.check, "check", "", "with -route auto: command (split on spaces, no shell) that gets the local answer on stdin; exit 0 accepts it. Without it only a local failure escalates")
 	fs.DurationVar(&o.checkTimeout, "check-timeout", 60*time.Second, "time limit for -check")
@@ -276,12 +278,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return cmdline.ReportUsageError(stderr, claudeSpec, "%s", err)
 	}
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(o.logLevel)); err != nil {
-		_, _ = fmt.Fprintln(stderr, "zhen-claude: -log-level:", err)
+	level, err := logger.LevelFromEnv(logger.Older{Name: "-log-level", Value: o.logLevel})
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "zhen-claude:", err)
 		return 2
 	}
-	log := slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: level})).With("service", "zhen-claude")
+	log := slog.New(slog.NewJSONHandler(stderr, logger.SlogOptions(level))).With("service", "zhen-claude")
+	if o.logLevel != "" {
+		log.Info("the log level comes from an older name of "+logger.EnvLevel, "setting", "-log-level")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

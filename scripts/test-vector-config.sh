@@ -102,13 +102,14 @@ yaml.safe_dump({
 ISOPY
 then
 	mkdir -p "$iso/data" "$iso/tls"
-	# Any certificate will do as the CA file: nothing answers.
+	# Any certificate will do as the CA and as Vector's own: nothing answers.
 	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
-		-subj "/CN=vector-isolation-test" -keyout "$iso/tls/key.pem" -out "$iso/tls/ca.pem" >/dev/null 2>&1
+		-subj "/CN=vector-isolation-test" -keyout "$iso/tls/vector-key.pem" -out "$iso/tls/ca.pem" >/dev/null 2>&1
+	cp "$iso/tls/ca.pem" "$iso/tls/vector.pem"
 	docker run -d --name "$ISO_NAME" --network none --add-host logstore-writer:127.0.0.1 \
 		--user "$(id -u):$(id -g)" \
 		-e LOGSTORE_INGEST_TOKEN=placeholder \
-		-v "$iso:/out" -v "$iso/tls/ca.pem:/etc/vector/tls/ca.pem:ro" \
+		-v "$iso:/out" -v "$iso/tls:/etc/vector/tls:ro" \
 		"$IMAGE" --config /out/vector.yaml >/dev/null || rc=1
 	got=0
 	for _ in $(seq 1 45); do

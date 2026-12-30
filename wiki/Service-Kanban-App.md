@@ -22,7 +22,7 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 | `GET /api/v1/timeline`, `/api/v1/timeline/cards` | Timeline from Timeguru, as cards |
 | `GET /api/v1/runbooks` | The committed runbooks (`runbooks/MANIFEST.sha256`): front matter, `manifest_ok`, latest step progress |
 | `POST /api/v1/tasks/from-runbook` | `{"runbook": "category/name"}`: a card of type `runbook`, written to the store like any other |
-| `GET /api/v1/stream` (SSE), `/ws` | Live updates to every open board |
+| `GET /api/v1/stream` (SSE), `/ws` | Live updates to every open board. Every 5 minutes an open stream asks again whether its caller may read the cards, and ends when not |
 | `/health`, `/ready`, `/metrics`, `/api/v1/health` | Probes, Prometheus. `/ready` is 503 while the Well does not answer (no card can be saved) and says the bus's state in `transport`; `/health` stays 200 |
 
 Card changes publish to `tasks.*` on Wotan ([[Fae Chamber Contracts|Fae-Chamber-Contracts]]). A `tasks.*` message the board receives is applied under the same rule as every write: one whose `updated_at` is not the card's changes nothing, so the board's own message coming back late cannot undo a later change or bring back a deleted card.
@@ -89,7 +89,7 @@ The page's URLs are all relative to its `<base>`. It is the configured path when
 Before you publish such a route:
 
 - **Serve it over TLS.** Over plain HTTP the login form sends the password in the clear, and the browser refuses the `__Host-` session cookie.
-- **The proxy becomes every caller's address.** The board reads the peer address only. With `AUTH_ANONYMOUS_FROM` set, a proxy inside those networks opens `/api` and `/metrics` to everyone it serves. The request limit and the login limits are then shared by all of its users.
+- **Name the proxy** ([[Behind a proxy|Behind-A-Proxy]]). The board believes a proxy about its clients only when `HTTP_TRUSTED_PROXIES` names it; through any other, nobody is inside `AUTH_ANONYMOUS_FROM` and nobody signs in (ADR-168). A proxy opens `/api` and `/metrics` for none of its clients: that takes the client's own certificate on a direct connection. The users of an unnamed proxy also share one request limit.
 
 This repository's Traefik has no route to the board: its `web` entry is plain HTTP. The board is on its own port, 20001.
 

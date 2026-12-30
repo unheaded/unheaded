@@ -141,6 +141,7 @@
 - [[kev-poller|Service-KEV-Poller]]
 - [[Sword|Service-Sword]]
 - [[Auth issuer|Service-Auth]]
+- [[Behind a proxy|Behind-A-Proxy]]
 - [[Security keys|Security-Keys]]
 - [[Identity providers|Identity-Providers]]
 - [[Tyrin|Service-Tyrin]]
@@ -156,6 +157,7 @@
 - [[Port Registry|Port-Registry]]
 - [[Transport Cascade|Transport-Cascade]]
 - [[Log Aggregation|Log-Aggregation]]
+- [[Log levels|Log-Levels]]
 - [[Service Discovery|Service-Discovery]]
 
 **Infrastructure**

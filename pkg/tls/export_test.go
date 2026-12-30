@@ -49,9 +49,8 @@ func SwapCountHandshake(fn func(role, profile string, cs tls.ConnectionState, al
 
 // SwapRefusalLog sends refusal lines to l until restore is called.
 func SwapRefusalLog(l zerolog.Logger) (restore func()) {
-	old := refusalLog
-	refusalLog = &l
-	return func() { refusalLog = old }
+	old := refusalLog.Swap(&l)
+	return func() { refusalLog.Store(old) }
 }
 
 // SwapPolicy runs under p until restore is called.

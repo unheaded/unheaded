@@ -4,16 +4,20 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/bff/bfftest"
+	"unheaded/pkg/httputil"
 )
 
 // S-IRON-GATE Steps 211-216: the board's own login (pkg/bff, ADR-103 §4).
@@ -43,7 +47,9 @@ func TestAuthBFF_KanbanBoardLogin(t *testing.T) {
 	f := authtest.New(t, "kanban-app", "dashboard-backend")
 	s := NewServer(Config{Port: "0"})
 	t.Cleanup(s.cancel)
-	h, err := s.buildHandler(f.Config("kanban-app", "dashboard-backend"))
+	cfg := f.Config("kanban-app", "dashboard-backend")
+	cfg.ClientCerts = authtest.NetworkAlone(t, "kanban-app") // the public board takes this setting (ADR-168 D5, D8)
+	h, err := s.buildHandler(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,12 +115,19 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 	t.Cleanup(s.cancel)
 	cfg := f.Config("kanban-app", "dashboard-backend")
 	cfg.AnonymousFrom = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	cfg.ClientCerts = authtest.NetworkAlone(t, "kanban-app")
 	h, err := s.buildHandler(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The feed ends with its request, so an open one answers 200 and is over.
+	get := func(target string) *http.Request {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		t.Cleanup(cancel)
+		return httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	}
 	from := func(target, remote, authz string) int {
-		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req := get(target)
 		req.RemoteAddr = remote
 		if authz != "" {
 			req.Header.Set("Authorization", authz)
@@ -133,16 +146,71 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 		{"/metrics", "192.168.69.50:1", http.StatusUnauthorized},
 		{"/metrics", "127.0.0.1:1", http.StatusOK},
 		{"/health", "192.168.69.50:1", http.StatusOK},
+		// The board's events are its cards as much as the list is (ADR-168 D5).
+		{"/ws", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/ws", "127.0.0.1:1", http.StatusOK},
+		{"/api/v1/stream", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/api/v1/stream", "127.0.0.1:1", http.StatusOK},
 	}
 	for _, c := range cases {
 		if got := from(c.target, c.remote, ""); got != c.want {
 			t.Errorf("GET %s from %s: %d, want %d", c.target, c.remote, got, c.want)
 		}
 	}
+	// What an open stream asks of the same chain (handleSSE).
+	for remote, want := range map[string]bool{"127.0.0.1:1": true, "192.168.69.50:1": false} {
+		req := get("/api/v1/stream")
+		req.RemoteAddr = remote
+		if got := auth.StillAllowed(s.guard, req); got != want {
+			t.Errorf("a stream of %s may go on: %v, want %v", remote, got, want)
+		}
+	}
+	// Through a proxy nobody declared, from an address inside the networks:
+	// the request of 2026-12-25 (D4). The page loads and holds no data.
+	proxied := func(target string) int {
+		req := get(target)
+		req.RemoteAddr = "127.0.0.1:1"
+		req.Header.Set("CF-Connecting-IP", "203.0.113.9")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, p := range []string{"/api/v1/tasks", "/api/v1/timeline", "/api/v1/stream", "/ws", "/metrics"} {
+		if got := proxied(p); got != http.StatusUnauthorized {
+			t.Errorf("GET %s through an undeclared proxy: %d, want 401", p, got)
+		}
+	}
+	if got := proxied("/"); got != http.StatusOK {
+		t.Errorf("GET / through an undeclared proxy: %d, want 200", got)
+	}
 	// A service token from outside still reads the task list.
 	if got := from("/api/v1/tasks", "192.168.69.50:1", f.Bearer("dashboard-backend", "kanban-app")); got != http.StatusOK {
 		t.Errorf("GET /api/v1/tasks from the LAN with a token: %d, want 200", got)
 	}
+}
+
+// With client certificates required the board's data opens to a certificate from
+// a named network and to nothing else without a credential (ADR-168 D5).
+func TestTaskListNeedsACertAndANetwork(t *testing.T) {
+	t.Setenv("AUTH_ISSUER_URL", "")
+	t.Setenv("RATE_LIMIT_ENABLED", "false")
+	f := authtest.New(t, "kanban-app", "dashboard-backend")
+	certs := authtest.NewClientCerts(t, "kanban-app", "")
+	s := NewServer(Config{Port: "0"})
+	t.Cleanup(s.cancel)
+	cfg := f.Config("kanban-app", "dashboard-backend")
+	cfg.AnonymousFrom = []netip.Prefix{netip.MustParsePrefix(authtest.GateNetworks)}
+	cfg.ClientCerts = certs.Rule
+	t.Setenv("HTTP_TRUSTED_PROXIES", authtest.GateProxy)
+	var err error
+	if cfg.Proxies, err = httputil.ProxiesFromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.buildHandler(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs.CheckGate(t, h, http.Header{"X-Forwarded-For": {authtest.GateClient}}, "/api/v1/tasks", "/api/v1/stream", "/ws", "/metrics")
 }
 
 func TestAuthBFF_KanbanAuthOff(t *testing.T) {

@@ -1424,6 +1424,46 @@ provoke_netip() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_forwarded_headers() {
+    # Contract (ADR-168 D2): one file reads a client's address from a header.
+    # Plant a second reader, untracked, as a new file would be.
+    local f="cmd/kanban-app/meta_gate_probe.go"
+    backup "${f}"
+    printf 'package main\n\nimport "net/http"\n\nfunc metaGateProbe(r *http.Request) string { return r.Header.Get("X-Real-IP") }\n' > "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_log_levels() {
+    # Contract (ADR-168 D6): every program that logs takes LOG_LEVEL.
+    local f="cmd/kev-poller/main.go"
+    backup "${f}"
+    sed -i '/logger\.MustStart(/d' "${REPO_ROOT}/${f}"
+    cmp -s "${REPO_ROOT}/${f}" "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" && { echo "provocation changed nothing in ${f}" >&2; return 1; }
+    return 0
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_mtls_links() {
+    # Contract (ADR-168 D8, D11): every link has a row. Take Vector out of the
+    # one that says it calls logstore-writer.
+    local f="config/tls/links.yaml"
+    backup "${f}"
+    sed -i '/to: logstore-writer/s/, vector\]/]/' "${REPO_ROOT}/${f}"
+    cmp -s "${REPO_ROOT}/${f}" "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" && { echo "provocation changed nothing in ${f}" >&2; return 1; }
+    return 0
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_mtls_links_off() {
+    # Contract (ADR-168 D8): no file we ship turns the requirement off.
+    local f="docker-compose.yml"
+    backup "${f}"
+    sed -i '0,/^\( *\)UNHEADED_TLS_ENABLED: "true"$/s//\1UNHEADED_TLS_ENABLED: "true"\n\1UNHEADED_TLS_MTLS_ENABLED: "false"/' "${REPO_ROOT}/${f}"
+    cmp -s "${REPO_ROOT}/${f}" "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" && { echo "provocation changed nothing in ${f}" >&2; return 1; }
+    return 0
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_sbom_trend() {
     # Contract (native first, S-LOW-FRUIT Phase 8): the third-party count
     # never rises. Set go_components to one less than today's modules, so they
@@ -2077,6 +2117,10 @@ check-dep-staleness|provoke_dep_staleness|fast|FND-030 dropped from yaml.v3's ro
 check-go-env|provoke_go_env|fast|export GOSUMDB removed from the Makefile
 check-mod-integrity|provoke_mod_integrity|fast|one go.sum hash changed in the working tree (runs go mod verify)
 check-cargo-locked|provoke_cargo_locked|fast|--locked dropped from the Makefile's CARGO_BUILD_FLAGS
+check-log-levels|provoke_log_levels|fast|logger.MustStart removed from kev-poller's main
+check-forwarded-headers|provoke_forwarded_headers|fast|a second Go file that reads X-Real-IP
+check-mtls-links|provoke_mtls_links|fast|the row for Vector's link to logstore-writer without Vector
+check-mtls-links|provoke_mtls_links_off|fast|a compose service that asks nobody for a certificate
 check-netip|provoke_netip|fast|the net.IP baseline lowered by one, so today's count reads as a new use
 check-sbom-trend|provoke_sbom_trend|fast|go_components baseline set one below today's modules, so they read as one added (needs go)
 gen-man|provoke_gen_man|fast|the hidden --man flag removed from cmdline.ParseSet, so no binary answers it (builds all 60; needs go)

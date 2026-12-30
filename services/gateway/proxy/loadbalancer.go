@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 )
 
@@ -347,6 +348,7 @@ func (hc *HealthChecker) checkBackend(routeName, backend, healthCheckPath string
 			Str("route", routeName).
 			Str("backend", backend).
 			Int("status", resp.StatusCode).
+			Str("status_class", httputil.StatusClass(resp.StatusCode)).
 			Msg("Health check returned non-2xx")
 		lb.MarkUnhealthy(backend)
 	}

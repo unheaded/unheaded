@@ -416,7 +416,7 @@ type Config struct {
 	WotanAddr     string
 	WotanGRPCAddr string
 	PollInterval  time.Duration
-	LogLevel      string
+	LogLevel      string // log_level of the file: older name of LOG_LEVEL
 
 	// Enforce lets reconciliation act on LXD. Off (the default), Cuirass
 	// observes: it plans and reports actions and takes none.
@@ -574,9 +574,8 @@ func main() {
 	}
 
 	// Initialize logger
+	logger.MustStart("unheaded-daemon", logger.Older{Name: "log_level", Value: cfg.LogLevel})
 	log := logger.New(os.Stdout)
-	level, _ := logger.ParseLevel(cfg.LogLevel)
-	log.SetLevel(level)
 
 	// Create transport health server
 	healthSrv := transport.NewHealthServer("unheaded-daemon")
@@ -1009,9 +1008,10 @@ func (d *Daemon) publishDriftEvents(drifts []DriftReport) {
 // ============================================================================
 
 // wrapAuth puts the auth middleware in front of mux. The read-only state
-// endpoints (/api/v1/info, /api/v1/state and below) stay open like /health:
-// Sword's readiness ping and steel-echo's discover mode read them without a
-// key, and they carry infrastructure state only (never user data). Every
+// endpoints (/api/v1/info, /api/v1/state and below) open to a program as
+// /metrics does (auth.SkipProgramReads): Sword's readiness ping and
+// steel-echo's discover mode read them without a key, and they carry
+// infrastructure state only (never user data). Every
 // container write (PUT/DELETE/chaos under /api/v1/containers) and the
 // reconcile trigger stay behind the key; the handlers refuse them as well
 // when auth is off (authEnabled).
@@ -1026,7 +1026,7 @@ func (d *Daemon) wrapAuth(mux *http.ServeMux, cfg auth.ServiceAuthConfig) http.H
 	}
 	rbac := auth.RBACMiddleware(auth.DefaultServicePolicies(cfg.ServiceName))
 	authz := func(next http.Handler) http.Handler { return authn(rbac(next)) }
-	return auth.SkipAuthPaths(authz, "/api/v1/info", "/api/v1/state")(mux)
+	return auth.SkipProgramReads(cfg, authz, "/api/v1/info", "/api/v1/state")(mux)
 }
 
 func (d *Daemon) registerHandlers(mux *http.ServeMux) {
@@ -1764,7 +1764,6 @@ func loadConfig(path string) *Config {
 		WotanAddr:        getEnvOrDefault("WOTAN_ADDR", fmt.Sprintf("localhost:%d", ports.WotanHTTP)), // HTTP; 18001 is gRPC
 		WotanGRPCAddr:    getEnvOrDefault("WOTAN_GRPC_ADDR", ""),
 		PollInterval:     30 * time.Second,
-		LogLevel:         getEnvOrDefault("LOG_LEVEL", "info"),
 		Enforce:          os.Getenv("CUIRASS_ENFORCE") == "true",
 		Prune:            os.Getenv("CUIRASS_PRUNE") == "true",
 		Chaos:            os.Getenv("CUIRASS_CHAOS") == "true",

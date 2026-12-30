@@ -7,9 +7,11 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
+	"unheaded/pkg/httputil"
 	pqtls "unheaded/pkg/tls"
 )
 
@@ -73,8 +75,36 @@ type RateLimitConfig struct {
 	// MaxClients bounds the client addresses the limiter keeps, a few
 	// hundred bytes each. New clients share one bucket while it is full; 0 is the
 	// default.
-	MaxClients     int      `json:"max_clients"`
+	MaxClients int `json:"max_clients"`
+	// TrustedProxies are the addresses and networks whose forwarding headers
+	// are believed (httputil.TrustedProxies).
 	TrustedProxies []string `json:"trusted_proxies"`
+	// ClientIPv6Prefix is the length of the IPv6 network that has one bucket;
+	// 0 is httputil.DefaultClientIPv6Prefix.
+	ClientIPv6Prefix int `json:"client_ipv6_prefix"`
+	// ClientAddrHeader names one header with the client's address alone, such
+	// as X-Real-IP, to read from a trusted proxy in place of X-Forwarded-For.
+	ClientAddrHeader string `json:"client_addr_header"`
+}
+
+// Proxies is whom the gateway believes about its clients, or an error that
+// names the key that cannot be used.
+func (c *RateLimitConfig) Proxies() (httputil.Proxies, error) {
+	p, err := httputil.TrustedProxies(c.TrustedProxies)
+	if err != nil {
+		return httputil.Proxies{}, &ConfigError{Field: "rate_limit.trusted_proxies", Message: err.Error()}
+	}
+	if c.ClientAddrHeader != "" {
+		if p, err = p.WithClientHeader(c.ClientAddrHeader); err != nil {
+			return httputil.Proxies{}, &ConfigError{Field: "rate_limit.client_addr_header", Message: err.Error()}
+		}
+	}
+	if c.ClientIPv6Prefix != 0 {
+		if p, err = p.WithIPv6Prefix(c.ClientIPv6Prefix); err != nil {
+			return httputil.Proxies{}, &ConfigError{Field: "rate_limit.client_ipv6_prefix", Message: err.Error()}
+		}
+	}
+	return p, nil
 }
 
 // AuthConfig holds authentication settings.
@@ -136,6 +166,11 @@ type TLSConfig struct {
 	KeyFile string `json:"key_file"`
 	// RequireClientCert enforces mTLS (client must present a certificate).
 	RequireClientCert bool `json:"require_client_cert"`
+	// clientCertMode is what the environment says in place of
+	// RequireClientCert: UNHEADED_TLS_MTLS_ENABLED as written, "" when it
+	// decides nothing.
+	clientCertMode string
+	clientNames    string
 	// MinVersion is "1.3" or empty: there is no other.
 	MinVersion string `json:"min_version"`
 	// Profile is the key exchange, "browser" (default) or "strict" (ADR-159).
@@ -212,6 +247,7 @@ func LoadFromFile(path string) (*Config, error) {
 		return nil, err
 	}
 	cfg.tlsFromEnv()
+	cfg.proxiesFromEnv()
 
 	return cfg, nil
 }
@@ -248,6 +284,7 @@ func LoadFromEnv() *Config {
 	}
 
 	cfg.tlsFromEnv()
+	cfg.proxiesFromEnv()
 
 	// CORS configuration
 	if origins := os.Getenv("GATEWAY_CORS_ORIGINS"); origins != "" {
@@ -289,18 +326,51 @@ func (c *Config) tlsFromEnv() {
 	// Clients show a certificate unless told otherwise, as at every service.
 	// With a certificate of its own the gateway faces browsers, which have
 	// none: there it has to be asked for.
-	c.TLS.RequireClientCert = env.RequireClientCert && (c.Server.TLSCertFile == "" || os.Getenv(pqtls.EnvMTLS) != "")
+	switch v := env.ClientCertMode; {
+	case v != "":
+		c.TLS.clientCertMode = v
+	case c.Server.TLSCertFile == "":
+		c.TLS.clientCertMode = "true"
+	default:
+		c.TLS.clientCertMode = "false"
+	}
+	c.TLS.RequireClientCert = c.TLS.clientCertMode == "true"
+	c.TLS.clientNames = env.ClientNames
+}
+
+// proxiesFromEnv takes the three settings every service has for its proxies
+// over what the file says, each where it is set. Validate judges them.
+func (c *Config) proxiesFromEnv() {
+	if v := strings.TrimSpace(os.Getenv(httputil.EnvTrustedProxies)); v != "" {
+		c.RateLimit.TrustedProxies = strings.Split(v, ",")
+	}
+	if v := strings.TrimSpace(os.Getenv(httputil.EnvClientAddrHeader)); v != "" {
+		c.RateLimit.ClientAddrHeader = v
+	}
+	if v := strings.TrimSpace(os.Getenv(httputil.EnvClientIPv6Prefix)); v != "" {
+		bits, err := strconv.Atoi(v)
+		if err != nil || bits == 0 {
+			bits = -1 // refused, where 0 would be the default
+		}
+		c.RateLimit.ClientIPv6Prefix = bits
+	}
 }
 
 // ListenerTLS is what the listener serves with. Enabled is false for plain HTTP.
 func (c *Config) ListenerTLS() pqtls.ServiceTLSConfig {
+	mode := c.TLS.clientCertMode
+	if mode == "" {
+		mode = strconv.FormatBool(c.TLS.Enabled && c.TLS.RequireClientCert)
+	}
 	l := pqtls.ServiceTLSConfig{
-		Enabled:           c.TLS.Enabled,
-		CertFile:          c.TLS.CertFile,
-		KeyFile:           c.TLS.KeyFile,
-		CAFile:            c.TLS.CACertFile,
-		RequireClientCert: c.TLS.Enabled && c.TLS.RequireClientCert,
-		Profile:           c.TLS.Profile,
+		Enabled:        c.TLS.Enabled,
+		CertFile:       c.TLS.CertFile,
+		KeyFile:        c.TLS.KeyFile,
+		CAFile:         c.TLS.CACertFile,
+		ClientCertMode: mode,
+		ClientNames:    c.TLS.clientNames,
+		Service:        "gateway",
+		Profile:        c.TLS.Profile,
 	}
 	if c.Server.TLSCertFile != "" {
 		l.Enabled, l.CertFile, l.KeyFile = true, c.Server.TLSCertFile, c.Server.TLSKeyFile
@@ -331,6 +401,9 @@ func (c *Config) Validate() error {
 
 	if c.RateLimit.MaxClients < 0 {
 		return &ConfigError{Field: "rate_limit.max_clients", Message: "must not be negative"}
+	}
+	if _, err := c.RateLimit.Proxies(); err != nil {
+		return err
 	}
 
 	if (c.Server.TLSCertFile == "") != (c.Server.TLSKeyFile == "") {

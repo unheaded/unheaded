@@ -36,7 +36,11 @@ func NewClientTransportCredentials(cfg ClientConfig) (credentials.TransportCrede
 func ServerTLSConfigToCredentials(cfg *tls.Config) credentials.TransportCredentials {
 	cfg = observeHellos(cfg.Clone())
 	noteServer(cfg, "grpc")
-	return credentials.NewTLS(cfg)
+	creds := credentials.NewTLS(cfg)
+	if rule := ruleOf(cfg); rule != nil {
+		return watchedCreds{creds, rule}
+	}
+	return creds
 }
 
 // ClientTLSConfigToCredentials wraps an existing *tls.Config into gRPC client credentials.
