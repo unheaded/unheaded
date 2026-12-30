@@ -15,7 +15,7 @@ Every service has the same four levels, takes them from one setting and spells t
 
 Tyrin's `TYRIN_LOG_LEVEL` and the `--log-level` flags still work and take the same four values; `LOG_LEVEL` goes before them. A program that uses one says so at its start.
 
-At `warn` the lines of served requests are gone, and with them the answer to "who read this page". Refusals and failures stay. At `error` the refusals go too.
+At `warn` the lines of served requests are gone, and with them the answer to "who read this page". Refusals and failures stay. At `error` the refusals go too: refused sign-ins, refused certificates and the warning that certificates are not required. Their counters stay.
 
 Programs that print a result for a person take no level: `docs/policy/log-level-exempt.txt`. `scripts/check-log-levels.sh` fails on a new program that does neither.
 

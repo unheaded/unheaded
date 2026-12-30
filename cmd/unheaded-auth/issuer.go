@@ -121,6 +121,8 @@ type issuerConfig struct {
 	// They decide whether a sign-in is taken (knownRoad) and nothing else:
 	// the limits count the TCP peer (sourceAddr).
 	Proxies httputil.Proxies
+	// Gate says to whom /metrics is open (programRead).
+	Gate auth.ServiceAuthConfig
 }
 
 // mfaRolesOff, as the whole of AUTH_MFA_ROLES, means no role needs a key:
@@ -428,7 +430,7 @@ func (s *issuer) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": serviceName})
 	})
 	mux.HandleFunc("GET /ready", s.ready)
-	mux.Handle("GET /metrics", prom.Handler())
+	mux.Handle("GET /metrics", s.programRead(prom.Handler()))
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.discovery)
 	mux.HandleFunc("GET /jwks.json", s.jwks)
 	mux.HandleFunc("POST /login", s.knownRoad(s.login, false))
@@ -449,6 +451,17 @@ func (s *issuer) Handler() http.Handler {
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))
+}
+
+// programRead serves a route to a program: a client certificate where one is
+// required, from a network of AUTH_ANONYMOUS_FROM where that names any
+// (auth.ServiceRoutes.GatesRequest). The issuer has no login of its own for it.
+func (s *issuer) programRead(h http.Handler) http.Handler {
+	return auth.SkipProgramReads(s.cfg.Gate, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		})
+	})(h)
 }
 
 // knownRoad refuses a step of a sign-in, or of a new key, that came through a

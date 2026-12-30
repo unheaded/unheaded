@@ -233,7 +233,8 @@ func (c ServiceAuthConfig) ServiceTokensOnly(trustDir string, callers []string) 
 // (Cuirass opens its container write API), take it as protected. Callers
 // that can exit should use NewServiceMiddleware and refuse to start.
 //
-// /health and /ready are always skipped, /metrics as SkipProgramReads does.
+// /health and /ready are always skipped, /metrics as SkipProgramReads does; an
+// AUTH_ANONYMOUS_FROM that cannot be read closes /metrics as well.
 func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
 	setAuthEnabled(cfg)
 	if !cfg.Enabled {
@@ -252,6 +253,10 @@ func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
 		}
 		// An empty MultiAuthenticator refuses every request (401).
 		refuse := auditedAuthenticator{&MultiAuthenticator{}, cfg.Proxies, audit}
+		if cfg.anonymousFromErr != nil {
+			// The networks are not known, so no network opens /metrics.
+			return SkipAuthPaths(Middleware(refuse), "/health", "/ready")
+		}
 		return skipProbes(cfg, Middleware(refuse))
 	}
 	return mw
@@ -282,7 +287,10 @@ func NewServiceMiddleware(cfg ServiceAuthConfig) (func(http.Handler) http.Handle
 
 // skipProbes opens /health and /ready to everybody and /metrics to programs.
 func skipProbes(cfg ServiceAuthConfig, mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
-	return SkipAuthPaths(SkipProgramReads(cfg, mw), "/health", "/ready")
+	open := SkipAuthPaths(SkipProgramReads(cfg, mw), "/health", "/ready")
+	return func(next http.Handler) http.Handler {
+		return httputil.CountUnknownProxies(cfg.ServiceName, cfg.Proxies, open(next))
+	}
 }
 
 // NewServiceAuthenticator builds what an enabled service accepts. In

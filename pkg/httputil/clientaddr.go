@@ -121,6 +121,10 @@ func (a Addr) ThroughUnknownProxy() bool {
 	return a.Via != ViaDirect && a.Via != ViaTrusted
 }
 
+// ProxyAlone reports whether only a declared proxy's own address stands for the
+// client (see In).
+func (a Addr) ProxyAlone() bool { return a.isProxy }
+
 // In reports whether the client is inside one of nets. A request that came
 // through an unknown proxy never is. Nor is one for which only a declared
 // proxy's own address stands: a client can have a proxy drop the header it

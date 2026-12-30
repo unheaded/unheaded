@@ -22,7 +22,7 @@
 | `POST /login/mfa` | `{"ticket","assertions":[{"id","client_data_json","authenticator_data","signature"}]}` (base64url, at most 16 KiB) → the token, with `amr` `["pwd","hwk"]`; `401 mfa_failed` otherwise |
 | `GET /jwks.json` | One `OKP`/`Ed25519` key, `kid` = first 16 hex of SHA-256 over the key (the same kid as trust.d) |
 | `GET /.well-known/openid-configuration` | `issuer`, `jwks_uri`, `token_endpoint`, `response_types_supported: ["token"]` |
-| `GET /health`, `GET /ready`, `GET /metrics` | Unauthenticated; the only paths answered over plain HTTP without `-dev-plaintext`. `/ready` is 503 while nobody could sign in: no user is loaded and no identity provider is set, or the last security key's touch could not be saved in `AUTH_STATE_DIR` |
+| `GET /health`, `GET /ready`, `GET /metrics` | No login; the only paths answered over plain HTTP without `-dev-plaintext`. `/metrics` over TLS wants a client certificate ([Client certificates](#client-certificates)). `/ready` is 503 while nobody could sign in: no user is loaded and no identity provider is set, or the last security key's touch could not be saved in `AUTH_STATE_DIR` |
 
 Token: header `{"alg":"EdDSA","typ":"JWT","kid":...}`; claims `sub` (user), `iss` (the `-issuer-url`), `aud` (`unheaded`, or another value listed in `-audiences` when the login asks for it), `iat`, `nbf`, `exp` = `iat` + 900 s, `roles`.
 
@@ -109,11 +109,12 @@ A listener of ours takes a program's word with two proofs (ADR-168 D5, D8): a ce
 | `UNHEADED_TLS_CA_CERT` | the CA file both sides trust | none: with TLS on it must be set |
 | `UNHEADED_TLS_CLIENT_CERT`, `UNHEADED_TLS_CLIENT_KEY_FILE` | the pair this program shows as a client | its listener's pair, if it has one |
 
-- **A gated route** (the board's `/api`, `/metrics` of the four pages) opens without a login to a client that shows a certificate, is inside `AUTH_ANONYMOUS_FROM` and came directly. A certificate on a proxy's connection is the proxy's: it opens nothing for the proxy's clients, and Traefik has none. With no network named, no certificate opens these routes. `/metrics` of the other services opens the same way, and there an unset list means any network.
-- **Without TLS on the listener** nobody can show a certificate: a service's `/metrics` then opens by network alone, and the service says so at start.
+- **A gated route** (the board's `/api`, `/metrics` of the four pages) opens without a login to a client that shows a certificate, is inside `AUTH_ANONYMOUS_FROM` and came directly. A certificate on a proxy's connection is the proxy's: it opens nothing for the proxy's clients, and Traefik has none. With no network named, no certificate opens these routes. `/metrics` of the other services and of the issuer opens the same way, and there an unset list means any network but a declared proxy's address. The compose services ship the list; the host units of the services and of the issuer do not: name the networks in the service's env file to close it to the rest.
+- **Without TLS on the listener** nobody can show a certificate: a service's `/metrics` then opens by network alone, to everybody where `AUTH_ANONYMOUS_FROM` is unset, and the service says so at start. A list that cannot be read opens `/metrics` to nobody.
 - **`ask` and `false`** open the gated routes by network alone. The service warns at start, `unheaded_tls_mtls_mode{mode}` says which, `unheaded_auth_source_gate_opened_total{by="network"}` counts each request, and `MTLSNotRequired` is in the daily digest.
 - **A board or a `/metrics` for everybody** needs `UNHEADED_TLS_MTLS_ENABLED=ask` or `false` on that service.
 - **A browser** may offer a personal certificate of another CA. The page loads: it counts as no certificate. A browser offers only certificates of the CAs the server names, so most ask the person nothing.
+- **A name list holds the service's own name too**, or its health check is refused: that shows the listener's own certificate.
 - **A changed CA file or name list** is read at the next start. The names are checked on every connection, resumed ones too.
 - **Who called without one**: `unheaded_tls_client_cert_total{service,result}` and the log line `TLS client certificate`, with the caller's address and the certificate's DNS names.
 - **Rolling it out**: first the new binaries, then the settings. A binary from before 2026-12-29 reads every value but `false` as `true`, so `ask` there REQUIRES a certificate. Then `ask`, certificates for the callers, a look at `result!="shown"` and at the log, and `true` last.
@@ -201,7 +202,7 @@ The ID is the first 16 characters of the hash the row is stored under. It is not
 - **What ended a session is on its row** (`-o wide`, `-o json`: `revoked_by`): `logout`, `login` (a new login in the same browser replaced it), `limit` (the per-user cap), or `cli:` and the operating-system user and host the command ran as. That last is a note, not a proof: anyone holding `app_auth`'s password can write any name. The Well does refuse a front that writes a `cli:` actor.
 - **There is no command that revokes everyone's sessions.** `revoke-all` takes one user. To end every session of a front at once, the table's owner can: `UPDATE bff_sessions SET revoked_at = now(), revoked_by = 'cli:<you>' WHERE front = '<front>' AND revoked_at IS NULL` as `well_app_owner`, or unset `AUTH_SESSION_STORE` and restart.
 
-**What a revocation does not reach:** a WebSocket that is already open. The dashboard checks the session when the stream is opened and not again, so a stream opened before the revocation (or before the session ran out) keeps delivering until it closes; reopening it needs a live session. This was already so with token-bound sessions. Restart the front to cut open streams at once.
+**What a revocation does not reach:** a WebSocket that is already open. The dashboard checks the session when the stream is opened and not again, so a stream opened before the revocation (or before the session ran out) keeps delivering until it closes; reopening it needs a live session. This was already so with token-bound sessions. Restart the front to cut open streams at once. The board's stream and the dashboard's log stream end by themselves after 5 minutes, and the page asks for the next one with the login it has then.
 
 **A session no longer ends with the issuer's token, so two things that used to happen by themselves within 15 minutes are now yours:**
 

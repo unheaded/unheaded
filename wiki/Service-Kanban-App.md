@@ -22,7 +22,7 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 | `GET /api/v1/timeline`, `/api/v1/timeline/cards` | Timeline from Timeguru, as cards |
 | `GET /api/v1/runbooks` | The committed runbooks (`runbooks/MANIFEST.sha256`): front matter, `manifest_ok`, latest step progress |
 | `POST /api/v1/tasks/from-runbook` | `{"runbook": "category/name"}`: a card of type `runbook`, written to the store like any other |
-| `GET /api/v1/stream` (SSE), `/ws` | Live updates to every open board |
+| `GET /api/v1/stream` (SSE), `/ws` | Live updates to every open board. A stream ends after 5 minutes and the page opens the next: who may read is asked when one opens |
 | `/health`, `/ready`, `/metrics`, `/api/v1/health` | Probes, Prometheus. `/ready` is 503 while the Well does not answer (no card can be saved) and says the bus's state in `transport`; `/health` stays 200 |
 
 Card changes publish to `tasks.*` on Wotan ([[Fae Chamber Contracts|Fae-Chamber-Contracts]]). A `tasks.*` message the board receives is applied under the same rule as every write: one whose `updated_at` is not the card's changes nothing, so the board's own message coming back late cannot undo a later change or bring back a deleted card.

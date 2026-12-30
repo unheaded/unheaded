@@ -67,12 +67,12 @@ What a declared proxy writes itself, such as Traefik's `X-Real-IP` and `X-Forwar
 
 ### What opens
 
-**D5. The source gate judges the client and covers every path a program reads.** On kanban `/api`, the stream and `/ws`; `/metrics` on kanban, dashboard, wiki and tyrin. It opens for either of:
+**D5. The source gate judges the client and covers every path a program reads.** On kanban `/api`, the stream and `/ws`; `/metrics` on kanban, dashboard, wiki, tyrin and the issuer. It opens for either of:
 
 - a verified client cert whose name is allowed (D9), shown by a client inside `AUTH_ANONYMOUS_FROM`;
 - an operator session.
 
-`AUTH_ANONYMOUS_FROM` stays as the network condition and opens nothing by itself. This holds while client certs are required. With the key of D8 at `ask` or `false`, the gate follows the network alone, with D4 applied. The page shell stays open; it holds no data.
+`AUTH_ANONYMOUS_FROM` stays as the network condition and opens nothing by itself. This holds while client certs are required. With the key of D8 at `ask` or `false`, the gate follows the network alone, with D4 applied. The page shell stays open; it holds no data. `/metrics` of a service that is no page, and of the issuer, takes a cert from any network where `AUTH_ANONYMOUS_FROM` is unset; the compose files set it.
 
 **D8. A cert is required by default on every link between two of our services or programs.** `UNHEADED_TLS_MTLS_ENABLED` takes three values:
 

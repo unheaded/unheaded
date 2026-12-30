@@ -19,7 +19,7 @@ const ctx = vm.createContext({
     setTimeout: (f, ms) => { timers.set(++ids, { f, ms, at: now + (ms || 0) }); return ids; },
     clearTimeout: id => timers.delete(id), setInterval: () => 0, clearInterval() {},
     WebSocket: class { static OPEN = 1; static CONNECTING = 0; constructor(url) { this.url = url; this.readyState = 0; sockets.push(this); } close() { this.readyState = 3; } },
-    EventSource: class { static CONNECTING = 0; static OPEN = 1; static CLOSED = 2; constructor() { this.readyState = 0; streams.push(this); } addEventListener() {} close() { this.readyState = 2; } }
+    EventSource: class { static CONNECTING = 0; static OPEN = 1; static CLOSED = 2; constructor() { this.readyState = 0; streams.push(this); } addEventListener(n, f) { (this.on ??= {})[n] = f; } close() { this.readyState = 2; } }
 });
 vm.runInContext(fs.readFileSync(path.join(process.argv[2], 'websocket.js'), 'utf8'), ctx);
 const client = win.WebSocketClient;
@@ -38,6 +38,19 @@ const stream = async (state, event) => { const s = streams.at(-1); s.readyState 
     await noSocket();
     await stream(1, 'onopen');
     assert.equal(client.getState(), 'connected');
+
+    // The server ends a stream that has had its time: no fault, unless the
+    // next one fails.
+    const told = states.length;
+    streams.at(-1).on['stream.end']({});
+    await stream(0, 'onerror');
+    await stream(1, 'onopen');
+    assert.ok(states.slice(told).every(s => s === 'connected'), `told of a planned end: ${states.slice(told)}`);
+    streams.at(-1).on['stream.end']({});
+    await stream(0, 'onerror');
+    await stream(0, 'onerror');
+    assert.equal(client.getState(), 'reconnecting', 'the next one failed');
+    await stream(1, 'onopen');
 
     // The server goes: the browser retries by itself, and the page says so.
     await stream(0, 'onerror');

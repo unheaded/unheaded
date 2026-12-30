@@ -38,8 +38,8 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
-	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
@@ -131,7 +131,7 @@ func runServer(args []string, stderr io.Writer) int {
 		return 1
 	}
 	defer closeFed()
-	proxies, err := httputil.ProxiesFromEnv()
+	gate, err := auth.ProgramReadsConfig(serviceName)
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")
 		return 1
@@ -154,7 +154,8 @@ func runServer(args []string, stderr io.Writer) int {
 		Identity:      fedCfg.Identity,
 		FedStateTTL:   fedCfg.FedStateTTL,
 		Revoker:       fedCfg.Revoker,
-		Proxies:       proxies,
+		Proxies:       gate.Proxies,
+		Gate:          gate,
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")

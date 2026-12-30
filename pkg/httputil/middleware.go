@@ -5,6 +5,7 @@ package httputil
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -64,12 +65,8 @@ func NewServiceMetrics(serviceName string) *ServiceMetrics {
 	m := &ServiceMetrics{
 		// Made here and not at the first such request: increase() does not
 		// see the rise that creates a series.
-		unknownProxy: auto.NewCounter(prom.CounterOpts{
-			Name:        "unheaded_http_unknown_proxy_requests_total",
-			Help:        "Requests with a forwarding header from a peer that HTTP_TRUSTED_PROXIES does not name, one that cannot be read, or one from a client of a named proxy that was itself a proxy",
-			ConstLabels: prom.Labels{"service": serviceName},
-		}),
-		proxies: proxies,
+		unknownProxy: unknownProxies.WithLabelValues(serviceName),
+		proxies:      proxies,
 		RequestsTotal: auto.NewCounterVec(
 			prom.CounterOpts{
 				Name:        "unheaded_http_requests_total",
@@ -113,9 +110,7 @@ func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.
 		start := time.Now()
 		path := RouteLabel(mux, r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		if ClientAddr(r, m.proxies).ThroughUnknownProxy() {
-			m.unknownProxy.Inc()
-		}
+		r = countUnknownProxy(r, m.proxies, m.unknownProxy)
 
 		defer rec.over(func() {
 			method := BoundedMethod(r.Method)
@@ -124,6 +119,33 @@ func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.
 		})
 		next.ServeHTTP(rec, r)
 		rec.returned = true
+	})
+}
+
+var unknownProxies = auto.NewCounterVec(prom.CounterOpts{
+	Name: "unheaded_http_unknown_proxy_requests_total",
+	Help: "Requests with a forwarding header from a peer that HTTP_TRUSTED_PROXIES does not name, one that cannot be read, or one from a client of a named proxy that was itself a proxy",
+}, []string{"service"})
+
+type proxyCountedKey struct{}
+
+// countUnknownProxy counts r if it came through a proxy this host does not
+// know, and marks what it returns, so that a request that passes two of these
+// is counted once.
+func countUnknownProxy(r *http.Request, proxies Proxies, c prom.Counter) *http.Request {
+	if !ClientAddr(r, proxies).ThroughUnknownProxy() || r.Context().Value(proxyCountedKey{}) != nil {
+		return r
+	}
+	c.Inc()
+	return r.WithContext(context.WithValue(r.Context(), proxyCountedKey{}, true))
+}
+
+// CountUnknownProxies counts as Instrument does, for a server that does not
+// pass it. The auth chain (pkg/auth) is one of these already.
+func CountUnknownProxies(serviceName string, proxies Proxies, next http.Handler) http.Handler {
+	c := unknownProxies.WithLabelValues(serviceName) // here and not at the first such request: see NewServiceMetrics
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, countUnknownProxy(r, proxies, c))
 	})
 }
 

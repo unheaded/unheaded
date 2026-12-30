@@ -218,6 +218,11 @@ const WebSocketClient = (function() {
                 }
             });
 
+            // The server ends each stream after a few minutes, so that the
+            // next one is asked for with the login of then. No fault.
+            let ended = false;
+            eventSource.addEventListener('stream.end', () => { ended = true; });
+
             // Timeline events - THE META MOMENT
             eventSource.addEventListener('timeline.updated', (event) => {
                 try {
@@ -242,6 +247,10 @@ const WebSocketClient = (function() {
             });
 
             eventSource.onerror = (error) => {
+                if (ended && eventSource.readyState !== EventSource.CLOSED) {
+                    ended = false; // the browser opens the next one; if that fails it is told below
+                    return;
+                }
                 console.error('[SSE] Error:', error);
                 isConnecting = false;
                 if (eventSource.readyState === EventSource.CLOSED) {

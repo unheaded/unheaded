@@ -331,11 +331,13 @@ func (g *Gateway) Start(ctx context.Context) error {
 	// All other requests go to the gateway
 	mux.Handle("/", handler)
 
+	proxies, _ := g.cfg.RateLimit.Proxies() // New has judged it
+
 	// Create HTTP server
 	g.httpServer = &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
 		Addr:              fmt.Sprintf(":%d", g.cfg.Server.HTTPPort),
-		Handler:           mux,
+		Handler:           httputil.CountUnknownProxies("gateway", proxies, mux),
 		ReadTimeout:       g.cfg.Server.ReadTimeout,
 		WriteTimeout:      g.cfg.Server.WriteTimeout,
 		IdleTimeout:       g.cfg.Server.IdleTimeout,

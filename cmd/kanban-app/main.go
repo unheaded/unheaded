@@ -97,6 +97,7 @@ type Server struct {
 	// archiveNeedsLogin: auth is on, so deleted and archived cards are read
 	// with a login only (archiveBehindLogin).
 	archiveNeedsLogin bool
+	streamLife        time.Duration // of /api/v1/stream; 0: defaultStreamLife
 
 	tasks           []Task // DEPRECATED: Use store or taskManager instead
 	tasksMu         sync.RWMutex
@@ -937,6 +938,15 @@ func tooLong(title, description *string, now *Task) error {
 // (120/min per address) does not bound how many stay open.
 const maxSSEClients = 256
 
+// defaultStreamLife ends a stream so that the page opens another: whether the
+// caller may read the cards is asked when a stream is opened and not again, and
+// a login, a session or a certificate may have ended since.
+const defaultStreamLife = 5 * time.Minute
+
+// streamEnds tells the page that this end is no fault; the browser opens the
+// next stream after retry milliseconds.
+const streamEnds = "retry: 500\nevent: stream.end\ndata: {}\n\n"
+
 // handleSSE handles Server-Sent Events for real-time updates
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// Check if client supports SSE
@@ -1040,9 +1050,19 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
+	life := s.streamLife
+	if life <= 0 {
+		life = defaultStreamLife
+	}
+	end := time.NewTimer(life)
+	defer end.Stop()
+
 	// Wait for events or disconnect
 	for {
 		select {
+		case <-end.C:
+			send(streamEnds)
+			return
 		case <-r.Context().Done():
 			return
 		case msg, ok := <-clientCh:

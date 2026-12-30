@@ -385,3 +385,31 @@ func TestServiceMetrics_BadProxySettingIsRefusedAtStart(t *testing.T) {
 		})
 	}
 }
+
+// A server that does not pass Instrument counts too, and a request that passes
+// both is counted once.
+func TestCountUnknownProxies(t *testing.T) {
+	const svc = "t_unknown_proxy_chain"
+	t.Setenv(EnvTrustedProxies, "192.0.2.1")
+	proxies, err := ProxiesFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) {})
+	alone := CountUnknownProxies(svc, proxies, mux)
+	want := func(n string) {
+		t.Helper()
+		if out := scrapeService(t, svc); !strings.Contains(out, `unheaded_http_unknown_proxy_requests_total{service="`+svc+`"} `+n) {
+			t.Fatalf("want %s counted:\n%s", n, out)
+		}
+	}
+	want("0")
+	alone.ServeHTTP(httptest.NewRecorder(), asked("203.0.113.9:1"))
+	alone.ServeHTTP(httptest.NewRecorder(), asked("192.0.2.1:1", "X-Forwarded-For: 198.51.100.7"))
+	want("0")
+	alone.ServeHTTP(httptest.NewRecorder(), asked("203.0.113.9:1", "Cf-Connecting-Ip: 198.51.100.7"))
+	want("1")
+	NewServiceMetrics(svc).Instrument(mux, alone).ServeHTTP(httptest.NewRecorder(), asked("203.0.113.9:1", "Cf-Connecting-Ip: 198.51.100.7"))
+	want("2")
+}

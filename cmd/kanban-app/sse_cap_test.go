@@ -6,7 +6,9 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 // Open streams were bounded only by the per-address rate limit (120/min),
@@ -35,5 +37,31 @@ func TestHandleSSE_RefusesPastTheCap(t *testing.T) {
 	server.sseMu.RUnlock()
 	if n != maxSSEClients {
 		t.Fatalf("clients = %d after a refused stream, want %d", n, maxSSEClients)
+	}
+}
+
+// Whether a caller may read the cards is asked when a stream opens and not
+// again, so each stream ends and the page opens another (ADR-168; review T4).
+func TestHandleSSE_EndsAndSaysSo(t *testing.T) {
+	server := NewServer(Config{Port: "0"})
+	t.Cleanup(server.cancel)
+	server.streamLife = 50 * time.Millisecond
+	w, done := httptest.NewRecorder(), make(chan struct{})
+	go func() {
+		defer close(done)
+		server.handleSSE(w, httptest.NewRequest(http.MethodGet, "/api/v1/stream", nil))
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the stream did not end")
+	}
+	if !strings.HasSuffix(w.Body.String(), streamEnds) {
+		t.Errorf("it does not end with %q", streamEnds)
+	}
+	server.sseMu.RLock()
+	defer server.sseMu.RUnlock()
+	if len(server.sseClients) != 0 {
+		t.Errorf("%d clients left", len(server.sseClients))
 	}
 }

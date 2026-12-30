@@ -352,8 +352,27 @@ func (c *ClientCerts) note(remote net.Addr, cs *tls.ConnectionState, handshake e
 		outcome = "counts as none"
 	}
 	l.Warn().Str("service", c.service).Str("result", result).Str("outcome", outcome).Str("remote", addr).
-		Strs("dns_names", names[:min(len(names), 8)]).AnErr("why", why).Msg("TLS client certificate")
+		Strs("dns_names", loggedNames(names)).Str("why", cut(why.Error(), 300)).Msg("TLS client certificate")
 }
+
+// loggedNames is what of a certificate's names goes into a line. Whoever
+// reaches the port chooses them, before anything is known about them: 8, each
+// as long as a DNS name can be, and of a DNS name's characters.
+func loggedNames(names []string) []string {
+	out := make([]string, 0, 8)
+	for _, n := range names[:min(len(names), 8)] {
+		out = append(out, strings.Map(func(r rune) rune {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("-._*", r):
+				return r
+			}
+			return '?'
+		}, cut(n, 253)))
+	}
+	return out
+}
+
+func cut(s string, most int) string { return s[:min(len(s), most)] }
 
 // watched is a TLS listener that notes what each caller showed. crypto/tls
 // tells nobody about a handshake that failed for want of a certificate, and

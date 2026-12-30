@@ -101,8 +101,9 @@ func ParseAnonymousFrom(s string) ([]netip.Prefix, error) {
 //     and in its metrics (D8).
 //
 // ProgramReads open the same way, but for two things: where AnonymousFrom is
-// empty the certificate alone does, and on a listener without TLS, where nobody
-// can show one, the network alone does.
+// empty the certificate alone does, from any address but a declared proxy's,
+// and on a listener without TLS, where nobody can show one, the network alone
+// does: with an empty AnonymousFrom that is everybody, as the start line says.
 //
 // The client is httputil.ClientAddr's, never the peer alone. A caller that
 // serves some reads before the chain (dashboard-backend's UI) asks this first,
@@ -122,7 +123,7 @@ func (routes ServiceRoutes) GatesRequest(r *http.Request) bool {
 	inside := from.In(routes.AnonymousFrom)
 	required := routes.ClientCerts.Mode() == pqtls.CertRequire
 	if len(routes.AnonymousFrom) == 0 {
-		inside = !strict || !required
+		inside = (!strict || !required) && !from.ProxyAlone()
 	}
 	if !inside {
 		return true
@@ -146,6 +147,20 @@ func programReads(cfg ServiceAuthConfig, more ...string) ServiceRoutes {
 		Proxies:       cfg.Proxies,
 		ClientCerts:   cfg.ClientCerts,
 	}
+}
+
+// ProgramReadsConfig is service's configuration for SkipProgramReads on a server
+// without a chain of this package (the issuer), or why it cannot be used: the
+// server then refuses to start. It says at start how the routes open.
+func ProgramReadsConfig(service string) (ServiceAuthConfig, error) {
+	cfg := LoadServiceAuthConfig(service)
+	if cfg.anonymousFromErr != nil {
+		return cfg, cfg.anonymousFromErr
+	}
+	if cfg.proxiesErr != nil {
+		return cfg, fmt.Errorf("auth: %w", cfg.proxiesErr)
+	}
+	return cfg, checkSourceGate(cfg, programReads(cfg))
 }
 
 // SkipProgramReads returns mw with /metrics and paths open to programs, as
@@ -185,8 +200,12 @@ func checkSourceGate(cfg ServiceAuthConfig, gate ServiceRoutes) error {
 	required, tls := gate.ClientCerts.Mode() == pqtls.CertRequire, pqtls.ServesTLS()
 	if len(gate.SourceGated) == 0 {
 		if !tls {
+			to := "to a network alone"
+			if len(gate.AnonymousFrom) == 0 {
+				to = "to everybody: AUTH_ANONYMOUS_FROM names no network"
+			}
 			log.Warn().Str("service", cfg.ServiceName).Strs("routes", gate.ProgramReads).
-				Msg("auth: this listener is not TLS, so nobody can show a client certificate: these routes open to a network alone")
+				Msg("auth: this listener is not TLS, so nobody can show a client certificate: these routes open " + to)
 		}
 		return nil
 	}
@@ -345,7 +364,7 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	return func(h http.Handler) http.Handler {
 		guarded := authn(rbac(h))
 		strict := strictAuthn(rbac(h))
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return httputil.CountUnknownProxies(cfg.ServiceName, cfg.Proxies, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// The canary is looked for on every request, open routes and
 			// /metrics among them (Kingdom audit 2026-12-02, KA-08): counted
 			// and audited here, once; an open route still answers as it
@@ -372,7 +391,7 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 				}
 			}
 			guarded.ServeHTTP(w, r)
-		})
+		}))
 	}, nil
 }
 
