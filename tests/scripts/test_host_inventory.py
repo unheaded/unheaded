@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import subprocess
+import threading
 import time
 
 import pytest
@@ -434,6 +435,51 @@ def test_not_looked_at_is_told_again_each_hour(host):
     (k,) = [k for k in m if "not-looked-at" in k]
     assert k in [f'{TUNNEL}{{name="not-looked-at",process="0-{h}"}}' for h in (before, after)]
     assert m[k] == m[f'{LEFT}{{kind="process"}}'] != "0"
+
+
+def slow(d, seconds=0.0, ends=False):
+    """The process's command line is a pipe: whoever opens it waits seconds.
+    ends: the process is over by then."""
+    (d / "cmdline").unlink()
+    os.mkfifo(d / "cmdline")
+
+    def feed():
+        with open(d / "cmdline", "wb") as f:  # waits for the reader
+            time.sleep(seconds)
+            if ends:
+                (d / "stat").write_text((d / "stat").read_text().replace(" S ", " Z ", 1))
+            else:
+                f.write(b"ssh\0h\0")
+    threading.Thread(target=feed, daemon=True).start()
+
+
+def test_the_ssh_left_when_the_time_is_up_are_counted(host):
+    for i in range(130):
+        host.process("ssh", QUIET, start=1000 + i)
+    slow(host.process("ssh", [], start=10**6), 2.5)
+    m = host.run(HOST_INVENTORY_SECONDS="2")
+    assert m[f'{LEFT}{{kind="process"}}'] == "31" and m[f'{OK}{{part="tunnels"}}'] == "0"
+
+
+def test_only_a_unit_stated_for_a_tunnel_goes_before_the_newest(host):
+    host.units.write_text(STATED)
+    for i in range(130):
+        host.process("ssh", QUIET, "/system.slice/other.service", start=1000 + i)
+    slow(host.process("ssh", [], "/system.slice/other.service", start=5000), 2.5)
+    host.process("ssh", REVERSE, pid=9000, start=10**6)
+    assert f'{TUNNEL}{{name="ssh-reverse",process="9000-1000000"}}' in host.run(HOST_INVENTORY_SECONDS="2")
+
+
+def test_an_ssh_that_ends_while_it_is_read_is_no_tunnel(host):
+    slow(host.process("ssh", []), ends=True)
+    assert host.tunnels() == {}
+
+
+@pytest.mark.parametrize("length", range(1010, 1020))
+def test_options_that_just_fill_the_bounds_hide_nothing(host, length):
+    """1,024 bytes of one ssh are read, "ssh" and "-o" among them."""
+    host.process("ssh", ["ssh", "-o", "X" + "y" * (length - 1), "-R", "1:h:2", "h"])
+    assert list(host.tunnels()) in (["ssh-unread"], ["ssh-reverse"])
 
 
 def test_other_processes_do_not_use_up_the_time(host):
