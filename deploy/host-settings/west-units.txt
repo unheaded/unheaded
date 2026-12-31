@@ -16,7 +16,7 @@
 # program of that account can take such a name).
 #
 # Left out on purpose: the units of the tunnel client that ran here in
-# December 2026, and ollama.service, which no record explains.
+# December 2026.
 apport.service	-	masked by hand: no crash reports leave the host
 chronyd.service	-	alias of chrony.service (package chrony)
 dbus-com.ubuntu.Drivers.service	-	alias made by package ubuntu-drivers-common
@@ -37,6 +37,7 @@ nginx.service.d/10-unheaded-retry.conf	-	nginx waits for the link to east (Stevi
 nix-daemon.service	-	the Nix install (/nix), builds the NixOS containers
 nix-daemon.socket	-	the Nix install (/nix)
 node-exporter.service	-	registry: west/unit/node-exporter
+ollama.service	-	kept for trying models by hand (Stevie, 2026-12-31); disabled, no service calls it
 session-.scope.d/60-ssh-reserve.conf	-	deploy/systemd/ssh-reserve: a login gets through when the host is full
 smartd.service	-	alias made by package smartmontools
 snap-core22-*.mount	-	snapd makes one for each revision

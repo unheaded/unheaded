@@ -401,10 +401,34 @@ After west's move to Ubuntu 26.04 (kernel 7.0.0-44) the eBPF baseline grew with 
 | cart_tick | 146,897 | 834,229 | 8,729 -> 52,502 | 2,138 -> 60,638 | 53 -> 0 | 86 ms -> 1.38 s |
 | cart_xdp | 42,743 | 245,185 | 2,597 -> 14,819 | 1,699 -> 23,825 | 54 -> 0 | 20 ms -> 0.30 s |
 
-So the kernel's verifier did it, not our code or toolchain; 6.17 reproduces the old counts exactly. The verifier keeps many more states on 7.0 and reports no read marks, which points at a change in how it tracks register liveness for state pruning (a hypothesis: not yet traced to a kernel commit). Other programs moved too, both ways (canary x1.29, compliance x1.60, qos x0.66), but no other came near its limit. The count is verifier work at load time, not instructions run per packet: the interpreter's per-packet cost is unchanged.
+So the kernel's verifier did it, not our code or toolchain; 6.17 reproduces the old counts exactly. The verifier keeps many more states on 7.0 and reports no read marks, which points at a change in how it tracks register liveness for state pruning (a hypothesis, not yet traced to a kernel commit; disproved 2026-12-31, see the next addendum). Other programs moved too, both ways (canary x1.29, compliance x1.60, qos x0.66), but no other came near its limit. The count is verifier work at load time, not instructions run per packet: the interpreter's per-packet cost is unchanged.
 
 Decided:
 
 - The budget lives in `pkg/cartridge/verifier-budget.tsv`, one row per kernel major.minor with its reason, embedded in the binary. 6.17 keeps 500,000 for each program.
 - A kernel with no row runs no cartridge: `upc-cartridgectl up` loads, checks, unpins and refuses; `scripts/upc-regression.sh` and the root-gated `TestLoad_VerifierBudget` fail. 7.0 has no row.
 - A 7.0 row is added only after the growth is understood (the kernel change named, or the program reshaped so the verifier prunes it again), with that reason in the row.
+
+## Addendum 2026-12-31: the kernel change behind the 7.0 counts
+
+Stevie, 2026-12-31: look for the cause. The 7.0 row stays out; this names the change and decides nothing.
+
+The same object (sha256 `71cdefd9b684cd79...`), loaded in throwaway qemu VMs on mainline builds, nothing attached:
+
+| Kernel | cart_xdp | cart_tick | cart_tick verification time |
+|---|---|---|---|
+| 6.17.0 | 42,743 | 146,897 | 0.22 s |
+| 6.18.0 | 43,499 | 146,929 | 0.21 s |
+| 6.19.0, 6.19.2, 6.19.3 | 43,499 | 146,929 | 0.18-0.25 s |
+| 6.19.4 | 375,406 | refused: over 1,000,000 | 4.2 s |
+| 7.0-rc1, 7.0-rc4, 7.0.0 | 245,185 | 834,229 | 2.8 s |
+
+- The hypothesis of 2026-12-07 is wrong. `mark_read` is 0 from 6.18 on, where the counts do not move: the liveness rewrite is not the cause.
+- The change is upstream commit `f597664454bd`, "bpf: bpf_scc_visit instance and backedges accumulation for bpf_loop()" (Eduard Zingerman, in 7.0-rc1; backported to 6.19.4 as `de2f14d97bda`). It repairs a hole: a program with a `bpf_loop` callback could be accepted with incomplete precision marks, so unsafe programs passed. Since it, a state inside a callback body counts as part of a loop and is compared more strictly until the loop's back edges are known.
+- Evidence beyond the release boundary: on 6.19 the verifier's log of cart_xdp holds no `SCC backedge` line, on 7.0-rc1 17,293; the two logs agree for the first 691 instructions of `cart_run_xdp_slot` and part where 6.19 prunes a state in `cart_loop_cb` (`1263: safe`) and 7.0 goes on. Of 245,185 instructions on 7.0, 218,179 are `cart_loop_cb`, whose 1,027 instructions are walked 212 times each on average.
+- 6.19.3 to 6.19.4 carries five changes to `verifier.c`; this is the one that touches loops. No kernel was built with that commit alone taken out, so the single commit is shown by its effect in the log, not by a bisect.
+- 7.0 is lower than 6.19.4 because 7.0 also has later changes that let more states be pruned (among them `840692326e92` and `b0388bafa494`); which of them matter here was not measured.
+- So the counts on 6.17 were low because the old verifier skipped work it should have done. The 7.0 counts are what a sound check of this object costs. On a 6.19.4 or later 6.19 kernel `cart_tick` does not load at all.
+- The count is work at load time. Nothing here measured the per-packet cost on 7.0.
+
+Open, Stevie's: a 7.0 row with its numbers (cart_tick has 17 % left to the kernel's own limit of 1,000,000), or reshaping `cart_loop_cb` first. The interpreter runs 4 steps per callback; 1 step per callback is the smallest body and costs run time (8.1 ns against 4.3 ns per instruction, measured on 6.17). Probe, scripts and outputs: `~/.local/state/unheaded/cartridge-7.0/` on west.
