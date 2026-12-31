@@ -91,7 +91,9 @@ check "with the right to write it is still read-only" refused 164 -q "INSERT INT
 setup "$PW" >/dev/null
 check "and the next setup takes that right away" refused 497 -q "INSERT INTO unheaded_logs.logs (message) VALUES ('x')"
 check "nor lift its own limits" refused 164 --max_execution_time 600 -q 'SELECT 1'
-check "over 1,000 rows is refused" refused 396 -q 'SELECT a.message FROM unheaded_logs.logs a, unheaded_logs.logs b, unheaded_logs.logs c, unheaded_logs.logs d'
+# The short column of one pair: with the long messages of four tables the memory
+# limit could be met first, which is the next check.
+check "over 1,000 rows is refused" refused 396 -q 'SELECT a.entry FROM unheaded_logs.logs a, unheaded_logs.logs b'
 check "over its memory is refused" refused 241 -q 'SELECT length(groupArray(concat(a.message, b.message, c.message, d.message, e.message, f.message, g.message, h.message))) FROM unheaded_logs.logs a, unheaded_logs.logs b, unheaded_logs.logs c, unheaded_logs.logs d, unheaded_logs.logs e, unheaded_logs.logs f, unheaded_logs.logs g, unheaded_logs.logs h'
 out="$("${DOCKER[@]}" logs "$C" 2>&1; echo 'SYSTEM FLUSH LOGS; SELECT query FROM system.query_log' | admin)"
 check "the password is in no log" bash -c '! grep -qF "$1" <<<"$2"' _ "$PW" "$out"

@@ -585,14 +585,17 @@ provoke_live_path_inventory() {
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_ebpf_loads() {
     # Contract: every eBPF program not on the known-failing list passes the
-    # kernel verifier. Plant a REAL verifier rejection, not a list edit: drop
-    # the black_box that keeps canary's bounds check alive (aa9260e7), so the
-    # gate has to build, load and see the kernel refuse it.
+    # kernel verifier. Plant a REAL verifier rejection, not a list edit: the
+    # option walk reads a packet byte before it has compared the offset with
+    # the packet's end, so the gate has to build, load and see the kernel
+    # refuse it. (Until 2026-12-31 this dropped the black_box of aa9260e7;
+    # kernel 7.0 follows that bound by itself and loads the program.)
     local f="ebpf/canary-ebpf/src/main.rs"
     backup "${f}"
-    local needle="    let data_end = core::hint::black_box(data_end);"
-    grep -qxF "${needle}" "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
-    grep -vxF "${needle}" "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" > "${REPO_ROOT}/${f}"
+    local needle="        if offset + 1 > data_end {"
+    [ "$(grep -cxF "${needle}" "${REPO_ROOT}/${f}")" = 1 ] || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    sed -i 's|^        if offset + 1 > data_end {$|        if false {|' "${REPO_ROOT}/${f}"
+    ! grep -qxF "${needle}" "${REPO_ROOT}/${f}" || { echo "provocation did not apply in ${f}" >&2; return 1; }
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
@@ -2071,7 +2074,7 @@ well/test-identity|provoke_well_identity|slow|the role-row trigger dropped from 
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 well/test-bff-front-roles|provoke_well_bff_front_roles|slow|the sessions table granted to bff_tyrin in 076, so one front can read every front's sessions (needs docker)
 well/test-expectation-findings|provoke_well_expectation_findings|slow|the UPDATE/DELETE trigger removed from 077, so the owner can rewrite the record of a missing signal (needs docker)
-check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
+check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf reading a packet byte before its bounds check, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)
 test-honeypot-personas|provoke_honeypot_personas|slow|the decoy machines' egress table rendered with policy accept, so a persona can start a flow out (needs sudo)
 check-prometheus-rules|provoke_prometheus_rules|slow|HostDiskAlmostFull's threshold edited so its tested case no longer fires (needs docker)
