@@ -55,7 +55,7 @@ tcp	loopback	19132	unheaded-warden.service
 tcp	loopback	19133	unheaded-alert-mailer.service: the wardens' beats
 tcp	host	20002	unheaded-wiki-server.service
 tcp	host	20003	unheaded-tyrin.service
-tcp	loopback	20103	unheaded-zhen-ui-front.service
+tcp	host	20103	unheaded-zhen-ui-front.service (LAN too, Stevie 2026-12-31)
 tcp	loopback	20110	unheaded-vor.service
 tcp	host	20111	zhen-agentd.service
 tcp	loopback	20112	unheaded-zhen-ui-front.service: metrics
