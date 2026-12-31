@@ -62,7 +62,8 @@ links:
   - {to: tyrin, port: 20003, from: [victoria, prometheus, warden], state: cert}
   - {to: alert-mailer-beats, port: 19133, from: [warden], state: cert}
 
-  - {to: wotan, port: 18000, from: [compliance-evidence], state: cert}
+  - {to: wotan, port: 18000, from: [compliance-evidence, zhen-agentd-overnight], state: cert}
+  - {to: wotan, port: 18001, from: [zhen-agentd-overnight], state: cert}
   - {to: timeguru, port: 19000, from: [compliance-evidence], state: cert}
   - {to: akira, port: 19100, from: [compliance-evidence], state: cert}
   - {to: dashboard-backend, port: 20000, from: [compliance-evidence], state: cert}

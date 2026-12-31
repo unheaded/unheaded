@@ -123,7 +123,7 @@ The other way is the API behind a security key (ADR-157, `cmd/zhen-agentd/revert
 - `zhen-agentd-overnight.timer.d/chicago.conf`: `OnCalendar=*-*-* 01:00 America/Chicago`. West runs on UTC, where 01:00 is the evening.
 - The model is not started at boot. `unheaded-llama-night.timer` (00:57, same zone) starts `unheaded-llama` for the night and stops it after the run, unless it was already running (`scripts/llama-night.sh`; `ZHEN_NIGHT_USER` in `/etc/unheaded/llama-night.env`).
 
-Nothing is worked until an operator presses **Hand to Zhen** on a card. The worker's bus key is the operator's own copy of the `zhen-agentd` identity (`AUTH_KEY_FILE` in the env file).
+Nothing is worked until an operator presses **Hand to Zhen** on a card. The worker's bus key is the operator's own copy of the `zhen-agentd` identity (`AUTH_KEY_FILE` in the env file). Wotan also asks for a client certificate (ADR-168): the env file names a pair that the operator can read, in `UNHEADED_TLS_CLIENT_CERT` and `UNHEADED_TLS_CLIENT_KEY_FILE`.
 
 ```bash
 # enable (the env file is yours, 0600, outside the repo: ANTHROPIC_API_KEY, WELL_APP_ZHEN_DSN, WELL_AUDIT_DSN, WELL_OPS_DSN, LLAMA_URL)
