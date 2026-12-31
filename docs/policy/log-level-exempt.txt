@@ -6,6 +6,7 @@ cmd/audit-receiver/main.go	a daemon that stands alone on another machine; its fe
 cmd/audit-sender/main.go	a daemon; its few lines are faults and have no level yet
 cmd/cask-verify/main.go	checks a file and prints the verdict
 cmd/cert-gen/main.go	makes certs once and prints their paths
+cmd/chronicle/main.go	writes one record and prints a summary
 cmd/crypto-inventory/main.go	prints an inventory
 cmd/depaudit/main.go	prints a report
 cmd/gjallarhorn-sender/main.go	sends one packet for a person at a terminal

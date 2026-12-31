@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Unheaded map - how far the Kingdom is, from one record written by chronicle">
+    <title>Map | (U)NHEADED</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="css/map.css">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%230a0a0a'/%3E%3Ctext x='50' y='55' text-anchor='middle' dominant-baseline='middle' fill='%234a9eff' font-family='monospace' font-size='40'%3E(u)%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+    <div id="app">
+        <header class="header">
+            <div class="header-left">
+                <h1 class="logo">
+                    <span class="logo-text">(u)nheaded</span>
+                    <span style="color:#333;margin:0 0.5rem;">|</span>
+                    <span style="color:#888;font-size:0.75rem;letter-spacing:0.1em;">map</span>
+                </h1>
+            </div>
+            <div class="header-center">
+                <nav class="nav-tabs">
+                    <!-- Same tabs as the main dashboard (index.html); the first four open its in-page tabs by hash. -->
+                    <a class="nav-tab nav-link" href="/#overview">Overview</a>
+                    <a class="nav-tab nav-link" href="/#flows">Flow Graph</a>
+                    <a class="nav-tab nav-link" href="/#latency">Latency</a>
+                    <a class="nav-tab nav-link" href="/#events">Events</a>
+                    <a class="nav-tab nav-link" href="/compliance">Compliance</a>
+                    <a class="nav-tab nav-link" href="/verdicts">Verdicts</a>
+                    <a class="nav-tab nav-link active" href="/map" aria-current="page">Map</a>
+                    <span data-kingdom-nav="dashboard"></span><!-- Grafana, Kanban, Wiki, Zhenai: /auth/nav.js (pkg/bff), from this host's name and pkg/ports -->
+                    <a class="nav-tab nav-link" href="/logs">Logs</a>
+                </nav>
+            </div>
+            <div class="header-right">
+            </div>
+        </header>
+
+<main class="mp">
+<p class="sub" id="mp-say" role="status">Reading the record</p>
+<div id="mp-body" hidden>
+<p class="sub" id="mp-from"></p>
+<p class="warn" id="old" hidden></p>
+<div class="warn" id="prob-box" hidden><b>Could not be verified</b><ul id="prob"></ul></div>
+<div class="st"><div><small>Plans closed on the road to 1.0</small><b><span id="s-plans"></span></b></div>
+<div><small>Sittings done</small><b><span id="s-sat"></span></b><small><span id="n-hours"></span></small></div>
+<div><small>Questions waiting for you</small><b><span id="s-asks"></span></b><small>in S-ROLL-CALL</small></div>
+<div><small>Findings not resolved</small><b id="s-find"></b><small id="s-find2"></small></div>
+<div><small>Checks that pass today</small><b id="s-ev"></b><small id="s-ev2"></small></div>
+<div><small>Commits not pushed</small><b id="s-push"></b><small>on develop</small></div></div>
+
+<div class="card km"><h2>The Kingdom, as the year walked it</h2>
+<div class="key pad"><span><svg width="16" height="14"><path d="M3 1V14M3 1L15 4L3 8Z" fill="var(--gold)" stroke="var(--ik)"/></svg>Stands</span><span><svg width="16" height="14"><path d="M3 1V14M3 1L15 4L3 8Z" fill="none" stroke="var(--ik)"/></svg>Stands, work still open</span><span><svg width="26" height="8"><path d="M0 4H26" stroke="var(--road)" stroke-width="2.5" stroke-dasharray="7 4"/></svg>Road walked, by date</span><span><svg width="26" height="8"><path d="M1 4H26" stroke="var(--ik2)" stroke-width="2.5" stroke-dasharray="1 6" stroke-linecap="round"/></svg>Road ahead to 1.0</span></div>
+<div class="scroll"><svg class="map" id="km" viewBox="0 0 1400 900" role="group" aria-label="Fantasy map of the Unheaded Kingdom. A red road joins the milestones in date order."></svg></div>
+<div class="tg"><label for="hg">The Timeguru's hourglass</label><input id="hg" type="range" min="0" max="1" value="1"><b id="hd"></b><button id="hp" type="button">Pause</button><button id="hr" type="button">Restart</button></div>
+<div id="wh"></div></div>
+
+
+<h2 class="era" id="work">Under way</h2>
+<div class="card"><h2>Battle plans with steps open</h2><p class="sub">Steps ticked in each plan file, the last changed first. Open one for its phases.</p><div id="open-plans"></div>
+<details><summary>Plans with every step ticked: <span id="n-closed"></span></summary><div class="scroll"><table id="closed-plans"><tr><th>Plan</th><th>Steps</th><th>Last changed</th></tr></table></div></details></div>
+<div class="cols">
+<div class="card"><h2>Merged into develop</h2><p class="sub">The last <span id="n-merges"></span> merges, newest first</p><div class="tall"><table id="merges"><tr><th>Day</th><th>What</th></tr></table></div></div>
+<div class="card"><h2>Branches not merged</h2><p class="sub">Local branches with commits develop lacks. A branch taken over in pieces stays on this list.</p><div class="tall"><table id="unmerged"><tr><th>Branch</th><th>Commits</th><th>Last moved</th></tr></table></div></div>
+</div>
+<h2 class="era">Past</h2>
+<div class="card"><h2>What landed, by track</h2>
+<div class="key"><span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="var(--acc)"/></svg>Done</span><span><svg width="12" height="12"><circle cx="6" cy="6" r="4" fill="var(--card)" stroke="var(--acc)" stroke-width="2"/></svg>Code merged, live step still open</span><span><svg width="12" height="12"><path d="M6 0L12 6L6 12L0 6Z" fill="var(--crit)"/></svg>Outage</span><span>Hover or tab to a point or bar for detail</span></div>
+<div class="scroll"><svg id="map" role="group" aria-label="Milestones by track, plan series, weekly commits and weekly ADRs"></svg></div></div>
+
+<div class="card"><h2>Decisions: <span id="s-adrs"></span> ADRs, by month written</h2>
+<div class="key" id="akey"></div><div id="amo"></div>
+<details><summary>Search all ADRs</summary><p class="gap8"><input id="aq" type="search" placeholder="Number or word" aria-label="Search ADRs"><select id="as" aria-label="Filter by state"><option value="">All states</option></select></p>
+<div class="scroll"><table id="at"><thead><tr><th>ADR</th><th>Title</th><th>State</th><th>Written</th></tr></thead><tbody></tbody></table></div></details></div>
+
+<div class="card"><h2>What was let go</h2><div class="scroll"><table id="gone"><tr><th>When</th><th>What</th><th>Why</th></tr></table></div>
+<p class="sub gap8">Quiet stretches with no commits: <span id="quiet"></span>. The repo does not say why.</p></div>
+
+<h2 class="era">The Round Table</h2>
+<div class="card"><h2>One order for the road to 1.0</h2><p class="sub" id="n-convened"></p>
+<div class="rt"><svg id="rt" viewBox="-30 0 580 520" role="group" aria-label="The seats around a table with the 1.0 crystal at its center"></svg>
+<div><table id="ord"><tr><th>#</th><th>Do</th><th>Why here</th><th>By</th></tr></table></div></div>
+<details><summary>The sittings in detail</summary><p class="sub">From S-ROLL-CALL. No dates are set.</p><table id="sit"><tr><th>#</th><th>Sitting</th><th>Length</th></tr></table></details>
+<details><summary>The plans to 1.0 in detail</summary><table id="q10"><tr><th>#</th><th>Plan</th><th>What it does</th><th>State</th></tr></table></details>
+<h2 class="sec">What the sittings miss</h2><table id="gap"><tr><th>Gap</th><th>What to do</th><th>Effort</th></tr></table>
+<h2 class="sec">One disagreement, for you</h2><p class="wide" id="n-disagreement"></p>
+<details><summary>What each seat said</summary><table id="seats"><tr><th>Seat</th><th>Word</th></tr></table></details></div>
+
+<h2 class="era">The Mirror</h2>
+<div class="card"><h2>Where the record disagrees with itself</h2><p class="sub">Pleroma is what is declared. Kenoma is what is found.</p>
+<div class="scroll"><table id="mir"><tr><th>Subject</th><th>Declared</th><th>Found</th></tr></table></div>
+<p class="sub gap8" id="mir-none" hidden>Nothing found. Every rule agrees.</p></div>
+
+<h2 class="era">Present</h2>
+<div class="cols">
+<div class="card"><h2>December plans</h2><p class="sub">Steps ticked in each plan file</p><table id="plans"><tr><th>Plan</th><th>Steps</th><th>Still open</th></tr></table></div>
+<div class="card"><h2>Decisions waiting for you</h2><p class="sub">Questions with no answer recorded in S-ROLL-CALL</p><table id="ask"><tr><th>#</th><th>Question</th><th>Recommended</th></tr></table><p class="sub gap8" id="n-asks"></p></div>
+<div class="card"><h2>Built, but the ADR still says Proposed</h2><p class="sub">Waiting for your word, or for the status line to catch up</p><table id="built"><tr><th>ADR</th><th>What runs</th></tr></table></div>
+</div>
+<div class="cols">
+<div class="card"><h2>Release branches trail develop</h2><p class="sub">Commits on develop that each branch lacks</p><table id="br"><tr><th>Branch</th><th>Behind</th><th>Last moved</th></tr></table><p class="sub gap8" id="n-promotion"></p></div>
+<div class="card"><h2>Security findings register</h2><p class="sub">Entries in the register, day by day</p>
+<div class="key"><span><svg width="16" height="8"><path d="M0 4H16" stroke="var(--acc)" stroke-width="2"/></svg>Open, <span id="f-open"></span> now</span><span><svg width="16" height="8"><path d="M0 4H16" stroke="var(--s2)" stroke-width="2"/></svg>Risk accepted, <span id="f-acc"></span> now</span></div>
+<svg id="fnd" viewBox="0 0 420 150" role="img"></svg>
+<table id="sev"><tr><th>Severity</th><th>Open</th><th>Accepted</th><th>Resolved, not yet removed</th></tr></table>
+<p class="sub gap8">Live evidence decides pass or fail. It is kept on west and is not read here.</p></div>
+<div class="card"><h2>High findings still open</h2><p class="sub">From <code>compliance/findings/register.yaml</code></p><table id="high"><tr><th>Host</th><th>Finding</th></tr></table></div>
+</div>
+
+
+<h2 class="era" id="findings">Findings and checks</h2>
+<div class="card"><h2>Every finding not resolved</h2><p class="gap8"><input id="fq" type="search" placeholder="Word or key" aria-label="Search findings"><select id="fs" aria-label="Filter by severity"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option></select><select id="ft" aria-label="Filter by state"><option value="">Open and accepted</option><option>open</option><option>accepted</option></select><span class="sub" id="fn" aria-live="polite"></span></p>
+<div class="tall"><table id="reg"><thead><tr><th>Severity</th><th>State</th><th>Finding</th><th>Key</th></tr></thead><tbody></tbody></table></div></div>
+<div class="card"><h2>Checks that do not pass</h2><p class="sub" id="ev-note"></p><div class="tall"><table id="evid"><tr><th>Check</th><th>Seen</th><th>What it said</th></tr></table></div></div>
+<h2 class="era">Future</h2>
+<div class="card"><h2>Fixed dates ahead</h2><p class="sub">Hand-written, and from the findings register</p><table id="dates"><tr><th>Date</th><th>What</th></tr></table></div>
+<div class="cols">
+<div class="card"><h2>UPC ladder</h2><p class="sub">From Doom to our own OS</p><table id="upc"><tr><th>Step</th><th>State</th><th>When</th></tr></table></div>
+<div class="card"><h2>Left for Age 3, Public Release</h2><p class="sub">From <code>references/timeline.json</code></p><table id="left"><tr><th>Item</th></tr></table></div>
+</div>
+
+<details><summary>Everything in Timeguru's timeline</summary><div class="scroll"><table id="tg"><tr><th>Age</th><th>Item</th><th>State</th></tr></table></div></details>
+<details><summary>All milestones and plan series as a table</summary><div class="scroll"><table id="all"><tr><th>Date</th><th>Track</th><th>Milestone</th><th>State</th><th>Detail</th></tr></table></div></details>
+<details><summary>Commits and ADRs per week as a table</summary><table id="wk" class="nar"><tr><th>Week of</th><th>Commits</th><th>ADRs</th></tr></table></details>
+<p class="sub gap">Not read: <span id="notread"></span>.</p>
+<p class="sub gap8">Commit counts include merges. The map's drawing is imagination; its dates and counts are not.</p>
+</div>
+</main>
+    </div>
+    <div id="tip" role="status"></div>
+    <script src="/auth/auth.js"></script>
+    <script src="/auth/nav.js"></script><!-- the Kingdom menu (pkg/bff) -->
+    <script src="/static/js/map.js"></script>
+</body>
+</html>

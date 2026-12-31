@@ -48,6 +48,14 @@ On a host unit the line goes into the unit's drop-in (`deploy/systemd/unheaded-d
 Environment=DASHBOARD_WOTAN=absent
 ```
 
+## Map
+
+`/map` shows how far the Kingdom is: a drawn map walked by date, every battle plan by phase, what was merged and what was not, the ADRs, every finding not resolved, the checks that do not pass, and where the documents disagree with each other. Every word and number on it comes from one JSON file, `GET /api/v1/map`, which takes an admin's or an operator's login because it lists open findings. The page itself is open and holds no data.
+
+`cmd/chronicle` writes the file from the last commit of a branch (it runs nothing from the repository and opens no connection), `unheaded-map.timer` runs it every 15 minutes, and `--map-record` names it to the dashboard (compose: `/opt/unheaded/var/map/record.json`). No file, or one that is not JSON, is 503. The page says when its record is older than 3 hours, and shows "Not read" for a source that was not read, never 0.
+
+Milestones, places and words are written by hand in `~/.config/unheaded/chronicle.json`, which is not in the repository: it says what its owner has left to do. A dated entry there names a commit or a phrase in a file (`src`), and the page lists those that no longer hold. `chronicle -content FILE -check` prints the same without writing.
+
 ## Topology
 
 `GET /api/v1/topology` answers which hosts and services there are and which service is on which host (ADR-076 as re-scoped 2026-10-27). Read-only, GET only, no parameters. It needs a login as admin or operator: it is drawn from the log store, and whoever may not read that (ADR-164) does not learn from here which unit logs where. A service token gets 403.
