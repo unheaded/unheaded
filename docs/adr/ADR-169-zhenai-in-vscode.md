@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-169: Zhenai in VS Code
 
-**Status:** Proposed (pitch, parked under ADR-112). Nothing is planned, scheduled or built.
+**Status:** Proposed (pitch, parked under ADR-112). Stevie, 2026-12-31: parked until there is a laptop or PC that runs a stronger model; until then Zhenai is used in the web browser. Nothing is planned, scheduled or built.
 **Date:** 2026-12-31
 **Grounded on:** `develop` at `b9636f821`; west's running model, `zhen-agentd` unit and sshd, read and probed 2026-12-31. No VS Code was run: what is said about VS Code's own model settings comes from Stevie's pasted notes and is unchecked.
 **Related:** ADR-019 (the Champion), ADR-037 (one Champion), ADR-059 (`zhen-cli`), ADR-103 (API keys, service tokens), ADR-106 (one gate for both brains), ADR-138 (the web page's TLS front), ADR-149 (Zhen is a module, its listeners), ADR-168 (who may reach a service).
@@ -40,7 +40,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 
 ## Proposed decision
 
-**A now, as a setting on the laptop. B when the freeze is lifted. C is left for whoever has a model that calls tools.**
+**Parked: none of the three for now (Stevie, 2026-12-31).** The models that run on west or the laptop today are not worth the work; the web page (port 20103) is enough. What follows is the proposal for when stronger hardware is there: A as a setting on the laptop, then B; C for whoever has a model that calls tools.
 
 ### A: the setting
 
@@ -77,13 +77,16 @@ Every value an adopter may change (address, timeout, retrieval depth) is a setti
 
 ## Open questions (Stevie)
 
-1. Lift the freeze for B, or keep it parked?
+The first is answered; the rest wait for the hardware.
+
+1. Lift the freeze for B, or keep it parked? **Parked (2026-12-31).**
 2. Which files should she act on: her own project root as today, or a checkout of this repository? The second widens what a queued change can touch and needs a review of the gate first.
 3. Remote-SSH only, or the tunnel from a laptop checkout as well? With the tunnel, the files on the screen and the files she can read are different copies.
 4. Should llama-server start at boot, or on demand? It holds about 6 GB of the GPU.
 5. Is a larger model wanted? The 14B on disk is 9 GB, so it would fit 12 GB only alone and with less context. Its tool calls are untested; if they work, C and VS Code's agent mode are worth another look, but not around the gate.
 
-## Before it is accepted
+## When it is picked up
 
+- Probe the new model's tool calls first: that result decides between B and VS Code's own agent mode.
 - Try A on the laptop and note what VS Code really does with it.
 - Ask one question through `ask/stream` with a device key, and find it in the audit trail under that key's name.
