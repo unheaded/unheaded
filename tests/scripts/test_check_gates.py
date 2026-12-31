@@ -42,14 +42,17 @@ class Tree:
         p.write_text("#!/bin/bash\n" + body, encoding="utf-8")
         p.chmod(0o755)
 
-    def without(self, *names):
+    def without(self, *names, dirs=("/usr/bin", "/bin")):
         """A PATH that has every tool of this host but these."""
         d = self.root.parent / "few"
         d.mkdir(exist_ok=True)
-        for src in ("/usr/bin", "/bin"):
+        for src in dirs:
             for p in Path(src).iterdir():
-                if p.name not in names and not (d / p.name).exists():
-                    (d / p.name).symlink_to(p)
+                link = d / p.name
+                # is_symlink too: a host may hold a dangling link, seen once
+                # in /usr/bin and again in /bin, and exists() is false for it.
+                if p.name not in names and not link.is_symlink() and not link.exists():
+                    link.symlink_to(p)
         self.env["PATH"] = f"{self.bin}:{d}"
 
     def commit(self):
@@ -81,6 +84,15 @@ def no_git(tree):
 
 def workflow(step):
     return f"jobs:\n  a:\n    steps:\n      - uses: a/b@{SHA} # v1\n{step}\n"
+
+
+def test_the_few_tools_take_a_dangling_link_seen_twice(tree, tmp_path):
+    for d in ("a", "b"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "gone").symlink_to(tmp_path / "nowhere")
+        (tmp_path / d / "left-out").write_text("")
+    tree.without("left-out", dirs=(tmp_path / "a", tmp_path / "b"))
+    assert [p.name for p in (tree.root.parent / "few").iterdir()] == ["gone"]
 
 
 def test_actions_pinned_passes_a_pin_a_local_action_and_a_comment(tree):

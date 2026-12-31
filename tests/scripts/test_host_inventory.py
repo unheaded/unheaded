@@ -236,7 +236,7 @@ def test_only_the_name_of_the_program_counts(host):
 
 
 def test_a_program_that_renamed_one_of_its_two_names_is_seen(host):
-    host.process("kworker", ["/tmp/ngrok", "http", "80"])
+    host.process("kworker", ["/opt/ngrok", "http", "80"])
     host.process("cloudflared", ["nothing"])
     assert host.tunnels() == {"cloudflared": 1, "ngrok": 1}
 
