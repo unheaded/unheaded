@@ -1209,12 +1209,13 @@ services:
       # writes var/compliance on the host). Read-only: the page never writes.
       - ./compliance:/opt/unheaded/compliance:ro
       - ./var/compliance:/opt/unheaded/var/compliance:ro
+      - ./var/map:/opt/unheaded/var/map:ro   # the map page's record (cmd/chronicle, unheaded-map.timer)
     # No --ws-allowed-origins: the WS server defaults to a same-origin check
     # (Origin host == request Host), which works from localhost, the LAN IP, and
     # any future reverse proxy. A literal "*" here is NOT allow-all — isOriginAllowed
     # does exact matching, so "*" silently denies every real browser origin.
     # ADR-147 decision 9: every graph reads VictoriaMetrics (shared network: observe)
-    command: ["--listen", ":20000", "--wotan", "wotan:18000", "--wotan-grpc-addr", "wotan:18001", "--compliance-root", "/opt/unheaded", "--vm-url", "http://victoria:8428"]
+    command: ["--listen", ":20000", "--wotan", "wotan:18000", "--wotan-grpc-addr", "wotan:18001", "--compliance-root", "/opt/unheaded", "--map-record", "/opt/unheaded/var/map/record.json", "--vm-url", "http://victoria:8428"]
     ports:
       # The nav links in the dashboard and kanban pages name the host's LAN
       # address. Set UNHEADED_LAN_BIND to that address to keep them working;

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Write the record behind the dashboard's map page (cmd/chronicle) into
+# var/map/record.json, which dashboard-backend reads.
+# A USER unit, like unheaded-compliance-evidence: it reads the operator's
+# repository, and git refuses one that belongs to another account. It reads
+# the last commit of develop, whatever is checked out.
+#
+# The hand-written part (milestones, places, words) is the operator's own
+# file, ~/.config/unheaded/chronicle.json: it is not in the repository.
+#
+# Install (as the operator):
+#   mkdir -p var/map ~/.config/systemd/user     # before compose makes var/map as root
+#   cp deploy/systemd/user/unheaded-map.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now unheaded-map.timer
+
+[Unit]
+Description=Unheaded: write the map page's record
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/tmp/unheaded
+Environment=PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/go/bin/go run ./cmd/chronicle -ref develop -content %h/.config/unheaded/chronicle.json -evidence var/compliance/evidence.json -out var/map/record.json
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=5min

@@ -122,6 +122,8 @@ type Config struct {
 	// ComplianceEvidence is the evidence file written by
 	// cmd/compliance-evidence. Missing = every control NOT_ASSESSED.
 	ComplianceEvidence string
+	// MapRecord is the file cmd/chronicle writes; empty: /api/v1/map answers 503.
+	MapRecord string
 
 	// DevPlaintext (-dev-plaintext, or AUTH_BFF_DEV_PLAINTEXT=true) is for
 	// the compose stack before internal TLS: the login session cookie
@@ -748,6 +750,9 @@ func (s *Server) setupRoutes() {
 		}
 	}
 
+	// The record behind the map page (cmd/chronicle).
+	s.mux.HandleFunc(mapPath, s.handleMap)
+
 	// Third-party register, read from Tyrin (ADR-113, ADR-163).
 	s.mux.HandleFunc("/api/v1/verdicts", s.handleVerdicts)
 
@@ -779,6 +784,7 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("/logs", s.handleStaticFile("logs.html"))
 	s.mux.HandleFunc("/compliance", s.handleStaticFile("compliance.html"))
 	s.mux.HandleFunc("/verdicts", s.handleStaticFile("verdicts.html"))
+	s.mux.HandleFunc("/map", s.handleStaticFile("map.html"))
 	s.mux.HandleFunc("/", s.handleStaticIndex)
 }
 

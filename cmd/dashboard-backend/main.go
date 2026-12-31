@@ -120,6 +120,8 @@ var (
 	complianceRoot     = flag.String("compliance-root", "", "Directory holding compliance/catalog/ (empty: /api/v1/compliance/* answer 503)")
 	complianceEvidence = flag.String("compliance-evidence", "", "Evidence file from cmd/compliance-evidence (default <compliance-root>/var/compliance/evidence.json)")
 
+	mapRecord = flag.String("map-record", "", "File cmd/chronicle writes for the map page (empty: /api/v1/map answers 503)")
+
 	// /ready asks the Well, Wotan and VictoriaMetrics; it needs no login, so
 	// its answer is kept for a moment.
 	readyTimeout = flag.Duration("ready-timeout", time.Second, "longest one /ready check of a dependency may take")
@@ -293,6 +295,7 @@ func main() {
 		StaticFS:         dashboardFS,
 		VMUrl:            *vmURL,
 		ComplianceRoot:   *complianceRoot,
+		MapRecord:        *mapRecord,
 		DevPlaintext:     *devPlaintext,
 		ReadyTimeout:     *readyTimeout,
 		ReadyCache:       *readyCache,

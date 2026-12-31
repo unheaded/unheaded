@@ -1287,6 +1287,17 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#timer
     note: "the window is GitMirrorLate's: east may be off for a while"
+  - signal: west/timer/unheaded-map
+    host: west
+    kind: timer
+    match: unheaded-map.timer
+    scope: user
+    cadence: "15m"
+    max_silence: "3h"
+    absence: the dashboard's map page shows an old state of the plans and findings
+    owner: stevie
+    runbook: wiki/Expectations.md#timer
+    note: the page itself says when its record is older than 3 h
   - signal: west/timer/unheaded-user-units
     host: west
     kind: timer
