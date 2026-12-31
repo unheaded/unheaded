@@ -19,9 +19,9 @@ func TestCheckBind(t *testing.T) {
 		{":20111", "", "wildcard"},
 		{"8.8.8.8:1", "", "globally routable"},
 		{"[2606:4700::1]:1", "", "globally routable"},
-		{"192.168.69.130:20103", "", "not on this host's allowlist"},
-		{"192.168.69.130:20103", "192.168.69.128/25", ""},
-		{"192.168.69.1:20103", "192.168.69.128/25", "not on this host's allowlist"},
+		{"192.168.50.30:20103", "", "not on this host's allowlist"},
+		{"192.168.50.30:20103", "192.168.50.0/25", ""},
+		{"192.168.50.201:20103", "192.168.50.0/25", "not on this host's allowlist"},
 		{"[fd00:dead:beef::1]:20111", "", "not on this host's allowlist"},
 		{"[fd00:dead:beef::1]:20111", "fd00:dead:beef::1/128", ""},
 		{"169.254.1.1:1", "", "link-local"},
@@ -48,7 +48,7 @@ func TestCheckBind(t *testing.T) {
 }
 
 func TestParseBindAllow(t *testing.T) {
-	got, err := ParseBindAllow("fd00:dead:beef::1/128, 192.168.69.128/25")
+	got, err := ParseBindAllow("fd00:dead:beef::1/128, 192.168.50.0/25")
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %v, %v; want two prefixes", got, err)
 	}

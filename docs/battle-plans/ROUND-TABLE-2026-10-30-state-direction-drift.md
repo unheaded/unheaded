@@ -192,7 +192,7 @@ Nothing to report.
 
 #### Open Questions (carry forward)
 1. What changed on the router on 08-20/22, and should the LAN go back to Pi-hole? (Stevie)
-2. Is 192.168.69.132 your laptop, and did you sideload east's core22/snapd snaps on 03-19? (Stevie)
+2. Is LAPTOP_LAN_IP your laptop, and did you sideload east's core22/snapd snaps on 03-19? (Stevie)
 3. `userdel lxd` on east? (Stevie)
 
 #### Wins to Celebrate

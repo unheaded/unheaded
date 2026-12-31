@@ -290,7 +290,7 @@ Each step says what to do, what you should see (**Expect**), what to do otherwis
   		# Home LAN: ssh and the haproxy edge. Nothing else (lxd 8443,
   		# node_exporter, huginn, dockerd metrics, BGP) is offered to the LAN,
   		# and nothing at all to the ISP IPv6 prefix except ssh over link-local.
-  		iifname "wlp17s0" ip saddr 192.168.69.128/25 tcp dport { 7375, 80, 443 } accept
+  		iifname "wlp17s0" ip saddr LAN_CIDR tcp dport { 7375, 80, 443 } accept
   ```
   New:
   ```
@@ -301,8 +301,8 @@ Each step says what to do, what you should see (**Expect**), what to do otherwis
   		# Docker's chains. LXD's 8443 is the laptop only. Nothing else
   		# (node_exporter, huginn, dockerd metrics, BGP) is offered to the LAN,
   		# and nothing at all to the ISP IPv6 prefix except ssh over link-local.
-  		iifname "wlp17s0" ip saddr 192.168.69.128/25 tcp dport { 7375, 80, 443, 18888, 16666, 20000, 20001, 20002, 20103 } accept
-  		iifname "wlp17s0" ip saddr 192.168.69.132 tcp dport 8443 accept comment "LXD: Stevie's laptop only"
+  		iifname "wlp17s0" ip saddr LAN_CIDR tcp dport { 7375, 80, 443, 18888, 16666, 20000, 20001, 20002, 20103 } accept
+  		iifname "wlp17s0" ip saddr LAPTOP_LAN_IP tcp dport 8443 accept comment "LXD: Stevie's laptop only"
   ```
   Also in `west.nft`: `8428` joins both sets, because Prometheus remote-writes to it over the host (`iifname "docker0" tcp dport { 8428, 9100, 9110, 9323, 16666-26666 } accept`, the `br-*` line likewise). Add `iifname "lxdbr0" tcp dport 514 accept` and the `udp` twin, for S-LOG-HARVEST's relay. `docker/compose.cuirass-lxd.yml` wants 8443 from `br-*`: this plan never uses that overlay, so it stays closed; the game-day runbook names it.
 
@@ -312,7 +312,7 @@ Each step says what to do, what you should see (**Expect**), what to do otherwis
   		# them here. Nothing published reaches the ISP IPv6 prefix; the LAN gets
   		# only the agreed UIs and Pi-hole's DNS; everything else is dropped.
   		iifname "wlp17s0" ct status dnat meta nfproto ipv6 counter drop comment "no published port on the ISP prefix"
-  		iifname "wlp17s0" ct status dnat ip saddr 192.168.69.128/25 meta l4proto { tcp, udp } ct original proto-dst { 53, 3000, 3001, 16666, 20000, 20001, 20002, 20103 } accept
+  		iifname "wlp17s0" ct status dnat ip saddr LAN_CIDR meta l4proto { tcp, udp } ct original proto-dst { 53, 3000, 3001, 16666, 20000, 20001, 20002, 20103 } accept
   		iifname "wlp17s0" ct status dnat counter drop comment "published ports stay off the LAN unless agreed"
   ```
   Wotan's 18000/18001 and the service ports leave the LAN by this; east reaches them on `enp16s0`. Then `cd /home/govan/tmp/wt/S-E1-LIVE && GOMAXPROCS=4 go test ./deploy/nftables/ 2>&1 | tail -1; unshare -Urn nft -c -f deploy/nftables/east.nft && unshare -Urn nft -c -f deploy/nftables/west.nft && echo NFT_OK`. Expect: `ok`, `NFT_OK`. A private namespace, no root, nothing changed. Else: two tries, [STUCK].
@@ -520,11 +520,11 @@ Each step says what to do, what you should see (**Expect**), what to do otherwis
   **Rollback:** `sudo cp -p /root/netplan-wifi.bak-e1 "$N" && sudo netplan generate`
 - [ ] **Step 46** [STEVIE] ~5m: At the router, set the new passphrase. West and every device drop off now. On **west's console**, not over SSH:
   ```bash
-  sudo netplan apply; sleep 15; ip -br addr show wlp17s0 | cut -c1-50; ping -c3 -W2 192.168.69.129 | tail -2 | head -1 | cut -c1-50; ip -br addr show enp16s0 | cut -c1-40; ssh -o BatchMode=yes -o ConnectTimeout=8 east 'echo EAST_OK'
+  sudo netplan apply; sleep 15; ip -br addr show wlp17s0 | cut -c1-50; ping -c3 -W2 ROUTER_LAN_IP | tail -2 | head -1 | cut -c1-50; ip -br addr show enp16s0 | cut -c1-40; ssh -o BatchMode=yes -o ConnectTimeout=8 east 'echo EAST_OK'
   ```
-  Use your router's address for the ping. Expect: `wlp17s0 UP ... 192.168.69.184/25`, replies, `enp16s0 UP`, `EAST_OK`. Else: wait a minute and re-run the check; still down: Rollback: put the old passphrase back on the router, then `sudo cp -p /root/netplan-wifi.bak-e1 "$N" && sudo netplan apply`.
+  Use your router's address for the ping. Expect: `wlp17s0 UP ... WEST_LAN_IP/25`, replies, `enp16s0 UP`, `EAST_OK`. Else: wait a minute and re-run the check; still down: Rollback: put the old passphrase back on the router, then `sudo cp -p /root/netplan-wifi.bak-e1 "$N" && sudo netplan apply`.
   **Rollback:** the Else line, then pick another evening.
-- [ ] **Step 47** [STEVIE][V] ~15m: Every other device: laptop, phone, TV, the rest. From the laptop `ssh -p 7375 govan@192.168.69.184 true`. On west, DNS for the LAN still flows: `sudo nft list ruleset | grep -E 'wlp17s0.*dport 53' | head -1 | cut -c1-90` shows the counter moving between two looks. Then destroy the old value.
+- [ ] **Step 47** [STEVIE][V] ~15m: Every other device: laptop, phone, TV, the rest. From the laptop `ssh -p 7375 govan@WEST_LAN_IP true`. On west, DNS for the LAN still flows: `sudo nft list ruleset | grep -E 'wlp17s0.*dport 53' | head -1 | cut -c1-90` shows the counter moving between two looks. Then destroy the old value.
   ```bash
   sudo shred -u /root/netplan-wifi.bak-e1; sudo test -e /root/netplan-wifi.bak-e1; echo gone_rc=$?
   ```
@@ -823,7 +823,7 @@ Live secrets outside that table but in the pack's sentence: Grafana admin x2, LX
   cd /home/govan/tmp/unheaded && sudo docker compose up -d captain architect micromanager akira monad sophia dashboard-backend cuirass 2>&1 | tail -3 | cut -c1-60; sleep 20; for p in 19000 19001 19002 19003 19006 19100 20000 20001; do curl -s -o /dev/null -m4 -w "$p %{http_code}\n" --cacert configs/certs/dev/ca.pem https://localhost:$p/health; done; docker compose ps --status exited --format '{{.Name}} {{.Service}}' | grep -v -E 'volume-init|clickhouse-schema' | wc -l; free -g | awk '/Mem:/{print "avail", $7}'
   ```
   Expect: eight `200`s, `0`, `avail 2` or more. Else: a service down: its logs; two tries, then `sudo docker compose stop <service>`, [STUCK], go on. Under 2 GiB available: stop the monitoring Grafana and Loki and tell Claude: that is DP-19 option B, and the plan stops to ask.
-- [ ] **Step 94** [STEVIE][V] ~5m: Log in. `https://192.168.69.184:20000`. A warning about the dev CA is expected. User `dev`, password from your secrets file. **Expect:** the dashboard renders with live events. The BFF calls the issuer server-side, so `auth` need not be published. **Else:** `docker logs --tail 20 unheaded-dashboard`; two tries, then [STUCK]: the stack is fine, the browser leg needs a fix.
+- [ ] **Step 94** [STEVIE][V] ~5m: Log in. `https://WEST_LAN_IP:20000`. A warning about the dev CA is expected. User `dev`, password from your secrets file. **Expect:** the dashboard renders with live events. The BFF calls the issuer server-side, so `auth` need not be published. **Else:** `docker logs --tail 20 unheaded-dashboard`; two tries, then [STUCK]: the stack is fine, the browser leg needs a fix.
 - [ ] **Step 95** [CLAUDE][S] ~3m: Apply the rotated Grafana admin passwords to the existing databases: the env value only works on an empty one. The value goes over stdin.
   ```bash
   cd /home/govan/tmp/unheaded && sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' .env | sudo docker exec -i unheaded-grafana grafana cli admin reset-admin-password --password-from-stdin 2>&1 | tail -1 | cut -c1-70; sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' monitoring/.env | sudo docker exec -i unheaded-monitoring-grafana grafana cli admin reset-admin-password --password-from-stdin 2>&1 | tail -1 | cut -c1-70
@@ -1103,7 +1103,7 @@ Why it is safe: `ip saddr 192.168.13.2 accept` lets west in on any port, so the 
   ```
   Expect: `... rolls back in 600s unless you run: ... confirm`. Else: read it.
   **Rollback:** automatic at 600 s, or `sudo /usr/local/lib/unheaded/nft-apply-confirm.sh rollback`
-- [ ] **Step 142** [STEVIE][V] ~3m: **Inside the window, from the laptop**, in a new terminal: a new `ssh -p 7375 govan@192.168.69.184` logs in; `https://192.168.69.184/` loads; `nc -vz -w3 192.168.69.184 9100` times out; `http://192.168.69.184:3001/` loads; `nc -vz -w3 192.168.69.184 18000` times out. Phone on Wi-Fi: DNS works, a page loads. **Phone on cellular: the Step 138 test now fails.** **Expect:** all. **Else:** do nothing, it rolls back; write down what failed. A cellular test that still connects means the fix did not take: do not confirm.
+- [ ] **Step 142** [STEVIE][V] ~3m: **Inside the window, from the laptop**, in a new terminal: a new `ssh -p 7375 govan@WEST_LAN_IP` logs in; `https://WEST_LAN_IP/` loads; `nc -vz -w3 WEST_LAN_IP 9100` times out; `http://WEST_LAN_IP:3001/` loads; `nc -vz -w3 WEST_LAN_IP 18000` times out. Phone on Wi-Fi: DNS works, a page loads. **Phone on cellular: the Step 138 test now fails.** **Expect:** all. **Else:** do nothing, it rolls back; write down what failed. A cellular test that still connects means the fix did not take: do not confirm.
 - [ ] **Step 143** [CLAUDE][V] ~2m: **Inside the window, from west**: east, LXD, Docker, Pi-hole.
   ```bash
   ssh -o BatchMode=yes -o ControlPath=none east 'echo EAST_OK; sudo apt-get update 2>&1 | tail -1 | cut -c1-40; resolvectl query archive.ubuntu.com | head -1 | cut -c1-40'; dig +short +time=2 @10.10.20.252 archive.ubuntu.com A | head -1; /snap/bin/lxc exec pihole --project default -- ping -c1 -W2 1.1.1.1 | tail -2 | head -1 | cut -c1-50; docker exec unheaded-prometheus wget -qO- -T3 'http://[fd00:dead:beef::2]:9100/metrics' | grep -c '^node_uname_info'; docker logs --since 3m unheaded-prometheus 2>&1 | grep -ci 'remote_write.*\(error\|failed\)'; sudo nft list chain inet unheaded forward | grep -c 'ct status dnat'; curl -s 'http://127.0.0.1:9090/api/v1/query?query=up' | python3 -c "import sys,json; r=json.load(sys.stdin)['data']['result']; print('up', sum(x['value'][1]=='1' for x in r), 'of', len(r))"; sudo nft list chain inet unheaded input | grep -c 'policy drop'
@@ -1167,21 +1167,21 @@ Why it is safe: `ip saddr 192.168.13.2 accept` lets west in on any port, so the 
   ```
   Expect: the timer line; `kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com`. Else: Rollback.
   **Rollback:** `sudo rm -f /etc/ssh/sshd_config.d/00-unheaded-kex.conf; sudo sshd -t && sudo systemctl reload ssh; sudo systemctl stop unheaded-e1-kex-undo.timer`
-- [ ] **Step 154** [STEVIE][V] ~3m: From the laptop, a **new** connection, and each other device: `ssh -v -p 7375 govan@192.168.69.184 true 2>&1 | grep 'kex: algorithm'`. **Expect:** `mlkem768x25519-sha256`, and a login. Claude checks a classical client is refused: `ssh -p 7375 -o KexAlgorithms=curve25519-sha256 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null localhost true 2>&1 | tail -1` → `no matching key exchange method found`. **Else:** Rollback. If all is well: `sudo systemctl stop unheaded-e1-kex-undo.timer`.
+- [ ] **Step 154** [STEVIE][V] ~3m: From the laptop, a **new** connection, and each other device: `ssh -v -p 7375 govan@WEST_LAN_IP true 2>&1 | grep 'kex: algorithm'`. **Expect:** `mlkem768x25519-sha256`, and a login. Claude checks a classical client is refused: `ssh -p 7375 -o KexAlgorithms=curve25519-sha256 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null localhost true 2>&1 | tail -1` → `no matching key exchange method found`. **Else:** Rollback. If all is well: `sudo systemctl stop unheaded-e1-kex-undo.timer`.
 - [ ] **Step 155** [C] ~1m: **COMMIT CHECKPOINT** (only after the last [V] passed).
   ```bash
-  cd /home/govan/tmp/wt/S-E1-LIVE && printf '%s\n' '- Steps 151-155: Evening 8, checked: From the laptop, a new connection, and each other device: ssh -v -p 7375 govan192.168.69.1.' >> docs/battle-plans/progress/S-E1-LIVE-progress.md && git add docs/battle-plans/progress/S-E1-LIVE-progress.md && git commit -S -q -m '[PLAN S-E1-LIVE] Steps 151-155: Checkpoint in Evening 8: From the laptop, a new connection, and each other device: ssh -v -p 7375 govan192.168.69.1' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  cd /home/govan/tmp/wt/S-E1-LIVE && printf '%s\n' '- Steps 151-155: Evening 8, checked: From the laptop, a new connection, and each other device: ssh -v -p 7375 govanWEST_LAN_IP.' >> docs/battle-plans/progress/S-E1-LIVE-progress.md && git add docs/battle-plans/progress/S-E1-LIVE-progress.md && git commit -S -q -m '[PLAN S-E1-LIVE] Steps 151-155: Checkpoint in Evening 8: From the laptop, a new connection, and each other device: ssh -v -p 7375 govanWEST_LAN_IP' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: https://claude.ai/code/session_01TzL3Tqe5ebLDopsg5ZkZdp' && git log -1 --format='%h %G?'
   ```
   Expect: one line, a short hash then `G`. A gpg timeout: rerun with `--no-gpg-sign` in place of `-S` and say so in the progress file, not in the message.
 - [ ] **Step 156** [STEVIE] ~3m: **DP-15. On the laptop**, with a passphrase you will remember:
   ```bash
   ssh-keygen -t ed25519 -a 100 -f ~/.ssh/id_ed25519_west -C 'stevie laptop to west'
-  ssh-copy-id -i ~/.ssh/id_ed25519_west.pub -p 7375 govan@192.168.69.184
+  ssh-copy-id -i ~/.ssh/id_ed25519_west.pub -p 7375 govan@WEST_LAN_IP
   cat >> ~/.ssh/config <<'EOF'
 
   Host west
-      HostName 192.168.69.184
+      HostName WEST_LAN_IP
       Port 7375
       User govan
       IdentityFile ~/.ssh/id_ed25519_west
@@ -1197,7 +1197,7 @@ Why it is safe: `ip saddr 192.168.13.2 accept` lets west in on any port, so the 
   ```
   Expect: `permitrootlogin no`, `passwordauthentication no`, `kbdinteractiveauthentication no`. Else: Rollback.
   **Rollback:** `sudo rm -f /etc/ssh/sshd_config.d/05-unheaded-keyonly.conf; sudo sshd -t && sudo systemctl reload ssh; sudo systemctl stop unheaded-e1-keyonly-undo.timer`
-- [ ] **Step 159** [STEVIE][V] ~2m: **From the laptop, new connection:** `ssh west 'echo KEY_LOGIN_OK'`. **Expect:** `KEY_LOGIN_OK`. Then `ssh -o PubkeyAuthentication=no -p 7375 govan@192.168.69.184 true` → `Permission denied (publickey).`. Then on west: `sudo systemctl stop unheaded-e1-keyonly-undo.timer`. **Else:** do not stop the timer: it undoes this at 300 s. West's console is at your elbow.
+- [ ] **Step 159** [STEVIE][V] ~2m: **From the laptop, new connection:** `ssh west 'echo KEY_LOGIN_OK'`. **Expect:** `KEY_LOGIN_OK`. Then `ssh -o PubkeyAuthentication=no -p 7375 govan@WEST_LAN_IP true` → `Permission denied (publickey).`. Then on west: `sudo systemctl stop unheaded-e1-keyonly-undo.timer`. **Else:** do not stop the timer: it undoes this at 300 s. West's console is at your elbow.
 - [ ] **Step 160** [C] ~1m: **COMMIT CHECKPOINT** (only after the last [V] passed).
   ```bash
   cd /home/govan/tmp/wt/S-E1-LIVE && printf '%s\n' '- Steps 156-160: Evening 8, checked: From the laptop, new connection: ssh west echo KEY_LOGIN_OK. Expect: KEY_LOGIN_OK. Then ss.' >> docs/battle-plans/progress/S-E1-LIVE-progress.md && git add docs/battle-plans/progress/S-E1-LIVE-progress.md && git commit -S -q -m '[PLAN S-E1-LIVE] Steps 156-160: Checkpoint in Evening 8: From the laptop, new connection: ssh west echo KEY_LOGIN_OK. Expect: KEY_LOGIN_OK. Then ss' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -1211,12 +1211,12 @@ Why it is safe: `ip saddr 192.168.13.2 accept` lets west in on any port, so the 
   # West's sshd jail: the port in use, and the addresses that must never be banned.
   [DEFAULT]
   ignoreself = true
-  ignoreip = 127.0.0.1/8 ::1 192.168.69.128/25 192.168.13.0/30 fd00:dead:beef::/48 fe80::/10
+  ignoreip = 127.0.0.1/8 ::1 LAN_CIDR 192.168.13.0/30 fd00:dead:beef::/48 fe80::/10
 
   [sshd]
   port = 7375
   EOF
-  sudo systemctl restart fail2ban; sudo fail2ban-client get sshd action nftables port; sudo fail2ban-client get sshd ignoreip | grep -c '192.168.69.128/25'
+  sudo systemctl restart fail2ban; sudo fail2ban-client get sshd action nftables port; sudo fail2ban-client get sshd ignoreip | grep -c 'LAN_CIDR'
   ```
   Expect: `7375`, `1`. Else: Rollback.
   **Rollback:** `sudo rm -f /etc/fail2ban/jail.d/unheaded-sshd.local; sudo systemctl restart fail2ban`
@@ -1719,7 +1719,7 @@ Method, no new package: a LUKS2 file with the seed inside and both tokens enroll
   - **Dashboard.** `config/dashboard/services.txt` has `zhenai=172.28.1.1:20112`. The front's ops listener is loopback only, so the host's gateway proxy that carries vor's 20110 has to carry 20112 too. That proxy is host configuration, not in the repository. Until it does, the `zhenai` card reads down while the UI is up.
   - **Akira.** Its `zhenai` target is `https://localhost:20103/health` through the front, checked against `UNHEADED_TLS_CA_CERT`. The compose CA issued the front's pair, so nothing more is needed while E1 uses that CA.
   - **Runbooks.** Five runbooks changed with the front and `runbooks/MANIFEST.sha256` was rewritten, not sealed: re-seal before the next live run that uses one (`scripts/runbook-manifest.sh --seal`, yours).
-  **[DECIDE] LAN.** Evening 7's ruleset opens 20103 to `192.168.69.128/25`, and the shipped unit listens on loopback only. A LAN listener is a drop-in (`ExecStart=` cleared, then set whole with a second `--listen <west's LAN address>:20103`; that subnet in `IPAddressAllow=`), the name or address browsers type in `ZHEN_ALLOWED_HOSTS` in the app's environment, and a certificate that names it. `cert-gen` has no flag for extra names, so the dev pair names `localhost` only. Pre-seeded answer: stay on loopback and use `ssh -L 20103:127.0.0.1:20103 west` with `https://localhost:20103` until a certificate names the LAN address.
+  **[DECIDE] LAN.** Evening 7's ruleset opens 20103 to `LAN_CIDR`, and the shipped unit listens on loopback only. A LAN listener is a drop-in (`ExecStart=` cleared, then set whole with a second `--listen <west's LAN address>:20103`; that subnet in `IPAddressAllow=`), the name or address browsers type in `ZHEN_ALLOWED_HOSTS` in the app's environment, and a certificate that names it. `cert-gen` has no flag for extra names, so the dev pair names `localhost` only. Pre-seeded answer: stay on loopback and use `ssh -L 20103:127.0.0.1:20103 west` with `https://localhost:20103` until a certificate names the LAN address.
   **Rollback:** `sudo systemctl disable --now unheaded-zhen-ui-front.service; sudo rm -f /etc/systemd/system/unheaded-zhen-ui-front.service /etc/tmpfiles.d/unheaded-zhen-ui.conf; sudo systemctl daemon-reload; sudo rm -rf /etc/unheaded/tls/zhen-ui-front /usr/local/bin/zhen-ui-front; sudo cp -p /var/backups/unheaded-sysusers.conf.bak-adr138 /etc/sysusers.d/unheaded.conf`. This removes the front; it does not bring plain http back on 20103, which the app no longer has. Without the unit, `raft/start-zhen.sh` runs its own copy of the front as you (the dev layout).
 - [ ] **Step 245** [STEVIE][W] ~5m: Your environment file, yours alone, outside the repo. Values typed in your editor, not in chat.
   ```bash

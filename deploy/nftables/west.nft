@@ -13,7 +13,7 @@
 # new host. The rates are the one exception, see the end of the block.
 
 # Interfaces (2026-09-30).
-define LAN_IF = "wlp17s0"        # home LAN, 192.168.69.128/25 + ISP IPv6
+define LAN_IF = "wlp17s0"        # home LAN, $LAN_V4 + ISP IPv6
 define PEER_IF = "enp16s0"       # P2P link to the peer host east, 192.168.13.0/30
 define OVERLAY_IF = "wg0"        # WireGuard overlay (only peer: east)
 define LXD_IF = "lxdbr0"         # LXD container bridge
@@ -21,9 +21,13 @@ define DOCKER_IF = "docker0"     # Docker default bridge
 define DOCKER_BR_IF = "br-*"     # Docker user-defined bridges (wildcard)
 
 # Addresses.
-define LAN_V4 = 192.168.69.128/25    # LAN prefix that is offered services
+# LAN_V4 (the LAN prefix that is offered services) and ADMIN_V4 (the admin
+# laptop, the one LAN host let in to LXD's API) are not in the repository: add
+# both lines, with the host's own addresses, to the copy on the host. Without
+# them nft refuses the whole file and nothing is applied.
+#   define LAN_V4 = 192.168.50.0/25
+#   define ADMIN_V4 = 192.168.50.20
 define PEER_V4 = 192.168.13.1        # east's address on the P2P link
-define ADMIN_V4 = 192.168.69.132     # admin laptop: the one LAN host let in to LXD's API
 
 # Ports, input chain.
 define SSH_TCP = 7375                # sshd; also inside LAN_TCP

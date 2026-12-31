@@ -178,7 +178,7 @@ Run unattended under DECISION-PACK-2026-11-18 rows 1, 2, 39 and 53. West had bee
 **Seen, not this plan's:**
 - `VectorSinkDroppingEvents` (`well_logs`) fires: Vector is sending the journal it missed while stopped and logstore-writer refuses above 6,000 rows a minute (`reason: rate`). ClickHouse takes every line. It ends when Vector has caught up.
 - `http://…:21080/kanban/` answers 404 from kanban-app itself (it serves `/`, and the route does not strip the prefix). The router and backend are `UP`. Not caused by the Traefik bump.
-- `SSHLoginNewSource`: `govan` from 192.168.69.149, a LAN address not seen in 30 days, 17:52Z (urgency none).
+- `SSHLoginNewSource`: `govan` from LAN_DEVICE_B, a LAN address not seen in 30 days, 17:52Z (urgency none).
 
 **PHASE 18 EXIT GATE: passed. PHASE 19 EXIT GATE: passed.** Every changed container is healthy and every changed unit active; the six are gone; nothing was rolled back. Deploy time for the afters: **Step 355 at 17:51:25Z** (1 h reading from 18:51Z; 24 h reading 2026-11-22 17:51Z). The mailer stays in dry-run (pack row 53).
 

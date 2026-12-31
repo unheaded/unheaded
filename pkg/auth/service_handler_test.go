@@ -377,22 +377,22 @@ func TestSourceGatedOpenRoutes(t *testing.T) {
 		xff       string
 		want      int
 	}{
-		{"unset: /metrics stays open to the LAN", nil, []string{"/metrics"}, nil, "/metrics", "192.168.69.50:1234", "", "", http.StatusOK},
+		{"unset: /metrics stays open to the LAN", nil, []string{"/metrics"}, nil, "/metrics", "192.168.50.50:1234", "", "", http.StatusOK},
 		{"a bridge address reads /metrics", inside, []string{"/metrics"}, nil, "/metrics", "172.28.1.9:40000", "", "", http.StatusOK},
-		{"the LAN needs a credential for /metrics", inside, []string{"/metrics"}, nil, "/metrics", "192.168.69.50:1234", "", "", http.StatusUnauthorized},
-		{"the LAN with a credential reads /metrics", inside, []string{"/metrics"}, nil, "/metrics", "192.168.69.50:1234", "Bearer good", "", http.StatusOK},
-		{"a wrong credential from the LAN", inside, []string{"/metrics"}, nil, "/metrics", "192.168.69.50:1234", "Bearer bad", "", http.StatusUnauthorized},
-		{"/health is not gated", inside, []string{"/metrics"}, nil, "/health", "192.168.69.50:1234", "", "", http.StatusOK},
-		{"the LAN needs a credential for the task list", inside, []string{"/api"}, []string{"/"}, "/api/v1/tasks", "192.168.69.50:1234", "", "", http.StatusUnauthorized},
-		{"the page loads so a person can log in", inside, []string{"/api"}, []string{"/"}, "/", "192.168.69.50:1234", "", "", http.StatusOK},
+		{"the LAN needs a credential for /metrics", inside, []string{"/metrics"}, nil, "/metrics", "192.168.50.50:1234", "", "", http.StatusUnauthorized},
+		{"the LAN with a credential reads /metrics", inside, []string{"/metrics"}, nil, "/metrics", "192.168.50.50:1234", "Bearer good", "", http.StatusOK},
+		{"a wrong credential from the LAN", inside, []string{"/metrics"}, nil, "/metrics", "192.168.50.50:1234", "Bearer bad", "", http.StatusUnauthorized},
+		{"/health is not gated", inside, []string{"/metrics"}, nil, "/health", "192.168.50.50:1234", "", "", http.StatusOK},
+		{"the LAN needs a credential for the task list", inside, []string{"/api"}, []string{"/"}, "/api/v1/tasks", "192.168.50.50:1234", "", "", http.StatusUnauthorized},
+		{"the page loads so a person can log in", inside, []string{"/api"}, []string{"/"}, "/", "192.168.50.50:1234", "", "", http.StatusOK},
 		{"loopback reads the task list", inside, []string{"/api"}, []string{"/"}, "/api/v1/tasks", "127.0.0.1:5555", "", "", http.StatusOK},
 		{"a mapped IPv4 address is unwrapped", inside, []string{"/metrics"}, nil, "/metrics", "[::ffff:172.28.1.9]:40000", "", "", http.StatusOK},
 		{"an address that does not parse is outside", inside, []string{"/metrics"}, nil, "/metrics", "not-an-address", "", "", http.StatusUnauthorized},
-		{"X-Forwarded-For from a peer nobody declared is never read", inside, []string{"/metrics"}, nil, "/metrics", "192.168.69.50:1234", "", "127.0.0.1", http.StatusUnauthorized},
-		{"a path below a gated prefix is gated", inside, []string{"/api"}, []string{"/"}, "/api", "192.168.69.50:1234", "", "", http.StatusUnauthorized},
-		{"a prefix match is per segment", inside, []string{"/api"}, []string{"/"}, "/apix", "192.168.69.50:1234", "", "", http.StatusOK},
-		{"a dot segment never opens a gated path", inside, []string{"/metrics"}, nil, "/x/../metrics", "192.168.69.50:1234", "", "", http.StatusUnauthorized},
-		{"a trailing slash is still gated", inside, []string{"/metrics"}, nil, "/metrics/", "192.168.69.50:1234", "", "", http.StatusUnauthorized},
+		{"X-Forwarded-For from a peer nobody declared is never read", inside, []string{"/metrics"}, nil, "/metrics", "192.168.50.50:1234", "", "127.0.0.1", http.StatusUnauthorized},
+		{"a path below a gated prefix is gated", inside, []string{"/api"}, []string{"/"}, "/api", "192.168.50.50:1234", "", "", http.StatusUnauthorized},
+		{"a prefix match is per segment", inside, []string{"/api"}, []string{"/"}, "/apix", "192.168.50.50:1234", "", "", http.StatusOK},
+		{"a dot segment never opens a gated path", inside, []string{"/metrics"}, nil, "/x/../metrics", "192.168.50.50:1234", "", "", http.StatusUnauthorized},
+		{"a trailing slash is still gated", inside, []string{"/metrics"}, nil, "/metrics/", "192.168.50.50:1234", "", "", http.StatusUnauthorized},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

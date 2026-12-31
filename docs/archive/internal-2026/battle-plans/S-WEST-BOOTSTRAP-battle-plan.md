@@ -1,7 +1,7 @@
 # S-WEST WEST BOOTSTRAP & HARDENING BATTLE PLAN — 7 Phases, 95+ Steps
 
 **Date**: 2026-03-15
-**Sprint**: S-WEST — Patch, stabilize, verify, and harden west (192.168.69.184) for autonomous development
+**Sprint**: S-WEST — Patch, stabilize, verify, and harden west (WEST_LAN_IP) for autonomous development
 **Prerequisite**: SSH access to west on port 7375, repo cloned at ~/tmp/unheaded, FRR routing suite installed
 **Target**: West fully patched, network identity pinned, repo verified (compile + critical tests pass), container fleet healthy, observability bootstrapped, Lich security harnesses green
 **Estimated Duration**: 2-4 hours in 1 session
@@ -185,7 +185,7 @@
 
 - [ ] **Step 25** [B] ~30s: Reconnect via SSH (run from Mac or wait for agent reconnect)
   ```bash
-  ssh 192.168.69.184 -p 7375
+  ssh WEST_LAN_IP -p 7375
   ```
 
 - [ ] **Step 26** [V] ~30s: Verify post-reboot system is healthy
@@ -649,9 +649,9 @@
 ### SSH Disconnects During Reboot (Step 24-25)
 ```bash
 # Wait 90 seconds, then:
-ssh 192.168.69.184 -p 7375
+ssh WEST_LAN_IP -p 7375
 # If still unreachable after 3 minutes:
-# 1. Check if IP changed (DHCP): nmap 192.168.69.0/24 -p 7375 from Mac
+# 1. Check if IP changed (DHCP): nmap LAN_CIDR -p 7375 from Mac
 # 2. Look for MAC 02:00:00:00:00:01 on a new IP
 # 3. If found, update SSH command and continue
 ```
@@ -707,7 +707,7 @@ docker system prune --volumes  # CAREFUL: removes unused data
 ### West Network Identity
 ```
 Hostname:     west
-IPv4 (wifi):  192.168.69.184 (wlp17s0)
+IPv4 (wifi):  WEST_LAN_IP (wlp17s0)
 IPv4 (p2p):   192.168.13.2/30 (enp16s0)
 IPv4 (lxd):   10.10.10.1/24 (lxdbr0)
 IPv4 (lxc):   10.0.3.1/24 (lxcbr0)

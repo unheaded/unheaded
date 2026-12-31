@@ -97,7 +97,7 @@ func (c *ClientCerts) gateCases(proxied http.Header) []gateCase {
 	return []gateCase{
 		{"no certificate, inside", GateClient + ":1", none, nil, false},
 		{"an allowed certificate, inside", GateClient + ":1", c.Allowed, nil, true},
-		{"an allowed certificate, outside", "192.168.69.50:1", c.Allowed, nil, false},
+		{"an allowed certificate, outside", "192.168.50.50:1", c.Allowed, nil, false},
 		{"a name that is not allowed", GateClient + ":1", c.Unnamed, nil, false},
 		{"another CA", GateClient + ":1", c.Foreign, nil, false},
 		{"a declared proxy's certificate, its client inside", "172.28.1.4:1", c.Allowed, proxied, false},

@@ -39,18 +39,18 @@ func TestMetricsNeedsCredentialFromOutside(t *testing.T) {
 		target, remote string
 		want           int
 	}{
-		{"/metrics", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/metrics", "192.168.50.50:1", http.StatusUnauthorized},
 		{"/metrics", "172.28.2.5:1", http.StatusOK},
 		{"/metrics", "127.0.0.1:1", http.StatusOK},
-		{"/metrics/", "192.168.69.50:1", http.StatusUnauthorized},
-		{"/health", "192.168.69.50:1", http.StatusOK},
+		{"/metrics/", "192.168.50.50:1", http.StatusUnauthorized},
+		{"/health", "192.168.50.50:1", http.StatusOK},
 	}
 	for _, c := range cases {
 		if got := from(c.target, c.remote, ""); got != c.want {
 			t.Errorf("GET %s from %s: %d, want %d", c.target, c.remote, got, c.want)
 		}
 	}
-	if got := from("/metrics", "192.168.69.50:1", e.f.Bearer("unheaded-cli", "dashboard-backend")); got != http.StatusOK {
+	if got := from("/metrics", "192.168.50.50:1", e.f.Bearer("unheaded-cli", "dashboard-backend")); got != http.StatusOK {
 		t.Errorf("GET /metrics from the LAN with a token: %d, want 200", got)
 	}
 }
@@ -123,7 +123,7 @@ func TestMetricsOpenWhenAnonymousFromUnset(t *testing.T) {
 	t.Setenv("AUTH_ANONYMOUS_FROM", "")
 	e := newBFFEnv(t, nil)
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
-	req.RemoteAddr = "192.168.69.50:1"
+	req.RemoteAddr = "192.168.50.50:1"
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

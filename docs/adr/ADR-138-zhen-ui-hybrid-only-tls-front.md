@@ -82,6 +82,6 @@ The three questions, as answered and built:
 - The app has no unit and no account of its own; it runs as whoever starts it. When it gets one, a `.socket` unit with `SocketUser=` and `SocketMode=0600` handing the listener to the app can replace the tmpfiles line.
 - `cert-gen` has no flag for extra names, so the dev pair names `zhen-ui-front`, `localhost`, `127.0.0.1` and `::1` only. A LAN listener needs a certificate that names the LAN address.
 - The gateway proxy that would carry 20112 to the dashboard container is host configuration, not in the repository.
-- `cmd/wiki-server` still links to `http://192.168.69.184:20103`.
+- `cmd/wiki-server` still links to `http://WEST_LAN_IP:20103`.
 
 **Superseded text in dated records (not edited).** `docs/security/bandit-disposition-2026-08-03.md` (the B104 row: `bind_address()`, `ZHEN_BIND_ADDR`, `raft/tests/test_zhen_bind_addr.py`) and the `ZHEN_BIND_ADDR` rows in S-TRUE-WIRE's plan and progress log describe the listener this ADR removed. The app binds no address now; the test file is `raft/tests/test_zhen_socket.py`.

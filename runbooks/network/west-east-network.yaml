@@ -9,7 +9,7 @@ metadata:
   requires_sudo: true
 
 notes: |
-  WEST: 192.168.69.184 (LAN), 192.168.13.2 (P2P)
+  WEST: its LAN address (not stored here), 192.168.13.2 (P2P)
   EAST: 192.168.13.1 (P2P only, internet via WEST NAT)
   Bridge: 10.10.10.0/24 (lxdbr0)
 

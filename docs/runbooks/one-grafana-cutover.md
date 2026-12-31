@@ -193,7 +193,7 @@ Keep `monitoring_prometheus_data`, `monitoring_alertmanager_data`, `monitoring_a
 
 ## 10. After
 
-- **LAN forwards.** The temporary forward on 3000 now points at nothing. Take 3000 out of `PORTS` in `~/.local/state/unheaded/lanfwd.sh` at the next `down`/`up`, or leave it until the forwards come down. The forwards on 9090, 9093 and 8428 are unaffected; 8428 blinks during step 3. Grafana on the wireless address is `http://192.168.69.184:3001`, as before.
+- **LAN forwards.** The temporary forward on 3000 now points at nothing. Take 3000 out of `PORTS` in `~/.local/state/unheaded/lanfwd.sh` at the next `down`/`up`, or leave it until the forwards come down. The forwards on 9090, 9093 and 8428 are unaffected; 8428 blinks during step 3. Grafana on the wireless address is `http://WEST_LAN_IP:3001`, as before.
 - **next.md.** The "Grafana (monitoring, forward)" row of the test-sitting table goes. Todo 11 (every scrape job matches something deployed): the four dead jobs are gone; `heimdall`, `syslog-relay`, `zhen-agentd` and `sword` remain down and listed. Todo 9 and question 19 (`syslog-relay`) are unchanged. The stop line (`cd monitoring && sudo docker compose down`) still holds.
 - **Wiki.** `wiki/Port-Registry.md`, `wiki/Alerting.md` and `wiki/Architecture.md` already describe the result.
 - **East.** East has no docker and no Grafana, Loki, Prometheus or VictoriaMetrics unit (checked 2026-11-11). Its host units are scraped from west over the overlay; nothing to do there.

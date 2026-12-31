@@ -56,7 +56,7 @@ auditable (~4K LOC), and adds sub-millisecond overhead on a P2P link.
 
 | Host | Physical | P2P IPv4 | WireGuard | Overlay IPv6 |
 |------|----------|----------|-----------|--------------|
-| WEST | wlp17s0 (192.168.69.184) | enp16s0 (192.168.13.2) | wg0 | fd00:dead:beef::1/64 |
+| WEST | wlp17s0 (WEST_LAN_IP) | enp16s0 (192.168.13.2) | wg0 | fd00:dead:beef::1/64 |
 | EAST | -- | eth0 (192.168.13.1) | wg0 | fd00:dead:beef::2/64 |
 
 ### Port

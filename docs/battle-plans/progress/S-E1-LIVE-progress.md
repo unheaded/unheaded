@@ -23,7 +23,7 @@ Found, not changed:
 
 - `syslog-relay` has a Prometheus job (`[fd00:dead:beef::1]:9599`) and is not installed on west: the one down target outside the plan's expected list.
 - `chaos-controller`: `/etc/unheaded/chaos/chaos.env` still has `CUIRASS_URL=http://127.0.0.1:19006` (Cuirass is TLS now), `AUTH_ALLOW_CALLERS` is empty (every service token gets 403), and its listener on `*:19012` is plain HTTP. Dry run is on.
-- The dev certificates name `localhost` only. `https://192.168.69.184:20000` and `:20001` answer, with a browser warning for the name as well as the CA.
+- The dev certificates name `localhost` only. `https://WEST_LAN_IP:20000` and `:20001` answer, with a browser warning for the name as well as the CA.
 - Zhenai (20103) and the wiki server are not running; they belong to later evenings (Step 244a).
 
 Evening 1, Steps 18-19, run 2026-11-10 without you (your answer: paper passes unattended, nothing sent):

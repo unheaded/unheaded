@@ -261,7 +261,7 @@ Facts on 2026-10-01:
 - [ ] **Step 61** [W] ~10m: `compliance-evidence findings` reads triage from The Well (YAML fallback). The ADR-098 generated section notes its source.
 - [ ] **Step 62** [B] ~3m: With The Well up, run `findings`. Then run it with `WELL_HOST=127.0.0.2`, which is unreachable.
 - [ ] **Step 63** [V]: The counts are identical, and the second run is labelled `yaml-fallback`.
-- [ ] **Step 64** [B] ~5m: Restart the scratch dashboard (pid in `scratchpad/dash-live.pid`) and load `http://192.168.69.184:20000/compliance`.
+- [ ] **Step 64** [B] ~5m: Restart the scratch dashboard (pid in `scratchpad/dash-live.pid`) and load `http://WEST_LAN_IP:20000/compliance`.
 - [ ] **Step 65** [V]: The Profiles panel shows west and east as `lab` / `audit`, with no fallback banner.
 - [ ] **Step 66** [C]: `git commit -S -m "feat(compliance-evidence): findings read triage from The Well"`
 - [ ] **Step 67** [V]: **PHASE 3 EXIT GATE**: Steps 59, 63 and 65 pass.

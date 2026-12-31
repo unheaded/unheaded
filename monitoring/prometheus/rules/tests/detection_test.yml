@@ -104,13 +104,13 @@ tests:
   # between the samples at 60m and 61m, the edge a 1h window would lose.
   - interval: 1m
     input_series:
-      - series: 'unheaded_ssh_accepted_total{host="west",user="govan",src="192.168.69.132",method="publickey",job="vector"}'
+      - series: 'unheaded_ssh_accepted_total{host="west",user="govan",src="192.168.50.20",method="publickey",job="vector"}'
         values: '0x60 1x240'
     promql_expr_test:
       - expr: count by (host, src) (host_src:unheaded_ssh_accepted:increase70m)
         eval_time: 2h
         exp_samples:
-          - labels: '{host="west",src="192.168.69.132"}'
+          - labels: '{host="west",src="192.168.50.20"}'
             value: 1
       - expr: count by (host, src) (host_src:unheaded_ssh_accepted:increase70m)
         eval_time: 4h

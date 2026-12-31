@@ -83,12 +83,12 @@ func TestWikiMetricsIsSourceGated(t *testing.T) {
 		want      int
 	}{
 		{"inside", inside, "/metrics", "172.17.0.2:1", false, false, http.StatusOK},
-		{"outside", inside, "/metrics", "192.168.69.50:1", false, false, http.StatusUnauthorized},
-		{"outside with a token", inside, "/metrics", "192.168.69.50:1", false, true, http.StatusOK},
+		{"outside", inside, "/metrics", "192.168.50.50:1", false, false, http.StatusUnauthorized},
+		{"outside with a token", inside, "/metrics", "192.168.50.50:1", false, true, http.StatusOK},
 		{"an undeclared proxy inside", inside, "/metrics", "172.17.0.1:1", true, false, http.StatusUnauthorized},
-		{"no networks named", nil, "/metrics", "192.168.69.50:1", false, false, http.StatusOK},
+		{"no networks named", nil, "/metrics", "192.168.50.50:1", false, false, http.StatusOK},
 		{"no networks named, an undeclared proxy", nil, "/metrics", "172.17.0.1:1", true, false, http.StatusUnauthorized},
-		{"the probe stays open", inside, "/health", "192.168.69.50:1", false, false, http.StatusOK},
+		{"the probe stays open", inside, "/health", "192.168.50.50:1", false, false, http.StatusOK},
 	} {
 		cfg := f.Config("wiki-server", "unheaded-cli")
 		cfg.AnonymousFrom = c.anonymous

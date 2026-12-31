@@ -78,7 +78,7 @@ PUT /api/v1/tasks/testing-kanban-mmwt5s74  status=500  (repeated 15+ times)
 - Move Doom link to footer div alongside "Unheaded Kingdom Dashboard v0.2.0 | Uptime: ... | Server: ..." — keeps Doom accessible for screen capture demos (click through dashboard ending on Doom/UPC)
 - Nav bar should mirror and persist across all pages (dashboard, kanban, wiki) — consistent navigation like unheaded.org and bellis.tech
 - Note: bellis.tech has nav bar drift bug that needs fixing separately
-- **Gold standard UI/UX:** The dashboard at http://192.168.69.184:20000 is the approved reference design. All future UI work must match this aesthetic.
+- **Gold standard UI/UX:** The dashboard at http://WEST_LAN_IP:20000 is the approved reference design. All future UI work must match this aesthetic.
 
 ### Bug 5: Flowgraph latency and events not populating
 
@@ -144,7 +144,7 @@ Consider Ceph for asset/data storage on bare metal. Benefits: distributed, self-
 
 ### Infra: Give EAST internet access via WEST NAT
 
-EAST currently has no internet (offline P2P link only). Set WEST (192.168.69.184) as EAST's default gateway and configure NAT/masquerade on WEST so EAST can reach the internet through the P2P link. This would fix: snap installs, apt updates, LXD image pulls, and container registry access on EAST. Something like:
+EAST currently has no internet (offline P2P link only). Set WEST (WEST_LAN_IP) as EAST's default gateway and configure NAT/masquerade on WEST so EAST can reach the internet through the P2P link. This would fix: snap installs, apt updates, LXD image pulls, and container registry access on EAST. Something like:
 - EAST: `ip route add default via 192.168.13.2` (WEST's P2P address)
 - WEST: `iptables -t nat -A POSTROUTING -s 192.168.13.0/24 -o <wan-iface> -j MASQUERADE` + `sysctl net.ipv4.ip_forward=1`
 

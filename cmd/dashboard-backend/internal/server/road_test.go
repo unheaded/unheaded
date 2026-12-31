@@ -18,7 +18,7 @@ func TestRoad_DashboardBeforeTheChain(t *testing.T) {
 	authtest.NetworkAlone(t, "dashboard-backend") // the road decides, not a missing certificate
 	e := newBFFEnv(t, nil)
 	for _, p := range []string{"/metrics", "/metrics/", "//metrics", "/%6detrics", "/x/../metrics", "/metrics;x", "/METRICS", "/metrics/x", "/api/v1/metrics", "/ws", "/ws/metrics", "/ws/logs", "/api/v1/services", "/static/../metrics", "/static/%2e%2e/metrics", "/logs/../api/v1/logs"} {
-		for _, remote := range []string{"192.168.69.50:1", "172.28.1.1:1"} {
+		for _, remote := range []string{"192.168.50.50:1", "172.28.1.1:1"} {
 			for _, m := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodOptions, http.MethodConnect} {
 				r := httptest.NewRequest(m, "http://127.0.0.1/", nil)
 				u, err := r.URL.Parse("http://127.0.0.1" + p)

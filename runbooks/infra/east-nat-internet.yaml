@@ -12,7 +12,7 @@ metadata:
 
 notes: |
   EAST (192.168.13.1) has no internet — only P2P link to WEST (192.168.13.2).
-  WEST has internet via 192.168.69.0/24. This runbook sets WEST as EAST's
+  WEST has internet via its LAN. This runbook sets WEST as EAST's
   default gateway with NAT/masquerade so EAST can reach the internet.
 
 steps:

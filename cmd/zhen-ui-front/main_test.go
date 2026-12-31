@@ -1241,11 +1241,11 @@ func TestFreebindDoesNotExcuseLoopback(t *testing.T) {
 // allowlist, and never a global one even when listed (ADR-149, D5 (a)).
 func TestParseFlags_BindAllow(t *testing.T) {
 	t.Setenv("UNHEADED_MODULE_BIND_ALLOW", "")
-	if _, err := parseFlags([]string{"--listen", "192.168.69.130:20103"}, io.Discard, io.Discard); err == nil {
+	if _, err := parseFlags([]string{"--listen", "192.168.50.30:20103"}, io.Discard, io.Discard); err == nil {
 		t.Fatal("a LAN address was accepted with no allowlist")
 	}
-	t.Setenv("UNHEADED_MODULE_BIND_ALLOW", "192.168.69.128/25")
-	if _, err := parseFlags([]string{"--listen", "192.168.69.130:20103"}, io.Discard, io.Discard); err != nil {
+	t.Setenv("UNHEADED_MODULE_BIND_ALLOW", "192.168.50.0/25")
+	if _, err := parseFlags([]string{"--listen", "192.168.50.30:20103"}, io.Discard, io.Discard); err != nil {
 		t.Fatalf("allowlisted LAN address refused: %v", err)
 	}
 	t.Setenv("UNHEADED_MODULE_BIND_ALLOW", "8.8.8.0/24")

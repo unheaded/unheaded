@@ -553,15 +553,15 @@ Every row was checked against `develop` at `a31be33b` (2026-11-12). Where the sw
   ZHEN_SESSION_FILE=/home/govan/.local/state/unheaded/zhen-session bash /home/govan/tmp/unheaded/eval/grounding/run.sh https://127.0.0.1:20103
   ```
 - [ ] **Step 164** [V] ~1m: `cert-ccna PASS` (no source), `cert-jncia PASS` (a `junos-` sheet), both with tokens > 0. A FAIL is recorded, not fixed here (vor content gap, Stevie's).
-- [ ] **Step 165** [S] ~3m: Open on the LAN: the front's drop-in, and the app's allowed host (extend the host script `~/.local/state/unheaded/zhen_lan.sh` `up`/`down` to also write and remove `/etc/systemd/system/unheaded-zhen-app.service.d/lan.conf` with `Environment=ZHEN_ALLOWED_HOSTS=192.168.69.184` and restart the app).
+- [ ] **Step 165** [S] ~3m: Open on the LAN: the front's drop-in, and the app's allowed host (extend the host script `~/.local/state/unheaded/zhen_lan.sh` `up`/`down` to also write and remove `/etc/systemd/system/unheaded-zhen-app.service.d/lan.conf` with `Environment=ZHEN_ALLOWED_HOSTS=WEST_LAN_IP` and restart the app).
   ```bash
   sudo bash /home/govan/.local/state/unheaded/zhen_lan.sh up
   ```
 - [ ] **Step 166** [B] ~3m: The proof against the wireless address.
   ```bash
-  bash /home/govan/tmp/unheaded/scripts/zhen-lan-proof.sh https://192.168.69.184:20103
+  bash /home/govan/tmp/unheaded/scripts/zhen-lan-proof.sh https://WEST_LAN_IP:20103
   ```
-- [ ] **Step 167** [V] ~2m: `PASS n/n`; and from the wireless side 8081, 20110, 20111, 20112 still refuse (`for p in 8081 20110 20111 20112; do timeout 3 bash -c "</dev/tcp/192.168.69.184/$p" && echo "OPEN $p"; done` prints nothing).
+- [ ] **Step 167** [V] ~2m: `PASS n/n`; and from the wireless side 8081, 20110, 20111, 20112 still refuse (`for p in 8081 20110 20111 20112; do timeout 3 bash -c "</dev/tcp/WEST_LAN_IP/$p" && echo "OPEN $p"; done` prints nothing).
 - [ ] **Step 168** [D] ~5m: Any route answers 200: `zhen_lan.sh down` at once, record the route, fix on develop with a test, repeat from Step 161.
 - [ ] **Step 169** [STEVIE] ~2m: Stevie opens the page from his laptop once and logs in.
 - [ ] **Step 170** [W][C] ~3m: **PHASE 11 EXIT GATE**: Steps 162, 164, 167, 169 recorded in the progress file; commit by name.
