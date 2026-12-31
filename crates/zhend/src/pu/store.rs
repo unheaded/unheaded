@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::RwLock;
+use std::time::{Duration, Instant};
 
 use super::codec;
 use super::fragment::{Fragment, FragmentId, Tier};
@@ -34,13 +35,35 @@ pub struct TieredStore {
     snapshot_path: PathBuf,
 }
 
+/// How long an open waits for the lock of a store that is being closed.
+const L2_LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Open the L2 database. sled gives its file lock back a moment after the last
+/// handle is dropped, so a store reopened at once can still find it held. Only
+/// that error is tried again, and a lock still held after the wait is refused.
+fn open_l2(path: &std::path::Path) -> Result<sled::Db, sled::Error> {
+    let deadline = Instant::now() + L2_LOCK_WAIT;
+    loop {
+        match sled::open(path) {
+            // sled wraps the lock's error as text and keeps no kind of its own.
+            Err(sled::Error::Io(e))
+                if e.to_string().contains("could not acquire lock")
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+}
+
 impl TieredStore {
     /// Open or create a tiered store at the given data directory.
     ///
     /// On open, restores any L1 snapshot from a prior graceful shutdown.
     pub fn open(data_dir: &std::path::Path) -> ZhenResult<Self> {
         let l2_path = data_dir.join("l2_warm");
-        let l2 = sled::open(&l2_path)?;
+        let l2 = open_l2(&l2_path)?;
 
         let l3_path = data_dir.join("l3_cold.archive");
         let l3 = Archive::open(&l3_path)?;
@@ -759,5 +782,25 @@ mod tests {
         store.deep_sediment(0).unwrap();
         let frag4 = Fragment::new(b"unique".to_vec(), vec![], None);
         assert!(!store.ingest(frag4).unwrap());
+    }
+
+    #[test]
+    fn test_open_waits_for_a_lock_being_released() {
+        let (store, tmp) = test_store();
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(store);
+        });
+        TieredStore::open(tmp.path()).expect("the lock was released within the wait");
+        closing.join().unwrap();
+    }
+
+    #[test]
+    fn test_open_refuses_a_store_in_use() {
+        let (_store, tmp) = test_store();
+        let err = TieredStore::open(tmp.path())
+            .err()
+            .expect("two stores on one directory");
+        assert!(err.to_string().contains("could not acquire lock"), "{err}");
     }
 }
