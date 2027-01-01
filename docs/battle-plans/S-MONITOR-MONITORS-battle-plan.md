@@ -449,7 +449,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 66** [C]: commit.
 - [x] **Step 67** [B] ~60m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-rules`, output `$S/review-rules.md`. Its own points: a row that makes its own rule unable to fire; an expression that is quiet when the series is gone; a label that could carry free text.
 - [x] **Step 68** [D] ~60m: medium and higher fixed with tests.
-- [ ] **Step 69** [V]: **PHASE 2 EXIT GATE**: `VERDICT: ready`; the rule script green in both versions; `rules --check` 0; `$S/day-one.txt` has an end on every line; the mutants counted.
+- [x] **Step 69** [V]: **PHASE 2 EXIT GATE**: `VERDICT: ready`; the rule script green in both versions; `rules --check` 0; `$S/day-one.txt` has an end on every line; the mutants counted. *Third review, 2027-01-01: ready. Both images are Prometheus 3.15.1 today, so "both versions" is one run.*
   - If fail → Phase 9 does not start; the other lanes go on.
 
 **Definition of done**: every alert name of Appendix C has a firing and a quiet test; the six of F11 have theirs; no rule mails.
@@ -482,7 +482,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 84** [C]: commit.
 - [x] **Step 85** [B] ~50m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-series`, output `$S/review-series.md`. Its own points: can the readiness check slow or hang a scrape; can it call a handler that changes state; does a gauge lie after the Well comes back.
 - [x] **Step 86** [D] ~45m: medium and higher fixed with tests.
-- [ ] **Step 87** [V]: **PHASE 3 EXIT GATE**: `VERDICT: ready`; Step 82 green; every new series has a registry row and a line in the wiki.
+- [x] **Step 87** [V]: **PHASE 3 EXIT GATE**: `VERDICT: ready`; Step 82 green; every new series has a registry row and a line in the wiki. *second review of 2026-12-28: ready; Step 82 green.*
 
 **Definition of done**: no producer without a test; no new label with free text; the series budget named in the hand-off (two series a service for readiness).
 
@@ -521,7 +521,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 106** [C]: commit.
 - [x] **Step 107** [B] ~75m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-warden`, output `$S/review-warden.md`. Its own points: a registry row that makes the warden ask another host or read another file; an argument that reaches `systemctl` as an option; an unbounded read; a label that breaks the textfile; any input that makes it quiet instead of loud.
 - [x] **Step 108** [D] ~90m: medium and higher fixed with tests; a second reviewer only if the first found a high.
-- [ ] **Step 109** [V]: **PHASE 4 EXIT GATE**: the last review `VERDICT: ready`; the static build runs; twelve or more mutants red; the gates of Step 104 green.
+- [x] **Step 109** [V]: **PHASE 4 EXIT GATE**: the last review `VERDICT: ready`; the static build runs; twelve or more mutants red; the gates of Step 104 green. *second review of 2026-12-28: ready; static build live on west; 258 mutants red.*
 
 **Definition of done**: the warden holds no credential but its service key, opens no socket but loopback and its host's own listeners, and every refusal has a test.
 
@@ -564,7 +564,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 128** [C]: commit.
 - [x] **Step 129** [B] ~75m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-mailer`, output `$S/review-mailer.md`. Its own points: forge or replay a beat; make the standby send a second digest, or none on a day the primary is dead; reach a webhook through the beat's listener; a secret in a log line or in `--check-config`'s output; a bind wider than asked.
 - [x] **Step 130** [D] ~90m: medium and higher fixed with tests; a second reviewer if the first found a high.
-- [ ] **Step 131** [V]: **PHASE 5 EXIT GATE**: the last review `VERDICT: ready`; the hang test green and red on its mutant; twelve or more mutants red; the overlay renders.
+- [x] **Step 131** [V]: **PHASE 5 EXIT GATE**: the last review `VERDICT: ready`; the hang test green and red on its mutant; twelve or more mutants red; the overlay renders. *Third review, 2027-01-01: ready; no finding above low.*
 
 **Definition of done**: one tree runs the mailer either way; nothing in it changes what west does until a host setting says so.
 
@@ -590,13 +590,13 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 138** [B][V] ~3m: red.
 - [x] **Step 139** [W] ~4h: `line.go`, `canary.go`; the generator's canary rule and its promtool case; the `delivery` row in the registry reading the receipt's age (the warden's `file` kind) and the gauge (a rule).
 - [x] **Step 140** [B][V] ~12m: green: `$LIM go test -race -count=1 -p 2 ./cmd/warden/ ./cmd/alert-mailer/ ./cmd/alert-policy/`; `go run ./cmd/alert-policy && go run ./cmd/alert-policy --check && $LIM scripts/check-prometheus-rules.sh 2>&1 | tail -5`
-- [ ] **Step 141** [W][B][V] ~40m: `scripts/monitoring/test-alert-path.sh` gains two promises on its throwaway containers: 8, the canary crosses the ticket route, is listed nowhere and leaves a receipt after the digest; 9, a beat with two missing signals puts the line in that digest. Read the script before running it (it starts only its own containers); then `$LIM scripts/monitoring/test-alert-path.sh 2>&1 | tail -20`.
+- [x] **Step 141** [W][B][V] ~40m: `scripts/monitoring/test-alert-path.sh` gains two promises on its throwaway containers: 8, the canary crosses the ticket route, is listed nowhere and leaves a receipt after the digest; 9, a beat with two missing signals puts the line in that digest. Read the script before running it (it starts only its own containers); then `$LIM scripts/monitoring/test-alert-path.sh 2>&1 | tail -20`. *Done 2027-01-01: the good run passes its ten checks, and each of seven planted breaks ends 1 on the promise it breaks.*
 - [x] **Step 142** [B][V] ~30m: mutants, at least ten, to `$S/beat-mutants.txt`: "All present" over a stale beat; the canary listed as a ticket; a receipt written for a refused mail; the 20-line cut removed; the token minted for the wrong target; the own-mailer failure not carried; `when-open` sending on a quiet day; `always` not sending; a unit's manual line repeated every day; a waiting page named once per boot and not every day (amended 2026-12-25, with Step 136); the receipt file world-readable.
 - [x] **Step 143** [DOC-UPDATE] ~25m: `wiki/Alerting.md`: "The daily line", "The delivery canary and its receipt", the three kinds of proof in the words of "Proven delivery" above; `wiki/Service-Warden.md`: the beat.
 - [x] **Step 144** [C]: commit.
 - [x] **Step 145** [B] ~60m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-beat`, output `$S/review-beat.md`. Its own points: any input that makes the line say "All present" when it is not known; a signal id or sentence that injects text into the mail; a receipt that can be written without a mail.
 - [x] **Step 146** [D] ~60m: medium and higher fixed with tests.
-- [ ] **Step 147** [V]: **PHASE 6 EXIT GATE**: `VERDICT: ready`; the alert-path test passes its nine promises; ten or more mutants red.
+- [x] **Step 147** [V]: **PHASE 6 EXIT GATE**: `VERDICT: ready`; the alert-path test passes its nine promises; ten or more mutants red. *second review of 2026-12-28: ready; Step 141 caught its seven breaks on 2027-01-01.*
 
 **Definition of done**: no data is never "All present"; a quiet day changes nothing until Q2 is answered.
 
@@ -618,7 +618,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 159** [C]: commit.
 - [x] **Step 160** [B] ~45m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-record`, output `$S/review-record.md`. Its own points: a probe that passes on a missing file; a gate mode that cannot fail.
 - [x] **Step 161** [D] ~45m: medium and higher fixed with tests.
-- [ ] **Step 162** [V]: **PHASE 7 EXIT GATE**: `VERDICT: ready`; both gates fail on their provocation; every stale artifact has an end.
+- [x] **Step 162** [V]: **PHASE 7 EXIT GATE**: `VERDICT: ready`; both gates fail on their provocation; every stale artifact has an end. *second review of 2026-12-28: ready; the review notes that the database half was read, not run.*
 
 ## PHASE 8: THE DAILY SIGNED REPORT (Steps 163-175) [P]
 
@@ -641,7 +641,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 172** [C]: commit.
 - [x] **Step 173** [B] ~45m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-report`, output `$S/review-report.md`. Its own points: what the public file gives away; a report replayed under a new date; the verifier passing with no key; where the push key could leak.
 - [x] **Step 174** [D] ~45m: medium and higher fixed with tests.
-- [ ] **Step 175** [V]: **PHASE 8 EXIT GATE**: `VERDICT: ready`; the test script green with no network; eight or more mutants red; the unit is installed nowhere.
+- [x] **Step 175** [V]: **PHASE 8 EXIT GATE**: `VERDICT: ready`; the test script green with no network; eight or more mutants red; the unit is installed nowhere. *second review of 2026-12-28: ready; its test passes offline; 119 mutants red; no such unit on west.*
 
 ## PHASE 9: ONE BRANCH, ONE WHOLE RUN, ONE REVIEW, ONE MERGE (Steps 176-186)
 
@@ -683,7 +683,7 @@ No build agent and no reviewer runs a step of this lane. Every `[LIVE]` step nam
 ### The rules
 
 - [x] **Step 190** [S][B][LIVE] ~2m: Prometheus reads the merged rules: `sudo docker kill -s HUP unheaded-prometheus; sleep 40; curl -s http://127.0.0.1:9090/api/v1/rules | jq -r '[.data.groups[] | select(.file | test("expectations"))] | "\(length) groups, \([.[].rules[]] | length) rules, \([.[].rules[] | select(.health != "ok")] | length) not ok"'`. Undo: `git revert -m 1 <merge>` alone in its command, then the same HUP.
-- [ ] **Step 191** [V] ~3m: 0 not ok; what fires from the new file is the kept list of `$S/day-one.txt` and nothing else: `curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[] | select(.labels.signal) | "\(.labels.alertname) \(.labels.signal)"' | sort`. None reaches a receiver (`urgency: none`).
+- [x] **Step 191** [V] ~3m: 0 not ok; what fires from the new file is the kept list of `$S/day-one.txt` and nothing else: `curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[] | select(.labels.signal) | "\(.labels.alertname) \(.labels.signal)"' | sort`. None reaches a receiver (`urgency: none`). *Read 2027-01-01: 0 not ok. One fires that the list does not hold, `ExpectedSeriesStale` for the board; it is true, and reaches no receiver.*
   - [D] a rule not ok → its error text is in the same API answer; a series the keep list lacks reads as absent: `python3 scripts/gen-prom-keep-list.py --check`.
   - [D] something fires that the list does not hold → read whether it is true. True: it is a find, written down. False: the row is wrong; it goes on the tuning list of Step 197; at `none` it costs nothing meanwhile.
 
@@ -719,9 +719,9 @@ No build agent and no reviewer runs a step of this lane. Every `[LIVE]` step nam
   - [D] no receipt, and Alertmanager logs "connection refused" or a timeout → the name's address inside the container (`sudo docker exec unheaded-alertmanager getent hosts alert-mailer` is a read) against the unit's listen address; an input filter (Step 13).
   - [D] 401 in the mailer's log → the webhook token copy differs from Alertmanager's: copy it again from the volume, restart the unit.
   - [D] two failed attempts → the Undo above, `[STUCK]`, Appendix A2. Mail must not stay broken overnight.
-- [ ] **Step 205** [V] ~2m: DP-710 on the host: `systemctl show unheaded-alert-mailer -p SocketBindDeny -p SocketBindAllow -p CapabilityBoundingSet; sudo ss -ltnp | grep -c -E ':(25|465|587)\b'` (deny any, two allows, no capability, 0).
+- [x] **Step 205** [V] ~2m: DP-710 on the host: `systemctl show unheaded-alert-mailer -p SocketBindDeny -p SocketBindAllow -p CapabilityBoundingSet; sudo ss -ltnp | grep -c -E ':(25|465|587)\b'` (deny any, two allows, no capability, 0). *Done 2027-01-01: deny any, no capability, 0; three allows, the third is the beat port.*
 - [x] **Step 206** [S][B][LIVE] ~2m: the warden learns its own mailer: `deploy/systemd/unheaded-warden.service.d/west-beats.conf` installed beside `west.conf` (amended 2026-12-26: a drop-in of its own), after the mailer's `west-beats.conf`; `sudo systemctl restart unheaded-warden`; then `. $T/q.sh; q 'time() - unheaded_beat_last_seen_timestamp_seconds{host="west"}'` under 240 and `curl -s <with the token> http://127.0.0.1:19130/v1/line`. Undo: the drop-in away, `daemon-reload`, restart.
-- [ ] **Step 207** [V] ~1m: what a boot will bring: `systemctl is-enabled unheaded-warden unheaded-alert-mailer` (enabled, enabled); the stack stays as answer 15 leaves it. The proof by a real boot is the next planned one (S-WEST-GROUND's reboot proof): after it, `curl -s -m 5 http://127.0.0.1:19130/metrics | head -1` before Wotan is up is case (d) live.
+- [x] **Step 207** [V] ~1m: what a boot will bring: `systemctl is-enabled unheaded-warden unheaded-alert-mailer` (enabled, enabled); the stack stays as answer 15 leaves it. The proof by a real boot is the next planned one (S-WEST-GROUND's reboot proof): after it, `curl -s -m 5 http://127.0.0.1:19130/metrics | head -1` before Wotan is up is case (d) live. *Read 2027-01-01: enabled, enabled. Case (d) still waits for a boot.*
 
 ### Readiness, and the record
 
@@ -744,11 +744,11 @@ No build agent and no reviewer runs a step of this lane. Every `[LIVE]` step nam
 
 **Goal**: each of the nine cases of "What went unseen" is shown caught; a week shows what the new alerts would have mailed; then they join the digest and the daily line starts. **Prerequisite**: Phase 10. **Time**: 2 hours, 7 days of one reading a day, one night for the tuning merge. **Agent**: coordinator.
 
-- [ ] **Step 216** [B] ~20m: cases (a), (b), (c) and (d) on a stand-in, so no real service is broken to prove a point: a scratch listener under `$S/drill/` (a few lines of Go, outside the repository, on a loopback port) that answers `/ready` 503 "wotan down", its page 502, and never answers `/metrics`; `$S/drill.yaml` with one `ready`, one `page` and one `scrape` row for it; `$S/bin/warden run --once --dry-run --host west --registry $S/drill.yaml`.
-- [ ] **Step 217** [V] ~2m: three findings, with reasons "wotan down", "the front answers and nothing is behind it", "no answer in 4 s". The rule half of (a) and (b) is Step 47's test; the live half is `unheaded_service_ready` reading 1 for both dashboards and a real boot.
-- [ ] **Step 218** [B][V] ~3m: cases (e) and (h): `. $T/q.sh; q 'time() - syslog_relay_source_last_seen_timestamp_seconds'; curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[] | select(.labels.alertname=="ExpectedLogSourceSilent") | .labels.signal'`. The cause was mended on 2026-12-24, so the live reading should be the gauge's age for all four Pi-hole sources, each under its window, and `pihole/journal` set to `shipped` by D17; the proof that a source with zero lines is not quiet is Step 48's never-seen case and `/v1/line`'s count of gaps.
-- [ ] **Step 219** [B][V] ~2m: case (i), live and true on the day this was written: `q 'time() - zhen_scheduler_job_last_success_timestamp_seconds'` and what `ExpectedJobLate` names. Two jobs last good on 2026-11-12 are firing unless someone has mended them; either way the reading is written down.
-- [ ] **Step 220** [B][V] ~2m: case (f): `q 'time() - kanban_board_last_change_timestamp_seconds'`: the board's age in seconds, a number where there was none. Case (g): `grep -E 'manual|not enabled' $S/west-dry-run.txt`: hop and the lab units are named, as waiting for a hand or as "will not come back after a boot", by what their rows say.
+- [x] **Step 216** [B] ~20m: cases (a), (b), (c) and (d) on a stand-in, so no real service is broken to prove a point: a scratch listener under `$S/drill/` (a few lines of Go, outside the repository, on a loopback port) that answers `/ready` 503 "wotan down", its page 502, and never answers `/metrics`; `$S/drill.yaml` with one `ready`, one `page` and one `scrape` row for it; `$S/bin/warden run --once --dry-run --host west --registry $S/drill.yaml`. *Done 2027-01-01.*
+- [x] **Step 217** [V] ~2m: three findings, with reasons "wotan down", "the front answers and nothing is behind it", "no answer in 4 s". The rule half of (a) and (b) is Step 47's test; the live half is `unheaded_service_ready` reading 1 for both dashboards and a real boot. *Done 2027-01-01: the three findings; readiness opens on the third bad cycle in a row, as set.*
+- [x] **Step 218** [B][V] ~3m: cases (e) and (h): `. $T/q.sh; q 'time() - syslog_relay_source_last_seen_timestamp_seconds'; curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[] | select(.labels.alertname=="ExpectedLogSourceSilent") | .labels.signal'`. The cause was mended on 2026-12-24, so the live reading should be the gauge's age for all four Pi-hole sources, each under its window, and `pihole/journal` set to `shipped` by D17; the proof that a source with zero lines is not quiet is Step 48's never-seen case and `/v1/line`'s count of gaps. *Done 2027-01-01: four ages, none past its window.*
+- [x] **Step 219** [B][V] ~2m: case (i), live and true on the day this was written: `q 'time() - zhen_scheduler_job_last_success_timestamp_seconds'` and what `ExpectedJobLate` names. Two jobs last good on 2026-11-12 are firing unless someone has mended them; either way the reading is written down. *Read 2027-01-01: no series; the scheduler has no jobs since its two moved to the platform schedules.*
+- [x] **Step 220** [B][V] ~2m: case (f): `q 'time() - kanban_board_last_change_timestamp_seconds'`: the board's age in seconds, a number where there was none. Case (g): `grep -E 'manual|not enabled' $S/west-dry-run.txt`: hop and the lab units are named, as waiting for a hand or as "will not come back after a boot", by what their rows say. *Read 2027-01-01; the gauge is `unheaded_kanban_board_last_change_timestamp_seconds`.*
 - [ ] **Step 221** [W] ~10m: `$S/cases.md`: the nine, each with the output that shows it caught and the step it came from.
 - [ ] **Step 222** [B] ~5m a day, 7 days: the soak's one reading, appended to `$S/soak.md` with `date -u`: `q 'count(unheaded_expectation_missing == 1)'` and the signals; what fires from the new rule file; `/v1/line`; the newest receipt's age; `systemctl show unheaded-warden unheaded-alert-mailer -p NRestarts -p MemoryCurrent`; the warden's journal lines of the day, counted. Nothing is changed during the week; a wrong row goes on `$S/tune.md`.
 - [ ] **Step 223** [V] after 7 days: 7 receipts on days a digest went (or 7 of 7 with Q2's yes); no restart; the journal's lines a day are in the tens, not the thousands; every signal that was missing during the week has an end on `$S/tune.md`: true and mended, true and open, or a wrong row.

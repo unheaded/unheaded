@@ -195,6 +195,7 @@ func textfileLine(line, host string) (string, bool) {
 	name, labels, value := m[1], strings.TrimSuffix(strings.TrimPrefix(m[2], "{"), "}"), m[3]
 	own := fmt.Sprintf("host=%q", host)
 	var parts []string
+	seen := map[string]bool{}
 	if strings.TrimSpace(labels) != "" {
 		for _, p := range splitLabels(labels) {
 			p = strings.TrimSpace(p)
@@ -209,6 +210,12 @@ func textfileLine(line, host string) (string, bool) {
 				}
 				host = ""
 			}
+			// Prometheus refuses the whole page for one such sample.
+			key, _, _ := strings.Cut(p, "=")
+			if seen[key] {
+				return "", false
+			}
+			seen[key] = true
 			parts = append(parts, p)
 		}
 	}

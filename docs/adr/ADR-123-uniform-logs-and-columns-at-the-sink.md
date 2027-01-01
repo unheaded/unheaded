@@ -123,3 +123,7 @@ Stevie, 2026-11-04: "we must monitor this log sink is working. Services should s
 - **Worth doing first:** the `level` fix alone (step 2 for services already on `pkg/logger`) is small and removes the worst defect.
 
 No plan, branch or code is started for this (ADR-112).
+
+## Note 2027-01-01
+
+Question 10 has an answer in the tree: a log source is listed in `config/logging/sources.yaml`, and `config/monitoring/expectations.yaml` says how long it may be silent (S-MONITOR-MONITORS). The sink's own check, a hello line per service read back with a read-only ClickHouse user, is not built (Q11).

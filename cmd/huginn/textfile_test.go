@@ -224,6 +224,19 @@ func TestTextfileLineWithASecondName(t *testing.T) {
 	}
 }
 
+// Prometheus refuses a whole page for one sample with the same label twice, so
+// one file could take every other's series away.
+func TestTextfileLineWithALabelTwice(t *testing.T) {
+	for _, l := range []string{`x{a="1",a="2"} 0`, `x{a="1", a="1"} 0`, `x{host="west",host="west"} 0`, `x{a="1",b="2",a="3"} 0`} {
+		if got, ok := textfileLine(l, "west"); ok {
+			t.Errorf("accepted %q as %q", l, got)
+		}
+	}
+	if _, ok := textfileLine(`x{a="1",ab="1",b="a=2,a=3"} 0`, "west"); !ok {
+		t.Error("refused three different labels")
+	}
+}
+
 // Sixty-four files are read. With one more, whose series are missing nobody
 // can tell, so the directory was not read whole, and that is said.
 func TestTextfilesBeyondTheCapAreSaid(t *testing.T) {

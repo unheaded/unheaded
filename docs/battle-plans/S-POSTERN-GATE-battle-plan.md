@@ -376,8 +376,8 @@ WT=$HOME/tmp/wt                                         # worktrees: postern-a, 
 - [x] **Step 210** [C]: commit `docs(wiki): a page behind a proxy`. *Done.*
 - [x] **Step 211** [W] ~10m: east, for a sitting: `$S/east-sitting.md` with the drop-in lines for the new keys, the certs east's callers need, the day in `ask`, the two list files filled from east's own state, and the order to install. Nothing on east is touched.
 - [x] **Step 212** [W] ~10m: ADR-168's status line says what is built and live; it stays Proposed until Stevie's word. The incident record gets its "what changed" section. *Done 2026-12-30.*
-- [ ] **Step 213** [W] ~10m: `~/tmp/next.md`: state, what waits for him, `$S/lows.md`; tick this plan's boxes from the records.
-- [ ] **Step 214** [V]: **FINAL EXIT GATE**: doc links pass; develop clean and ahead, not pushed; every `[STUCK]` has its report; `$S/west-proof.md` or the reason west waited is on file.
+- [x] **Step 213** [W] ~10m: `~/tmp/next.md`: state, what waits for him, `$S/lows.md`; tick this plan's boxes from the records. *Done 2027-01-01.*
+- [x] **Step 214** [V]: **FINAL EXIT GATE**: doc links pass; develop clean and ahead, not pushed; every `[STUCK]` has its report; `$S/west-proof.md` or the reason west waited is on file. *Met 2027-01-01 at `c3dac2868`: links pass, develop ahead and not pushed, nothing `[STUCK]`. Open outside this gate: 190 and 192 (no tunnel to orion runs on west) and the browser sign-in of 203.*
 
 ## APPENDIX A: EMERGENCY PROCEDURES
 

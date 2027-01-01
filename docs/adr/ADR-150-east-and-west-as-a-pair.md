@@ -382,3 +382,7 @@ What these answers do not do:
 - They set no recovery target and no resource share (ADR-016's 24 h and ADR-147 decision 13 stand).
 - They build nothing. Row 21: "plan 6 becomes forgeable when the plans before it close". No plan is written with this section.
 - The pack's standing limits hold: Claude never pushes, never sets `~/tmp/west-hold.conf` to false, does nothing about the OS release upgrade, and no credential enters the repository or a log.
+
+## Note 2027-01-01
+
+S-MONITOR-MONITORS built what a standby mailer and mutual beats need in code (`ALERT_MAILER_ROLE=standby`, `ALERT_MAILER_PEER`, `BEAT_HOSTS`); on west it runs alone. Putting both on east is that plan's Phase 12 and waits for Stevie. S-EAST-PAIR inherits them and does not build them again.

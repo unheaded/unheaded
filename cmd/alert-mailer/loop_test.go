@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -292,12 +293,21 @@ func TestTheProgramIsBuiltWhole(t *testing.T) {
 	if a.probe.certUntil.IsZero() || !a.probe.certUntil.Equal(cfg.beat.certUntil) {
 		t.Errorf("/ready looks at a certificate that ends %v, not %v", a.probe.certUntil, cfg.beat.certUntil)
 	}
-	a.m.count("page", "sent")
 	text := func() string {
 		rec := httptest.NewRecorder()
 		a.ls.endpoints[0].srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 		return rec.Body.String()
 	}
+	// Every outcome a rule counts is there at 0 before the first mail: a
+	// counter born at 1 after a restart shows Prometheus no rise.
+	for _, u := range []string{"page", "ticket"} {
+		for _, o := range []string{"sent", "failed", "unconfirmed", "capped-hour"} {
+			if want := fmt.Sprintf("unheaded_alert_mailer_messages_total{outcome=%q,urgency=%q} 0\n", o, u); !strings.Contains(text(), want) {
+				t.Errorf("/metrics does not start with %s", want)
+			}
+		}
+	}
+	a.m.count("page", "sent")
 	for _, want := range []string{`unheaded_alert_mailer_messages_total{outcome="sent",urgency="page"} 1`, `unheaded_alert_mailer_role{role="primary"} 1`, "unheaded_alert_mailer_role_conflict 0"} {
 		if !strings.Contains(text(), want) {
 			t.Errorf("/metrics does not hold %s", want)
