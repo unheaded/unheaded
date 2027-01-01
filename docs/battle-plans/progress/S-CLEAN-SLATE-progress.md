@@ -123,7 +123,7 @@ taken now; the "7/14 vs 12/14" figure the Phase 3 agent cited has no record in e
 | E3 | granted; waits for the Phase 3 merge so the debs carry everything | 173-174 |
 | E6 | Stevie rotates the baselined credentials | 205-206 |
 | E8 timer | rotation done; enabling the weekly timer needs a root-on-west SSH key authorized on govan@east (root on east): Stevie | FND-016 close |
-| E9 west | east done; west took logins from 192.168.69.132/.135/.137 in 30 days whose KEX support is unknown: Stevie names the clients | 213 (west) |
+| E9 west | east done; west took logins from LAPTOP_LAN_IP/LAN_DEVICE_C/LAN_DEVICE_D in 30 days whose KEX support is unknown: Stevie names the clients | 213 (west) |
 | E10 | Stevie flips the GitHub settings | 215 |
 | E11 | notice drafted (`docs/compliance/export-control-notice.md`); Stevie sends; the draft disputes the plan's legal citations (Barrister) | 218 |
 | E12 | promotion after green CI, on Stevie's word | 288 |

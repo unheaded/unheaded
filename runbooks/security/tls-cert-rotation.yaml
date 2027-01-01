@@ -55,7 +55,7 @@ steps:
     command: |
       sudo openssl req -new -key ${CERT_DIR}/server.key -out ${CERT_DIR}/server.csr \
         -subj "/C=US/ST=TX/O=Unheaded/CN=${DOMAIN}" \
-        -addext "subjectAltName=DNS:${DOMAIN},DNS:*.${DOMAIN},IP:192.168.69.184,IP:10.10.10.100"
+        -addext "subjectAltName=DNS:${DOMAIN},DNS:*.${DOMAIN},IP:${WEST_LAN_IP:?set WEST_LAN_IP},IP:10.10.10.100"
 
   - name: sign-server-cert
     action: shell
@@ -63,7 +63,7 @@ steps:
       sudo openssl x509 -req -in ${CERT_DIR}/server.csr \
         -CA ${CERT_DIR}/ca.crt -CAkey ${CERT_DIR}/ca.key -CAcreateserial \
         -out ${CERT_DIR}/server.crt -days 365 -sha256 \
-        -extfile <(echo "subjectAltName=DNS:${DOMAIN},DNS:*.${DOMAIN},IP:192.168.69.184,IP:10.10.10.100")
+        -extfile <(echo "subjectAltName=DNS:${DOMAIN},DNS:*.${DOMAIN},IP:${WEST_LAN_IP:?set WEST_LAN_IP},IP:10.10.10.100")
     verify: "openssl x509 -in ${CERT_DIR}/server.crt -noout -dates"
 
   - name: verify-chain

@@ -289,7 +289,7 @@ Items that have tests passing but are NOT yet real implementations:
 - [x] **F2** [V]: `dig @10.10.20.252 google.com` resolves + ads blocked
   - DNS resolution: google.com -> 142.251.x.x (PASS)
   - Ad blocking: ads.doubleclick.net -> NXDOMAIN (PASS)
-  - Custom DNS: west.lab -> 192.168.69.184, east.lab -> 192.168.13.1, wotan.west -> 10.10.10.10 (PASS)
+  - Custom DNS: west.lab -> WEST_LAN_IP, east.lab -> 192.168.13.1, wotan.west -> 10.10.10.10 (PASS)
   - NEXT: F3
 
 - [ ] **F3** [ESCALATE]: Switch host DNS to LXD Pi-hole (live cutover)

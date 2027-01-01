@@ -8,7 +8,7 @@
 ## Context
 
 As the Kingdom scales from 2 hosts to more, IP address management becomes critical. Currently:
-- WEST: 192.168.69.184, P2P: 192.168.13.2
+- WEST: WEST_LAN_IP, P2P: 192.168.13.2
 - EAST: P2P: 192.168.13.1
 - Bridge: 10.10.10.0/24 (lxdbr0)
 - Doom Range: ports 16666-26666

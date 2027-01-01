@@ -1103,7 +1103,7 @@ Not a B8 regression — B8 does not touch dashboard-backend — but the smoke
 run that followed the cuirass rebuild found `unheaded-dashboard` `Exited
 (137)`, `OOMKilled=true` at its 768M limit, with **1.6M** "broadcast channel
 full" warnings in the log. It first looked like Stevie's browser (a client at
-192.168.69.131 hit "client buffer full" 18 minutes earlier). It was not: a
+LAN_DEVICE_E hit "client buffer full" 18 minutes earlier). It was not: a
 fresh container with **no client at all** logged 1.8M of the same line in five
 minutes.
 
@@ -2075,7 +2075,7 @@ the pointers first would be rework.
 
 ### Intent, confirmed — the loopback bind is correct, not a bug
 
-`127.0.0.1:5432` keeps The Well off `192.168.69.0/24` so a compromised IoT device
+`127.0.0.1:5432` keeps The Well off `LAN_CIDR` so a compromised IoT device
 (smart TV et al) has no path to the database. That is working as designed.
 
 **The Well is not network-isolated:** the host reaches it on 127.0.0.1:5432

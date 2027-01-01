@@ -750,7 +750,7 @@ sources:
     status: "blocked:D7"
     since: "2026-11-03"
     cause: the devices' own settings wait for a hand
-    note: "LAN devices stopped using Pi-hole on 2026-08-22 (router DHCP DNS); Stevie's hand: router DHCP DNS -> 192.168.69.184. Until then this row sees west's own queries only"
+    note: "LAN devices stopped using Pi-hole on 2026-08-22 (router DHCP DNS); Stevie's hand: router DHCP DNS -> west. Until then this row sees west's own queries only"
   - id: east/kernel
     host: east
     kind: journal-unit
@@ -1456,10 +1456,12 @@ sources:
     since: "2026-11-04"
     cause: the relay's own test line is not sent yet
     note: "west sending to its own relay; Phase 6 Step 144's canary"
-  - id: device:192.168.69.129
-    host: device:192.168.69.129
+  # Devices on the LAN: the addresses here are examples (no such network here). A host that
+  # collects from one puts the real address in its own copy of this file.
+  - id: device:192.168.50.1
+    host: device:192.168.50.1
     kind: syslog-device
-    match: 192.168.69.129
+    match: 192.168.50.1
     retention: audit
     max_silence: 24h
     canary: "none: device decides"
@@ -1468,10 +1470,10 @@ sources:
     since: "2026-11-03"
     cause: the devices' own settings wait for a hand
     note: "router / access point; Stevie names the model and whether it can send syslog"
-  - id: device:192.168.69.148
-    host: device:192.168.69.148
+  - id: device:192.168.50.48
+    host: device:192.168.50.48
     kind: syslog-device
-    match: 192.168.69.148
+    match: 192.168.50.48
     retention: operational
     max_silence: 24h
     canary: "none: device decides"
@@ -1480,10 +1482,10 @@ sources:
     since: "2026-11-03"
     cause: the devices' own settings wait for a hand
     note: "unnamed LAN device; Stevie names it"
-  - id: device:192.168.69.132
-    host: device:192.168.69.132
+  - id: device:192.168.50.20
+    host: device:192.168.50.20
     kind: syslog-device
-    match: 192.168.69.132
+    match: 192.168.50.20
     retention: operational
     max_silence: n/a
     canary: "none: excluded"

@@ -71,7 +71,7 @@ docker will not start a container whose published address is missing.
 |----------|--------------|-----------|--------------|
 | `UNHEADED_P2P_BIND` | `192.168.13.2` | 8428 | east's huginn |
 | `UNHEADED_OVERLAY_BIND` | `[fd00:dead:beef::1]` | 8428, 18000, 18001, 19006, 20000 | Prometheus remote-write and scrape; the compose mailer's publishes on Wotan (18001) |
-| `UNHEADED_LAN_BIND` | `192.168.69.184`, only if wanted | 3001, 20000, 20001 | browsers on the LAN using the pages' nav links |
+| `UNHEADED_LAN_BIND` | the host's LAN address, only if wanted | 3001, 20000, 20001 | browsers on the LAN using the pages' nav links |
 
 The victoria Ansible role sets the first two for its own `up`.
 

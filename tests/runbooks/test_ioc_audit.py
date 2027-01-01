@@ -35,9 +35,9 @@ class FakeVictoria:
             "unheaded_host_events_total": [],
             "unheaded_host_package_events_total": [],
             'up{job="vector"}) == 1': [({}, 40)],                       # hours the journal was shipped
-            "offset": [({"host": "west", "src": "192.168.69.132"}, 9)],  # sources seen in the baseline
+            "offset": [({"host": "west", "src": "192.168.50.20"}, 9)],  # sources seen in the baseline
             "unheaded_ssh_accepted_total": [
-                ({"host": "west", "user": "govan", "src": "192.168.69.132", "method": "publickey"}, 12)],
+                ({"host": "west", "user": "govan", "src": "192.168.50.20", "method": "publickey"}, 12)],
             "unheaded_auth_failures_total": [({"host": "west", "kind": "ssh"}, 3)],
             "ALERTS": [],
             "unheaded_log_lines_total": [({"host": "west"}, 120)],
@@ -124,7 +124,7 @@ def test_a_quiet_window_is_clean(audit):
     code, out, vm = audit()
     assert code == 0, out
     assert out.strip().splitlines()[-1] == "RESULT: clean, no indicator in the last 2d"
-    assert "west govan 192.168.69.132 publickey 12" in out
+    assert "west govan 192.168.50.20 publickey 12" in out
     assert "NOTES (0):" in out
     assert "Host events (host kind detail user runas count):\n  none" in out
     # Ten since S-POSTERN-GATE Phase 7: the package changes are read too.
@@ -153,7 +153,7 @@ def test_the_baseline_reads_the_recording_rule(audit, recorded, needle):
 
 @pytest.mark.parametrize("src", ["203.0.113.7", "2001:db8::1", "::ffff:203.0.113.7", "not-an-address"])
 def test_a_login_from_outside_is_an_indicator(audit, src):
-    code, out, _ = audit(unheaded_ssh_accepted_total=[login("192.168.69.132", n=4), login(src)])
+    code, out, _ = audit(unheaded_ssh_accepted_total=[login("192.168.50.20", n=4), login(src)])
     assert code == 1, out
     tail = out.strip().splitlines()
     assert tail[-2] == "RESULT: 1 indicator(s)"
@@ -169,20 +169,20 @@ def test_private_sources_are_not_indicators(audit, src):
 def test_narrowed_operator_networks_are_honoured(audit):
     code, out, _ = audit(env={"IOC_OPERATOR_NETS": "192.168.13.0/30"})
     assert code == 1, out
-    assert "INDICATOR: login from outside the operator networks: govan@west from 192.168.69.132" in out
+    assert "INDICATOR: login from outside the operator networks: govan@west from 192.168.50.20" in out
 
 
 def test_a_root_login_is_an_indicator(audit):
-    code, out, _ = audit(unheaded_ssh_accepted_total=[login("192.168.69.132", user="root")])
+    code, out, _ = audit(unheaded_ssh_accepted_total=[login("192.168.50.20", user="root")])
     assert code == 1, out
-    assert "INDICATOR: login as root on west from 192.168.69.132 (1)" in out
+    assert "INDICATOR: login as root on west from 192.168.50.20 (1)" in out
 
 
 def test_a_new_source_inside_and_a_password_login_are_notes(audit):
-    code, out, _ = audit(unheaded_ssh_accepted_total=[login("192.168.69.137", method="keyboard-interactive/pam")])
+    code, out, _ = audit(unheaded_ssh_accepted_total=[login("192.168.50.37", method="keyboard-interactive/pam")])
     assert code == 0, out
-    assert "new source inside the operator networks: govan@west from 192.168.69.137" in out
-    assert "login not by key: govan@west from 192.168.69.137 by keyboard-interactive/pam" in out
+    assert "new source inside the operator networks: govan@west from 192.168.50.37" in out
+    assert "login not by key: govan@west from 192.168.50.37 by keyboard-interactive/pam" in out
     assert "NOTES (2):" in out
 
 

@@ -67,4 +67,4 @@ steps:
 
   - name: open-browser
     action: shell
-    command: "echo 'Dashboard: http://localhost:20000 or http://192.168.69.184:20000'"
+    command: "echo 'Dashboard: http://localhost:20000 or http://127.0.0.4:20000 (the LAN address too if UNHEADED_LAN_BIND is set)'"

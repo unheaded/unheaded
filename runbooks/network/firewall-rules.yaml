@@ -64,7 +64,8 @@ steps:
   - name: allow-doom-range
     action: shell
     command: |
-      sudo iptables -A INPUT -p tcp --dport 16666:26666 -s 192.168.69.0/24 -j ACCEPT
+      : "${LAN_CIDR:?set LAN_CIDR, the LAN prefix; it is not stored in this repo}"
+      sudo iptables -A INPUT -p tcp --dport 16666:26666 -s "$LAN_CIDR" -j ACCEPT
       sudo iptables -A INPUT -p tcp --dport 16666:26666 -s 10.10.10.0/24 -j ACCEPT
     description: "Allow Doom Range ports from LAN and bridge only"
 

@@ -58,7 +58,7 @@ next:
 
 // ADR-168 D5, D8, D10: what opens a source-gated route, in each mode.
 func TestSourceGate_ACertAndANetwork(t *testing.T) {
-	const inside, outside, proxy = "172.28.6.9:40000", "192.168.69.50:1", "172.28.1.4:40000"
+	const inside, outside, proxy = "172.28.6.9:40000", "192.168.50.50:1", "172.28.1.4:40000"
 	allowed := func(c *authtest.ClientCerts) *tls.ConnectionState { return c.Allowed }
 	unnamed := func(c *authtest.ClientCerts) *tls.ConnectionState { return c.Unnamed }
 	foreign := func(c *authtest.ClientCerts) *tls.ConnectionState { return c.Foreign }
@@ -199,7 +199,7 @@ func TestProgramReads(t *testing.T) {
 	middleware := func(_ *testing.T, cfg auth.ServiceAuthConfig) http.Handler {
 		return auth.SkipProgramReads(cfg, auth.SetupMiddleware(cfg), "/api/v1/state")(ok)
 	}
-	const lan, proxy = "192.168.69.50:1", "172.28.1.4:40000"
+	const lan, proxy = "192.168.50.50:1", "172.28.1.4:40000"
 	nobody := func(*authtest.ClientCerts) *tls.ConnectionState { return &tls.ConnectionState{} }
 	allowed := func(c *authtest.ClientCerts) *tls.ConnectionState { return c.Allowed }
 	unnamed := func(c *authtest.ClientCerts) *tls.ConnectionState { return c.Unnamed }

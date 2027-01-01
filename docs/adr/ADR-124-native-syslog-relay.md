@@ -15,7 +15,7 @@ ADR-092 says every log ships to long-term storage. Vector's `journald` source do
 | Source | Where it logs today | What it can send |
 |---|---|---|
 | Pi-hole (LXD `pihole`, 10.10.20.252): `pihole.log`, `FTL.log`, `webserver.log`, its own journal | files and a journal inside the container | rsyslog `omfwd` (D3) |
-| Router/AP 192.168.69.129 and other LAN devices (D7) | their own buffers | syslog, if the device has it |
+| Router/AP ROUTER_LAN_IP and other LAN devices (D7) | their own buffers | syslog, if the device has it |
 
 Neither has a receiver: nothing on west listens for syslog. A receiver takes bytes from the network and writes them where audit records live, so everything it reads is hostile input.
 
@@ -56,7 +56,7 @@ The relay never writes a field starting with `_`; those are journald's own, and 
 
 **Malformed is not dropped.** A line whose header will not parse (`<192>`, a cut 5424 header) from a known sender is shipped as text with `UNHEADED_MALFORMED` set, at user.notice, and counted. A log line that fails to parse is still evidence (ADR-123 takes the same line).
 
-**Allowlist.** A sender is a `kind: syslog-device` row whose `match` is `<ip>` or `<ip> <tag>`. A row with `status: excluded:` is not a sender: 192.168.69.132 is excluded on purpose, so it is dropped like a stranger. Unknown senders are counted (`syslog_relay_unknown_sender_total`) and dropped; a TCP connection from one is closed at accept. `--accept-unknown` is for the inventory phase only. The allowlist is checked per message, so a SIGHUP that removes a row also stops an open connection. A sender can only claim tags on its own address.
+**Allowlist.** A sender is a `kind: syslog-device` row whose `match` is `<ip>` or `<ip> <tag>`. A row with `status: excluded:` is not a sender: LAPTOP_LAN_IP is excluded on purpose, so it is dropped like a stranger. Unknown senders are counted (`syslog_relay_unknown_sender_total`) and dropped; a TCP connection from one is closed at accept. `--accept-unknown` is for the inventory phase only. The allowlist is checked per message, so a SIGHUP that removes a row also stops an open connection. A sender can only claim tags on its own address.
 
 **Metrics.** `--metrics`, repeatable, default `127.0.0.1:9599`: `/metrics`, `/health`, `/ready`. `syslog_relay_received_total{transport}`, `syslog_relay_dropped_total{reason}`, `syslog_relay_unknown_sender_total`, `syslog_relay_malformed_total`, `syslog_relay_truncated_total`, `syslog_relay_reload_failures_total`, `syslog_relay_tcp_connections`, `syslog_relay_source_last_seen_timestamp_seconds{source}`. Prometheus runs in a container and cannot reach the host's loopback, so the unit also binds the overlay address, as `zhen-agentd` does. A metrics listener that cannot bind is logged and retried and does not stop the relay: logs matter more than the graph of them, and `up == 0` reports it.
 

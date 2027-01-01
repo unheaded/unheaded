@@ -67,8 +67,9 @@ steps:
     action: shell
     description: "Document existing Kingdom IP allocations"
     command: |
+      : "${WEST_LAN_IP:?set WEST_LAN_IP, the LAN address of west; it is not stored in this repo}"
       echo "=== Current Kingdom IP Allocations ==="
-      echo "WEST:      192.168.69.184 (LAN)"
+      echo "WEST:      ${WEST_LAN_IP} (LAN)"
       echo "WEST P2P:  192.168.13.2"
       echo "EAST P2P:  192.168.13.1"
       echo "Bridge:    10.10.10.0/24 (lxdbr0)"

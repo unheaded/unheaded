@@ -140,16 +140,16 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 		target, remote string
 		want           int
 	}{
-		{"/api/v1/tasks", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/api/v1/tasks", "192.168.50.50:1", http.StatusUnauthorized},
 		{"/api/v1/tasks", "127.0.0.1:1", http.StatusOK},
-		{"/", "192.168.69.50:1", http.StatusOK},
-		{"/metrics", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/", "192.168.50.50:1", http.StatusOK},
+		{"/metrics", "192.168.50.50:1", http.StatusUnauthorized},
 		{"/metrics", "127.0.0.1:1", http.StatusOK},
-		{"/health", "192.168.69.50:1", http.StatusOK},
+		{"/health", "192.168.50.50:1", http.StatusOK},
 		// The board's events are its cards as much as the list is (ADR-168 D5).
-		{"/ws", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/ws", "192.168.50.50:1", http.StatusUnauthorized},
 		{"/ws", "127.0.0.1:1", http.StatusOK},
-		{"/api/v1/stream", "192.168.69.50:1", http.StatusUnauthorized},
+		{"/api/v1/stream", "192.168.50.50:1", http.StatusUnauthorized},
 		{"/api/v1/stream", "127.0.0.1:1", http.StatusOK},
 	}
 	for _, c := range cases {
@@ -158,7 +158,7 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 		}
 	}
 	// What an open stream asks of the same chain (handleSSE).
-	for remote, want := range map[string]bool{"127.0.0.1:1": true, "192.168.69.50:1": false} {
+	for remote, want := range map[string]bool{"127.0.0.1:1": true, "192.168.50.50:1": false} {
 		req := get("/api/v1/stream")
 		req.RemoteAddr = remote
 		if got := auth.StillAllowed(s.guard, req); got != want {
@@ -184,7 +184,7 @@ func TestTaskListNeedsCredentialFromOutside(t *testing.T) {
 		t.Errorf("GET / through an undeclared proxy: %d, want 200", got)
 	}
 	// A service token from outside still reads the task list.
-	if got := from("/api/v1/tasks", "192.168.69.50:1", f.Bearer("dashboard-backend", "kanban-app")); got != http.StatusOK {
+	if got := from("/api/v1/tasks", "192.168.50.50:1", f.Bearer("dashboard-backend", "kanban-app")); got != http.StatusOK {
 		t.Errorf("GET /api/v1/tasks from the LAN with a token: %d, want 200", got)
 	}
 }

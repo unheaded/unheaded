@@ -47,8 +47,8 @@ tests:
           _SYSTEMD_UNIT: unheaded-syslog-relay.service
           _TRANSPORT: journal
           SYSLOG_FACILITY: "10"
-          UNHEADED_SOURCE: "device:192.168.69.148"
-          UNHEADED_SOURCE_HOST: "device:192.168.69.148"
+          UNHEADED_SOURCE: "device:192.168.50.48"
+          UNHEADED_SOURCE_HOST: "device:192.168.50.48"
           UNHEADED_RETENTION: operational
     outputs:
       - extract_from: journal_rows
@@ -56,8 +56,8 @@ tests:
           - type: vrl
             source: |
               assert_eq!(.retention, "operational")
-              assert_eq!(.unit, "device:192.168.69.148")
-              assert_eq!(.host, "device:192.168.69.148")
+              assert_eq!(.unit, "device:192.168.50.48")
+              assert_eq!(.host, "device:192.168.50.48")
 
   - name: a row that says audit is audit, whatever the facility
     inputs:
@@ -155,17 +155,17 @@ tests:
       - insert_at: journal_rows
         type: log
         log_fields:
-          message: "Failed password for admin from 192.168.69.20 port 50022 ssh2"
+          message: "Failed password for admin from 192.168.50.120 port 50022 ssh2"
           host: west
           _SYSTEMD_UNIT: unheaded-syslog-relay.service
           _TRANSPORT: journal
           PRIORITY: "6"
           SYSLOG_FACILITY: "10"
           SYSLOG_IDENTIFIER: sshd
-          REMOTE_ADDR: 192.168.69.129
+          REMOTE_ADDR: 192.168.50.1
           REMOTE_HOSTNAME_CLAIMED: west
-          UNHEADED_SOURCE: "device:192.168.69.129"
-          UNHEADED_SOURCE_HOST: "device:192.168.69.129"
+          UNHEADED_SOURCE: "device:192.168.50.1"
+          UNHEADED_SOURCE_HOST: "device:192.168.50.1"
           UNHEADED_RETENTION: audit
     outputs:
       - extract_from: journal_auth_metrics
@@ -174,11 +174,11 @@ tests:
             source: |
               assert_eq!(.name, "auth_failures_total")
               assert_eq!(.tags.kind, "ssh")
-              assert_eq!(.tags.host, "device:192.168.69.129")
-              assert_eq!(.tags.unit, "device:192.168.69.129")
+              assert_eq!(.tags.host, "device:192.168.50.1")
+              assert_eq!(.tags.unit, "device:192.168.50.1")
       - extract_from: journal_volume
         conditions:
           - type: vrl
             source: |
-              assert_eq!(.host, "device:192.168.69.129")
+              assert_eq!(.host, "device:192.168.50.1")
               assert_eq!(.auth, "ssh")

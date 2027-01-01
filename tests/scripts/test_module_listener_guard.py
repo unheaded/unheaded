@@ -61,7 +61,7 @@ TOTAL = 'unheaded_module_listener_public_total{module="zhen"}'
     (["0.0.0.0:20103"], 1, ("20103", "0.0.0.0")),  # nosec B104 - test data: a listener line for the guard to find
     (["*:20111"], 1, ("20111", "*")),
     (["[::]:8081"], 1, ("8081", "::")),
-    (["192.168.69.130:20103"], 1, ("20103", "192.168.69.130")),
+    (["192.168.50.30:20103"], 1, ("20103", "192.168.50.30")),
     (["0.0.0.0:22"], 0, None),
 ])
 def test_guard(fx, listens, total, named):

@@ -31,7 +31,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 | **B. A small native UDP+TCP DNS front** (`cmd/dns-front`, Go stdlib: forward to the first healthy backend, probe each with a real query every few seconds, metrics on loopback) | yes | no | same shape as the decided `cmd/syslog-relay`; ~300 lines; fits ADR-116 (the front *is* the expectation: "Pi-hole answered in the last minute") |
 | C. `dnsdist` | yes | **yes** | the industry answer; needs the third-party sitting |
 
-Recommendation: **B**, with HAProxy fronting 53/tcp and 853 if those are wanted, and A as the interim if B waits on the freeze. The front binds `192.168.69.184:53`, `192.168.13.2:53` (east) and `wg0`, never `0.0.0.0`; LXD's dnsmasq keeps `10.10.20.1`.
+Recommendation: **B**, with HAProxy fronting 53/tcp and 853 if those are wanted, and A as the interim if B waits on the freeze. The front binds `WEST_LAN_IP:53`, `192.168.13.2:53` (east) and `wg0`, never `0.0.0.0`; LXD's dnsmasq keeps `10.10.20.1`.
 
 **Keep west's own escape hatch.** Whatever fronts the LAN, west's `resolv.conf` keeps a public resolver after the front, so chrony can always fix the clock (the 2026-11-02 lesson). The same applies to east.
 

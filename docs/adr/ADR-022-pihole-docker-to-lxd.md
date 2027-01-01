@@ -17,7 +17,7 @@ all dnsmasq processes before Pi-hole can bind port 53.
 ### Current State (WEST)
 
 - Pi-hole: Docker container, `network_mode: host`, image `pihole/pihole:latest`
-- Web admin: `https://192.168.69.184:8053/admin`
+- Web admin: `https://WEST_LAN_IP:8053/admin`
 - Upstream DNS: 8.8.8.8, 1.1.1.3, 8.8.4.4
 - Volumes: `./etc-pihole`, `./etc-dnsmasq.d`, `./custom.list`
 - Conflict: LXD dnsmasq on lxcbr0 (10.0.3.1:53) and lxdbr0 (10.10.10.1:53)

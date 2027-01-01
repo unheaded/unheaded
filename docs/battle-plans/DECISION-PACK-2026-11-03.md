@@ -42,7 +42,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 **Recommendation: B.** Second: **A**. Unblocks: FND-015, `ssl_groups`, the Quantum Armor Well leg.
 
 ### DP-04 — sshd hybrid-only key exchange on west (M-015, E2, tier b)
-**The ask.** East already accepts only post-quantum hybrid KEX (done 2026-10-27). West still accepts five classical methods, so a downgrade-capable client gets classical KEX. West is the box you reach from the laptop and the only path to east, so a mistake locks you out of both. The requirement on the client: OpenSSH 9.9 or newer (ML-KEM-768 x25519 hybrid); the macOS you SSH from needs checking (`ssh -V`). Two more clients logged in from 192.168.69.135 and .137 in October and are unidentified; name them (phone? tablet?) before going hybrid-only, since they must support it too.
+**The ask.** East already accepts only post-quantum hybrid KEX (done 2026-10-27). West still accepts five classical methods, so a downgrade-capable client gets classical KEX. West is the box you reach from the laptop and the only path to east, so a mistake locks you out of both. The requirement on the client: OpenSSH 9.9 or newer (ML-KEM-768 x25519 hybrid); the macOS you SSH from needs checking (`ssh -V`). Two more clients logged in from LAN_DEVICE_C and .137 in October and are unidentified; name them (phone? tablet?) before going hybrid-only, since they must support it too.
 **Options.**
 - **A. Hybrid-only on west now, after a verified client test.** I keep a session open, apply the drop-in, you open a new connection from the laptop; if it fails I revert. Cost: five minutes attended. Risk: contained by the open session and the revert.
 - **B. Hybrid-first, classical still allowed, on west.** Keeps the present state (current clients already get ML-KEM). Cost: none. Risk: the downgrade path stays; FND row stays open.
@@ -475,7 +475,7 @@ Accept as built (A), accept after live proof at E1 (E), or amend first (M).
 
 ### DP-609 — Your hands, in order (each a few minutes)
 1. Gmail app password for alert-mailer (the relay was decided 10-27), into `ALERT_MAILER_SECRETS_DIR`.
-2. Router DHCP DNS to 192.168.69.184 (Pi-hole).
+2. Router DHCP DNS to WEST_LAN_IP (Pi-hole).
 3. Pi-hole admin password rotation.
 4. S-LOG-HARVEST D7: the LAN device list (model, IP, syslog yes/no).
 5. Lich crash artifact: `gh run download 41039826431 -n lich-crash-fuzz_mbc_execute -D lich-crash` from the laptop.
