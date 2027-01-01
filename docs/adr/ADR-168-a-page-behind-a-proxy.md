@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-168: A page behind a proxy: a proxy nobody declared is outside, a program shows a cert, the host names what it did not expect
 
-**Status:** Proposed. The questions that shape it were answered by Stevie on 2026-12-29 (below). Built, reviewed and merged into `develop` 2026-12-30 (`de41ebb81`). Live on west since that day with `UNHEADED_TLS_MTLS_ENABLED=ask` (a certificate is asked for, none is required, except at the alert mailer's beats, which require one); requiring them is Phase 10 of the plan. Not on east. "Today" in the text means `develop` at `61f2a957f`, before it.
+**Status:** Proposed. The questions that shape it were answered by Stevie on 2026-12-29 (below). Built, reviewed and merged into `develop` 2026-12-30 (`de41ebb81`). Live on west since that day, first with `UNHEADED_TLS_MTLS_ENABLED=ask`; certificates are required there since 2027-01-01, after a day in which no service listener was called without one. The links that ask for none are the exceptions in `config/tls/links.yaml`. Not on east. "Today" in the text means `develop` at `61f2a957f`, before it.
 **Date:** 2026-12-29
 **Related:**
 - [The incident of 2026-12-25](../incidents/2026-12-25-board-readable-through-a-tunnel.md), the cause
