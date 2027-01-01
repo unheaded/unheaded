@@ -148,6 +148,7 @@ unheaded-zhen-module.service	-	registry: west/unit/unheaded-zhen-module
 unheaded-zhen-ui-front.service	-	registry: west/unit/unheaded-zhen-ui-front
 unheaded-zhen-ui-front.service.d/10-start-limit.conf	-	deploy/systemd/dropins/10-start-limit.conf
 unheaded-zhen-ui-front.service.d/bind-allow.conf	-	modules/zhen/hosts/west
+unheaded-zhen-ui-front.service.d/lan.conf	-	the Zhen page on the LAN address (Stevie, 2026-12-31)
 unheaded-zhen.target	-	registry: west/unit/unheaded-zhen-target
 unheaded.slice	-	registry: west/unit/unheaded-slice
 user-1000.slice.d/50-unheaded-caps.conf	-	deploy/systemd/user-1000.slice.d/50-unheaded-caps.conf

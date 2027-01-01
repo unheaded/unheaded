@@ -1,0 +1,40 @@
+.TH CHRONICLE 1 "2026-12-31" "unheaded b9636f821" "Unheaded Kingdom"
+.SH NAME
+chronicle \- Write the record behind the dashboard's map page from the repository's last commit.
+.SH SYNOPSIS
+.B chronicle
+[\fIOPTION\fR]...
+.SH DESCRIPTION
+Write the record behind the dashboard's map page from the repository's last commit.
+.SH OPTIONS
+.TP
+.B \-\-check
+write nothing; list where the record disagrees with itself, and exit 1 if it does
+.TP
+.B \-\-content \fIFILE\fR
+the hand\-written FILE: milestones, places, words (required)
+.TP
+.B \-\-evidence \fIFILE\fR
+the compliance evidence FILE; without it the record says that it was not read
+.TP
+.B \-\-out \fIFILE\fR
+write the record to FILE
+.TP
+.B \-\-ref \fISTRING\fR
+the commit or branch to read (default HEAD)
+.TP
+.B \-\-repo \fIDIR\fR
+the repository DIR to read (default .)
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH EXAMPLES
+.EX
+chronicle \-repo . \-ref develop \-content ~/.config/unheaded/chronicle.json \-out var/map/record.json
+chronicle \-repo . \-content ~/.config/unheaded/chronicle.json \-check
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

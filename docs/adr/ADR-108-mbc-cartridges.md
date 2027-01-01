@@ -431,4 +431,14 @@ The same object (sha256 `71cdefd9b684cd79...`), loaded in throwaway qemu VMs on 
 - So the counts on 6.17 were low because the old verifier skipped work it should have done. The 7.0 counts are what a sound check of this object costs. On a 6.19.4 or later 6.19 kernel `cart_tick` does not load at all.
 - The count is work at load time. Nothing here measured the per-packet cost on 7.0.
 
-Open, Stevie's: a 7.0 row with its numbers (cart_tick has 17 % left to the kernel's own limit of 1,000,000), or reshaping `cart_loop_cb` first. The interpreter runs 4 steps per callback; 1 step per callback is the smallest body and costs run time (8.1 ns against 4.3 ns per instruction, measured on 6.17). Probe, scripts and outputs: `~/.local/state/unheaded/cartridge-7.0/` on west.
+Decided, Stevie, 2026-12-31: reshape `cart_loop_cb` first; no 7.0 row with the counts above. It waits until the work in hand is done and is done in a session of its own. Until then nothing about the cartridges changes, and GitHub's `TestLoad_VerifierBudget` stays red on its 7.0 runners.
+
+Where that session starts:
+
+- **Goal:** `cart_xdp` and `cart_tick` within 500,000 on 7.0 and still within it on 6.17. That limit does not move.
+- **First try:** `STEPS_PER_CB` in `ebpf/cartridge-ebpf/src/main.rs` (4 today) at 2 and at 1, measured on both kernels. 1 step is the smallest body and costs run time: 8.1 ns against 4.3 ns per instruction (6.17). Gates #1(a) and #2 already fail as accepted interpreter cost; #1(b) (1.25x native `qos-ebpf`) and #3 pass and must still pass.
+- **Then:** fewer values that differ between the paths leaving the callback, since the strict comparison is per state: 1,027 instructions are walked 212 times each.
+- **Not changed:** what a cartridge computes. `cart replay` stays bit-exact, and the three-engine differential (`tomb/lich/UPC-CARTRIDGE-HOOKS.md`) stays green.
+- **If it cannot get under 500,000:** back to Stevie with the counts and run times of each variant. No row is added without that.
+
+Probe, scripts and outputs: `~/.local/state/unheaded/cartridge-7.0/` on west.

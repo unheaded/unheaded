@@ -78,7 +78,12 @@ async function page() {
         console: { log() {}, warn() {}, error() {} },
         CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o?.detail; } },
         // At once, except what the page puts off for more than a second.
-        setTimeout: (f, ms) => { if (ms > 1000 && ms < 10000 && ms !== 4000) p.later.push({ f, ms }); else setImmediate(f); return 0; }, clearTimeout() {}, requestAnimationFrame() {}, setInterval() {}, clearInterval() {},
+        setTimeout: (f, ms) => {
+            if ((ms > 1000 && ms < 10000 && ms !== 4000) || ms >= 60000) { const t = { f, ms }; p.later.push(t); return t; }
+            setImmediate(f);
+            return 0;
+        },
+        clearTimeout(t) { const i = p.later.indexOf(t); if (i >= 0) p.later.splice(i, 1); }, requestAnimationFrame() {}, setInterval() {}, clearInterval() {},
         WebSocketClient: {
             ConnectionState: {}, connect: async () => {}, onStatusChange() {},
             on: (type, f) => (stream[type] ||= []).push(f)
@@ -409,6 +414,38 @@ tests['a reload that fails is tried again after a random few seconds, until it w
         assert.equal(p.later.length, 0, 'it worked: no more tries');
     }
     assert.ok(waits.size > 1, 'fifty pages must not come back at once');
+};
+
+tests['a page nobody is signed in to asks about once a minute, and a quick try is not held up by it'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.server.answer = () => p.server.json(401, { error: 'login required' });
+    await p.send('board.reload', {});
+    await p.tick();
+    assert.equal(p.later.length, 1);
+    const { f, ms } = p.later.shift();
+    assert.ok(ms >= 60000 && ms <= 66000, `${ms} ms`);
+    await f();
+    await p.tick();
+    assert.equal(p.later.length, 1, 'still signed out: tried again');
+    assert.ok(p.later[0].ms >= 60000, `${p.later[0].ms} ms`);
+    // Signed in again, and the reload meets the rate limit.
+    p.server.answer = () => p.server.json(429, { error: 'too many' });
+    await p.send('board.reload', {});
+    await p.tick();
+    assert.equal(p.later.length, 1, 'one try, not two');
+    assert.ok(p.later[0].ms <= 8000, `${p.later[0].ms} ms`);
+    p.server.answer = () => p.server.json(401, { error: 'login required' });
+    await p.send('board.reload', {});
+    await p.tick();
+    assert.ok(p.later.length === 1 && p.later[0].ms <= 8000, 'a slow try does not replace a quick one');
+    p.server.answer = null;
+    p.server.cards.set('b', card('b'));
+    await p.later.shift().f();
+    await p.tick();
+    assert.ok(p.Board.getTask('b'));
+    assert.equal(p.later.length, 0);
 };
 
 tests["a refresh the timeline does not answer keeps the timeline's cards, and is tried again"] = async () => {

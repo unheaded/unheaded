@@ -53,6 +53,7 @@ See [[eBPF Programs|eBPF-Programs]] and [[Observability Backends|Observability-B
 |--------|--------------|-----|
 | `unheaded-baseline` | Host baseline agent, audit mode only (timer + path units). Runs as `unheaded-baseline` with CAP_DAC_READ_SEARCH and CAP_NET_ADMIN, no mount sandbox (it must see the host), root-only facts from one `ExecStartPre=+` line | 098 |
 | `unheaded-remediate` | Applies fixes from the remediation model; backup, undo, hash-chained journal | 099 |
+| `chronicle` | Writes the record behind the dashboard's `/map` page from the repository's last commit; `-check` lists where the documents disagree with each other | |
 | `compliance-evidence` | Collects evidence for the compliance catalog; `well sync` writes it to The Well; `well findings -reason ...` carries the register's triage to it | 097 / 098 |
 | `yggdrasil-evidence` | Validates, signs and verifies Yggdrasil evidence | — |
 | `well-migrate` | Applies `db/migrations/MANIFEST` and records each file in the ledger | 101 |

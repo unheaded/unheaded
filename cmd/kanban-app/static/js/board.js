@@ -134,14 +134,23 @@ const Board = (function() {
     // at once, and those the rate limit turned away must not come back as one.
     const RETRY_MIN = 2000;
     const RETRY_SPREAD = 6000;
+    // After a 401 only a login helps, and that reloads the page. A login in
+    // another tab is seen by the stream first, so asking here is rare.
+    const SIGNED_OUT_MIN = 60000;
     let retryTimer = null;
+    let retryIsSlow = false;
 
-    function retryLoad() {
-        if (retryTimer !== null) return;
+    function retryLoad(signedOut = false) {
+        if (retryTimer !== null) {
+            // A slow try must not hold up a quick one.
+            if (signedOut || !retryIsSlow) return;
+            clearTimeout(retryTimer);
+        }
+        retryIsSlow = signedOut;
         retryTimer = setTimeout(() => {
             retryTimer = null;
             return loadTasks({ quiet: true });
-        }, RETRY_MIN + Math.floor(Math.random() * RETRY_SPREAD));
+        }, (signedOut ? SIGNED_OUT_MIN : RETRY_MIN) + Math.floor(Math.random() * RETRY_SPREAD));
     }
 
     /**
@@ -225,7 +234,7 @@ const Board = (function() {
                 window.dispatchEvent(new CustomEvent('board:state', { detail: { read_only: true, reason: 'read-only: ' + error.message } }));
             }
             if (!quiet) showToast('error', 'Failed to load tasks', error.message);
-            retryLoad();
+            retryLoad(error.status === 401);
         } finally {
             state.isLoading = false;
             showLoading(false);
