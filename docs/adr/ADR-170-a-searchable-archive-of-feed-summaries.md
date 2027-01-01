@@ -34,6 +34,16 @@ One small program, run by a timer, and one search command.
 4. **Search** from the terminal: `unheaded feeds search "brendan greg prompt engineering"`. Postgres full-text search ranks by matching words and recency; `pg_trgm`, which the image in use ships, lets "greg" find "Gregg". No model is needed for this.
 5. **Run** under its own account with no login, able to reach that one server and the Well, with insert and update on its one table and nothing else.
 
+### The address is a setting, as in orb
+
+Stevie, 2027-01-01: "ensure that private json filename is left out of the repo - it should be configurable like we do with orb".
+
+- It is read from the host: `news_url` in `/etc/unheaded/feeds/config`, the same key and `key = value` form as orb's file, mode 0600, owned by the program's account. The repository holds only an example, `https://example.com/news.json`.
+- There is no default. Unset, the program stops and names the setting. A file others can read is refused; orb only warns.
+- https only, plain http to this machine for tests, and no user name or password in it.
+- It is never a command-line argument, which `ps` shows, and never appears in a log line, an error, a metric, the table or the kept file. Go's HTTP errors quote the whole address, so errors are reduced to a few fixed words, as orb's `Brief` does.
+- A test sets an invented address, makes each kind of fetch fail, and fails if any part of its path shows up in the output.
+
 ### What keeps hostile text harmless
 
 | Text that tries to be | Held by |
