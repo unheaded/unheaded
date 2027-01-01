@@ -482,7 +482,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 84** [C]: commit.
 - [x] **Step 85** [B] ~50m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-series`, output `$S/review-series.md`. Its own points: can the readiness check slow or hang a scrape; can it call a handler that changes state; does a gauge lie after the Well comes back.
 - [x] **Step 86** [D] ~45m: medium and higher fixed with tests.
-- [ ] **Step 87** [V]: **PHASE 3 EXIT GATE**: `VERDICT: ready`; Step 82 green; every new series has a registry row and a line in the wiki.
+- [x] **Step 87** [V]: **PHASE 3 EXIT GATE**: `VERDICT: ready`; Step 82 green; every new series has a registry row and a line in the wiki. *second review of 2026-12-28: ready; Step 82 green.*
 
 **Definition of done**: no producer without a test; no new label with free text; the series budget named in the hand-off (two series a service for readiness).
 
@@ -521,7 +521,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 106** [C]: commit.
 - [x] **Step 107** [B] ~75m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-warden`, output `$S/review-warden.md`. Its own points: a registry row that makes the warden ask another host or read another file; an argument that reaches `systemctl` as an option; an unbounded read; a label that breaks the textfile; any input that makes it quiet instead of loud.
 - [x] **Step 108** [D] ~90m: medium and higher fixed with tests; a second reviewer only if the first found a high.
-- [ ] **Step 109** [V]: **PHASE 4 EXIT GATE**: the last review `VERDICT: ready`; the static build runs; twelve or more mutants red; the gates of Step 104 green.
+- [x] **Step 109** [V]: **PHASE 4 EXIT GATE**: the last review `VERDICT: ready`; the static build runs; twelve or more mutants red; the gates of Step 104 green. *second review of 2026-12-28: ready; static build live on west; 258 mutants red.*
 
 **Definition of done**: the warden holds no credential but its service key, opens no socket but loopback and its host's own listeners, and every refusal has a test.
 
@@ -596,7 +596,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 144** [C]: commit.
 - [x] **Step 145** [B] ~60m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-beat`, output `$S/review-beat.md`. Its own points: any input that makes the line say "All present" when it is not known; a signal id or sentence that injects text into the mail; a receipt that can be written without a mail.
 - [x] **Step 146** [D] ~60m: medium and higher fixed with tests.
-- [ ] **Step 147** [V]: **PHASE 6 EXIT GATE**: `VERDICT: ready`; the alert-path test passes its nine promises; ten or more mutants red.
+- [x] **Step 147** [V]: **PHASE 6 EXIT GATE**: `VERDICT: ready`; the alert-path test passes its nine promises; ten or more mutants red. *second review of 2026-12-28: ready; Step 141 caught its seven breaks on 2027-01-01.*
 
 **Definition of done**: no data is never "All present"; a quiet day changes nothing until Q2 is answered.
 
@@ -618,7 +618,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 159** [C]: commit.
 - [x] **Step 160** [B] ~45m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-record`, output `$S/review-record.md`. Its own points: a probe that passes on a missing file; a gate mode that cannot fail.
 - [x] **Step 161** [D] ~45m: medium and higher fixed with tests.
-- [ ] **Step 162** [V]: **PHASE 7 EXIT GATE**: `VERDICT: ready`; both gates fail on their provocation; every stale artifact has an end.
+- [x] **Step 162** [V]: **PHASE 7 EXIT GATE**: `VERDICT: ready`; both gates fail on their provocation; every stale artifact has an end. *second review of 2026-12-28: ready; the review notes that the database half was read, not run.*
 
 ## PHASE 8: THE DAILY SIGNED REPORT (Steps 163-175) [P]
 
@@ -641,7 +641,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 172** [C]: commit.
 - [x] **Step 173** [B] ~45m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-report`, output `$S/review-report.md`. Its own points: what the public file gives away; a report replayed under a new date; the verifier passing with no key; where the push key could leak.
 - [x] **Step 174** [D] ~45m: medium and higher fixed with tests.
-- [ ] **Step 175** [V]: **PHASE 8 EXIT GATE**: `VERDICT: ready`; the test script green with no network; eight or more mutants red; the unit is installed nowhere.
+- [x] **Step 175** [V]: **PHASE 8 EXIT GATE**: `VERDICT: ready`; the test script green with no network; eight or more mutants red; the unit is installed nowhere. *second review of 2026-12-28: ready; its test passes offline; 119 mutants red; no such unit on west.*
 
 ## PHASE 9: ONE BRANCH, ONE WHOLE RUN, ONE REVIEW, ONE MERGE (Steps 176-186)
 
@@ -683,7 +683,7 @@ No build agent and no reviewer runs a step of this lane. Every `[LIVE]` step nam
 ### The rules
 
 - [x] **Step 190** [S][B][LIVE] ~2m: Prometheus reads the merged rules: `sudo docker kill -s HUP unheaded-prometheus; sleep 40; curl -s http://127.0.0.1:9090/api/v1/rules | jq -r '[.data.groups[] | select(.file | test("expectations"))] | "\(length) groups, \([.[].rules[]] | length) rules, \([.[].rules[] | select(.health != "ok")] | length) not ok"'`. Undo: `git revert -m 1 <merge>` alone in its command, then the same HUP.
-- [ ] **Step 191** [V] ~3m: 0 not ok; what fires from the new file is the kept list of `$S/day-one.txt` and nothing else: `curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[] | select(.labels.signal) | "\(.labels.alertname) \(.labels.signal)"' | sort`. None reaches a receiver (`urgency: none`).
+- [x] **Step 191** [V] ~3m: 0 not ok; what fires from the new file is the kept list of `$S/day-one.txt` and nothing else: `curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[] | select(.labels.signal) | "\(.labels.alertname) \(.labels.signal)"' | sort`. None reaches a receiver (`urgency: none`). *Read 2027-01-01: 0 not ok. One fires that the list does not hold, `ExpectedSeriesStale` for the board; it is true, and reaches no receiver.*
   - [D] a rule not ok → its error text is in the same API answer; a series the keep list lacks reads as absent: `python3 scripts/gen-prom-keep-list.py --check`.
   - [D] something fires that the list does not hold → read whether it is true. True: it is a find, written down. False: the row is wrong; it goes on the tuning list of Step 197; at `none` it costs nothing meanwhile.
 

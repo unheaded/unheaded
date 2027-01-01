@@ -185,3 +185,15 @@ R4's receipt is built for the alert path: the mailer's pipeline mail (S-SEE-AND-
 ## Note 2026-12-24: the freeze is lifted for this ADR
 
 Stevie chose it as the next unattended sprint. The plan is `docs/battle-plans/S-MONITOR-MONITORS-battle-plan.md`; its asks Q1 to Q16 are taken on their recommendations until he says otherwise. ADR-112's freeze holds for every other parked ADR.
+
+## Built 2026-12-26 (S-MONITOR-MONITORS)
+
+On west since 2026-12-26. How each part works: `wiki/Expectations.md`, `wiki/Service-Warden.md`, `wiki/Alerting.md`.
+
+- **R1, R2:** `config/monitoring/expectations.yaml`, held against the tree by `scripts/check-expectations.sh`; the alert rules are generated from it (`go run ./cmd/warden rules`).
+- **R3:** the warden, a host unit, looks each minute and sends its beat.
+- **R4:** the mailer is a host unit outside the stack; a canary alert each day is followed to the mail's receipt.
+- **R7:** `scripts/check-monitors-can-fail.sh`; `scripts/monitoring/test-alert-path.sh` catches seven planted breaks, each on the promise it breaks (2027-01-01).
+- **Case (f), live:** on 2027-01-01 `ExpectedSeriesStale` named the board, which nobody had changed for a week.
+
+Waits: the soak week and the promotion to ticket urgency; the alert-path drill with the mailer outside the stack; a boot that shows the units start before Wotan; the warden and mailer on east; `UH-MON-01` in the catalog; the signed report and the other legs that leave the house. The status word is Stevie's.
