@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Last synced from canonical:** 2026-12-31 (166 entries, ADR-001 to ADR-169 plus 012b and 69420)
+**Last synced from canonical:** 2027-01-01 (167 entries, ADR-001 to ADR-170 plus 012b and 69420)
 
 Mirror of [docs/adr/ADR-INDEX.md](../docs/adr/ADR-INDEX.md) — the canonical source. If they diverge, trust the canonical.
 
@@ -20,12 +20,14 @@ Mirror of [docs/adr/ADR-INDEX.md](../docs/adr/ADR-INDEX.md) — the canonical so
 
 2026-12-31: ADR-169 added, Proposed: Proposed 40, Total 166.
 
+2027-01-01: ADR-170 added, Proposed: Proposed 41, Total 167.
+
 The Proposed ADRs were read against the code on 2026-12-28: [the review](../docs/adr/PROPOSED-REVIEW-2026-12-28.md).
 
 | Status | Count |
 |--------|-------|
 | Accepted | 90 |
-| Proposed | 40 |
+| Proposed | 41 |
 | Planned | 9 |
 | In Progress | 1 |
 | Deferred | 2 |
@@ -39,7 +41,7 @@ The Proposed ADRs were read against the code on 2026-12-28: [the review](../docs
 | Shipped | 1 |
 | Withdrawn | 1 |
 | Brainstorm | 1 |
-| **Total** | **166** |
+| **Total** | **167** |
 
 | ADR | Title | Status | Date |
 |-----|-------|--------|------|
@@ -209,6 +211,7 @@ The Proposed ADRs were read against the code on 2026-12-28: [the review](../docs
 | [167](../docs/adr/ADR-167-the-audit-stream-leaves-the-kingdom.md) | The audit stream leaves the Kingdom, live, to places its agents cannot touch: who did what (tool actions, approvals, logins, `sudo`, commands), numbered and chained, buffered on disk, sent in full to a small box in the lab and as a Zhen subset to Stevie's own server; the receivers only append, judge the chain and mail at once when the stream stops without a goodbye; set up by Stevie's hand alone | **Proposed** (D1 to D4 decided by Stevie 2026-12-25); sender and receiver built and merged 2026-12-26 (`c1eb68569`), installed nowhere; missing: both receivers, by his hand; questions open | 2026-12-25 |
 | [168](../docs/adr/ADR-168-a-page-behind-a-proxy.md) | A page behind a proxy: proxies are declared (`HTTP_TRUSTED_PROXIES`), a forwarding header from an undeclared one makes the request outside (no data, no sign-in), limits count the real client (IPv4 address or IPv6 /64); a program shows a cert the deployment CA signed from a stated network, a person signs in, a network alone opens nothing; certs required by default between our services (`true`, `ask`, `false`) with allowed names by pattern; one access line and one set of log levels everywhere; the host names an unexpected unit, listener, package change and tunnel program, and a tunnel mails at once. From the incident of 2026-12-25 | **Proposed** (the questions answered by Stevie 2026-12-29; plan `S-POSTERN-GATE` started, built and merged 2026-12-30, live on west in `ask`) | 2026-12-29 |
 | [169](../docs/adr/ADR-169-zhenai-in-vscode.md) | Zhenai in VS Code: the 7B model answers chat over an ssh tunnel today, but writes tool calls as text, so VS Code's agent mode does not work with it; proposed is a small extension that is a client of `zhen-agentd` (retrieval, audit, the gate), approves nothing and opens no LAN port | **Proposed** (parked by Stevie 2026-12-31 until there is hardware for a stronger model; the web page is used until then) | 2026-12-31 |
+| [170](../docs/adr/ADR-170-a-searchable-archive-of-feed-summaries.md) | A searchable archive of feed summaries: an hourly fetch of the one JSON file Stevie's web server already makes from the RSS feeds, cleaned by orb's rules, one table in the Well, found again with `unheaded feeds search`; no article is fetched, no model is needed, and feed text stays out of Zhenai's normal index | **Proposed** (pitch, parked under ADR-112) | 2027-01-01 |
 
 ---
 

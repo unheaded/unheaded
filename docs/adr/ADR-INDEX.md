@@ -1,7 +1,7 @@
 # ADR Index — Unheaded Architecture Decision Records
 
-**Last updated:** 2026-12-31
-**Total:** 166 entries (ADR-001 to ADR-169, plus 012b and 69420), all listed in the status table below (ADR-012b deprecated; ADR-064 superseded by ADR-035; ADR-065 superseded by Phase A finding; ADR-69420 accepted with Phase 1 deferred). The count above and the table are the current-status view. The dated "*N new ADRs added <date>*" sections further down are **historical snapshots** — they record status as of the day an ADR was added and are deliberately not updated, so where they disagree with the table, the table is correct.
+**Last updated:** 2027-01-01
+**Total:** 167 entries (ADR-001 to ADR-170, plus 012b and 69420), all listed in the status table below (ADR-012b deprecated; ADR-064 superseded by ADR-035; ADR-065 superseded by Phase A finding; ADR-69420 accepted with Phase 1 deferred). The count above and the table are the current-status view. The dated "*N new ADRs added <date>*" sections further down are **historical snapshots** — they record status as of the day an ADR was added and are deliberately not updated, so where they disagree with the table, the table is correct.
 
 
 **ADR-084 added 2026-07-24:** Huginn host metrics agent — renames `cmd/host-agent` → `cmd/huginn`, establishes naming, systemd units in `deploy/systemd/`.
@@ -22,10 +22,12 @@ Counted from the Full Index by the first word of each status (2026-10-26; ADR-09
 
 2026-12-31: ADR-169 added, Proposed: Proposed 40, Total 166.
 
+2027-01-01: ADR-170 added, Proposed: Proposed 41, Total 167.
+
 | Status | Count |
 |--------|-------|
 | Accepted | 90 |
-| Proposed | 40 |
+| Proposed | 41 |
 | Planned | 9 |
 | In Progress | 1 |
 | Deferred | 2 |
@@ -39,7 +41,7 @@ Counted from the Full Index by the first word of each status (2026-10-26; ADR-09
 | Shipped | 1 |
 | Withdrawn | 1 |
 | Brainstorm | 1 |
-| **Total** | **166** |
+| **Total** | **167** |
 
 **Four new ADRs added 2026-04-27 from Round Table sprint follow-through:**
 - ADR-051 (WAVE13 generate path) — Draft, pending Phase 2 verdict
@@ -234,3 +236,4 @@ Counted from the Full Index by the first word of each status (2026-10-26; ADR-09
 | [167](ADR-167-the-audit-stream-leaves-the-kingdom.md) | The audit stream leaves the Kingdom, live, to places its agents cannot touch: who did what (tool actions, approvals, logins, `sudo`, commands), numbered and chained, buffered on disk, sent in full to a small box in the lab and as a Zhen subset to Stevie's own server; the receivers only append, judge the chain and mail at once when the stream stops without a goodbye; set up by Stevie's hand alone | **Proposed** (D1 to D4 decided by Stevie 2026-12-25); sender and receiver built and merged 2026-12-26 (`c1eb68569`), installed nowhere; missing: both receivers, by his hand; questions open | 2026-12-25 |
 | [168](ADR-168-a-page-behind-a-proxy.md) | A page behind a proxy: proxies are declared (`HTTP_TRUSTED_PROXIES`), a forwarding header from an undeclared one makes the request outside (no data, no sign-in), limits count the real client (IPv4 address or IPv6 /64); a program shows a cert the deployment CA signed from a stated network, a person signs in, a network alone opens nothing; certs required by default between our services (`true`, `ask`, `false`) with allowed names by pattern; one access line and one set of log levels everywhere; the host names an unexpected unit, listener, package change and tunnel program, and a tunnel mails at once. From the incident of 2026-12-25 | **Proposed** (the questions answered by Stevie 2026-12-29; plan `S-POSTERN-GATE` started, built and merged 2026-12-30, live on west in `ask`) | 2026-12-29 |
 | [169](ADR-169-zhenai-in-vscode.md) | Zhenai in VS Code: the 7B model answers chat over an ssh tunnel today, but writes tool calls as text, so VS Code's agent mode does not work with it; proposed is a small extension that is a client of `zhen-agentd` (retrieval, audit, the gate), approves nothing and opens no LAN port | **Proposed** (parked by Stevie 2026-12-31 until there is hardware for a stronger model; the web page is used until then) | 2026-12-31 |
+| [170](ADR-170-a-searchable-archive-of-feed-summaries.md) | A searchable archive of feed summaries: an hourly fetch of the one JSON file Stevie's web server already makes from the RSS feeds, cleaned by orb's rules, one table in the Well, found again with `unheaded feeds search`; no article is fetched, no model is needed, and feed text stays out of Zhenai's normal index | **Proposed** (pitch, parked under ADR-112) | 2027-01-01 |
