@@ -482,6 +482,14 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; tried again), unconfirmed (the relay had the whole mail and did not answer), unknown (tries at a digest that left no outcome); alert/standby-refused is a webhook a standby did not take",
 		nil, []string{"urgency", "outcome"})
 	a.reg.MustRegister(msgs)
+	// At 0 from the start: a counter born at 1 after a restart shows
+	// Prometheus no rise, and the rules on refused mail and on mail volume
+	// would not see the first one.
+	for _, u := range []string{"page", "ticket"} {
+		for _, o := range []string{"sent", "failed", "unconfirmed", "capped-hour"} {
+			msgs.WithLabels(metrics.Labels{"urgency": u, "outcome": o})
+		}
+	}
 	m.count = func(u, o string) { msgs.WithLabels(metrics.Labels{"urgency": u, "outcome": o}).Inc() }
 	registerMailerGauges(a.reg, m)
 	if cfg.hb != nil {

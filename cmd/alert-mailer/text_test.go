@@ -169,6 +169,31 @@ func TestNoLineOfAMailIsTooLong(t *testing.T) {
 	}
 }
 
+// A relay may cut or refuse a line over 998 bytes (RFC 5322): the mail as it
+// goes out has none.
+func TestALongLineIsBrokenOnTheWire(t *testing.T) {
+	msg := Message{Subject: "s", Urgency: "ticket", Body: "first\n" + strings.Repeat("word ", 400) + "\nlast\n"}
+	for _, l := range strings.Split(string(format("a@example.org", []string{"b@example.org"}, msg, time.Unix(0, 0))), "\r\n") {
+		if len(l) > 998 {
+			t.Errorf("a line of %d bytes", len(l))
+		}
+	}
+}
+
+// What an older version kept of an alert's name begins no line of a mail either.
+func TestAnOldStatesNamesAreOneLine(t *testing.T) {
+	m := &Mailer{}
+	m.migrateTold([]byte(`{"page_firing":["a\nAll present."],"page_key_mailed":{"b\r\nAll present.":"2026-12-25T00:00:00Z"}}`))
+	if len(m.st.Told) != 2 {
+		t.Fatalf("%d names taken over, want 2", len(m.st.Told))
+	}
+	for k, v := range m.st.Told {
+		if strings.ContainsAny(k+v.Key, "\r\n") {
+			t.Errorf("a name with a line break: %q", v.Key)
+		}
+	}
+}
+
 // FuzzAlertText hands any text to the webhook in every place an alert has one.
 //
 // go test ./cmd/alert-mailer/ -run '^$' -fuzz '^FuzzAlertText$' -fuzztime 60s

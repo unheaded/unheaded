@@ -449,7 +449,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 66** [C]: commit.
 - [x] **Step 67** [B] ~60m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-rules`, output `$S/review-rules.md`. Its own points: a row that makes its own rule unable to fire; an expression that is quiet when the series is gone; a label that could carry free text.
 - [x] **Step 68** [D] ~60m: medium and higher fixed with tests.
-- [ ] **Step 69** [V]: **PHASE 2 EXIT GATE**: `VERDICT: ready`; the rule script green in both versions; `rules --check` 0; `$S/day-one.txt` has an end on every line; the mutants counted.
+- [x] **Step 69** [V]: **PHASE 2 EXIT GATE**: `VERDICT: ready`; the rule script green in both versions; `rules --check` 0; `$S/day-one.txt` has an end on every line; the mutants counted. *Third review, 2027-01-01: ready. Both images are Prometheus 3.15.1 today, so "both versions" is one run.*
   - If fail → Phase 9 does not start; the other lanes go on.
 
 **Definition of done**: every alert name of Appendix C has a firing and a quiet test; the six of F11 have theirs; no rule mails.
@@ -564,7 +564,7 @@ When a lane's exit gate passes, the coordinator merges it into `$I` at once: bui
 - [x] **Step 128** [C]: commit.
 - [x] **Step 129** [B] ~75m: one fresh reviewer, Appendix D, `feat/monitor-monitors...feat/mm-mailer`, output `$S/review-mailer.md`. Its own points: forge or replay a beat; make the standby send a second digest, or none on a day the primary is dead; reach a webhook through the beat's listener; a secret in a log line or in `--check-config`'s output; a bind wider than asked.
 - [x] **Step 130** [D] ~90m: medium and higher fixed with tests; a second reviewer if the first found a high.
-- [ ] **Step 131** [V]: **PHASE 5 EXIT GATE**: the last review `VERDICT: ready`; the hang test green and red on its mutant; twelve or more mutants red; the overlay renders.
+- [x] **Step 131** [V]: **PHASE 5 EXIT GATE**: the last review `VERDICT: ready`; the hang test green and red on its mutant; twelve or more mutants red; the overlay renders. *Third review, 2027-01-01: ready; no finding above low.*
 
 **Definition of done**: one tree runs the mailer either way; nothing in it changes what west does until a host setting says so.
 
