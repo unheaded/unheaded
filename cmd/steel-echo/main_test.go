@@ -524,7 +524,9 @@ func TestLoad_Discover(t *testing.T) {
 	if n := fc.calls.Load(); n < 2 {
 		t.Errorf("Cuirass was asked %d times", n)
 	}
+	fc.mu.Lock() // the fake may still be answering a refresh of the first load
 	fc.state = nil
+	fc.mu.Unlock()
 	if sum, err = runLoad(context.Background(), cfg, io.Discard, client); err != nil || sum.sent == 0 || sum.errconn != sum.sent {
 		t.Errorf("no instance: %+v, %v", sum, err)
 	}
